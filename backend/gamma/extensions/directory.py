@@ -1,22 +1,26 @@
 """The extension directory: what gammapdf.com lists and this server accepted.
 
-The published index has an official and a community section. It only ever
-grows: an entry keeps its repository, its releases and its withdrawal. So an
-answer that lacks one is an older or damaged copy, never news. No network
-during startup or browsing."""
+Gamma has no list of its own. Until a server has read the published index
+once, it lists nothing. From then on it keeps the copy it accepted.
+
+The index has an official and a community section. It only ever grows: an
+entry keeps its repository, its releases and its withdrawal. So an answer
+that lacks one is an older or damaged copy, never news. No network during
+startup or browsing."""
 
 import json
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from http.client import HTTPException
+from urllib.request import Request
 
 from .. import config, net_guard, storage
 from ..db import page_now, parse_stamp
 from ..github_sync import remote
 from ..logbuf import log
-from .manifest import (API_VERSION, BUILTIN, Incompatible, NoCompatibleRelease, manifest_info,
-                       package_id, resolve, supports)
+from .manifest import (API_VERSION, Incompatible, NoCompatibleRelease, manifest_info, package_id,
+                       resolve, supports)
 from .policy import online
 
 URL = "https://gammapdf.com/extensions/index.json"
@@ -40,13 +44,9 @@ class Entry:
 
     def follows(self, prior):
         """Whether this can replace an entry accepted earlier."""
-        return (self.repository == prior.repository and _pins(prior, self)
+        return (self.repository == prior.repository
+                and all(pin in self.listing["releases"] for pin in prior.listing["releases"])
                 and ("withdrawn" in self.raw or "withdrawn" not in prior.raw))
-
-
-def _pins(entry, other):
-    """Whether ``other`` has every release of ``entry``, unchanged."""
-    return all(pin in other.listing["releases"] for pin in entry.listing["releases"])
 
 
 @dataclass(frozen=True)
@@ -65,16 +65,9 @@ class Directory:
                      if "withdrawn" in entry.listing and (name == key or entry.repository == repository.lower())), "")
 
 
-def _details(key, entry, bundled, release, releases):
-    manifest = entry.get("manifest")
-    if not manifest and bundled:
-        # A distribution can omit a package but keep its release pins.
-        path = BUILTIN / key / "gamma.json"
-        if not path.is_file():
-            return {"id": key, "name": entry["name"]}
-        manifest = json.loads(path.read_bytes())
+def _details(key, entry, release, releases):
     try:
-        info = manifest_info(manifest)
+        info = manifest_info(entry.get("manifest"))
     except Incompatible as exc:
         # A new major may add fields this server cannot read.
         info = exc.info
@@ -95,7 +88,7 @@ def _live(entry):
     return {name: value for name, value in live.items() if value}
 
 
-def _entry(key, raw, channel, *, bundled=False):
+def _entry(key, raw, channel):
     package_id(key)
     try:
         release = resolve({key: raw}, key)
@@ -103,41 +96,27 @@ def _entry(key, raw, channel, *, bundled=False):
         release = None
     releases = [{**{k: row[k] for k in ("version", "apiVersion", "commit")}, "compatible": supports(row["apiVersion"])}
                 for row in raw["releases"]]
-    info = _details(key, raw, bundled, release, releases)
+    info = _details(key, raw, release, releases)
     if not release:
         release = {"incompatible": True, "hostApiVersion": API_VERSION}
     return Entry(raw, {**info, **release, "repository": remote.repository(raw["repository"]), "releases": releases,
                        "channel": channel, **_live(raw)})
 
 
-def shipped():
-    path = BUILTIN / "official.json"
-    if not path.is_file():
-        return Directory()
-    return Directory({key: _entry(key, raw, "official", bundled=True)
-                      for key, raw in json.loads(path.read_bytes()).items()})
-
-
 def current(registry):
-    return registry.directory or shipped()
+    return registry.directory or Directory()
 
 
-def _official(published, prior, restoring):
+def _official(published, prior):
     """Reject a truncated index as a whole. Otherwise a second refresh could
     redefine a previously accepted release after we forgot its pin."""
-    entries = {**shipped().official, **{key: _entry(key, raw, "official") for key, raw in published.items()}}
+    entries = {key: _entry(key, raw, "official") for key, raw in published.items()}
     if prior.official.keys() - entries.keys():
         raise ValueError("The directory lacks an official package.")
     for key, entry in entries.items():
         known = prior.get(key)   # a community package can become official
-        if not known or entry.follows(known):
-            continue
-        if not restoring or entry.repository != known.repository or not _pins(entry, known):
+        if known and not entry.follows(known):
             raise ValueError(f"The directory changed the earlier releases of {key}.")
-        # An app upgrade can ship a newer set of pins than the offline copy.
-        # Keep that release, and what only the published entry said.
-        live = {name: entry.raw[name] for name in LIVE if name in entry.raw}
-        entries[key] = _entry(key, {**live, **known.raw}, "official", bundled=True)
     return entries
 
 
@@ -163,11 +142,11 @@ def _community(published, prior, official):
     return entries
 
 
-def _merge(index, prior, checked, *, restoring=False):
+def _merge(index, prior, checked):
     if (not isinstance(index, dict) or index.get("schema") != 1
             or any(not isinstance(index.get(section), dict) for section in SECTIONS)):
         raise ValueError("Expected an extension index.")
-    official = _official(index["official"], prior, restoring)
+    official = _official(index["official"], prior)
     return Directory(official, _community(index["community"], prior, official), checked)
 
 
@@ -180,7 +159,7 @@ def restore(registry):
         if "schema" not in index:
             # The first marketplace kept a bare map of official packages.
             index = {"schema": 1, "official": index, "community": {}}
-        registry.directory = _merge(index, shipped(), index.get("checkedAt", ""), restoring=True)
+        registry.directory = _merge(index, Directory(), index.get("checkedAt", ""))
     except INVALID:
         log.warning("[extensions] ignoring an outdated or unreadable catalog")
 
@@ -188,16 +167,16 @@ def restore(registry):
 def _save(state):
     """Keep what was accepted, not what was downloaded: a rejected entry
     must not come back at the next start."""
-    # What ships with this server has no manifest in its entry, and no need of a copy.
-    index = {"schema": 1, "checkedAt": state.checked, "official": {
-        key: entry.raw for key, entry in state.official.items() if "manifest" in entry.raw},
-        "community": {key: entry.raw for key, entry in state.community.items()}}
+    index = {"schema": 1, "checkedAt": state.checked,
+             **{section: {key: entry.raw for key, entry in getattr(state, section).items()} for section in SECTIONS}}
     config.EXTENSION_PACKAGES.mkdir(parents=True, exist_ok=True, mode=0o700)
     storage.write_atomic(config.EXTENSION_PACKAGES / "catalog.json", json.dumps(index).encode())
 
 
 def download():
-    with net_guard.guarded_urlopen(URL, timeout=12) as response:
+    # The site refuses Python's own User-Agent with a 403.
+    request = Request(URL, headers={"User-Agent": "gamma-server"})
+    with net_guard.guarded_urlopen(request, timeout=12) as response:
         data = response.read(LIMIT + 1)
         if len(data) > LIMIT or response.geturl() != URL:
             raise ValueError("Unexpected catalog response.")

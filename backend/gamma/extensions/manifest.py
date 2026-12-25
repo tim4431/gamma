@@ -6,7 +6,6 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-BUILTIN = Path(__file__).resolve().parent.parent / "builtin_extensions"
 API_VERSION = "2.0.0"
 
 
@@ -151,9 +150,6 @@ def inspect_package(folder: Path) -> Package:
     server = None
     if info["actions"]:
         server = folder / "server.py"
-        # An embedded Python distribution can ship only compiled modules.
-        if not server.is_file() and folder.parent == BUILTIN:
-            server = folder / "server.pyc"
         digest.update(server.read_bytes())
     manifest = {**info, "css": "ui.css" in assets, "build": digest.hexdigest()[:16]}
     return Package(manifest, assets, server)

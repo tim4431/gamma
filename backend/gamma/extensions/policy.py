@@ -3,14 +3,13 @@
 import os
 
 from .. import config, server_options, server_settings, version
-from .manifest import BUILTIN
 
 
 def access():
     """Whether admins install from GitHub ("manage"), only the operator's
-    folders and the bundled packages run ("operator"), or this is a hosted,
-    demo or store build, which contacts neither site ("restricted")."""
-    if (not os.environ.get("GAMMA_EXTENSIONS_DIR", str(BUILTIN)) or config.hosted()
+    folders run ("operator"), or extensions are off or this is a hosted, demo
+    or store build, which contacts neither site ("restricted")."""
+    if (os.environ.get("GAMMA_EXTENSIONS_DIR") == "" or config.hosted()
             or version.UPDATES in ("app", "mas", "store") or server_settings.demo_mode()):
         return "restricted"
     return "manage" if config.extension_install_enabled() else "operator"

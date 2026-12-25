@@ -1,8 +1,8 @@
 """A package's README and its pictures.
 
-They come from the files on this server for a GitHub install or a bundled
-package, else from the public repository at the listed commit. An operator's
-own folder is private: nothing in it is ever served."""
+They come from the files on this server for a GitHub install, else from the
+public repository at the listed commit. An operator's own folder is private:
+nothing in it is ever served."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,7 +13,6 @@ from ..github_sync import remote
 from ..registry_http import BodyCache
 from ..vault import disk
 from . import directory
-from .manifest import BUILTIN
 from .market import code_folder
 from .policy import online
 
@@ -25,17 +24,16 @@ _cache = BodyCache(32 << 20, 512)
 
 @dataclass(frozen=True)
 class Place:
-    """Where a package's files are. ``build`` names one state of them, so a
-    page never mixes the text and the pictures of two releases."""
+    """Where a package's files are: at a commit on GitHub, or in a folder
+    here that holds that commit."""
     repository: str = ""
     commit: str = ""
-    build: str = ""
     folder: Path | None = None
 
 
 def _place(registry, key):
     with registry.lock:
-        source, extension = registry.sources.get(key), registry.installed.get(key)
+        source = registry.sources.get(key)
     entry = directory.current(registry).get(key)
     listing = entry.listing if entry else {}
 
@@ -43,14 +41,11 @@ def _place(registry, key):
         return next((row["commit"] for row in listing.get("releases", ()) if row["version"] == version), "")
 
     if source and source["kind"] == "github" and code_folder(key, source["commit"]).is_dir():
-        return Place(source["repository"], source["commit"], source["commit"], code_folder(key, source["commit"]))
-    if source and source["kind"] == "bundled" and extension:
-        manifest = extension.manifest
-        return Place(listing.get("repository", ""), pinned(manifest["version"]), manifest["build"], BUILTIN / key)
+        return Place(source["repository"], source["commit"], code_folder(key, source["commit"]))
     if listing:
         # An entry with no compatible release still describes its newest one.
         commit = listing.get("commit") or pinned(listing.get("version"))
-        return Place(listing["repository"], commit, commit)
+        return Place(listing["repository"], commit)
     if source:
         return Place()
     raise HTTPException(404, "This extension is not in the directory.")
@@ -101,18 +96,19 @@ def _names(place):
 
 def document(registry, key):
     place = _place(registry, key)
-    found = (_read(place, name, MAX_README) for name in _names(place)) if place.build else ()
+    found = (_read(place, name, MAX_README) for name in _names(place)) if place.commit else ()
     raw = next((data for data in found if data is not None), b"")
     return {"markdown": raw.decode("utf-8-sig", "replace"), "repository": place.repository,
-            "commit": place.commit, "build": place.build}
+            "commit": place.commit, "build": place.commit}
 
 
 def picture(registry, key, path, build):
-    """``(bytes, media type)`` of a picture the README shows."""
+    """``(bytes, media type)`` of a picture the README shows. ``build`` is
+    the one the text came with, so a page never mixes two releases."""
     from ..ai_pictures import sniff  # local: it brings Pillow and the PDF renderer
 
     place = _place(registry, key)
-    data = _read(place, path, MAX_PICTURE) if place.build and build == place.build and remote.valid_path(path) else None
+    data = _read(place, path, MAX_PICTURE) if place.commit and build == place.commit and remote.valid_path(path) else None
     kind = sniff(data) if data else ""
     if not kind:
         raise HTTPException(404, "This picture is unavailable.")

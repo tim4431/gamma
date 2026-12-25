@@ -41,8 +41,8 @@ when adding such a directory to a self-hosted app:
 
 Left out: ratings and comments, install counts, unattended updates, private
 repositories and a hosted upload of archives. Stars and the last push stand
-in for popularity and are read when the site is built, so a Gamma server
-asks GitHub for neither.
+in for popularity and are read once a day for the directory, so a Gamma
+server asks GitHub for neither.
 
 The [API 2 guide](../dev/extensions.md) is authoritative for package authors.
 It covers tab, dock and dialog views, commands, page events, dock layout
@@ -52,7 +52,7 @@ no knowledge of how an individual extension ranks results, chooses keys or
 expires data. When a new package reveals a reusable capability, improve
 the host and exercise the capability outside that package in the same change.
 
-The first test of the design was [Daily arXiv](../../backend/gamma/builtin_extensions/daily-arxiv/README.md).
+The first test of the design was [Daily arXiv](https://github.com/tim4431/gamma-daily-arxiv).
 It takes author-first matching, keywords and cross-list deduplication from
 the workflow of [dailyarxiv_bot](https://github.com/AVKGitHub1/dailyarxiv_bot).
 The new implementation reads a combined Atom feed and ranks it locally.

@@ -11,8 +11,8 @@
 //                        the privacy policy, the terms, the page on deleting a Gamma
 //                        Cloud account, the user guide, Help and the design pages (DOCS below)
 //   ./dist/sitemap.xml   every page above
-//   ./dist/extensions/   the extension directory's index, one page per extension and
-//                        how to publish one
+//   ./dist/extensions/   how to publish an extension, and the frame of the pages the
+//                        Worker draws from its database (src/directory.js)
 //
 // `node build.mjs --strict` fails on a broken internal link, picture or anchor,
 // or a diagram wider than the page's column (CI does this); without the flag
@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { Marked } from 'marked';
 import { renderMermaidSVG } from 'beautiful-mermaid';
 import { buildExtensions } from './extensions.mjs';
+import { BRANCH, REPO, esc } from './src/pages.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -32,8 +33,8 @@ const TEMPLATES = path.join(HERE, 'templates');
 const STRICT = process.argv.includes('--strict');
 
 const ORIGIN = 'https://gammapdf.com';
-const REPO = 'https://github.com/tim4431/Gamma';
-const BRANCH = 'main';
+// What the Worker answers from its database, so no file in dist/ has it.
+const DYNAMIC = ['/extensions/index.json'];
 
 // Destination (under dist/media) → source (under the repository root).
 const MEDIA = {
@@ -110,7 +111,6 @@ const write = (rel, content) => {
 const walk = dir => fs.readdirSync(dir, { withFileTypes: true, recursive: true })
   .filter(entry => entry.isFile())
   .map(entry => path.join(entry.parentPath ?? entry.path, entry.name));
-const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 // A file of the repository shown on a page, so the page cannot drift from it.
 // Line ends as git holds them, whatever the checkout did to them.
 const repofile = file => {
@@ -394,22 +394,22 @@ for (const page of pages) {
   write(page.rel, html);
 }
 
-await buildExtensions({ root: ROOT, repo: REPO, branch: BRANCH, write, esc, template: expand(template('page')) });
+buildExtensions({ write, template: expand(template('page')) });
 
-// 4. The sitemap: every page in dist/ except the 404.
-const htmlFiles = walk(DIST).filter(f => f.endsWith('.html') && path.basename(f) !== '404.html');
+// 4. The sitemap: every page in dist/ except the 404 and the frame, and the directory.
+const htmlFiles = walk(DIST).filter(f => f.endsWith('.html') && !['404.html', '_shell.html'].includes(path.basename(f)));
 const urlOf = f => {
   const rel = posix(path.relative(DIST, f));
   return rel === 'index.html' ? '/' : rel.endsWith('/index.html') ? `/${rel.slice(0, -'index.html'.length)}` : `/${rel.replace(/\.html$/, '')}`;
 };
-const urls = htmlFiles.map(urlOf).sort();
+const urls = [...htmlFiles.map(urlOf), '/extensions/'].sort();
 write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(u => `  <url><loc>${ORIGIN}${u}</loc></url>`).join('\n')}\n</urlset>\n`);
 
 // 5. Every internal link, picture and clip in every page lands on a page or a
 // file, and a link's anchor on an id in that page.
 const idsByUrl = new Map(htmlFiles.map(f => [urlOf(f), new Set([...fs.readFileSync(f, 'utf8').matchAll(/\bid="([^"]+)"/g)].map(m => m[1]))]));
 const exists = url => {
-  if (urls.includes(url)) return true;
+  if (urls.includes(url) || DYNAMIC.includes(url)) return true;
   const rel = url.slice(1);
   return rel && fs.existsSync(path.join(DIST, rel)) && fs.statSync(path.join(DIST, rel)).isFile();
 };

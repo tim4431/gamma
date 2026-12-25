@@ -1,17 +1,20 @@
-# The community half of the extension directory (sites/community.json,
-# docs/extensions/standard.md "The directory"). A package is read as data by
+# The register of extensions, which is the database of gammapdf.com
+# (docs/extensions/standard.md "The directory"). A package is read as data by
 # tools/extension_directory.py and never run:
 #
 # - an issue made with the extension form is checked when it is opened, edited
 #   or reopened, and the result is posted on it with the exact commit;
-# - the label `extension-approved`, which takes triage rights, turns the
-#   commit of the newest result into a pull request to main;
-# - every day, and by hand, newer version tags of listed packages become one
-#   pull request on a branch of their own.
+# - the label `extension-approved`, set by somebody with write access, lists
+#   the commit of the newest result, and closes the issue;
+# - every day, each newer version tag of a listed package gets such an issue
+#   with its result, and the stars are read again;
+# - by hand, "Run workflow" does the same check, starts an official listing
+#   or withdraws one.
 #
-# Merging such a pull request deploys the site (site.yml), and servers read
-# the new directory from there. Anybody can open an issue, so its text only
-# reaches the tool through the event file: never put it in a script here.
+# The tool prints SQL and has no access. Only the steps that hand the
+# statements to Cloudflare get the token, and they run nothing of a package.
+# Anybody can open an issue, so its text only reaches the tool through the
+# event file: never put it in a script here.
 # Overview: docs/dev/github_actions.md.
 name: extension-directory
 
@@ -21,6 +24,15 @@ on:
   schedule:
     - cron: "41 5 * * *"  # daily, 05:41 UTC
   workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [look for new versions, list, list as official, withdraw]
+        default: look for new versions
+      extension:
+        description: owner/repo to list, or the id to withdraw
+      detail:
+        description: the version tag to list, or the reason to withdraw (empty lists it again)
 
 permissions: {}  # each job names its own
 
@@ -77,89 +89,179 @@ jobs:
           gh issue comment "$ISSUE" --body "<!-- gamma-extension-submission {} -->
           The check itself failed, which says nothing about this version. A maintainer looks at the log of $RUN. Close and reopen this issue to try again."
 
-  propose:
-    name: ${{ github.event_name == 'issues' && 'approve' || 'update' }}
+  register:
     if: >-
-      github.event_name != 'issues'
+      (github.event_name == 'workflow_dispatch' && inputs.action != 'look for new versions')
       || (github.event.action == 'labeled' && github.event.label.name == 'extension-approved')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
       issues: write
     concurrency:
-      group: extension-directory-${{ github.event.issue.number || 'updates' }}
+      group: extension-directory-${{ github.event.issue.number || github.run_id }}
       cancel-in-progress: false
     env:
       GH_REPO: ${{ github.repository }}
-      ISSUE: ${{ github.event.issue.number }}  # empty for the daily run
-      BRANCH: extension-directory/${{ github.event.issue.number || 'updates' }}
+      ISSUE: ${{ github.event.issue.number }}  # empty by hand
+      CHANGE: ${{ github.workspace }}/change.sql
     steps:
+      # An app that answers issues can set labels too, and triage rights in an
+      # organization are enough for one. This publishes to every server.
+      - name: Only somebody with write access approves
+        if: env.ISSUE != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WHO: ${{ github.event.sender.login }}
+        run: |
+          may=$(gh api "repos/$GH_REPO/collaborators/$WHO/permission" --jq .permission)
+          case "$may" in
+            admin|write) ;;
+            *) echo "::error::$WHO has no write access."; exit 1 ;;
+          esac
       - uses: actions/checkout@v7
         with:
-          ref: main
+          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: List the approved commit
-        if: github.event_name == 'issues'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          gh api --paginate --slurp "repos/$GH_REPO/issues/$ISSUE/comments?per_page=100" | jq 'add // []' > "$RUNNER_TEMP/comments.json"
-          python tools/extension_directory.py approve "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/comments.json" > "$RUNNER_TEMP/message"
-      - name: Look for newer versions
-        if: github.event_name != 'issues'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python tools/extension_directory.py update > "$RUNNER_TEMP/message"
-      - run: python tools/extension_directory.py check
-      # The message is the tool's: a title, a blank line, then the text.
-      - name: Open the pull request
+      - name: Write the change
+        id: write
         env:
           GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          ACTION: ${{ inputs.action }}
+          EXTENSION: ${{ inputs.extension }}
+          DETAIL: ${{ inputs.detail }}
         run: |
-          if git diff --quiet; then
-            echo "::notice::No listed package has a newer version"
-            exit 0
-          fi
-          # By owner too: a branch in somebody's fork can have the same name.
-          number=$(gh api "repos/$GH_REPO/pulls?state=open&head=${GH_REPO%%/*}:$BRANCH" --jq '.[0].number // empty')
-          # The updates branch holds what the last run proposed, with the
-          # versions in its commit message. The same versions again are left
-          # alone, so a pull request that somebody closed stays closed until
-          # there is something newer. An open one still follows main.
-          if [ -z "$ISSUE" ] && git fetch -q origin "$BRANCH"; then
-            if git diff --quiet FETCH_HEAD -- sites/community.json ||
-               { [ -z "$number" ] && [ "$(git log -1 --format=%B FETCH_HEAD)" = "$(cat "$RUNNER_TEMP/message")" ]; }; then
-              echo "::notice::$BRANCH proposes these versions already"
-              exit 0
-            fi
-          fi
-          git switch -q -c "$BRANCH"
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -q -F "$RUNNER_TEMP/message" -- sites/community.json
-          git push -q --force origin "$BRANCH"
-          title=$(head -n 1 "$RUNNER_TEMP/message")
-          tail -n +3 "$RUNNER_TEMP/message" > "$RUNNER_TEMP/body"
-          if [ -n "$number" ]; then
-            url=$(gh api -X PATCH "repos/$GH_REPO/pulls/$number" -f title="$title" -F body=@"$RUNNER_TEMP/body" --jq .html_url)
-          else
-            # Without a pull request the branch must go too, or the next run
-            # takes these versions for proposed.
-            url=$(gh pr create --base main --head "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body") ||
-              { git push -q origin --delete "$BRANCH"; exit 1; }
-          fi
-          echo "::notice::$url"
-          if [ -n "$ISSUE" ]; then
-            gh issue comment "$ISSUE" --body "Approved. $url lists this version once it is merged:
-
-          $(head -n 1 "$RUNNER_TEMP/body")"
-          fi
+          case "$ACTION" in
+            list) set -- add "$EXTENSION" --ref "$DETAIL" ;;
+            "list as official") set -- add "$EXTENSION" --ref "$DETAIL" --official ;;
+            withdraw) set -- withdraw -- "$EXTENSION" "$DETAIL" ;;
+            *)
+              gh api --paginate --slurp "repos/$GH_REPO/issues/$ISSUE/comments?per_page=100" | jq 'add // []' > "$RUNNER_TEMP/comments.json"
+              set -- approve "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/comments.json" ;;
+          esac
+          python tools/extension_directory.py "$@" > "$CHANGE"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: sites/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: sites
+      - name: Change the register
+        id: change
+        working-directory: sites
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 execute DB --remote --yes --command "$(cat "$CHANGE")"
+      - name: Read it back from the website
+        id: listed
+        env:
+          COMMIT: ${{ steps.write.outputs.commit }}  # empty for a withdrawal
+        run: |
+          for wait in 0 10 30; do
+            sleep "$wait"
+            python tools/extension_directory.py check --commit "$COMMIT" && exit
+          done
+          exit 1
+      - name: Say that it is listed
+        if: env.ISSUE != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.write.outputs.id }}
+        run: |
+          gh issue comment "$ISSUE" --body "Listed: https://gammapdf.com/extensions/$ID/. Gamma servers find it the next time they read the directory."
+          gh issue close "$ISSUE"
       - name: Say that it did not work
-        if: failure() && github.event_name == 'issues'
+        if: failure() && env.ISSUE != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          CHANGED: ${{ steps.change.outcome }}
+          LISTED: ${{ steps.listed.outcome }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: gh issue comment "$ISSUE" --body "The approved commit was not listed. The reason is in the log of $RUN."
+        run: |
+          if [ "$LISTED" = success ]; then exit; fi
+          said="This run did not list the approved commit."
+          if [ "$CHANGED" = success ]; then said="The approved commit is in the register, but the website did not show it."; fi
+          gh issue comment "$ISSUE" --body "$said The reason is in the log of $RUN. To try again, run it again there, or remove the label and add it again."
+
+  update:
+    if: >-
+      github.event_name == 'schedule'
+      || (github.event_name == 'workflow_dispatch' && inputs.action == 'look for new versions')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    concurrency:
+      group: extension-directory-updates
+      cancel-in-progress: false
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: sites/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: sites
+      # The database is the only place that has the register. Its copy makes
+      # a new one (sites/README.md). First, so nothing below can prevent it.
+      - name: Copy the database
+        working-directory: sites
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 export DB --remote --skip-confirmation --output "$RUNNER_TEMP/register.sql"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: extension-register
+          path: ${{ runner.temp }}/register.sql
+          retention-days: 90
+      - name: Look for newer versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate --slurp "repos/$GH_REPO/issues?state=all&labels=extension-submission&per_page=100" | jq 'add // []' > "$RUNNER_TEMP/issues.json"
+          python tools/extension_directory.py update "$RUNNER_TEMP/issues.json" --out "$RUNNER_TEMP/found"
+      - name: Write the stars
+        working-directory: sites
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          change=$(cat "$RUNNER_TEMP/found/popularity.sql")
+          if [ -n "$change" ]; then npx wrangler d1 execute DB --remote --yes --command "$change"; fi
+      # An issue opened with this token starts no workflow, so it gets its
+      # result here. The label a person adds does start one. An issue from an
+      # earlier run that has no result yet has its number in the folder.
+      - name: Open an issue for each
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          failed=0
+          for version in "$RUNNER_TEMP"/found/issues/*/; do
+            [ -d "$version" ] || continue
+            if [ -f "$version/number" ]; then
+              issue=$(cat "$version/number")
+            else
+              issue=$(gh issue create --title "$(cat "$version/title")" --body-file "$version/body.md" --label extension-submission) || { failed=1; continue; }
+            fi
+            gh issue comment "$issue" --body-file "$version/comment.md" || failed=1
+          done
+          exit "$failed"
+      - name: Check what is published
+        if: ${{ !cancelled() }}
+        run: python tools/extension_directory.py check

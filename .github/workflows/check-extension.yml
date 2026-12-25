@@ -5,9 +5,10 @@
 #     extension:
 #       uses: tim4431/Gamma/.github/workflows/check-extension.yml@main
 #
-# It runs there, with that repository's read-only token. The rules and the
-# directory come from the commit this file is taken from: the newest of main
-# for @main, and a branch can be tried from any repository with @<branch>.
+# It runs there, with that repository's read-only token. The rules come from
+# the commit this file is taken from: the newest of main for @main, and a
+# branch can be tried from any repository with @<branch>. The directory is the
+# published one, read from gammapdf.com.
 # Repositories we do not know call it by this name, so keep the file name, and
 # ask for no input or permission that they do not give yet. The package is
 # read as data and never run.
@@ -40,7 +41,6 @@ jobs:
           sparse-checkout: |
             /tools/extension_directory.py
             /backend/gamma/
-            /sites/community.json
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"

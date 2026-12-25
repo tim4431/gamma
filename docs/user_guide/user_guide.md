@@ -972,6 +972,9 @@ show only official or community extensions. A search covers every
 extension. Try `@enabled` to see yours. The command palette also has **Browse
 extension marketplace**.
 
+The list comes from gammapdf.com. A server that has never reached that site
+shows no extensions. After that it keeps its own copy.
+
 Select a tool to read its page: the README, **Features** (what it adds to
 Gamma), **Versions** and, once it is on, **Options**. Choose **Enable and
 open** for a tool you trust. Open it again from your account menu or
@@ -1003,7 +1006,9 @@ or **Add from GitHub…** for any public repository, with an optional branch,
 tag or commit. Either way Gamma first shows the exact commit and what it
 adds. Read the linked source, then choose **Install on server**. Python
 extensions have access to all data on the server. **Community** extensions
-passed the directory's checks, but nobody vouches for their code.
+passed the directory's checks, but nobody vouches for their code. On a
+self-hosted server, its operator first
+[allows installs](../dev/extensions.md#install-from-the-marketplace).
 
 **To update**, choose **Update…** on one extension or **Update all…**.
 **Check for updates** reads the directory again and asks GitHub about the
@@ -1040,9 +1045,17 @@ install a compatible release. Your saved settings and data stay in place.
   must keep running.
 
 For example, [Daily arXiv](https://github.com/tim4431/gamma-daily-arxiv)
-opens a reading list. Enter categories and interests, then choose **Find
-papers**. Turn on **Daily Inbox reminder** for a link to new matches.
-**Add to library** saves a paper to the current workspace.
+shows new papers that match your interests. Once an admin has installed it, enter
+categories and interests, then choose **Find papers**. Turn on **Daily Inbox
+reminder** for a link to new matches. **Add to library** saves a paper to the
+current workspace.
+
+Gamma 0.5.2 and 0.5.3 included Daily arXiv. Later versions list it like any
+other extension, so it disappears with the update. Your preferences and
+lists stay under **Saved data** in **Settings → Extensions**. Choose
+**Details** there. An admin installs it, and you turn it on again. Hosted
+servers, the app store editions and the servers inside the phone apps can't
+install extensions, so it isn't available there.
 
 Your settings and the tool's private data stay with your account on this
 server. Disable the extension to close it and stop its schedules. Choose

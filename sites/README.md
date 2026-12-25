@@ -27,10 +27,13 @@ sites/
                    page.html wraps a Markdown page on its own (the privacy policy, the terms),
                    doc.html one with the documentation sidebar
   build.mjs        assembles dist/ (see below)
-  extensions.mjs  generates the public directory, detail pages and JSON indexes
-  community.json  the community part of the extension directory
+  extensions.mjs   writes the publishing page and the frame of the directory's pages
   src/index.js     the Worker: sends www and plain http to https://gammapdf.com,
-                   serves everything else from the assets binding
+                   serves everything but the extension directory from the assets binding
+  src/directory.js, src/pages.js  the extension directory, read from the database
+  migrations/      the tables of that database
+  database.mjs     creates it, applies the migrations and fills a new one
+  test/            the directory's tests, `npm test`
   wrangler.jsonc   the Worker config, custom domains gammapdf.com + www
   dist/            build output, ignored
 ```
@@ -128,7 +131,7 @@ sites/
    link to the file on GitHub, so a document can point at code. Each page
    ends with a link to its source file;
 
-4. builds the [extension directory](#extension-directory), writes `sitemap.xml` from every page in `dist/`, then checks that each
+4. writes the two fixed files of the [extension directory](#extension-directory), `sitemap.xml` from every page in `dist/`, then checks that each
    internal link, picture and clip (`src`, `srcset`, `data-clip`) lands on a
    page or a file and each anchor on an id in it.
    `node build.mjs --strict` (what CI runs) fails on a broken one; a plain
@@ -196,6 +199,9 @@ npm install
 npm run dev        # build, then wrangler dev on http://localhost:8787
 ```
 
+The extension directory has a local database here, filled once with what is
+published. That takes Python 3.12 and the network, and stays empty without.
+
 `wrangler dev` needs the `workerd` binary that npm's install scripts fetch;
 if npm reports pending install scripts, run `npm approve-scripts` for
 `workerd` and `esbuild` once. Without it, `npm run build` still works and any
@@ -204,26 +210,72 @@ directory URL, as the Worker's `auto-trailing-slash` handling does).
 
 ## Extension directory
 
-[extensions.mjs](extensions.mjs) reads the [official release index](../backend/gamma/builtin_extensions/official.json)
-with its reviewed manifests and [community.json](community.json) during the
-build. It never imports extension code. Every value from a manifest is
-escaped. The site publishes these resources.
+This site holds the one register of extensions, and every Gamma server asks
+it which ones exist. The register is a database, and
+[directory.js](src/directory.js) answers these addresses from it. A listing, a new version or a withdrawal is there at once, without a
+deployment. Every value from a manifest is escaped.
 
 | Path | Contents |
 |---|---|
 | `/extensions/` | Official and community listings, GitHub installation instructions and links for authors |
 | `/extensions/<id>/` | Publisher, description, contributions, compatibility, source and releases for one extension. A withdrawn one keeps its page with the reason and leaves the list. |
-| `/extensions/publish/` | What a package needs, and the form that opens a filled-in GitHub issue |
+| `/extensions/publish/` | What a package needs, and the form that opens a filled-in GitHub issue. A file of the build, as is `_shell.html`, the frame of the other pages |
 | `/extensions/index.json` | The [directory](../docs/extensions/standard.md#the-directory) servers read: both parts, with the stars and the last push of each repository |
 | `/extensions/official.json` | The official entries alone, for servers of before the community directory |
 
-The stars and the last push come from the GitHub API when `GITHUB_TOKEN` is
-set, as it is in the workflow. A repository that does not answer goes
-without them. They are as old as the last deployment.
+When the database cannot be read they answer 503, and a Gamma server goes on
+with its own copy. Cloudflare applies `_headers` to files only, so the Worker
+gives its pages the headers the frame came with.
 
-[tools/extension_directory.py](../tools/extension_directory.py) checks both
-files and writes `community.json`. See the
-[listing rules](../docs/extensions/publishing.md#1-prepare-the-repository).
+### The database
+
+It is a Cloudflare D1 database, `gammapdf-extensions`, bound to the Worker as
+`DB`. [migrations/](migrations) has its tables: `extensions`, a row for
+each package, and `releases`, a row for each version with its commit, its
+manifest and the address of its approval. Triggers refuse whatever would take
+something out of the [directory](../docs/extensions/standard.md#the-directory).
+A change of the tables is a new file there, which
+[database.mjs](database.mjs) applies before the next deployment.
+
+D1 counts the rows a query reads, 5 million a day on the free plan. So the
+third table, `register`, has one row with a value that changes with every
+change of the others. A request reads that row, and takes the rest from
+Cloudflare's cache under this value. After a change, the first request in
+each Cloudflare data center reads the whole register.
+
+Nothing on the web can write to it. The
+[extension-directory workflow](../docs/dev/github_actions.md#extension-directoryyml)
+does, after a maintainer's approval. Its **Run workflow** form is the way to
+list or withdraw something by hand. The rows come from
+[tools/extension_directory.py](../tools/extension_directory.py), which reads
+the published index, checks a package and prints SQL. A maintainer who is
+logged in to Cloudflare can run it too, from `sites/`:
+
+```bash
+python ../tools/extension_directory.py add owner/repo --ref v1.0.0 > /tmp/change.sql
+npx wrangler d1 execute DB --remote --command "$(cat /tmp/change.sql)"
+```
+
+`--command` applies all statements or none.
+
+The rows are in no file of this repository. Cloudflare can
+[take the database back](https://developers.cloudflare.com/d1/reference/time-travel/)
+to any minute of the last 7 days (30 on a paid plan). The daily run of the workflow also
+keeps a full copy, `register.sql`, as an artifact for 90 days. When the
+database itself is gone, the copy makes a new one, tables included:
+
+```bash
+gh run download <run-id> -n extension-register
+npx wrangler d1 create gammapdf-extensions     # prints the new database_id
+npx wrangler d1 execute DB --remote --file register.sql
+```
+
+Then add that `database_id` to `d1_databases` in [wrangler.jsonc](wrangler.jsonc)
+and deploy. The Worker is still bound to the old database, and only an id in
+the file replaces that binding. After the deployment the id can go again.
+This is read from wrangler's code and was never needed so far.
+
+### The pages
 
 The header's **Extensions** link opens the marketplace on desktop and in
 the phone menu. The directory and detail pages remain readable without
@@ -242,6 +294,8 @@ rejects embedded credentials, drops paths, queries and fragments, and
 never stores the address. Test with a local server and confirm the linked
 package stays disabled. The handoff needs an app with **Browse extensions**.
 Gamma 0.5.2 can enable installed packages from **Settings → Extensions**.
+Gamma 0.5.3 has the marketplace but cannot read the published index: it
+sends Python's own User-Agent, which the site refuses with a 403.
 
 The publishing form is not an HTML form, which the site's CSP refuses.
 `site.js` checks the repository and the tag and opens
@@ -250,36 +304,34 @@ field ids of [extension_submission.yml](../.github/ISSUE_TEMPLATE/extension_subm
 and the app builds the same address. Without JavaScript the page links to
 the empty form.
 
-After changing a listing, run `python tools/extension_directory.py check`
-and `node build.mjs --strict`. The site workflow watches extension JSON
-even when there are no other website changes.
+After a change here, run `npm test` and `node build.mjs --strict`.
 
 ## Deploy
 
-Manually, from a machine that is logged in (`npx wrangler login` once):
+Manually, from a machine that is logged in (`npx wrangler login` once) and has
+Python 3.12:
 
 ```bash
 cd sites
-npm run deploy     # build + wrangler deploy
+npm run deploy     # build, database.mjs --remote, wrangler deploy
 ```
 
-From CI: `.github/workflows/site.yml` checks a PR that touches `sites/`, JSON under `backend/gamma/builtin_extensions/`,
-`docs/`, `desktop/ui/fonts/`, `docker-compose.yml.example`, `PRIVACY.md` or `TERMS.md` (a strict build, the key pages present, build directives
-expanded, the extension directory's rules, a wrangler dry run), and checks + deploys on a push to `main`
+From CI: `.github/workflows/site.yml` checks a PR that touches `sites/`, `docs/`, `desktop/ui/fonts/`, `docker-compose.yml.example`, `PRIVACY.md` or `TERMS.md` (a strict build, the key pages present, build directives
+expanded, the extension directory's tests, a wrangler dry run), and checks + deploys on a push to `main`
 touching them or on a manual dispatch from any branch — the `build-site`
 skill (`gh workflow run site.yml --ref dev`), so the site ships without a
-merge. Before it deploys, the workflow compares the extension directory with the
-published one: a branch that lacks a listing, a release or a withdrawal of
-the live site fails, and takes `main` in first. The same holds for `main`
-after a branch that added an official release was deployed: merge that branch
-first. A documentation change on `main` therefore reaches the site by
+merge. Both ways run `database.mjs` first. It creates the extension database if
+there is none, applies new migrations, and fills a new one with what is
+published. When one of these fails, nothing is deployed. It never changes a
+listing, so any branch can be deployed.
+A documentation change on `main` therefore reaches the site by
 itself. The app's `check.yml` and `docker.yml` skip site-only changes
 ([docs/dev/github_actions.md](../docs/dev/github_actions.md)). Deploying
 needs two repository secrets:
 
 | Secret | Value |
 |---|---|
-| `CLOUDFLARE_API_TOKEN` | an API token with the *Edit Cloudflare Workers* template (Workers Scripts: Edit, plus Zone → Workers Routes: Edit for the custom domains) |
+| `CLOUDFLARE_API_TOKEN` | an API token with the *Edit Cloudflare Workers* template (Workers Scripts: Edit, plus Zone → Workers Routes: Edit for the custom domains), with *Account → D1: Edit* added for the extension database. `extension-directory.yml` uses it too |
 | `CLOUDFLARE_ACCOUNT_ID` | the account id from the Workers overview page |
 
 ### First-time setup of the domain

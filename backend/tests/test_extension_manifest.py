@@ -1,15 +1,13 @@
 """An author can validate a package and pick a release offline."""
 
 import json
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 from jsonschema import Draft7Validator
 
 from gamma.extensions.__main__ import main, resolve
-from gamma.extensions.manifest import API_VERSION, BUILTIN, inspect_package, supports
+from gamma.extensions.manifest import inspect_package, supports
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -67,8 +65,7 @@ def test_editor_schema_accepts_packages_and_rejects_a_schedule_without_a_job():
     validator = Draft7Validator(schema)
     starter = ROOT / "examples/gamma-extension"
     inspect_package(starter)
-    for path in [starter / "gamma.json", *BUILTIN.glob("*/gamma.json")]:
-        validator.validate(json.loads(path.read_bytes()))
+    validator.validate(json.loads((starter / "gamma.json").read_bytes()))
     sample = {"id": "tools", "name": "Tools", "version": "1.0.0", "apiVersion": "^2.0.0",
               "actions": [{"id": "run", "schedule": True}]}
     assert not validator.is_valid(sample)
@@ -89,23 +86,3 @@ def test_editor_and_loader_both_flag_manifest_typos(tmp_path, override):
     (tmp_path / "ui.js").write_text("export default () => null")
     with pytest.raises(ValueError):
         inspect_package(tmp_path)
-
-
-def test_official_index_selects_the_bundled_releases():
-    index = json.loads((BUILTIN / "official.json").read_bytes())
-    bundled = {p.parent.name for p in BUILTIN.glob("*/gamma.json")}
-    assert bundled <= index.keys()
-    for key, entry in index.items():
-        selected = resolve(index, key, API_VERSION)
-        if key not in bundled:
-            continue
-        manifest = inspect_package(BUILTIN / key).manifest
-        assert entry["name"] == manifest["name"]
-        for field in ("id", "version", "apiVersion"):
-            assert selected[field] == manifest[field]
-
-
-@pytest.mark.parametrize("folder", sorted({p.parent for p in BUILTIN.glob("*/test_*.py")}), ids=lambda p: p.name)
-def test_bundled_package_offline_suite(folder):
-    # Each standalone repository can import its own server module by name.
-    subprocess.run([sys.executable, "-m", "unittest", "discover"], cwd=folder, check=True)

@@ -5,6 +5,7 @@ import io
 import json
 import logging
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -92,6 +93,8 @@ def test_servers_that_must_not_ask_send_nothing(admin, reader, site, server_opti
 
 def test_one_refresh_runs_and_only_a_person_who_asked_waits_for_it(admin, site, monkeypatch):
     registry = admin.app.state.extensions
+    assert refresh(admin).is_success
+    later(admin, 7 * 3600)
     site.official[KEY] = entry(KEY, ("1.0.0", SHA))
     started, release = threading.Event(), threading.Event()
 
@@ -112,7 +115,47 @@ def test_one_refresh_runs_and_only_a_person_who_asked_waits_for_it(admin, site, 
             release.set()
         first.result()
         asked.result()
-    assert site.calls == 1 and KEY in names(catalog(admin)["listings"])
+    assert site.calls == 2 and KEY in names(catalog(admin)["listings"])
+
+
+def test_the_first_opening_waits_for_a_refresh_that_runs_already(admin, reader, site, monkeypatch):
+    # Without a copy there is nothing to show meanwhile. A dialog opened
+    # right after another one would stay empty.
+    site.official[KEY] = entry(KEY, ("1.0.0", SHA))
+    started, release = threading.Event(), threading.Event()
+
+    def slow():
+        started.set()
+        assert release.wait(20)
+        return site.download()
+
+    monkeypatch.setattr(directory, "download", slow)
+    with ThreadPoolExecutor(2) as workers:
+        first = workers.submit(market.refresh, admin.app.state.extensions, force=False)
+        try:
+            assert started.wait(10)
+            second = workers.submit(refresh, reader, ifStale=True)
+            time.sleep(0.2)
+            assert not second.done()
+        finally:
+            release.set()
+        first.result()
+        answer = second.result().json()
+    assert names(answer["listings"]) == {KEY} and not answer["stale"] and site.calls == 1
+
+
+def test_a_server_that_never_read_the_directory_lists_nothing(admin, reader, site, monkeypatch):
+    site.official[KEY] = entry(KEY, ("1.0.0", SHA))
+
+    def offline():
+        raise OSError("Offline")
+
+    with monkeypatch.context() as m:
+        m.setattr(directory, "download", offline)
+        answer = refresh(reader, ifStale=True).json()
+    assert (answer["listings"], answer["community"], answer["checkedAt"]) == ([], [], "")
+    assert (answer["problem"], answer["stale"]) == ("offline", False)
+    assert names(refresh(admin).json()["listings"]) == {KEY}
 
 
 def test_a_failure_keeps_the_copy_and_pauses_automatic_refreshes(admin, reader, site, server_option, monkeypatch):
@@ -150,10 +193,11 @@ def test_refresh_preserves_pins_and_selects_compatible_versions_offline(admin, m
     published = {KEY: record}
     calls = []
 
-    def fetch(url, **_):
-        calls.append(url)
+    def fetch(request, **_):
+        assert request.get_header("User-agent") == "gamma-server"   # the site refuses Python's own
+        calls.append(request.full_url)
         response = io.BytesIO(json.dumps({"schema": 1, "official": published, "community": {}}).encode())
-        response.geturl = lambda: url
+        response.geturl = lambda: request.full_url
         return response
 
     def again():
@@ -194,21 +238,6 @@ def test_the_catalog_of_the_first_marketplace_keeps_its_pins(admin, site):
     site.official[KEY] = entry(KEY, ("1.1.0", NEXT), ("1.0.0", SHA))
     assert not refresh(admin).json()["problem"] and listing(admin, KEY)["version"] == "1.1.0"
     assert json.loads(path.read_bytes())["official"][KEY]["releases"][0]["commit"] == NEXT
-
-
-def test_server_upgrade_keeps_unrelated_downloaded_pins(admin, tmp_path, monkeypatch, site):
-    monkeypatch.setattr(directory, "BUILTIN", tmp_path)
-    site.official = {KEY: entry(KEY, ("1.0.0", SHA), withdrawn="Broken."),
-                     "other": entry("other", ("1.0.0", SHA), repo="author/other")}
-    assert not refresh(admin).json()["problem"]
-    (tmp_path / "official.json").write_text(json.dumps({KEY: entry(KEY, ("1.1.0", NEXT), ("1.0.0", SHA))}))
-    upgraded = extensions.discover()
-    assert upgraded.directory.get(KEY).listing["version"] == "1.1.0"
-    assert upgraded.directory.get(KEY).listing["withdrawn"] == "Broken."
-    assert upgraded.directory.get("other").listing["commit"] == SHA
-    admin.app.state.extensions = upgraded
-    later(admin, 90)
-    assert refresh(admin).json()["problem"]   # the site still lacks the newer release
 
 
 def test_a_bad_community_entry_is_left_out_alone(admin, site, caplog):
@@ -433,9 +462,7 @@ def test_an_installed_package_is_read_from_its_own_files(admin, reader, site, hu
     (folder / "linked").symlink_to(outside)
     (folder / "b.png").symlink_to(outside / "a.png")
     assert media(reader, "linked/a.png", SHA).status_code == media(reader, "b.png", SHA).status_code == 404
-    bundled = readme(reader, "daily-arxiv").json()
-    assert bundled["markdown"].startswith("#") and bundled["build"] == current(admin, "daily-arxiv")["build"]
-    assert bundled["commit"] == listing(reader, "daily-arxiv")["commit"] and not hub.asked
+    assert not hub.asked
 
 
 def test_an_operators_folder_stays_private(admin, reader, site, hub, tmp_path, monkeypatch):

@@ -141,7 +141,7 @@ For browser editing on a server, turn on **Choose files… → Edits made online
 ## Connect your research
 
 - **[Extension marketplace](./docs/user_guide/user_guide.md#in-app-extensions)** opens from the account menu. Browse [official extensions](https://gammapdf.com/extensions/), enable tools for your account or [install a trusted GitHub repository](./docs/dev/extensions.md#install-from-the-marketplace) as a server admin.
-- **[Daily arXiv](./backend/gamma/builtin_extensions/daily-arxiv/README.md)** opens a workspace tab for papers matching your favorite authors and topics. Enable it in **Settings → Extensions** and choose whether to receive a daily Inbox reminder. Browse [official extensions](./docs/extensions/README.md#official-extensions) or [build your own](./docs/extensions/README.md) and [publish it](./docs/extensions/publishing.md).
+- **[Daily arXiv](https://github.com/tim4431/gamma-daily-arxiv)**, an official extension, shows new papers from your favorite authors and topics, with an optional daily Inbox reminder. A server admin installs it from the marketplace. Browse [official extensions](./docs/extensions/README.md#official-extensions) or [build your own](./docs/extensions/README.md) and [publish it](./docs/extensions/publishing.md).
 
 <a href="./docs/user_guide/user_guide.md#assistants"><img alt="Gamma in the middle of an assistant prompt that mentions @Gamma and a paper, the Obsidian, Notion and Zotero import and export arrows, and the Gamma Connector saving a paper with the publisher sign-in kept per journal" src="./docs/assets/branding/gamma-connections-light.svg" width="100%"></a>
 
@@ -275,7 +275,8 @@ Put a TLS-terminating reverse proxy (Caddy, nginx) in front of 9001 for a domain
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `GAMMA_DATA_DIR` | No | `data/` at the repo root (`/data` in Docker) | Where `users.db` and the per-workspace data live |
-| `GAMMA_EXTENSIONS_DIR` | No | Bundled packages | A directory of [trusted server-installed extensions](./docs/dev/extensions.md#install-update-and-recover). An explicit path replaces the bundled directory. An empty value disables discovery. |
+| `GAMMA_EXTENSIONS_DIR` | No | unset | A directory of [trusted server-installed extensions](./docs/dev/extensions.md#operator-folders). An empty value turns extensions off. |
+| `GAMMA_EXTENSION_INSTALL` | No | off (on in the desktop app) | `1` lets server admins [install extensions from GitHub](./docs/dev/extensions.md#install-from-the-marketplace), whose code runs with the server's access |
 | `GAMMA_STATIC_DIR` | No | unset (`/app/static` in Docker) | Built frontend to serve as SPA; unset = API only |
 | `GAMMA_PORT` | No | `9001` | Listen port (Docker entrypoint only) |
 | `FORWARDED_ALLOW_IPS` | Behind a reverse proxy | `127.0.0.1` (Docker too) | Addresses of reverse proxies whose `X-Forwarded-For` / `-Proto` headers are believed (uvicorn's setting; comma list, networks allowed, `*` for any — only when nothing but the proxy can reach the port). Rate limits key on the client address this yields: behind a proxy that is not listed, every visitor shares the proxy's |

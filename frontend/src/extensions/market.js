@@ -12,9 +12,8 @@ const sameRepo = (a, b) => a.repository.toLowerCase() === b.repository.toLowerCa
 // or the id of a listed package never earns its badge.
 export function channelOf(item, source, listing) {
   if (!listing || listing.id !== item.id) return "";
-  const same = (r) => r.version === item.version && r.apiVersion === item.apiVersion;
-  const listed = source?.kind === "bundled" ? listing.releases.some(same)
-    : source?.kind === "github" && sameRepo(source, listing) && listing.releases.some((r) => same(r) && r.commit === source.commit);
+  const listed = source?.kind === "github" && sameRepo(source, listing) && listing.releases.some((r) =>
+    r.version === item.version && r.apiVersion === item.apiVersion && r.commit === source.commit);
   return listed ? listing.channel : "";
 }
 
@@ -41,7 +40,7 @@ export function packages(installed, { listings = [], community = [], updates = [
       const source = item.source || (item.missing ? null : { kind: "folder" });
       const repo = source?.repository || (channel && listing.repository) || "";
       const next = item.missing ? null : newer.get(item.id);
-      const follows = !!listing && (item.missing || !!channel || (source?.kind === "github" && sameRepo(source, listing)));
+      const follows = !!listing && (item.missing || (source?.kind === "github" && sameRepo(source, listing)));
       return { ...item, listing, channel, source, repo, publisher: repo.split("/")[0],
         stars: (follows && listing.stars) || 0, updated: (follows && listing.updated) || "",
         withdrawn: (follows && listing.withdrawn) || "",

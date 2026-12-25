@@ -8,7 +8,8 @@ const empty = { listings: [], community: [], updates: [], access: "restricted", 
 // The directory joined with what is installed, for Settings and the
 // marketplace. The server answers from its copy at once and says when that
 // copy is old. Then one quiet refresh follows, which keeps the list as it
-// is when gammapdf.com cannot be reached.
+// is when gammapdf.com cannot be reached. A server that never read the
+// directory (`unread`) has nothing to show before that (`reading`).
 export function useMarket(host) {
   const [catalog, setCatalog] = useState(empty);
   const [attempt, retry] = useState(0);
@@ -54,8 +55,10 @@ export function useMarket(host) {
 
   const all = useMemo(() => packages(items, catalog), [items, catalog]);
   const manage = !off && catalog.access === "manage";
+  const unread = !catalog.checkedAt && !catalog.listings.length && !catalog.community.length;
   return {
     ...catalog, all, manage, refreshing, refreshed, refresh,
+    unread, reading: !!refreshing && unread,
     updates: all.filter((item) => item.update),
     // The admin of a self-hosted server is offered the way to allow installs.
     canAdd: !off && (catalog.access === "manage" || catalog.access === "operator"),

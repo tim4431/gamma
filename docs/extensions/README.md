@@ -107,9 +107,7 @@ confirm the tab closes.
 Press Ctrl+C to stop. The server reads a package once, when it starts, so
 run the command again after an edit, for a fresh server and account. To try
 a different placement, change `location` to `"dock"` or `"dialog"` in
-`hello/gamma.json`. The directory in `GAMMA_EXTENSIONS_DIR` replaces the bundled
-directory. Unset it to return to the bundled packages. See
-[install, update and recover](../dev/extensions.md#install-update-and-recover)
+`hello/gamma.json`. See [install, update and recover](../dev/extensions.md#install-update-and-recover)
 for shared installations.
 
 ## Choose a starting point
@@ -122,7 +120,7 @@ for shared installations.
 | Call a service and return JSON immediately | A named action and `gamma.backend.call` | [Server entry point](../dev/extensions.md#server-entry-point) |
 | Run work while the browser is closed | A background action and an optional trigger | [Jobs and recovery](../dev/extensions.md#jobs-and-recovery) |
 | Store a preference or a result | `gamma.configure`, `gamma.storage` or `ctx.storage` | [Storage and conflicts](../dev/extensions.md#storage) |
-| Send a link to an extension view | `ctx.notify` and `navigation.target` | [Daily arXiv server](../../backend/gamma/builtin_extensions/daily-arxiv/server.py) and [view](../../backend/gamma/builtin_extensions/daily-arxiv/ui.js) |
+| Send a link to an extension view | `ctx.notify` and `navigation.target` | [Daily arXiv server](https://github.com/tim4431/gamma-daily-arxiv/blob/main/server.py) and [view](https://github.com/tim4431/gamma-daily-arxiv/blob/main/ui.js) |
 
 ## Troubleshooting
 
@@ -147,20 +145,19 @@ repository owner, contribution or `@id:daily-arxiv`. The filters
 `@updates` combine with text. The same row represents an installed
 package and its listing.
 
-The directory has two parts. Gamma maintainers review the source of
-**official** extensions and pin each release in the
-[release index](../../backend/gamma/builtin_extensions/official.json).
-**Community** extensions are what [others publish](publishing.md). A check
-reads their files and a maintainer approves the listing, which is no audit
-of the code ([sites/community.json](../../sites/community.json)). Installation
-is an operator decision either way, and a listing gives a package no
-extra permissions.
+gammapdf.com keeps the one [register of extensions](standard.md#the-directory),
+and every Gamma server asks it which ones exist. The register has two parts.
+**Official** extensions are written or reviewed by Gamma's maintainers.
+**Community** extensions are what [others publish](publishing.md). The same
+check reads the files of both, and a maintainer approves each version. For a
+community extension that is no audit of the code. Installation is an operator
+decision either way, and a listing gives a package no extra permissions.
 
-| Extension | What it adds | Current package | Extension API | Source |
-|---|---|---|---|---|
-| **[Daily arXiv](../../backend/gamma/builtin_extensions/daily-arxiv/README.md)** | A reading-list tab, a manual refresh action and an optional daily Inbox reminder | [0.2.1](https://github.com/tim4431/gamma-daily-arxiv/commit/63ee216ca45546fdc4009df05b97d19f3ea01e9b) · bundled | 2 | [tim4431/gamma-daily-arxiv](https://github.com/tim4431/gamma-daily-arxiv) |
+| Extension | What it adds | Versions | Source |
+|---|---|---|---|
+| **[Daily arXiv](https://github.com/tim4431/gamma-daily-arxiv#readme)** | New papers by the authors and on the topics you follow, and an optional daily Inbox reminder | [On gammapdf.com](https://gammapdf.com/extensions/daily-arxiv/) | [tim4431/gamma-daily-arxiv](https://github.com/tim4431/gamma-daily-arxiv) |
 
-For a server still on API 1, the index also records
+For a server still on API 1, the register also has
 [Daily arXiv 0.1.0](https://github.com/tim4431/gamma-daily-arxiv/commit/0c95daaecb5570b0a0b564db1ac84b2c1c1e9f7c).
 Use the [release lookup](standard.md#choose-a-compatible-release) to find
 a compatible commit. The [Reading count starter](../../examples/gamma-extension/README.md)

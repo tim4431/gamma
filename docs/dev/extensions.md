@@ -13,8 +13,10 @@ command palette. The marketplace joins installed packages and the
 layout lists launchers under **More**. Top bar buttons are opt-in.
 The command palette lists views, commands and layout presets.
 
-[Daily arXiv](../../backend/gamma/builtin_extensions/daily-arxiv/README.md)
-opens a workspace tab and has a Python action. The [starter](../../examples/gamma-extension/README.md)
+Gamma ships no extension and no list of them. It asks gammapdf.com which
+ones exist, [official ones](../extensions/README.md#official-extensions)
+included. [Daily arXiv](https://github.com/tim4431/gamma-daily-arxiv)
+opens a workspace tab and runs Python on the server. The [starter](../../examples/gamma-extension/README.md)
 runs entirely in the browser and contributes a dock window, dialog,
 command and layout. Both are normal packages. The [Gamma Connector](extension.md)
 is a separate browser add-on. See the [research note](../research/extension-marketplace.md)
@@ -35,8 +37,8 @@ applies to first-party packages, personal tools and community contributions.
    action without a view, and either without a schedule.
 3. Keep provider URLs, result schemas, ranking, duplicate detection,
    chronology, retention and notification policy in the package. The host
-   must work when the entire bundled directory is missing. Never branch
-   on a package id or import a package into Gamma's application code.
+   and its tests must work with no package installed. Never branch on a
+   package id, or copy or import a package into this repository.
 4. Demonstrate the improvement with a different use case. Test the shared
    behavior without the original package installed. Test policy in the
    package. Include disabling, failure or a stale response where relevant.
@@ -85,14 +87,14 @@ manifest, failed import or stale review leaves the previous release in
 place. **Reinstall…** puts the same commit back where the installed files
 fail to load, and keeps those files if that fails too. Import-time side effects cannot be undone. Use the previous commit
 to roll back only when the [data format allows it](../extensions/standard.md#migrate-package-data).
-Bundled packages update with Gamma. The marketplace never overwrites
-operator folders or changes the source repository of a managed installation.
+An update of Gamma never changes an installed extension. The marketplace never
+overwrites operator folders or changes the source repository of a managed
+installation.
 
 ### Server files and permissions
 
 | Location | Contents |
 |---|---|
-| `backend/gamma/builtin_extensions/` | Shipped packages and [release pins](../../backend/gamma/builtin_extensions/official.json) |
 | `GAMMA_DATA_DIR/extension-packages/code/` | Extracted GitHub revisions in separate directories |
 | `GAMMA_DATA_DIR/extension-packages/catalog.json` | The directory as this server accepted it, and when it last asked |
 | `GAMMA_DATA_DIR/users.db` → `settings` → `extension.install:<id>` | Server-wide repository, requested ref and active commit |
@@ -127,9 +129,10 @@ and review the new version. Older clients can omit `build`.
 ### The directory
 
 [The public index](https://gammapdf.com/extensions/index.json) has an
-`official` and a `community` section
-([website build](../../sites/README.md#extension-directory)). Every server
-also ships the official release pins, so the marketplace works offline.
+`official` and a `community` section, read from the
+[database of gammapdf.com](../../sites/README.md#the-database). It is the only
+register: Gamma ships no list, so a server lists nothing until it has read
+the index once. After that it works from its own copy, also offline.
 [directory.py](../../backend/gamma/extensions/directory.py) reads the index
 and never downloads a package.
 
@@ -137,7 +140,8 @@ and never downloads a package.
   copy on this server and refreshes it once it is six hours old. After a
   failure the next automatic try waits ten minutes. An admin's **Check for
   updates** asks at once, unless the last answer is under a minute old. One
-  refresh runs at a time, and only the admin who asked waits for it.
+  refresh runs at a time. The admin who asked waits for it, and so does
+  everybody on a server without a copy.
 - **What is accepted.** A published directory only grows. An entry keeps its
   repository, every release with its commit, and its `withdrawn` key. An
   official entry that breaks this rejects the whole index. A community entry
@@ -178,8 +182,8 @@ same branch, or the new tag.
 ### READMEs
 
 The marketplace shows the `README.md` at the top of a package. A GitHub
-install and a bundled package are read from the files on this server, any
-other listed package from GitHub at its listed commit. An operator's folder
+install is read from the files on this server, any other listed package
+from GitHub at its listed commit. An operator's folder
 is private and never served, even when it uses a listed id. A README can
 have 256 KiB and each picture 4 MiB. Only PNG, JPEG, GIF and WebP pictures
 inside the package are served. The answer names a `build`, and pictures are
@@ -202,21 +206,18 @@ installations. A hosted, demo or store build contacts neither site.
 ### Operator folders
 
 Install code once per server. Each immediate child of `GAMMA_EXTENSIONS_DIR`
-can be a Git checkout containing `gamma.json`. If the variable is unset,
-Gamma uses its [bundled directory](../../backend/gamma/builtin_extensions/).
-An explicit path **replaces** that directory. From the root of a source
-checkout, a development installation with both examples looks like this.
+can be a Git checkout containing `gamma.json`. From the root of a source
+checkout, a development installation with the starter and Daily arXiv looks
+like this.
 
 ```sh
 export GAMMA_EXTENSIONS_DIR="$HOME/gamma-extensions"
 mkdir -p "$GAMMA_EXTENSIONS_DIR"
-cp -R backend/gamma/builtin_extensions/daily-arxiv "$GAMMA_EXTENSIONS_DIR/"
 cp -R examples/gamma-extension "$GAMMA_EXTENSIONS_DIR/reading-count"
+git clone https://github.com/tim4431/gamma-daily-arxiv.git "$GAMMA_EXTENSIONS_DIR/daily-arxiv"
 ```
 
-For a separate repository use `git clone "$REPOSITORY_URL" "$GAMMA_EXTENSIONS_DIR/my-extension"`.
-The [standalone Daily arXiv repository](https://github.com/tim4431/gamma-daily-arxiv)
-is one example. Keep a single copy per package id.
+Keep a single copy per package id.
 Set the environment variable on the actual server process. Restart Gamma
 after changing installed code and reload the browser. In Docker, mount the
 directory read-only, for example at `/opt/gamma-extensions`, and set the
@@ -234,8 +235,26 @@ are discovered separately. A folder wins a duplicate id.
 | Uninstall… | Removes managed code for everyone, turns off all account switches, cancels work and prevents late writes. Settings, private storage and schedules remain available after an explicit re-enable. |
 | Remove a folder and restart | Stops discovery for everyone. Stored accounts appear as unavailable. Reinstalling with the same id restores access to the data. |
 | Open with `?extensions=off` | Skips extension code in this browser tab. Server schedules continue. |
-| Start with `GAMMA_EXTENSION_INSTALL=0` | Skips managed GitHub code and blocks new installations. Bundled or operator folders still load. |
+| Start with `GAMMA_EXTENSION_INSTALL=0` | Skips managed GitHub code and blocks new installations. Operator folders still load. |
 | Start with `GAMMA_EXTENSIONS_DIR=""` | Disables discovery and scheduled invocations on the server. |
+
+### After Gamma 0.5.3
+
+Gamma 0.5.2 and 0.5.3 included a copy of Daily arXiv 0.2.1. Later versions
+include no extension. An update replaces Gamma's own files, so that copy goes with it,
+and Gamma never downloads an extension's code by itself, since that code
+runs with the server's access. Everybody who had it on keeps their settings,
+lists and schedule, listed under **Settings → Extensions → Saved data**. An
+admin [installs it](#install-from-the-marketplace) once, then each person
+turns it on again and has everything back. Until then the daily check
+doesn't run. A self-hosted server needs `GAMMA_EXTENSION_INSTALL=1` for that.
+With the package in an [operator folder](#operator-folders) before the
+update, it stays on for everybody.
+
+The store editions and the servers inside the iPad and Android apps cannot
+install extensions, so Daily arXiv is gone there. The same goes for hosted
+and demo servers, unless their operator adds a folder. The saved data stays
+until it is cleared.
 
 ## Author a package
 
