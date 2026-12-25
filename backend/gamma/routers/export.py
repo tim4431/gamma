@@ -1674,18 +1674,17 @@ def annotated_page_pdf(ws: str, blocks: list[dict], block_id: str, *, highlights
 
     suffix = "-notes" if notes else "-comments" if comments else "-annotated" if highlights else ""
     filename = f"{slugify(root.get('content'), block_id)}{suffix}.pdf"
-    pdf = _translated(pdf_path.read_bytes(), translation, doc_id) if translation is not None else pdf_path
-    # A text box or a picture is part of the annotation layer and it is the
-    # user's own work on the page, so any switch writes it: the notes-only
-    # PDF keeps them with the cards. All off: the stored file.
-    cards = notes or comments
-    if not highlights and not cards:
-        return finish_pdf(pdf, dest), filename, 0, 0
-    boxes, replaced = _collect_text_boxes(blocks, block_id)
-    pictures, more = _collect_pictures(blocks, block_id, stored)
-    replaced |= more
-    written = 0
+    action = "annotate PDF"
     try:
+        pdf = _translated(pdf_path.read_bytes(), translation, doc_id) if translation is not None else pdf_path
+        # Any switch keeps the user's own text boxes and pictures.
+        cards = notes or comments
+        if not highlights and not cards:
+            return finish_pdf(pdf, dest), filename, 0, 0
+        boxes, replaced = _collect_text_boxes(blocks, block_id)
+        pictures, more = _collect_pictures(blocks, block_id, stored)
+        replaced |= more
+        written = 0
         marks = _collect_marks(blocks) if highlights else []
         ink = _collect_ink(blocks, stored) if highlights else []
         # Like the Zotero copy, keep the original when there is nothing to draw.
@@ -1697,13 +1696,9 @@ def annotated_page_pdf(ws: str, blocks: list[dict], block_id: str, *, highlights
                     resolve_ref=_ref_resolver(conn, reach), pictures=pictures, stored=stored)
         if not cards:
             return finish_pdf(pdf, dest), filename, written, 0
-    except OSError:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"could not annotate PDF: {str(e) or type(e).__name__}") from e
 
-    # Cards use the highlight positions even with the annotation layer off.
-    try:
+        # Cards use the highlight positions even with the annotation layer off.
+        action = "render notes"
         with connect_pages_db(ws) as conn:
             threads = {}
             for thread in comment_threads(conn, [block_id], state="open") if comments else ():
@@ -1711,10 +1706,14 @@ def annotated_page_pdf(ws: str, blocks: list[dict], block_id: str, *, highlights
             data, drawn = render_notes(
                 pdf, _collect_cards(blocks, notes=notes, threads=threads), notes_at=notes_at,
                 stored=stored, resolve_ref=_ref_resolver(conn, reach), dest=dest)
-    except OSError:
+    except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"could not render notes: {jobs.error_text(e)}")
+        # A linked file can disappear after lookup. Skip that paper, but a
+        # failure writing the export (including a full disk) stops the job.
+        if isinstance(e, OSError) and e.filename != str(pdf_path):
+            raise
+        raise HTTPException(status_code=400, detail=f"could not {action}: {jobs.error_text(e) or type(e).__name__}") from e
     return data, filename, written, drawn
 
 

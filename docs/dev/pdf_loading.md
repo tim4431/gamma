@@ -157,7 +157,9 @@ A4 and Letter pages merged into one file, differ by a few points. The viewer's l
    among them (`typicalPageIndex`, so a cover of another size does not set
    the layout or the fit-width zoom) and refines in the background. Once
    pdf.js opens the document, the viewer waits at most 250 ms for a late
-   manifest before measuring.
+   manifest before measuring. The parsed document keeps the number of pages
+   already measured. Leaving the tab pauses refinement and returning to it
+   resumes with the first unmeasured page.
 
 **Coming back to a document.** A page with no PDF unmounts the viewer
 (a notes page's tab, the library), and a document taking another's place

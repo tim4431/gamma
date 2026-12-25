@@ -212,13 +212,13 @@ function cachePdf(url, buf) {
 // Parsed documents, kept across tab switches and viewer unmounts. Rebuilding
 // a PDFDocumentProxy from cached bytes — xref, page tree, fonts — is most of
 // what a reopen costs, and a document handed over ready to render also holds
-// the reading position still: its geometry is final in the first frame, so
-// nothing settles under the scroll restore. Eviction destroys the oldest,
+// the reading position still. A tab left before its last page was measured
+// resumes there when it returns. Eviction destroys the oldest,
 // never the one being committed (it is set last) nor one a translation job
 // is reading (translateState.pinned): a job runs on when the viewer leaves
 // its PDF and segments pages with the document, so it stays past
 // DOC_CACHE_MAX until the last job reading it ends.
-const DOC_CACHE = new Map(); // url -> {doc, heights, widths}, insertion order = LRU
+const DOC_CACHE = new Map(); // url -> {doc, heights, widths, measured}, insertion order = LRU
 const DOC_CACHE_MAX = 2;
 // The documents mounted viewers are asked for, url -> how many: pages side
 // by side (docs/dev/tab_groups.md) put a viewer in each group. Eviction
@@ -1210,7 +1210,8 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     setDisplayedUrl(url);
     setSkeletonUrl(url);
   };
-  const commitDoc = (url, doc, heights, widths, exact) => {
+  const commitDoc = (url, entry) => {
+    const { doc, heights, widths, measured } = entry;
     if (displayedDocRef.current !== doc) keepLeaving();
     displayedDocRef.current = doc;
     docUrlRef.current = url;
@@ -1219,12 +1220,12 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     ocrState.register(doc, ocrId, url);
     ocrDocRef.current = ocrId;
     setOcrDoc(ocrId);
-    commitLayout(heights, widths, exact);
+    commitLayout(heights, widths, measured === heights.length);
     if (skeletonRef.current !== url) setDocSeq((s) => s + 1);
     skeletonRef.current = null;
     setDisplayedUrl(url);
     setPdfDoc(doc);
-    rememberDoc(url, { doc, heights, widths });
+    rememberDoc(url, entry);
   };
   // Skeleton boxes are in the DOM, pre-paint: the host applies its pending
   // scroll restore now, before a byte of the PDF has been parsed.
@@ -1240,14 +1241,16 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   // that asks for it, before paint and at the scale it is read at, so the
   // viewer's first frame already holds its pages, and what they showed
   // when it left.
-  useLayoutEffect(() => {
-    const live = url ? DOC_CACHE.get(url) : null;
-    if (!live || docUrlRef.current === url) return;
+  const showCached = (live) => {
+    if (!live || (docUrlRef.current === url && displayedDocRef.current === live.doc)) return;
     onLoadState?.(url, { phase: "open" });
     onLoadState?.(url, { phase: "cached" });
     const fit = isFitWidth && fitScale(live.widths, live.heights);
     if (fit) setFitWidthScale(fit);
-    commitDoc(url, live.doc, live.heights, live.widths, true);
+    commitDoc(url, live);
+  };
+  useLayoutEffect(() => {
+    if (url) showCached(DOC_CACHE.get(url));
   }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => (url ? showDoc(url) : undefined), [url]);
@@ -1258,18 +1261,28 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       if (st.phase === "error") failed = true;
       if (!cancelled) onLoadState?.(url, st);
     };
+    // Only long documents opened without a manifest have estimates. Keep
+    // progress with the parsed document so changing tabs can pause the work.
+    const refine = async (entry) => {
+      const { doc, heights, widths } = entry;
+      for (let i = entry.measured; i < heights.length; i++) {
+        let view;
+        try { view = (await doc.getPage(i + 1)).getViewport({ scale: 1 }); } catch {}
+        if (cancelled) return;
+        if (view) { heights[i] = view.height; widths[i] = view.width; }
+        entry.measured = i + 1;
+        const done = entry.measured === heights.length;
+        if (done || entry.measured % 50 === 0) commitLayout([...heights], [...widths], done);
+      }
+    };
     (async () => {
       try {
-        // On screen already from the parsed-document cache (above).
-        if (docUrlRef.current === url && displayedDocRef.current === DOC_CACHE.get(url)?.doc) return;
-        report({ phase: "open" });
-        // A document parsed on an earlier visit is handed over as it is.
         const live = DOC_CACHE.get(url);
         if (live) {
-          report({ phase: "cached" });
-          commitDoc(url, live.doc, live.heights, live.widths, true);
-          return;
+          showCached(live);
+          return refine(live);
         }
+        report({ phase: "open" });
         // The engine, when the app has not loaded it ahead, travels with the
         // manifest and the bytes; awaited just before pdf.js is called.
         const engine = loadPdfEngine();
@@ -1325,7 +1338,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
         if (cancelled) { doc.destroy().catch(() => {}); return; }
         const fromManifest = manifest && manifest.pages === n
           ? layoutFromManifest(manifest, { width: FALLBACK_W, height: FALLBACK_H }) : null;
-        const EXACT = 8;
+        const measured = fromManifest ? n : Math.min(n, 8);
         let heights, widths;
         if (fromManifest) {
           ({ heights, widths } = fromManifest);
@@ -1334,7 +1347,6 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           // the rest from the typical one among them — not page 1, which may
           // be a cover of another size — refined below. Kept small: this
           // loop blocks first paint.
-          const measured = Math.min(n, EXACT);
           heights = []; widths = [];
           for (let i = 1; i <= measured; i++) {
             report({ phase: "measuring", done: i - 1, total: measured });
@@ -1347,27 +1359,10 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           const typical = typicalPageIndex(widths);
           for (let i = heights.length; i < n; i++) { heights.push(heights[typical] || FALLBACK_H); widths.push(widths[typical] || FALLBACK_W); }
         }
-        const exact = !!fromManifest || n <= EXACT;
         if (range && range.bytes <= DISK_CACHE_MAX_BYTES) awaitingBackfill.add(doc);
-        commitDoc(url, doc, heights, widths, exact);
-        if (exact) return;
-        // Refine the estimated heights in the background (long docs without
-        // a manifest only). The arrays are shared with the DOC_CACHE entry,
-        // so a later reopen gets the refined layout.
-        for (let i = EXACT; i < n; i++) {
-          if (cancelled) return;
-          try {
-            const vp1 = (await doc.getPage(i + 1)).getViewport({ scale: 1 });
-            heights[i] = vp1.height; widths[i] = vp1.width;
-          } catch {}
-          if ((i + 1) % 50 === 0 || i === n - 1) {
-            pageHeightsRef.current = [...heights];
-            pageWidthsRef.current = [...widths];
-            setPageHeights([...heights]);
-            setPageWidths([...widths]);
-          }
-        }
-        heightsExactRef.current = true; // layout is final — the zoom settle loop can stand down
+        const entry = { doc, heights, widths, measured };
+        commitDoc(url, entry);
+        await refine(entry);
       } catch (e) {
         report({ phase: "error", detail: e?.message || t("failed to open the PDF") });
       }

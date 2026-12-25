@@ -105,12 +105,12 @@ export async function pdfLoadScenarios({ server, browser, alice, makePdf, step, 
   // unnoticed.
   const probeWs = await alice.api("/api/workspaces", { method: "POST", body: { name: "Probe" } });
   const account = Object.assign(Object.create(Object.getPrototypeOf(alice)), alice, { ws: probeWs.id });
-  async function bigDoc(title, lines) {
-    const pdf = makePdf(Array.from({ length: PAGES }, (_, i) => lines(i + 1)), { padBytes: PAD });
+  async function uploadDoc(title, pdf) {
     const up = await account.upload("/api/uploads", pdf, `${title}.pdf`, "application/pdf");
     const created = await account.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: title, source_url: up.source_url } });
     return { up, pageId: created.id, url: `${server.base}/?page=${created.id}&ws=${account.ws}` };
   }
+  const bigDoc = (title, lines) => uploadDoc(title, makePdf(Array.from({ length: PAGES }, (_, i) => lines(i + 1)), { padBytes: PAD }));
   const A = await bigDoc("Timing probe", (n) => [`Timing probe page ${n}`, "Lorem ipsum dolor sit amet"]);
 
   await step("pdf load: worker MIME failure stays visible after a late manifest, and reload recovers", async () => {
@@ -214,13 +214,19 @@ export async function pdfLoadScenarios({ server, browser, alice, makePdf, step, 
       : route.continue());
     try {
       const p = await openPage(c);
+      await p.clock.install();
       const stat = await meter(p, false);
       await p.goto(A.url, { waitUntil: "domcontentloaded" });
       await until(async () => (await paintCount(p)) > 0, { timeout: 15000, what: "paint before the manifest" });
+      // Count starts too: a backfill in flight has no completed transfer yet.
+      const whole = [];
+      p.on("request", (r) => {
+        if (r.method() === "GET" && r.url().includes(A.up.source_url) && !r.headers().range) whole.push(r.url());
+      });
       release();
-      await p.waitForTimeout(BACKFILL_DELAY_MS + 1000);
-      assert(stat.ranges > 0 && !stat.whole, stat.text());
+      await p.clock.fastForward(BACKFILL_DELAY_MS + 1);
       assert(!await hasDiskCopy(p, A.up.source_url), "a book over the byte limit stays out of IndexedDB");
+      assert(stat.ranges > 0 && !stat.whole && !whole.length, stat.text() + " whole starts: " + whole.length);
       assertNoProblems(p);
     } finally {
       release();
@@ -228,18 +234,13 @@ export async function pdfLoadScenarios({ server, browser, alice, makePdf, step, 
     }
   });
 
+  // Page 30 sits well past the render look-ahead.
+  const mixed = await uploadDoc("Mixed sizes", makePdf(Array.from({ length: 40 }, (_, i) => (i === 29
+    ? { lines: [`Wide page ${i + 1}`], box: [792, 612] }
+    : [`Narrow page ${i + 1}`]))));
   await step("pdf load: page boxes come from the manifest — a landscape page far below the fold has its own shape", async () => {
-    // 40 pages so page 30 sits well past the render look-ahead: its box is
-    // never measured by pdf.js here, so a landscape box can only have come
-    // from the manifest (the old estimate gave every unmeasured page page 1's
-    // portrait shape).
-    const pdf = makePdf(Array.from({ length: 40 }, (_, i) => (i === 29
-      ? { lines: [`Wide page ${i + 1}`], box: [792, 612] }
-      : [`Narrow page ${i + 1}`])));
-    const up = await account.upload("/api/uploads", pdf, "mixed.pdf", "application/pdf");
-    const created = await account.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Mixed sizes", source_url: up.source_url } });
     const c = await account.context(browser);
-    const p = await openPage(c, `${server.base}/?page=${created.id}&ws=${account.ws}`);
+    const p = await openPage(c, mixed.url);
     await waitPainted(p, 0);
     const first = await box(p, '[data-page="1"]');
     const wide = await box(p, '[data-page="30"]');
@@ -249,7 +250,7 @@ export async function pdfLoadScenarios({ server, browser, alice, makePdf, step, 
     assert(Math.abs(wide.width / wide.height - 792 / 612) < 0.02, `page 30 landscape: ${wide.width}x${wide.height}`);
     // A small file uses one whole GET. Handing bytes to the worker must
     // leave the IndexedDB copy intact for a new tab.
-    await until(() => hasDiskCopy(p, up.source_url), { what: "small PDF stored on disk" });
+    await until(() => hasDiskCopy(p, mixed.up.source_url), { what: "small PDF stored on disk" });
     const warm = await openPage(c);
     const stat = await meter(warm, false);
     await warm.goto(p.url());
@@ -259,6 +260,45 @@ export async function pdfLoadScenarios({ server, browser, alice, makePdf, step, 
     assertNoProblems(warm);
     assertNoProblems(p);
     await c.close();
+  });
+
+  await step("pdf load: leaving during measurement and reopening resumes the mixed-size book", async () => {
+    const c = await account.context(browser);
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    await c.route("**/api/pdf-info/**", async (route) => { await gate; await route.continue(); });
+    try {
+      const p = await openPage(c);
+      // Hold one worker round trip before the landscape page so the switch
+      // interrupts measurement even on the fastest machine.
+      await p.addInitScript(() => {
+        const post = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (msg, ...rest) {
+          if (msg.action === "GetPage" && msg.data.pageIndex === 19) {
+            window.resumeBook = () => post.call(this, msg, ...rest);
+          } else post.call(this, msg, ...rest);
+        };
+      });
+      await p.goto(mixed.url, { waitUntil: "domcontentloaded" });
+      await waitPainted(p, 0);
+      await p.waitForFunction(() => !!window.resumeBook);
+      const before = await paintCount(p);
+      await p.click("button[aria-label='Home']");
+      const card = p.locator(".pageCard", { hasText: /Mixed sizes|Narrow page/ }).first();
+      await card.waitFor({ timeout: 15000 });
+      await p.evaluate(() => window.resumeBook());
+      await card.dblclick();
+      await waitPainted(p, before);
+      assert((await marks(p)).cached != null, "reopened from cache");
+      await until(async () => {
+        const wide = await box(p, '[data-page="30"]');
+        return wide && Math.abs(wide.width / wide.height - 792 / 612) < 0.02;
+      }, { what: "landscape page measured on return" });
+      assertNoProblems(p);
+    } finally {
+      release();
+      await c.close();
+    }
   });
 
   await step("pdf load: a paper opened and left without scrolling gets its cover on the recents card", async () => {
