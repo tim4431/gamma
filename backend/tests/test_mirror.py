@@ -550,6 +550,24 @@ def test_a_file_missing_from_the_copy_is_fetched_again():
     assert sync_engine.missing_uploads(local.ws) == set()
 
 
+def test_missing_uploads_checks_shown_files_only_on_the_selected_pages():
+    local = Side("copy")
+    first = local.page("One", **doc_props("a" * 24, copy=True))["id"]
+    other = local.page("Two")["id"]
+    local.insert(first, "photo", "![](/api/uploads/11111111.png)")
+    local.insert(other, "drawing", "")
+    with connect_pages_db(local.ws) as conn:
+        # A writer can escape slashes. The previous position's file stays local.
+        props = r'{"ink_url":"\/api\/uploads\/22222222.ink","pdf_position":{"prev":{"doc_id":"33333333"}}}'
+        conn.execute("UPDATE unified_blocks SET properties = ? WHERE id = 'drawing'", (props,))
+        conn.commit()
+    shown = {"a" * 24 + ".pdf", "11111111.png"}
+    assert sync_engine.missing_uploads(local.ws) == shown | {"22222222.ink"}
+    assert sync_engine.missing_uploads(local.ws, {first}) == shown
+    assert sync_engine.missing_uploads(local.ws, {other}) == {"22222222.ink"}
+    assert sync_engine.missing_uploads(local.ws, set()) == set()
+
+
 def test_rounds_reuse_whoami_until_one_fails(monkeypatch):
     """A round trusts the last round's whoami (WHOAMI_TTL_S); a round that
     fails forgets it, so the next one asks again."""

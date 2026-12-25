@@ -36,11 +36,11 @@ else; in dev, Vite proxies `/api` → `127.0.0.1:9001`.
   folder block's id: the pages filed there or below it with the pages
   inside them, read live, so pages filed later join, pages moved out leave
   and a folder moved in brings its pages). `auth.share_scope()` hands every
-  share-enabled endpoint a `ShareScope`, and the endpoint asks it what is in
-  reach (`allows_page`, `allows_block`, `allows_folder`, `lists_library`,
-  `pages` and `block_ids` for a read that scans the workspace;
-  `blocks_store.assert_block_in_scope()` for block reads) instead of
-  branching on the share's kind. A token reaches only its own pages'
+  share-enabled endpoint a `ShareScope`. Endpoints use `allows_page`,
+  `allows_block`, `allows_folder` and `lists_library` to check access.
+  Block reads use `blocks_store.assert_block_in_scope()`. Block search
+  uses `ShareScope.pages()` to restrict the SQL query to accessible
+  pages before applying the result limit. A token reaches only its own pages'
   subtrees and assets: the files their documents name (`doc.hash` +
   `doc.ext`: a stored PDF, an address's cached copy, the file a duplicated
   page shows), the uploads their blocks reference (found
@@ -1056,9 +1056,13 @@ matched in the browser, just show 8 more. A notes scan cut short by its 2 s
 budget keeps its "stopped early" line, and its "Show more" goes on from
 where it stopped. An answer for a search the panel has moved past (a new
 query, flags or chips) is dropped. `buildSearchRegex` supplies the
-frontend matcher; the server's `/block-search` uses its own bounded fuzzy
-scan after an SQL prefilter and refuses caller-supplied regexes. There is
-no replace UI.
+frontend matcher. The server's `/block-search` uses its own bounded fuzzy
+scan after an SQL prefilter and refuses caller-supplied regexes. It
+normally reads newest first and stops after the first match beyond the
+requested limit. With at most 1,000 live blocks and more than 1,000 in
+the trash, unscoped searches start from the remaining live blocks.
+Recent suggestions and backlinks break edit-time ties by descending
+`rowid`, like a typed search. There is no replace UI.
 
 Opening a library content hit pins the query across navigation. Once the PDF
 renders, `PdfViewer` re-finds the query through `searchRef` over normalized

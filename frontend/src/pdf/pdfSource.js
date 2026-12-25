@@ -13,13 +13,13 @@
 
 import { fileHash } from "../documents/pageDocument.js";
 
-// Above this an uncached upload is opened by range requests.
-export const WHOLE_MAX_BYTES = 12 * 1024 * 1024;
+// Above this an uncached upload is opened by range requests. See the
+// mid-size text and image measurements in docs/research/performance.md.
+export const WHOLE_MAX_BYTES = 4 * 1024 * 1024;
 // pdf.js range chunk. 256 KB: a page's objects usually sit within one or two.
 export const RANGE_CHUNK = 256 * 1024;
-// A range open leaves nothing on disk; this long after the page painted —
-// late enough not to compete with the ranges — the whole file is fetched
-// once, quietly, for IndexedDB.
+// Give the viewer's ranges this long after first paint to finish the
+// download before fetching a separate copy for IndexedDB.
 export const BACKFILL_DELAY_MS = 3000;
 
 // The doc id of an upload URL (`/api/uploads/<hex>.pdf`, any query), else null.

@@ -55,7 +55,15 @@ alpha under a 2pt border — because a viewer synthesizing the box from
 `/Rect` + `/C` + `/BS` draws only the outline. No `/IC`: a viewer that
 regenerates from it would fill at the full `/CA` and hide the figure.
 
-Annotations paint in the order they are written, so `annotate_pdf` writes
+`working_copy` reads the stored file by seeking in it, or reads the
+translated bytes when exporting a translation. `annotated_copy` draws on
+that writer and hands it to `render_notes` for notes and comments.
+Margin cards need no intermediate file. For cards on the page, MuPDF
+reads the original when no annotations were added, or a snapshot of
+the annotated writer. `annotate_pdf` returns the result as bytes when
+the caller needs only the annotation layer.
+
+Annotations paint in the order they are written, so `annotated_copy` writes
 them as the page stacks them. The highlights and area notes come first,
 under everything placed on the page, then the pictures, the text boxes and
 the handwriting. Boxes go in document order (`notebook.document_order`:
@@ -274,7 +282,7 @@ painted through, where `get_bboxlog` logs the whole plane, so a
 gradient-filled box counts as occupied) rasterized into an occupancy grid
 (display space, 3 pt cells) with a summed-area table behind the candidate
 search (`place`); a placed card is marked too, so cards never overlap. The
-log takes in the annotations' appearances, so what `annotate_pdf` wrote
+log takes in the annotations' appearances, so what `annotated_copy` wrote
 first counts as occupied: the pictures and text boxes with any switch,
 the highlights and ink when the highlight layer is on. The log comes in
 the unrotated page's space, its origin at the view box's corner and scaled by
@@ -283,8 +291,9 @@ the unrotated page's space, its origin at the view box's corner and scaled by
 view box `page_frame` found, not through `page.transformation_matrix`,
 which on a rotated page forgets a crop box's offset. The read holds
 `pdf_text._lock` (PyMuPDF is not thread-safe and holds the GIL in every
-call): one open of the document, one short call per page, the grids built
-after the lock is let go. A file MuPDF cannot open, or one that needs a
+call). `page_bounds` reads the logs in one open of the document. After
+the lock is released, `render_notes` builds the grid for each page as
+it places that page's cards. A file MuPDF cannot open, or one that needs a
 password, reads as a page with its usual text block busy, so the cards go
 in its margins. A card tries three widths, wider ones for a picture or
 display math (`BOX_WIDTHS`, `WIDE_WIDTHS`), up to 45% of the page tall; a

@@ -38,14 +38,13 @@ import { formatRelativeTime } from "../library/libraryUtils";
 import { CommentComposer, hasDraft } from "./CommentComposer";
 import {
   agentFor, authorLabel, authorTitle, canDeleteComment, canEditComment, canReportComment, estimatedLines, isEdited, isOpen, refusalChip,
-  resolvedBy, turnChip, turnEnd,
+  resolvedBy, threadPlace, turnChip, turnEnd,
 } from "./comments.js";
 import { openReport } from "../support/reportContent.js";
-import { ThreadPlaceContext } from "./threadPlaceContext.js";
 import { handleMarkdownCopy } from "../shared/lib/markdownCopy.js";
 
 // What a thread says of its place once its file changed, a PDF rebuilt or
-// a text file rewritten (App's placeOf through threadPlaceContext.js).
+// a text file rewritten (comments.js threadPlace).
 const PLACE_TEXT = {
   moved: () => t("The passage moved in the new version"),
   lost: () => t("The passage was not found in the new version"),
@@ -225,11 +224,11 @@ export function Thread({ thread, focused = false, active, onActivate, canComment
   // The reader's conversation of the thread with an agent: its turn's Stop
   // and Open in chat (App's, through the field's `links`), on the newest
   // agent reply's author line and in each agent comment's "⋯".
-  const { onOpenChat, onStopTurn } = rest.field?.links || {};
+  const { onOpenChat, onStopTurn, lookupBlock, docHash } = rest.field?.links || {};
   const openChat = thread.agent_chat && onOpenChat ? () => onOpenChat(thread) : null;
   const byAgent = (c) => c.agent_kind === "computer" && !!c.agent_id;
   const newestAgent = thread.comments.findLast((c) => !c.deleted && byAgent(c))?.id;
-  const place = useContext(ThreadPlaceContext)?.(thread) || "";
+  const place = threadPlace(thread, lookupBlock?.(thread.block_id), docHash);
   useEffect(() => {
     if (focused) ref.current?.scrollIntoView({ block: "nearest" });
   }, [focused]);

@@ -146,13 +146,13 @@ function afterScrollRest(el, ms, fn) {
 }
 
 // Whether the page box in `wrapRef` lies within `margin` (an
-// IntersectionObserver rootMargin) of its scroller's viewport; `initial`
-// until the observer first reports. The second value, `assume()`, counts
+// IntersectionObserver rootMargin) of its scroller's viewport. Start outside
+// so the first report only re-renders nearby pages. The second value, `assume()`, counts
 // the box within until the observer reports again, which it is asked to
 // do afresh: for a page known to be in view before the observer can say
 // so (one that came back showing its kept pixels).
-function useWithin(wrapRef, margin, pageNumber, initial = false) {
-  const [within, setWithin] = useState(initial);
+function useWithin(wrapRef, margin, pageNumber) {
+  const [within, setWithin] = useState(false);
   const obsRef = useRef(null);
   useEffect(() => {
     const el = wrapRef.current;
@@ -388,22 +388,29 @@ async function diskCacheHas(url) {
   }
 }
 
-// A range open leaves nothing on disk. BACKFILL_DELAY_MS after the reader has
-// their page, the whole file is fetched once into IndexedDB so the next open
-// is warm — otherwise every later open would pay the round trips again.
+// A range open leaves nothing on disk. Wait for a successful paint before
+// competing with the first page. The document can change tabs meanwhile.
+const awaitingBackfill = new WeakSet();
 const backfilling = new Set();
-function backfillLocalCopy(url) {
+async function backfillLocalCopy(url, doc) {
   if (backfilling.has(url)) return;
   backfilling.add(url);
-  setTimeout(async () => {
-    try {
-      if (await diskCacheHas(url)) return;
+  try {
+    const complete = await withTimeout(doc.getDownloadInfo(), BACKFILL_DELAY_MS);
+    if (await diskCacheHas(url)) return;
+    if (complete) {
+      // The ranges already supplied every byte, as on a one-page scan.
+      const bytes = await doc.getData();
+      await diskCachePut(url, bytes.buffer, { owned: true });
+    } else {
+      // Asking pdf.js for missing bytes would tie up later page requests
+      // behind the same download. Keep its reader free for jumps.
       const resp = await fetch(withShare(url), { credentials: "include" });
-      if (resp.ok) diskCachePut(url, await resp.arrayBuffer(), { owned: true });
-    } catch {} finally {
-      backfilling.delete(url);
+      if (resp.ok) await diskCachePut(url, await resp.arrayBuffer(), { owned: true });
     }
-  }, BACKFILL_DELAY_MS);
+  } catch {} finally {
+    backfilling.delete(url);
+  }
 }
 
 // The document manifest (GET /api/pdf-info, docs/dev/pdf_loading.md): byte
@@ -801,6 +808,8 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     if (!u) return;
     awaitingPaintRef.current = null;
     cbRef.current.onLoadState?.(u, { phase: "painted" });
+    const doc = displayedDocRef.current;
+    if (awaitingBackfill.delete(doc)) backfillLocalCopy(u, doc);
   }, []);
 
   // Ctrl/⌘ + scroll and the two-finger pinch are read by
@@ -1342,8 +1351,8 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           for (let i = heights.length; i < n; i++) { heights.push(heights[typical] || FALLBACK_H); widths.push(widths[typical] || FALLBACK_W); }
         }
         const exact = !!fromManifest || n <= EXACT;
+        if (openedByRange) awaitingBackfill.add(doc);
         commitDoc(url, doc, heights, widths, exact);
-        if (openedByRange) backfillLocalCopy(url);
         if (exact) return;
         // Refine the estimated heights in the background (long docs without
         // a manifest only). The arrays are shared with the DOC_CACHE entry,
@@ -2793,7 +2802,8 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
   // too; a long read would otherwise leave every visited page's spans in
   // the DOM. It is rebuilt after the page's next paint. A page rendered on
   // request (a jump, the cited page) is never far.
-  const far = !useWithin(wrapRef, FAR_MARGIN, pageNumber, true)[0] && !forceRender;
+  const [withinTextMargin] = useWithin(wrapRef, FAR_MARGIN, pageNumber);
+  const far = !withinTextMargin && !renderVisible;
 
   // The page's canvases belong to the raster (pdf/pageRaster.js). This
   // component only tells it which page, at what zoom, and whether the page is
@@ -2887,6 +2897,7 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
   // text changed (`textRev`: the server recognized its words) builds it
   // again; the old one stays until the new words are in.
   useEffect(() => {
+    if (!page || paintedPage !== page) return;
     if (far) {
       const textL = textRef.current;
       if (textL) {
@@ -2898,7 +2909,6 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
       setPaintedPage(null);
       return;
     }
-    if (!page || paintedPage !== page) return;
     let cancelled = false;
     let layer = null;
     let pendingFit;
@@ -3317,9 +3327,11 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
         }} />
       )) : null}
       {overlays && marginLeft != null ? <CommentMarginSlot pageNumber={pageNumber} anchors={anchors} pageH={(baseH || 0) * marginScale} pageTop={pageTop} /> : null}
-      {/* Over the highlights, note badges and link boxes: text boxes, then ink (app.css). */}
-      <MarkupLayers surface={pageNumber} wrapRef={wrapRef} width={baseW} height={baseH} marks={marks} active={renderVisible}
-        onPenDrag={selectable ? penDrag : undefined} />
+      {/* A distant, unmarked page needs no layers or live ink subscription. */}
+      {renderVisible || marks.ink.length || marks.boxes.length || marks.pictures.length ? (
+        <MarkupLayers surface={pageNumber} wrapRef={wrapRef} width={baseW} height={baseH} marks={marks}
+          onPenDrag={selectable ? penDrag : undefined} />
+      ) : null}
       {marquee ? (
         <div className="pdfAreaMarquee" style={{
           left: marquee.x1, top: marquee.y1,

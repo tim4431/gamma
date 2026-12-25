@@ -1,5 +1,7 @@
 # Speed and memory after the PDF-loading work: a survey, and what was built
 
+See the [December follow-up](#december-2026) for measurements and changes since this survey.
+
 October 2026. The question: once a cold PDF open paints in half a second
 ([pdf-loading.md](pdf-loading.md)), where do speed and memory still go?
 Two read-only surveys, one over the frontend and one over the backend, each
@@ -196,22 +198,183 @@ cases) ([dev/debugging.md](../dev/debugging.md#performance-budgets)).
 to 2.4x slower than one pinned core here, and it stays the case closest to
 its budget there.
 
+## December 2026
+
+This follow-up uses generated fixtures on a Linux machine with a Ryzen 9
+9950X3D2, Node 22.23 and Python 3.12. The starting revision is
+`c72cb1bf` unless noted. Timings across repeated runs are medians. The browser
+measurements use production builds of Gamma in Chromium. The
+[timing budgets](../dev/debugging.md#performance-budgets) run separately
+from the browser and cover the pure operations below.
+
+### Editing a long page
+
+Type 45 keys into the last of 1,000 top-level notes, discard the first
+five and repeat three times, alternating builds. For the 120 remaining
+keys the time from `onChangeText` to App's layout effect on the new tree
+fell from **8.35 to 2.60 ms** (p95 from 11.6 to 4.1 ms). This ends before
+paint. Only one row body rendered per key in both builds.
+
+| Pure work, 20 samples | Before | After |
+|---|---:|---:|
+| 200 edits on the 1,000-block fixture | 115.5 ms | 38.3 ms |
+| Just the tree diff for 200 edits | 64.0 ms | 13.3 ms |
+| Five batches of 50 incoming inserts | 9.69 ms | 7.13 ms |
+
+The diff consumes one index, compares properties only on changed nodes
+and tracks the next retained position in order. It still repairs tied
+or missing keys under unchanged parents. Rows share one set of props.
+Recording, timestamp and ink lists use the same flattened tree. Ink saves
+look up blocks in App's existing index. Navigation actions keep their
+identity while typing and comments use the block lookup they already
+receive. Removing the second lookup also fixed a name collision that
+dropped the workspace and page from copied block references.
+
+### Opening a PDF
+
+Cold open to first paint with the manifest ready, 20 Mbit/s and 40 ms
+latency in Chromium. The baseline here uses the first round's viewer
+with the old 12 MiB cutoff for whole downloads. The new cutoff is
+4 MiB. Each size used three fresh browser contexts
+(two for the old single-page scan). The text files have 100 pages and
+padding. The scans use grayscale JPEGs.
+
+| Stored PDF | Whole file | Ranges |
+|---|---:|---:|
+| 4.04 MiB text | 1,931 ms | 485 ms |
+| 8.04 MiB text | 3,639 ms | 486 ms |
+| 11.04 MiB text | 4,910 ms | 489 ms |
+| 7.19 MiB scan, 12 pages | 3,308 ms | 2,379 ms |
+| 7.13 MiB scan, three pages | 3,384 ms | 1,861 ms |
+| 7.05 MiB scan, one page | 3,590 ms | 3,791 ms |
+
+The 8 MiB text file needed 0.29 MiB by first paint. On an unthrottled
+local connection the gain was small (125 to 104 ms) and the 12-page
+scan took longer (146 to 166 ms). The [disk cache](../dev/pdf_loading.md)
+reuses the worker's bytes when ranges finish the file, as on the one-page
+scan. A partial read still needs a background GET. The 12-page scan
+transferred 11.38 MiB in all. The proxy still downloads whole files.
+
+On a separate unmarked 300-page PDF at 1280 × 860, starting observers
+outside their margins cut calls to `PdfPage` from 1,211 to 622 through
+the first settled text layer. Empty text cleanups fell from 296 to zero.
+Mounting markup only on nearby or marked pages left two live ink
+subscriptions instead of 300. Jumping to page 150 and back restored
+the text each way.
+
+### Handwriting
+
+Open 12 linked pages with a different 500-stroke drawing on each, wait
+for the paths to appear and collect garbage after each navigation. In
+the first round's build, before adding retention limits, the JavaScript
+heap went from 27.6 to **132.7 MiB** across those pages.
+With [retention limits](../dev/handwriting.md) it went from 27.4 to
+**37.2 MiB**. Returning to the first page fetched the drawing again and
+took 130 ms in this run, up from 49 ms with the drawing in memory.
+The trim runs on view changes. It keeps active views and pending edits,
+plus up to 16 spare files and 60,000 spare samples. The browser heap can
+still grow with the amount of active work.
+
+| Drawing operation | Before | After |
+|---|---:|---:|
+| Server merge, 500 strokes, 20 runs | 21.51 ms | 0.56 ms |
+| Server merge, 2,000 cuts sent, five runs | 615.28 ms | 2.81 ms |
+| Server merge, 2,000 cuts received, five runs | 478.81 ms | 3.49 ms |
+| JavaScript merge, 2,000 cuts sent, seven runs | 39.02 ms | 1.71 ms |
+| JavaScript merge, 2,000 cuts received, seven runs | 101.49 ms | 2.03 ms |
+| Upload handler, 500 strokes, nine runs with storage stubbed | 32.93 ms | 24.91 ms |
+
+Each cut splits one short stroke in two while the other writer adds one
+stroke. Grouping pieces by their parent and additions by the gap where
+they belong removes repeated searches in both implementations. The
+server compares samples directly and reuses validated strokes. Merge
+times exclude parsing, serialization and storage.
+
+### Annotated PDF export
+
+The export handler used a generated 120-page PDF with one highlight
+and note per page and 384 KiB of padding per page (45 MiB total).
+Three fresh processes per case, with storage lookup stubbed. Peak RSS
+includes the interpreter and imports. The output sizes and hash prefixes
+matched across all six fixtures, including the two unpadded PDFs.
+
+| Layers | Time before | Time after | Peak RSS before | Peak RSS after |
+|---|---:|---:|---:|---:|
+| Marks only | 53 ms | 33 ms | 259 MiB | 169 MiB |
+| Marks and margin notes | 113 ms | 51 ms | 351 MiB | 170 MiB |
+| Marks and on-page notes | 707 ms | 287 ms | 597 MiB | 214 MiB |
+
+The reader opens the stored file directly. Marks and notes share one
+writer. Only on-page placement needs a snapshot of the marked pages to
+find clear space. It builds the occupancy grid for one page at a time.
+Without the padding, on-page notes went from 576 to 211 ms and from 322
+to 118 MiB peak RSS. The finished PDF still passes through memory.
+
+### Block search
+
+Eleven alternating runs of the GET handler on warm in-memory SQLite
+3.53.1 after `ANALYZE`, with 20,000 pages, 50,000 notes, shuffled edit
+times and 5% of pages in the trash. Timings include ancestor lookup
+and response construction, excluding HTTP, authentication and share
+resolution. The one-page share had a fixed set of accessible pages.
+
+| Request | Before | After |
+|---|---:|---:|
+| Ten recent suggestions | 16.97 ms | 0.15 ms |
+| Ten matches for a word in every note | 37.53 ms | 0.24 ms |
+| Look up three ids, one trashed | 4.58 ms | 0.02 ms |
+| Three matches on a one-page share | 55.89 ms | 0.21 ms |
+| Absent substring | 13.87 ms | 14.33 ms |
+| Whole word `atom` when every note contains `atoms` | 69.06 ms | 58.10 ms |
+
+The common case walks the edit-time index newest first, checks page
+membership as it goes and stops when it has enough matches. SQL applies
+share scope before the limit. Ancestor text comes from the walk up the
+tree. Recent suggestions and backlinks now break edit-time ties by
+descending `rowid`, like a typed search.
+
+Misses may still visit the whole library. With 90% of pages trashed,
+the whole-word miss above went from 7.94 to 59.35 ms, while ten common
+hits went from 7.31 to 0.33 ms (five runs). When at most 1,000 live
+blocks remain and there are more than 1,000 trashed blocks, the scan
+starts from live pages. With one page left the common term took 0.22 ms,
+down from 3.70 ms. Timed-out searches keep a continuation cursor.
+
+### Mirror and upload cleanup
+
+Seven alternating runs with 50,000 blocks in warm in-memory SQLite.
+The local mirror scan found the same 39 missing uploads in the mixed
+and highlight-heavy fixtures and none in the plain notes. Filtering
+possible references in SQL and streaming the rows saved the cost of
+building a second copy of the workspace in Python. The numbers exclude
+network transfers.
+
+| Work | Before | After |
+|---|---:|---:|
+| Mirror, mostly plain text | 124.91 ms | 12.66 ms |
+| Mirror, mixed notes | 176.90 ms | 38.91 ms |
+| Mirror, mostly highlights | 425.40 ms | 60.44 ms |
+| Upload cleanup, mixed references | 139.14 ms | 86.78 ms |
+| Upload cleanup, dense references | 264.93 ms | 165.30 ms |
+
+Peak Python allocations during the highlight-heavy mirror scan fell
+from 126.93 to 1.69 MiB in a separate `tracemalloc` run. Cleanup reads
+visible and recovery-only references together. Checking one recently
+dropped upload can skip the scan while the grace period protects it.
+In a temporary directory of 20,000 files, getting just the names took
+3.86 ms, down from 44.84 ms (nine runs). Only callers needing sizes or
+dates ask for that metadata.
+
 ## Left open
 
-- **App's own render per keystroke.** The rows no longer re-render, but
-  App does, with its derived walks over the tree (flatten, sheets, the
-  diff and the history's classification) and the chat
-  dock. Moving that state out of App is the state-owner work of
-  [dev/frontend-refactor.md](../dev/frontend-refactor.md).
-- **The annotated-PDF export as a job** answered with a `FileResponse`,
-  instead of PyPDF2's clone and the whole result in the request.
-- **The startup walk and the upload GC over every workspace**, and each
-  mirror round's read of every block.
-- **Pillow in the image**, so a page picture is a JPEG a few times
-  smaller than the pure-Python PNG.
-- **The whole-file threshold** (12 MB): one run of the e2e timing probe at
-  mid sizes would say whether to lower it.
-- **Measurements in a browser.** The pure paths are measured (above); a
-  browser profile of a 1,000-block page, React's render included, and a
-  heap snapshot after reading a long book would put numbers on the two
-  client items at the top.
+- Measure large scanned PDFs on ordinary connections before adjusting
+  the cutoff again. Partial range reads still duplicate some traffic.
+  For very large exports, measure the remaining cost of holding the
+  finished PDF in memory with real page images.
+- Check how often users hit whole-library misses with a large trash.
+  The current scan favours early matches. A persistent search index
+  would add maintenance on every edit.
+- Profile the startup walk across many workspaces separately from
+  upload cleanup. Opening a live workspace also checks its schema.
+- App still renders on each edit. The next candidate for unusually
+  long pages is smaller [state owners](../dev/frontend-refactor.md).

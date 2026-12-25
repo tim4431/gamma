@@ -350,7 +350,10 @@ def test_the_share_scope_reaches_the_pages_inside(owner):
         assert filed.pages(cx) == [a, b, c, d] and filed.allows_page(cx, c) and not filed.allows_page(cx, lone)
         assert top.allows_block(cx, note) and mid.allows_block(cx, note)
         assert not ShareScope(page=d).allows_block(cx, note)
-        assert mid.block_ids(cx) == {b, c, note}
+    token = owner.post(f"/api/share/{b}", json={"audience": "anyone"}).json()["token"]
+    params = {"share": token, "ids": ",".join([a, b, c, d, note])}
+    hits = fresh_client().get("/api/block-search", params=params).json()["blocks"]
+    assert {hit["id"] for hit in hits} == {b, c, note}
     assert owner.delete(f"/api/blocks/{b}").status_code == 200
     with conn() as cx:
         assert not ShareScope(page=b).allows_page(cx, b) and ShareScope(page=b).pages(cx) == []

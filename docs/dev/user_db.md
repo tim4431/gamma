@@ -932,7 +932,8 @@ track of the ones nothing uses.
 - **The store.** A workspace's files live in its `uploads/`, one file per
   name, on the data directory's disk. The store's calls in `storage.py`
   are `put`, `exists`, `size`, `stat` (size and mtime of one file),
-  `open_path`, `delete`, `delete_workspace`, `list` (name, size, mtime),
+  `open_path`, `delete`, `delete_workspace`, `stored_names` (names alone),
+  `list` (name, size, mtime),
   `touch`, `usage`, `partial_dir` / `put_path` (a file assembled in
   `.partial/`, stored by a rename) and `sweep_partial`; `check_name`
   refuses a name that is not one path segment. Every read and write of a
@@ -1006,7 +1007,10 @@ track of the ones nothing uses.
   name says are dropped, so a captive portal's page never becomes a stored
   PDF. Nor does half of one: a pull that ends short of the length the
   remote announced is refused before the check ([mirror.md](mirror.md)).
-- **What counts as a reference.** `storage.upload_refs`, the one grammar:
+- **What counts as a reference.** `storage.upload_refs_by_use` reads the
+  block once and returns the files it shows and those it holds for
+  recovery. A file may be in both sets. `storage.upload_refs` returns
+  their union, or just the first set with `held=False`. The rules cover
   `/api/uploads/<name>` anywhere in a block's content or properties (images,
   file chips, `ink_url`, a picture's `picture.url`, a document's `doc.url`
   when that is an upload's address), a block's document (its stored file,
@@ -1111,11 +1115,15 @@ track of the ones nothing uses.
   (`dropped_uploads` on `apply_ops`'s result; `ops.delete_page` and the
   subtree replace likewise). It hands them to `upload_gc.schedule`, a check
   on the module's own thread a couple of seconds later, never in the
-  request. A batch that drops nothing (typing in a block that keeps its
-  image, a folder change on a PDF page) costs nothing.
+  request. The check looks up file dates only for the dropped names
+  (case-insensitive). If none is past the 15-minute upload grace it can
+  skip reading the workspace's references. A batch that drops nothing
+  (typing in a block that keeps its image, a folder change on a PDF
+  page) costs nothing.
 - **The full pass.** `upload_gc.reconcile` is one scan of the blocks and
   the AI chats that mention an upload, diffed against the directory's listing
-  (`storage.list`). It runs for every
+  (`storage.list`). Literal text checks pick out the blocks that can hold
+  a file so ordinary notes need no JSON decoding. It runs for every
   workspace a minute after startup and every six hours, and catches what
   writers outside the op path (imports, a restore, a mirror) left behind. It
   records unreferenced files older than the 15-minute upload grace (an

@@ -275,6 +275,20 @@ def test_budgets(monkeypatch):
     assert inkmod.MAX_BYTES == 6 * 1024 * 1024
 
 
+def test_merge_checks_the_combined_drawing_limits(monkeypatch):
+    """Two valid files can exceed either cap together."""
+    ours = inkmod.parse_ink(_ink(strokes=[{"id": "a", "pts": [0, 0]}]))
+    full = [{"id": f"s{i}", "pts": [0, 0]} for i in range(inkmod.MAX_STROKES)]
+    theirs = inkmod.parse_ink(_ink(strokes=full))
+    with pytest.raises(ValueError, match="strokes"):
+        inkmod.merge_ink(None, ours, theirs)
+
+    monkeypatch.setattr(inkmod, "MAX_SAMPLES", 8)
+    theirs = inkmod.parse_ink(_ink(strokes=full[:8]))
+    with pytest.raises(ValueError, match="samples"):
+        inkmod.merge_ink(None, ours, theirs)
+
+
 # --- renderers -------------------------------------------------------------------
 
 def test_svg_and_pdf_ops_render_every_stroke():

@@ -1150,6 +1150,45 @@ def test_a_list_block_in_a_popup_keeps_its_one_marker(note, line):
     assert popup_text([(0, "own", "h"), (1, note, "a"), (2, note, "b")]) == f"own\n{line}\n  {line}"
 
 
+@pytest.mark.parametrize("notes_at", ["beside", "page"])
+def test_cards_on_the_working_copy_keep_marks_and_links(tmp_path, notes_at):
+    """The second layer draws in the first layer's writer. Its on-page
+    placement sees the highlights just as a reader of the saved file does."""
+    from pypdf import PdfReader
+
+    from gamma.pdf_export import annotated_copy, pdf_data
+    from gamma.pdf_notes import render_notes
+
+    path = tmp_path / "paper.pdf"
+    path.write_bytes(_blank_pdf(pages=2))
+    marks = [{"position": _position(page=i, y1=300, y2=320), "note": "popup"} for i in (1, 2)]
+    cards = [{**m, "blocks": [(0, "[read more](https://example.org/)")]} for m in marks]
+    writer, written = annotated_copy(path, marks)
+    assert written == 2
+    reference, _ = render_notes(pdf_data(writer), cards, notes_at=notes_at)
+    out, drawn = render_notes(writer, cards, notes_at=notes_at)
+    assert drawn == 2
+    assert _shown_words(out) == _shown_words(reference)
+    for page in PdfReader(io.BytesIO(out)).pages:
+        mark, link = [a.get_object() for a in page["/Annots"]]
+        assert mark["/Subtype"] == "/Highlight" and mark["/Contents"] == "popup"
+        assert link["/Subtype"] == "/Link" and link["/A"]["/URI"] == "https://example.org/"
+
+
+def test_free_space_counts_clipped_and_overlapping_cells_once():
+    from gamma.pdf_free_space import CELL, Space
+
+    space = Space(5 * CELL, 4 * CELL)
+    space.mark((-1, -1, 3 * CELL, 2 * CELL))
+    space.mark((2 * CELL, CELL, 6 * CELL, 5 * CELL))
+    space.mark((-20, 0, -10, CELL))  # wholly outside the page
+    space.freeze()
+    assert space.occupied(0, 0, 5 * CELL, 4 * CELL) == 6 + 9 - 1
+    assert space.occupied(CELL, CELL, 4 * CELL, 3 * CELL) == 5
+    assert space.occupied(-1, 2 * CELL, 2 * CELL, 4 * CELL) == 0
+    assert space.occupied(4 * CELL, 3 * CELL, 8 * CELL, 9 * CELL) == 1
+
+
 def test_notes_on_the_page_keep_its_size_and_clear_of_the_highlight():
     """notes_at=page puts a card in the page's own free space, next to its
     highlight: the page keeps its size, the text is page content, and it

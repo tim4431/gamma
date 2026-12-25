@@ -573,6 +573,33 @@ export async function pdfLoadScenarios({ server, browser, alice, makePdf, step, 
     return stat.text();
   });
 
+  await step("pdf load: a 5 MiB page read in full by ranges reaches the disk cache without a second download", async () => {
+    const pdf = makePdf([{ lines: ["Single large page"], padBytes: 5 * 1024 * 1024 }]);
+    const up = await account.upload("/api/uploads", pdf, "single.pdf", "application/pdf");
+    const doc = await account.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Single", source_url: up.source_url } });
+    const url = `${server.base}/?page=${doc.id}&ws=${account.ws}`;
+    const c = await account.context(browser);
+    try {
+      const p = await openPage(c);
+      const stat = await meter(p);
+      await p.goto(url);
+      await waitPainted(p, 0);
+      await until(() => hasDiskCopy(p, up.source_url), { timeout: 20000, what: "the complete ranges saved in IndexedDB" });
+      assert(stat.ranges > 0 && stat.whole === 0, stat.text());
+      const warm = await openPage(c);
+      const reopened = await meter(warm, false);
+      await warm.goto(url);
+      await waitPainted(warm, 0);
+      await until(async () => (await pageText(warm, 1)).includes("Single large page"), { timeout: 15000, what: "the cached page's text" });
+      assert(!reopened.whole && !reopened.ranges, reopened.text());
+      assertNoProblems(p);
+      assertNoProblems(warm);
+      return stat.text();
+    } finally {
+      await c.close();
+    }
+  });
+
   // pdf.js stretches each run of characters to the PDF's width from a canvas
   // measure, and the browser lays the span out at the device size: the two round,
   // hint and kern differently, and the error adds up along a line, moving a

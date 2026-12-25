@@ -298,9 +298,16 @@ row takes keep their identity while they read the same
 (`shared/lib/keepIfSame.js`). A row renders again for its own block, its
 depth and its place among its siblings (`place`, `siblings`: what the
 editing bar's move and indent buttons read from the tree's order). A new
-row prop must follow that rule or every row renders again. No browser
-profile has measured this yet
-([research/performance.md](../research/performance.md)). The React Compiler
+row prop must follow that rule or every row renders again. `BlockTree`
+compares the shared props once per tree. Each memoized `TreeRow` receives
+that object and its own values, unpacking the shared props only when the
+row renders. App shares a flattened tree and its id index across
+the editor, handwriting, recording and comment surfaces. Navigation
+actions use stable handlers. Only changes to citation data need to
+notify `GammaNavContext` consumers. Threads get their block and document
+hash through the same props as their links.
+See the [browser measurements](../research/performance.md#december-2026).
+The React Compiler
 was tried on this code and compiles none of `LibraryApp`, `BlockRow` or
 `BlockTree` ([research/react-19.md](../research/react-19.md)), so hand
 memoization stays the rule until the state owners below exist. The pure

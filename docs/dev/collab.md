@@ -1270,7 +1270,12 @@ poll (`hidden`), and `peers` / `me` as React state. The session owns:
 known id under another parent, or out of order — the longest increasing run
 of existing keys stays, the rest are re-keyed), sets (content / property
 patches), and deletes of the top-most removed subtrees last (a block that
-escaped a deleted parent is moved out first). `withMerges` then folds a
+escaped a deleted parent is moved out first). The walk removes each id
+it visits from the base index. The remaining entries are the deletions.
+Even an unchanged block can have children with tied or missing keys, so
+the walk skips only its text and property comparison. Siblings whose
+keys are already in strictly increasing order keep them all.
+On a diff with deletions, `withMerges` then folds a
 join into a `merge`, for the session only: the undo history plans its
 restores on the plain diff. `applyOps` is idempotent and
 keeps siblings sorted by key. The tree is the document only: the block

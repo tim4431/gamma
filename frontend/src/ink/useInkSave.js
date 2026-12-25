@@ -13,14 +13,14 @@ import * as inkStore from "./inkStore";
 // focusedBlockId: the open page; leaving it saves what is pending (App's
 // leaveCurrentPage flushes first, before the page switches, so the flush
 // reads the page's own threads; the effect below is the fallback).
-// blocksRef, setStatus, liveSaved: the saver's (inkSaver.js), taken once:
+// treeByIdRef, setStatus, liveSaved: the saver's (inkSaver.js), taken once:
 // the ref is read when a flush runs, and both callbacks are stable.
 // keeps(id): the saver's too, the latest one asked when a flush runs.
 // treeApplied(): the open page's session's applied seq
 // (collabSession.js applied), which keeps a drawing this tab saved on
 // screen until the tree holds that save (inkStore.setTreeApplied).
 // → {flushInk, scheduleInk, pending}, the saver's.
-export function useInkSave({ focusedBlockId, blocksRef, setStatus, liveSaved, keeps = () => false, treeApplied = null }) {
+export function useInkSave({ focusedBlockId, treeByIdRef, setStatus, liveSaved, keeps = () => false, treeApplied = null }) {
   const keepsRef = useRef(keeps);
   keepsRef.current = keeps;
   useEffect(() => {
@@ -29,8 +29,8 @@ export function useInkSave({ focusedBlockId, blocksRef, setStatus, liveSaved, ke
   }, [treeApplied]);
   const saverRef = useRef(null);
   if (!saverRef.current) {
-    saverRef.current = createInkSaver({ blocksRef, setStatus, liveSaved, inkStore, apiJson, API, keepaliveRoom,
-      keeps: (id) => keepsRef.current(id) });
+    saverRef.current = createInkSaver({ setStatus, liveSaved, inkStore, apiJson, API, keepaliveRoom,
+      blockOf: (id) => treeByIdRef.current.get(id), keeps: (id) => keepsRef.current(id) });
   }
   const { flushInk, scheduleInk, pending } = saverRef.current;
   useEffect(() => {

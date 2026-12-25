@@ -79,6 +79,23 @@ def _age(ws, name, days):
 
 # --- a dropped reference is recorded, not deleted -------------------------------------
 
+def test_a_check_scans_references_only_for_dropped_files_past_the_grace(ann, monkeypatch):
+    c, ws = ann
+    _, recent = _image(c, "recent")
+    _, older = _image(c, "older")
+    _, other = _image(c, "other")
+    for name in (older, other):
+        os.utime(ws_uploads_dir(ws) / name, (time.time() - DAY,) * 2)
+    monkeypatch.setattr(upload_gc, "UPLOAD_GRACE_S", 900)
+    scans = []
+    read = upload_gc.referenced
+    monkeypatch.setattr(upload_gc, "referenced", lambda conn: scans.append(True) or read(conn))
+    assert upload_gc.check(ws, [recent, "missing.png"]) == []
+    assert scans == []
+    assert upload_gc.check(ws, [recent, older.upper()]) == [older]
+    assert scans == [True]
+
+
 def test_undo_of_a_delete_finds_the_file(ann):
     c, ws = ann
     url, name = _image(c, "undo")

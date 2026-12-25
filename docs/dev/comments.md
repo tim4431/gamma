@@ -1139,8 +1139,8 @@ agent's avatar and name as its author, the whole of who wrote it in the
 title (`authorTitle`), the thread's foot carries the reader's turn of it
 with an agent while it is to end (`turnChip`, "Sent to an agent" above),
 and the first comment says what became of its place after its file
-changed (a rebuild, a source file rewritten; `threadPlace`, through `threadPlaceContext.js`'s `ThreadPlaceContext`, a
-module of its own so App's provider imports no surface). It is `Thread.jsx`'s `Thread` with
+changed. Both surfaces pass the current block lookup and document hash
+in `field.links` for `threadPlace`. It is `Thread.jsx`'s `Thread` with
 `summary`: the popover's own thread view, whose active rule it shares. A
 press on the card (not on a button, link or field), Enter or Space on it,
 or a press on its highlight in the page makes it the active card: the

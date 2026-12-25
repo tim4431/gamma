@@ -1102,7 +1102,8 @@ a time (`--test-concurrency=1`):
 - `ops.perf.mjs`: `applyOps` of a peer's batch, one set and 50 inserts.
 - `ink.perf.mjs`: on a 500-stroke drawing, the outline caches (cold, a
   peer's file, a merged save, a restyle), the eraser's flush warm and cold,
-  and `mergeInk`.
+  and `mergeInk`. A second merge times 2,000 strokes cut in two while
+  a peer adds one stroke, in both directions.
 - `search.perf.mjs`: a PDF page's search text (`runChars`,
   `normalizeChars`). The viewer's query loop and the scroll tracker are
   inline in their components and are not timed.
@@ -1126,7 +1127,8 @@ The server's cases are `backend/tests/test_perf.py`: the subtree read of a
 page of the same shape, in-process and through the API; `commit_ops` of 20
 keystrokes, of a 50-op batch and of a stale set merged into a
 20,000-character block; `textmerge.merge` and `map_offset`; and
-`ink.merge_ink` and `parse_ink` on 500 strokes. They are marked `perf`.
+`ink.merge_ink` and `parse_ink` on 500 strokes. The server runs the same
+2,000 cuts as the client. These cases are marked `perf`.
 `pytest.ini`'s `addopts = -m "not perf"` leaves them out of every run, and
 `-m perf` on the command line takes its place. So
 `pytest tests/test_perf.py` without `-m perf` deselects every case and
