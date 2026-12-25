@@ -150,9 +150,12 @@ def block_to_dict(row) -> dict:
     }
 
 
+# These sibling lookups always use the full parent index. Naming it lets
+# SQLite reuse the statement across a batch of inserts under different parents.
 def last_child_position(conn, parent_id: str) -> str | None:
     row = conn.execute(
-        "SELECT position FROM unified_blocks WHERE parent_id = ? ORDER BY position DESC LIMIT 1",
+        "SELECT position FROM unified_blocks INDEXED BY idx_ub_parent "
+        "WHERE parent_id = ? ORDER BY position DESC LIMIT 1",
         (parent_id,),
     ).fetchone()
     return row[0] if row else None
@@ -167,12 +170,13 @@ def free_position(conn, parent_id: str, position: str | None, block_id: str = ""
     if position is None:
         return generate_key_between(last_child_position(conn, parent_id), None)
     clash = conn.execute(
-        "SELECT 1 FROM unified_blocks WHERE parent_id = ? AND position = ? AND id != ?",
+        "SELECT 1 FROM unified_blocks INDEXED BY idx_ub_parent WHERE parent_id = ? AND position = ? AND id != ?",
         (parent_id, position, block_id)).fetchone()
     if not clash:
         return position
     nxt = conn.execute(
-        "SELECT MIN(position) FROM unified_blocks WHERE parent_id = ? AND position > ? AND id != ?",
+        "SELECT MIN(position) FROM unified_blocks INDEXED BY idx_ub_parent "
+        "WHERE parent_id = ? AND position > ? AND id != ?",
         (parent_id, position, block_id)).fetchone()[0]
     return generate_key_between(position, nxt)
 
@@ -740,6 +744,8 @@ def with_sub_pages(conn, page_ids, parents: dict[str, str] | None = None, *, ski
     ``page_ids`` inside it still comes, with what is inside that one)."""
     if parents is None:
         parents = page_parents(conn)
+    if not parents:
+        return list(dict.fromkeys(page_ids))
     kids: dict[str, list[str]] = {}
     for page, parent in parents.items():
         kids.setdefault(parent, []).append(page)
@@ -881,7 +887,7 @@ def pages_in_scope(conn, scope: list) -> set[str]:
     return pages or set()
 
 
-def root_pages(conn, folder: str = "") -> dict:
+def root_pages(conn, folder: str = "", *, keep: set[str] | None = None, formats: list[str] | None = None) -> dict:
     """{page_id: {"title", "doc_id", "format", "ext", "at", "name"}} for the
     root pages a workspace-wide operation reaches: every live page,
     sub-pages and a work folder's files included, or — with ``folder`` a
@@ -890,18 +896,33 @@ def root_pages(conn, folder: str = "") -> dict:
     is the hash of the document the page owns, of any format (the generated
     column), "" for a page without one, a copy and a listed document;
     ``format``, ``ext``, ``at`` and ``name`` its document's, "" without one
-    (a copy's are its file's)."""
-    columns = ("id, content, doc_id, json_extract(properties, '$.doc.format'), "
-               "json_extract(properties, '$.doc.ext'), json_extract(properties, '$.doc.at'), "
-               "json_extract(properties, '$.doc.name')")
+    (a copy's are its file's). Document search can narrow this read to a
+    set of live page ids and document formats before extracting metadata."""
+    columns = ("id, content, doc_id, json_extract(properties, '$.doc.format', '$.doc.ext', "
+               "'$.doc.at', '$.doc.name')")
+    where = "parent_id = 'root'"
+    args = []
     if folder:
-        rows = conn.execute(f"SELECT {columns} FROM unified_blocks WHERE id IN "
-                            "(SELECT value FROM json_each(?))", (json.dumps(pages_in_folder(conn, folder)),))
-    else:
-        rows = conn.execute(f"SELECT {columns} FROM unified_blocks WHERE parent_id = 'root'")
-    return {page_id: {"title": content or "Untitled", "doc_id": doc_id or "", "format": format or "",
-                      "ext": ext or "", "at": at or "", "name": name or ""}
-            for page_id, content, doc_id, format, ext, at, name in rows}
+        where = "id IN (SELECT value FROM json_each(?))"
+        args.append(json.dumps(pages_in_folder(conn, folder)))
+    if keep is not None:
+        if not keep:
+            return {}
+        where += " AND id IN (SELECT value FROM json_each(?))"
+        args.append(json.dumps(list(keep)))
+    if formats is not None:
+        where += " AND json_extract(properties, '$.doc.format') IN (SELECT value FROM json_each(?))"
+        args.append(json.dumps(formats))
+    # A narrower plan can walk the id index. Keep the parent index's order
+    # among several pages of the same file.
+    order = "" if folder else " ORDER BY position, rowid"
+    rows = conn.execute(f"SELECT {columns} FROM unified_blocks WHERE {where}{order}", args)
+    pages = {}
+    for page_id, content, doc_id, details in rows:
+        fmt, ext, at, name = load_json(details)
+        pages[page_id] = {"title": content or "Untitled", "doc_id": doc_id or "", "format": fmt or "",
+                          "ext": ext or "", "at": at or "", "name": name or ""}
+    return pages
 
 
 def tree_rows(conn, tree: str) -> list[tuple]:

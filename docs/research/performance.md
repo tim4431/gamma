@@ -1,6 +1,7 @@
 # Speed and memory after the PDF-loading work: a survey, and what was built
 
-See the [December follow-up](#december-2026) for measurements and changes since this survey.
+See the [December follow-up](#december-2026) and
+[large library and scan measurements](#large-libraries-and-scans) for later work.
 
 October 2026. The question: once a cold PDF open paints in half a second
 ([pdf-loading.md](pdf-loading.md)), where do speed and memory still go?
@@ -308,7 +309,8 @@ The reader opens the stored file directly. Marks and notes share one
 writer. Only on-page placement needs a snapshot of the marked pages to
 find clear space. It builds the occupancy grid for one page at a time.
 Without the padding, on-page notes went from 576 to 211 ms and from 322
-to 118 MiB peak RSS. The finished PDF still passes through memory.
+to 118 MiB peak RSS. At this stage the finished PDF still passed through
+memory. [Exporting scans](#exporting-scans) measures writing it to a file.
 
 ### Block search
 
@@ -365,16 +367,302 @@ In a temporary directory of 20,000 files, getting just the names took
 3.86 ms, down from 44.84 ms (nine runs). Only callers needing sizes or
 dates ask for that metadata.
 
+## Large libraries and scans
+
+The comparison starts at `8ac057bb`, the merge of the December changes
+above. Same machine and software, generated data in isolated workspaces.
+Each table reports medians unless it names a different statistic.
+
+### Opening long note pages
+
+Open each page directly in five fresh Chromium contexts per build,
+alternating builds. Time from the subtree response ending to the first
+DOM update with all the rows and a layout read of the last note. The two
+builds differ only in note rendering and the drag handle. The HTML inside
+every rendered note and the bottom of the last row matched.
+
+| Notes | Before | After | JS heap before | After |
+|---|---:|---:|---:|---:|
+| 100 plain paragraphs | 92 ms | 61 ms | 18.0 MiB | 16.9 MiB |
+| 1,000 plain paragraphs | 402 ms | 254 ms | 51.4 MiB | 47.4 MiB |
+| 4,000 plain paragraphs | 1,293 ms | 862 ms | 162.6 MiB | 150.3 MiB |
+| 1,000 half plain, half formatted | 476 ms | 412 ms | 52.1 MiB | 50.1 MiB |
+| 500 formatted | 303 ms | 294 ms | 33.7 MiB | 32.5 MiB |
+
+Plain text included accents and Japanese. Formatted notes used emphasis,
+lists, math and code. Heap was sampled after garbage collection.
+Rendering a [plain paragraph](../dev/ui-design.md) as React text skipped
+the Markdown pipeline. On its own that took 1,000 plain paragraphs from
+401 to 285 ms. Drawing the six circles of a drag handle in one SVG path
+saved another five DOM nodes per row, or 20,000 on the longest page.
+In a separate comparison the handle alone took that page from 1,011 to
+882 ms. At 14 and 16 px its pixels matched at 1×, 2× and 3×, with up to
+3/255 difference in alpha at fractional scales (1.25× and 1.5×).
+
+Typing at the end of a long page was cheaper. Before these rendering
+changes, type 35 keys in the last note, discard five and time each
+`beforeinput` through the next React commit. At 100, 1,000 and 4,000
+notes this took 1.8, 2.6 and 4.8 ms. Adding 10,000 papers to the listing
+gave 1.8, 2.4 and 5.0 ms (p95 at 4,000 notes was 6.8 ms). A change in
+[App state ownership](../dev/frontend-refactor.md) has little headroom
+on this path.
+
+### Library previews
+
+Time the root listing handler including JSON encoding, with authentication
+and storage stubbed and SQLite warm in memory after `ANALYZE`. Each row
+uses seven interleaved runs per version. Response bytes matched.
+
+| Library | Before | Reuse the parent query | Reuse the preview query |
+|---|---:|---:|---:|
+| 20,000 empty pages | 314.9 ms | 84.0 ms | 83.6 ms |
+| 20,000 pages, 50,000 notes | 371.0 ms | 140.6 ms | 119.8 ms |
+| 1,000 pages, 50,000 text highlights | 95.2 ms | 84.3 ms | 3.3 ms |
+| 1,000 pages, 50,000 mixed blocks | 42.5 ms | 30.7 ms | 5.6 ms |
+| 1,000 pages, 50,000 notes | 19.8 ms | 7.8 ms | 6.2 ms |
+
+Two costs stood out. SQLite recompiled the same preview query on almost
+every page. Naming the index and keeping the limit of five in the SQL
+took 100 lookups from 101 SELECT preparations to one on SQLite 3.53.1.
+Then the parent index still made the query read every highlight looking
+for the first note. The [partial index](../dev/user_db.md) holds just the
+direct children that can supply preview text.
+
+Building the index took 1–71 ms once. It occupied 4 KiB on the highlights
+and 1.39 MiB on the 50,000 notes. With the regular parent index named for
+sibling lookups, 20 edits on the 1,000-block fixture took 1.50 ms against
+1.45 ms before, 50 recolours took 1.44 against 1.40 ms and 50 inserts took
+1.23 against 1.37 ms (25 batches, `apply_ops` only).
+
+A folder share now restricts the metadata read to its allowed page ids.
+With the preview index in both versions, listing 50 of 20,000 pages took
+5.9 ms against 27.8 ms before, 5,000 took 37.4 against 52.7 ms, and all
+20,000 took 152.0 against 150.8 ms (five runs).
+
+### Returning Home
+
+Three pairs of fresh Chromium sessions, each with a real server and
+10,000 generated papers carrying file metadata, citation fields and one
+preview note apiece. Open a note and go Home six times at 20 Mbit/s with
+40 ms latency. A second client adds a page before return five. Only
+[HTTP revalidation](../dev/api.md) differs between builds.
+
+| Listing request | Responses per build | Before | After | Wire bytes before | After |
+|---|---:|---:|---:|---:|---:|
+| Unchanged | 15 | 800 ms | 91 ms | 1,605,811 | 428 |
+| Page added | 3 | 755 ms | 757 ms | 1,605,875 | 1,606,018 |
+
+These are request durations from Resource Timing and encoded bytes
+from Chromium's network events. All changed listings returned 200 and
+showed the new page. The next return kept it with a 304. The browser
+still decodes the 8.5 MB listing and the server still reads and encodes
+it before comparing. No cache of server state or list of actions that
+invalidate it is needed. The first unthrottled fetch took 184 versus
+188 ms (three per build).
+
+### Library search as you type
+
+Use a generated listing of 10,000 papers, one in nine a sub-page, with
+folder paths, labels, accented and Chinese titles. In production Chromium
+alternate builds across three fresh contexts each. Dispatch input for
+`cav`, `quantum`, `cavity`, `measurement`, `cavtiy` and `molecular`.
+Discard the first cycle and time five more per context. Each input
+synchronously changed the results. The first two rows agreed between
+builds and stayed the same at the next animation frame.
+
+| Input through the DOM update, 90 changes per build | Median before | Median after | p95 before | p95 after |
+|---|---:|---:|---:|---:|
+| Quick open | 32.5 ms | 8.9 ms | 37.3 ms | 11.4 ms |
+| Home filter | 35.7 ms | 16.0 ms | 39.7 ms | 18.1 ms |
+
+These times end before paint. Time to the next animation frame fell from
+37.7 to 16.7 ms in quick open and 39.3 to 19.6 ms on Home. The work
+folder's separate network search after typing settles is outside the test.
+
+The [matcher](../dev/home_library.md) scans plausible typo candidates
+as it goes. A first-letter edit costs double, so the great majority of
+words can be skipped. Quick open also avoids preparing the same chips
+twice. A separate comparison of 702,000 scores covered diacritics,
+multiple terms, case and word boundaries, swaps, punctuation and
+non-Latin text. Scores matched. The repeatable
+[timing test](../../frontend/tests/perf/search.perf.mjs) uses a smaller
+vocabulary and measures ranking alone.
+
+### Browsing and finding work files
+
+Time requests through TestClient, alternating versions nine times on
+the [search fixture](../../backend/tests/test_search_scale.py). The
+fixture starts with ten directories of 2,000 files. For a larger
+directory, put all 20,000 files in one and use each file's random id as
+its name so the rows are out of order. Each response matched byte for
+byte. Directory reads (`GET /api/folders/{id}/pages`) return 200 rows.
+
+| Directory and sort | Before | After |
+|---|---:|---:|
+| 2,000 files by name, first page | 5.75 ms | 2.44 ms |
+| 2,000 files by name, last page | 7.48 ms | 2.61 ms |
+| 20,000 files by name, first page | 13.57 ms | 3.15 ms |
+| 20,000 files by name, last page | 37.61 ms | 3.66 ms |
+| 20,000 files by size, last page | 41.19 ms | 39.41 ms |
+
+The [directory name index](../dev/work_folders.md#columns-and-indexes)
+lets SQLite read the files in either direction. Other sorts keep the
+smaller directory index. Returning `OrjsonResponse` also moves JSON
+encoding into the worker. Building the new index took 16 ms and it used
+1.23 MiB. In 15 alternating in-memory batches of 500 writes, file inserts
+took 4.97 versus 4.46 ms, moves 5.95 versus 4.89 ms, file title changes
+2.91 versus 2.03 ms and note updates 6.39 versus 6.33 ms.
+
+Quick open's file search (`GET /api/files`) on the original ten directories
+returns 20 results and the full count. Compute each directory's score
+once, retain only the best rows with `heapq.nsmallest`, then locate the
+highlight spans on those rows.
+
+| Query | Hits | Before | After |
+|---|---:|---:|---:|
+| `file` | 20,000 | 62.79 ms | 18.60 ms |
+| `file tex` | 20,000 | 69.97 ms | 21.74 ms |
+| `dir 1/file` | 2,000 | 32.22 ms | 15.53 ms |
+| `file-0001` | 10 | 2.46 ms | 2.41 ms |
+| `图` | 0 | 22.03 ms | 13.85 ms |
+| `nothinghere` | 0 | 1.92 ms | 1.95 ms |
+
+In separate `tracemalloc` runs, peak Python allocations for `file` fell
+from 14.4 MiB to 0.41 MiB. The full result count, ranking and spans
+also matched for 1,257 generated queries against 300 files, including
+accented names, mixed scripts, separators and multi-segment paths.
+
+### Document search in work folders
+
+Nine alternating runs of `POST /api/document-search` through TestClient
+using the [scale fixture](../../backend/tests/test_search_scale.py).
+The workspace has 500 library PDFs and 20,000 text files in ten
+directories. In the first comparison 2,000 files are indexed and the
+rest are missing linked files. In the second, all 20,000 files are
+indexed. The background indexing job was stubbed. Response bodies and
+the sequence of file reachability checks matched.
+
+| Selection | 18,000 pending before | After | Fully indexed folder before | After |
+|---|---:|---:|---:|---:|
+| Empty list | 38.2 ms | 1.4 ms | 37.7 ms | 1.3 ms |
+| 50 file ids | 41.1 ms | 6.0 ms | 44.3 ms | 9.2 ms |
+| 2,000-file directory | 56.9 ms | 26.8 ms | 56.2 ms | 26.6 ms |
+| Only PDFs | 40.5 ms | 12.7 ms | 44.8 ms | 17.3 ms |
+| All 20,000 in the folder | 107.3 ms | 100.3 ms | 94.0 ms | 96.0 ms |
+| Whole workspace | 89.7 ms | 75.3 ms | 76.8 ms | 71.0 ms |
+
+SQLite selects the scope and format before extracting document fields.
+One query returns the first 200 linked names in missing-hash order.
+Resolving and passing a very broad selection still costs time. The
+fully indexed folder shows the tradeoff most clearly.
+
+### Cold opens of scanned PDFs
+
+Three cold Chromium opens per build and file with the manifest ready,
+20 Mbit/s download and 40 ms latency. Count PDF response bytes received
+by the viewer's first paint. The scans are generated JPEGs. Packing the
+page dictionaries into object streams changes which ranges pdf.js needs.
+
+| File | First paint before | After | MiB before | After |
+|---|---:|---:|---:|---:|
+| 9.96 MiB scan, 40 pages | 6,233 ms | 3,287 ms | 9.96 | 2.71 |
+| Same scan, packed dictionaries | 723 ms | 622 ms | 0.71 | 0.33 |
+| 7.19 MiB scan, 12 pages | 2,371 ms | 1,471 ms | 3.44 | 1.31 |
+| 18.49 MiB scan, 24 pages | 4,297 ms | 2,377 ms | 6.74 | 2.24 |
+| 9.81 MiB scan, 120 pages | 6,205 ms | 6,205 ms | 9.81 | 9.81 |
+| 8.03 MiB padded text, 100 pages | 489 ms | 480 ms | 0.28 | 0.28 |
+
+The [viewer](../dev/pdf_loading.md) uses 64 KiB chunks for multi-page
+files averaging at least 192 KiB per page. Applying that size to every
+file took the 120-page scan from 40 to 121 requests and from 6.22 to
+8.77 seconds in an exploratory run. It keeps 256 KiB chunks.
+
+**First paint and later navigation can pull in different directions.**
+In two more runs per build, jump about 78% through the document 3.2 s
+after paint and check the size and checksum of the final IndexedDB entry.
+For the unpacked 40-page scan the jump took 487 ms against 191 ms before.
+Total PDF traffic grew from 9.96 to 13.54 MiB because a partial read
+leaves a separate download for the disk cache. On the 24-page scan the
+jump went from 929 to 1,170 ms and traffic fell from 27.72 to 24.29 MiB.
+
+Asking the worker for every missing byte saved the extra download but
+blocked the jump on a 20 MiB text PDF for 8.19 s against 0.81 s. The
+viewer keeps its separate download and skips it entirely above the
+512 MiB cache limit. Whole downloads share a buffer between caches.
+
+### Exporting scans
+
+The input was a 123.78 MiB PDF with 144 grayscale JPEGs. Call
+`annotated_page_pdf` with a local file, a stubbed storage lookup and
+an empty SQLite database. Include the write to a temporary file on
+tmpfs. Each case ran in five fresh processes per build. Peak RSS
+includes imports, and timings exclude sending the response.
+
+| Requested layers | Time before | After | Peak RSS before | After |
+|---|---:|---:|---:|---:|
+| No marks or cards to add | 104 ms | 33 ms | 327 MiB | 76 MiB |
+| One mark per page | 106 ms | 86 ms | 328 MiB | 204 MiB |
+| Marks and margin notes | 126 ms | 108 ms | 329 MiB | 205 MiB |
+| Marks and on-page notes | 391 ms | 388 ms | 493 MiB | 369 MiB |
+
+All three marked outputs had identical SHA-256 digests across builds.
+An unmarked export now preserves the input bytes. HTTP downloads and
+folder exports [write to a file](../dev/pdf_typesetting.md) and release
+the writer's objects on the last write. Callers that request bytes still
+pay for the output buffer. Seven consecutive exports of the same scan
+in one process peaked at 706 versus 207 MiB for marks and 749 versus
+370 MiB for on-page notes. The peaks of a batch depend on when garbage
+collection runs.
+
+### Workspace connections and backup review
+
+Seven pairs of fresh Python processes held 128 newly opened `pages.db`
+connections, the size of the idle pool. Increases in resident memory
+after garbage collection fell from 49.7 to 35.4 MiB, and opening them
+took 50.4 ms against 56.4 ms before. All passed SQLite's `quick_check`.
+Running the schema as a script after migrations commit leaves one-time
+setup statements out of the prepared statement cache.
+
+With 200 extra seeded workspaces on tmpfs and the same OCR models, the
+startup maintenance walk took 134 ms against 144 ms. Importing the whole
+app took 716 ms against 723 ms. The server closes each connection during
+this walk. RSS after the background engine check settled at about 152 MiB
+in both builds, or 115 MiB with OCR disabled. A test with models available
+to only one build made OCR's memory look like a database cost.
+
+Backup review now reads the blocks of live pages by joining on
+`page_id`. Five warm reads of 20,000 pages with 50,000 notes, including
+JSON decoding, took 90 versus 92 ms with 95% of pages live, 7.4 versus
+17.8 ms with 10% live and 0.01 versus 10.4 ms with just one live page.
+With 1,000 pages and 95% live the same 50,000 notes took 69 versus 67 ms.
+The review dictionaries matched.
+
+### Search alternatives left out
+
+- Scanning the newest 512 blocks first and choosing the next scan by
+  live page count cut a whole-word miss (`atom` against `atoms`) from
+  56.6 to 8.7 ms with 90% of pages trashed. With 95% live it took
+  64.3 versus 60.4 ms and an absent substring took 19.3 versus 16.5 ms.
+  The extra decision also cost about 1 ms with only one live page.
+- Filtering FTS5 matches directly by document hash saved building a set
+  of row ids. A rare term over 2,000 documents of 20 units each fell
+  from 7.8 to 0.8 ms, but a term in every unit with five documents
+  selected rose from 18.2 to 28.3 ms. The existing row-id query stays.
+
 ## Left open
 
-- Measure large scanned PDFs on ordinary connections before adjusting
-  the cutoff again. Partial range reads still duplicate some traffic.
-  For very large exports, measure the remaining cost of holding the
-  finished PDF in memory with real page images.
+- Measure a mix of real scanned books on high-latency links. Watch
+  navigation during the cache fill and total bytes as well as first
+  paint. Page count and file size alone cannot describe PDF layout.
 - Check how often users hit whole-library misses with a large trash.
   The current scan favours early matches. A persistent search index
   would add maintenance on every edit.
-- Profile the startup walk across many workspaces separately from
-  upload cleanup. Opening a live workspace also checks its schema.
-- App still renders on each edit. The next candidate for unusually
-  long pages is smaller [state owners](../dev/frontend-refactor.md).
+- Very broad folder searches still resolve and pass every selected id.
+  A change here should also improve a fully indexed folder and keep
+  narrow searches fast.
+- Late pages of directories sorted by size still pay for sorting.
+  The 39 ms case above was the last page of 20,000 files. Additional
+  indexes for less common sorts would add storage and slow all file writes.
+- The 4,000-note page still builds and lays out around 100,000 DOM nodes.
+  Deferring off-screen rows would have to preserve scroll positions,
+  selection across rows, keyboard navigation and dragging.

@@ -8,6 +8,7 @@ import { FORMULA_TAG, rehypeFormulas } from "../src/shared/lib/mathRender.js";
 import { MarkdownFormula } from "../src/shared/ui/Formula.js";
 import { remarkGfmParse as gfm, remarkMathParse as math } from "../src/shared/lib/markdown.js";
 import { rehypeNoteSanitize } from "../src/editor/noteSanitize.js";
+import { isPlainParagraph } from "../src/editor/mdScan.js";
 import { remarkCallouts } from "../src/editor/callouts.js";
 import { remarkDiagrams } from "../src/shared/lib/diagramMarkdown.js";
 
@@ -17,6 +18,25 @@ const render = (text) => renderToStaticMarkup(React.createElement(Markdown, {
   components: { [FORMULA_TAG]: MarkdownFormula },
   urlTransform: (url) => /^(blockref|blockembed|unlinked|mention):/.test(url) ? url : defaultUrlTransform(url),
 }, text));
+
+test("plain paragraphs render exactly as escaped React text in the Markdown pipeline", () => {
+  for (const text of [
+    "Read", "The café's  long-term rate (Fig. 5) is stable.", "Cafe\u0301 — “test”!",
+    "温度（第 3 次），結果は同じ。", "تجربة ١٢٣", "Alpha: why? It's fine.",
+  ]) {
+    assert.ok(isPlainParagraph(text), text);
+    assert.equal(render(text), renderToStaticMarkup(React.createElement("p", null, text)));
+  }
+});
+
+test("whitespace, markup, special characters and GFM links stay with Markdown", () => {
+  for (const text of [
+    "", " indented", "space ", "line\nbreak", "tab\there", "1. list", "- [x] task", "# heading",
+    "See Www.example.org", "WWW.Example.org", "http://example.org", "Contact a@example.org",
+    "An @mention", "Read [[some id]]", "A ![picture](url)", "a\\*b", "a **b**", "a ~~b~~", "a _b_",
+    "a `b`", "a ==b==", "a $b$", "a &amp; b", "a <span>b</span>", "a\0b",
+  ]) assert.equal(isPlainParagraph(text), false, text);
+});
 
 test("untrusted notes cannot create executable documents or global styles", () => {
   const html = render(`<iframe srcdoc="<script>parent.__probe=1</script>"></iframe>

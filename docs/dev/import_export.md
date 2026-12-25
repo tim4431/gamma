@@ -2343,10 +2343,11 @@ fetch, `build_tree`, a progress report) and feeds each page to a per-format
 job saves to its file; `response()` saves to a temporary file and answers
 with it ([Temporary downloads](#temporary-downloads)).
 `begin(conn, root_ids)` shows a builder the whole export set before the
-walk; the DB connection is closed by the time `save` runs. A generated
-part too big to hold (an annotated PDF) is `spool`ed to a temporary file
-and packed from there, and a bundled upload is packed straight from the
-uploads directory. The zip stores PDFs and already-compressed media as
+walk. The DB connection is closed by the time `save` runs. A builder
+writes each generated PDF or note directly to a temporary file
+(`spool_path`) and adds the finished file to `files` for packing.
+Bundled uploads are packed straight from the uploads directory.
+The zip stores PDFs and already-compressed media as
 they are and deflates the rest (`_write_zip`, `_STORED_EXTENSIONS`):
 deflating a PDF costs time for a few percent. `skip(page, reason)` leaves a page out, and `summary()`
 (the job's result) counts the pages and lists the skipped ones. Adding an
@@ -2400,7 +2401,8 @@ routes. The MCP `export_page` tool is their other caller ([mcp.md](mcp.md)
 
 ### Temporary downloads
 
-An export answered in the request (`response()`, and `/export` and
+An export answered in the request (`response()`, the single PDF from
+`/pages/{id}/export-pdf`, and `/export` and
 `/export-all` in `routers/ws_backups.py`) is written to a temporary file
 and sent from there (`gamma/downloads.py`). `temp_file` makes the file and
 removes it when its writer raises; `TempFileResponse` sends it and removes

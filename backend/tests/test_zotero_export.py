@@ -11,6 +11,7 @@ import re
 import xml.etree.ElementTree as ET
 import zipfile
 
+import pytest
 from conftest import doc_props, folder_names, fresh_client, make_folder, make_label, make_page
 from pypdf import PdfReader
 
@@ -882,8 +883,8 @@ def test_a_pdf_with_nothing_to_draw_goes_in_as_stored(guest, monkeypatch):
     from gamma.routers import export as export_router
 
     def refuse(*args, **kwargs):
-        raise AssertionError("the stored PDF was rewritten")
-    monkeypatch.setattr(export_router._Builder, "spool", refuse)
+        pytest.fail("the stored PDF was rewritten")
+    monkeypatch.setattr(export_router._Builder, "spool_path", refuse)
     monkeypatch.setattr(export_router, "annotate_pdf", refuse)
     pdf = _blank_pdf_bytes()
     up = guest.post("/api/uploads", files={"file": ("p.pdf", pdf, "application/pdf")}).json()

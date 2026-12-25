@@ -4,8 +4,7 @@ import { filingChips, pagePathLabel, topPageOf } from "./libraryUtils.js";
 // Damerau-Levenshtein distance (adjacent transpositions count as one edit),
 // capped: returns max+1 as soon as the budget is provably blown. Both inputs
 // are short (a query term vs. one title word). Rows are module-level scratch
-// reused across calls — this runs for every word of every non-matching title
-// on each keystroke, so per-call allocations would dominate.
+// reused across calls — a keystroke can check thousands of candidate words.
 const EDIT_SCRATCH = [new Array(48), new Array(48), new Array(48)];
 function editDistanceWithin(a, b, max) {
   if (Math.abs(a.length - b.length) > max) return max + 1;
@@ -32,6 +31,25 @@ function editDistanceWithin(a, b, max) {
   return prev[n - 1];
 }
 
+function bestTypo(hay, { text, budget, sameInitial }) {
+  if (!budget) return null;
+  // A first-letter typo costs two edits. Even with a budget of two,
+  // changing the initial leaves the third character onward intact (the
+  // first two can swap). Otherwise only scan words with the same initial.
+  const canChangeInitial = budget === 2 && hay.includes(text.slice(2));
+  const words = canChangeInitial || !sameInitial ? /[\p{L}\p{N}]+/gu : sameInitial;
+  words.lastIndex = 0;
+  let best = null, w;
+  while ((w = words.exec(hay))) {
+    const allowed = w[0][0] === text[0] ? budget : budget - 1;
+    if (!allowed) continue;
+    const d = editDistanceWithin(text, w[0], allowed);
+    if (d <= allowed && (!best || d < best.d)) best = { d, w };
+    if (best?.d === 1) break;
+  }
+  return best;
+}
+
 // One title against one prepared query → relevance score (0 = no hit).
 // Quick-open-style tiered heuristic: every term must hit somewhere — as an
 // exact (separator-tolerant) substring, or failing that as a typo against a
@@ -45,8 +63,8 @@ function scoreTitle(title, phraseRe, terms, caseSensitive) {
   if (!title) return 0;
   const hay = caseSensitive ? title : title.toLowerCase();
   let score = 0, matched = 0, first = Infinity;
-  let words = null; // lazily tokenized, only when some term needs the typo pass
-  for (const { re, text, plain } of terms) {
+  for (const term of terms) {
+    const { re, text, plain } = term;
     let idx = -1, len = 0;
     if (plain) {
       idx = hay.indexOf(text);
@@ -62,21 +80,7 @@ function scoreTitle(title, phraseRe, terms, caseSensitive) {
       score += idx === 0 || /[^\p{L}\p{N}]/u.test(title[idx - 1]) ? 12 : 4;
       continue;
     }
-    const budget = text.length >= 9 ? 2 : text.length >= 5 ? 1 : 0;
-    if (!budget) return 0;
-    if (!words) words = [...hay.matchAll(/[\p{L}\p{N}]+/gu)];
-    let best = null;
-    const t0 = text[0];
-    for (const w of words) {
-      // Meilisearch's other typo rule: a first-letter typo counts double.
-      // Besides matching real typo patterns, this one-char comparison skips
-      // the DP for most words, which is what keeps big libraries fast.
-      const eff = w[0][0] === t0 ? budget : budget - 1;
-      if (eff < 1) continue;
-      const d = editDistanceWithin(text, w[0], eff);
-      if (d <= eff && (!best || d < best.d)) best = { d, w };
-      if (best?.d === 1) break; // d=0 is impossible (the substring pass would have hit)
-    }
+    const best = bestTypo(hay, term);
     if (!best) return 0;
     first = Math.min(first, best.w.index);
     matched += Math.max(1, best.w[0].length - best.d);
@@ -95,11 +99,20 @@ function prepareQuery(query, { caseSensitive = false, wholeWord = false } = {}) 
   const phrase = buildSearchRegex(query, { caseSensitive, wholeWord });
   if (!query.trim() || !phrase) return null;
   const dashRe = new RegExp(`[${DASH_CLASS}]`);
-  const terms = normalizeQuery(query).split(/\s+/).filter(Boolean).map((t) => ({
-    re: buildSearchRegex(t, { caseSensitive, wholeWord }),
-    text: caseSensitive ? t : t.toLowerCase(),
-    plain: !wholeWord && !dashRe.test(t) && !/\d\d/.test(t),
-  })).filter((t) => t.re);
+  const terms = normalizeQuery(query).split(/\s+/).filter(Boolean).map((t) => {
+    const text = caseSensitive ? t : t.toLowerCase();
+    const budget = text.length >= 9 ? 2 : text.length >= 5 ? 1 : 0;
+    // Only interpolate a letter or digit. A suffix of a longer word
+    // must never be a typo candidate.
+    const sameInitial = budget && /[\p{L}\p{N}]/u.test(text[0])
+      ? new RegExp(String.raw`(?<![\p{L}\p{N}])${text[0]}[\p{L}\p{N}]*`, "gu")
+      : null;
+    return {
+      re: buildSearchRegex(t, { caseSensitive, wholeWord }),
+      plain: !wholeWord && !dashRe.test(t) && !/\d\d/.test(t),
+      text, budget, sameInitial,
+    };
+  }).filter((t) => t.re);
   return { phrase, terms };
 }
 
@@ -124,7 +137,10 @@ export function createTitleScorer(query, { caseSensitive = false, wholeWord = fa
 // chip-only hits. Returns (title, chips) → score (0 = no hit), or null for an
 // empty query.
 const TITLE_TIER = 1000;
-const foldMarks = (s) => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+function foldMarks(s) {
+  if (!s || !/[\u0080-\uffff]/.test(s)) return s || "";
+  return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
 export function createLibraryMatcher(query) {
   const prepared = prepareQuery(foldMarks(query));
   if (!prepared) return null;
@@ -133,7 +149,7 @@ export function createLibraryMatcher(query) {
     const t = foldMarks(title);
     const own = scoreTitle(t, phrase, terms, false);
     if (own > 0) return TITLE_TIER + own;
-    return chips.length ? scoreTitle([t, ...chips.map(foldMarks)].join(" "), phrase, terms, false) : 0;
+    return chips.length ? scoreTitle(t + " " + foldMarks(chips.join(" ")), phrase, terms, false) : 0;
   };
 }
 
@@ -192,22 +208,25 @@ export function rankLibraryPages(pages, tree, query, { recentViews = [], openTab
   const match = createLibraryMatcher(query);
   const byId = new Map(pages.map((page) => [page.id, page]));
   const chipNames = (page, path) => {
-    const { folders } = filingChips(tree, topPageOf(byId, page.id)?.properties);
-    const { labels, flags } = filingChips(tree, page.properties);
-    return [...folders, ...labels, ...flags].map((c) => c.name).concat(path || []);
+    const own = filingChips(tree, page.properties);
+    const { folders } = page._parentPage ? filingChips(tree, topPageOf(byId, page.id)?.properties) : own;
+    const names = [...folders, ...own.labels, ...own.flags].map((c) => c.name);
+    if (path) names.push(path);
+    return names;
   };
-  return pages
-    .filter((page) => !exclude?.has(page.id))
-    .map((page) => {
-      const path = pagePathLabel(byId, page.id);
-      const hit = match ? match(page.content, chipNames(page, path)) : 1;
-      return {
-        page, path,
-        score: match && hit > 0 ? hit + bonus(page.id) : hit,
-        rank: firstRank.get(page.id) ?? near(page.id),
-      };
-    })
-    .filter((r) => r.score > 0)
+  const rows = [];
+  for (const page of pages) {
+    if (exclude?.has(page.id)) continue;
+    const path = page._parentPage ? pagePathLabel(byId, page.id) : "";
+    const hit = match ? match(page.content, chipNames(page, path)) : 1;
+    if (hit <= 0) continue;
+    rows.push({
+      page, path,
+      score: match ? hit + bonus(page.id) : hit,
+      rank: firstRank.get(page.id) ?? near(page.id),
+    });
+  }
+  return rows
     .sort((a, b) => (b.score - a.score) || (a.rank - b.rank)
       || (b.page.updated_at || "").localeCompare(a.page.updated_at || ""))
     .slice(0, limit)

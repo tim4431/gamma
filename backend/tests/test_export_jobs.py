@@ -78,6 +78,33 @@ def test_a_folder_as_annotated_pdfs_in_one_zip(user, lab):
     assert job["params"]["folder"] == lab["folder"] and job["params"]["name"] == "EJ lab" and job["params"]["mode"] == "annotated-pdf"
 
 
+@pytest.mark.parametrize("highlights,notes", [(True, False), (False, True), (False, False)])
+def test_an_unreadable_source_skips_only_its_paper(user, lab, monkeypatch, tmp_path, highlights, notes):
+    from gamma import storage
+    from gamma.documents.model import page_document
+
+    find = storage.find_upload_file
+    props = user.get(f"/api/blocks/{lab['top']['id']}").json()["properties"]
+    name = page_document(props)["file"]
+    missing = tmp_path / "private.pdf"
+    monkeypatch.setattr(storage, "find_upload_file", lambda n, ws: missing if n == name else find(n, ws))
+    job = _export(user, folder=lab["folder"], mode="annotated-pdf", highlights=highlights, notes=notes)
+    z = zipfile.ZipFile(io.BytesIO(_download(user, job).content))
+    assert z.namelist() == ["Sub/Deep paper.pdf"]
+    skipped = {p["title"]: p["reason"] for p in job["result"]["skipped"]}
+    assert "Top paper" in skipped and missing.name not in skipped["Top paper"]
+
+
+def test_a_failed_output_write_stops_the_folder_export(user, lab, monkeypatch, tmp_path):
+    from gamma.routers import export
+
+    spool = export._Builder.spool_path
+    monkeypatch.setattr(export._Builder, "spool_path",
+                        lambda self: tmp_path / "missing" / "out.pdf" if self.files else spool(self))
+    job = _export(user, folder=lab["folder"], mode="annotated-pdf")
+    assert job["state"] == "failed" and job["artifact"] is None
+
+
 def test_one_page_as_its_annotated_pdf(user, lab):
     job = _export(user, page_id=lab["top"]["id"], mode="annotated-pdf", highlights=True, notes=False)
     r = _download(user, job)

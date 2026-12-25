@@ -57,6 +57,7 @@ import hashlib
 import io
 import json
 import re
+import shutil
 from pathlib import Path
 
 from pypdf import PdfReader, PdfWriter
@@ -235,15 +236,29 @@ def working_copy(source: Path | bytes | PdfWriter) -> PdfWriter:
         return copy_pdf(reader)
 
 
-def pdf_data(pdf: Path | bytes | PdfWriter) -> bytes:
-    """Materialize the result only when a reader or the download needs bytes."""
+def pdf_data(pdf: Path | bytes | PdfWriter, dest: Path | None = None) -> bytes | Path:
+    """A readable snapshot. Write directly to the caller's file when supplied."""
     if isinstance(pdf, Path):
-        return pdf.read_bytes()
+        return shutil.copyfile(pdf, dest) if dest is not None else pdf.read_bytes()
     if isinstance(pdf, bytes):
-        return pdf
-    out = io.BytesIO()
-    pdf.write(out)
-    return out.getvalue()
+        if dest is None:
+            return pdf
+        dest.write_bytes(pdf)
+        return dest
+    with dest.open("wb") if dest is not None else io.BytesIO() as out:
+        pdf.write(out)
+        return dest if dest is not None else out.getvalue()
+
+
+def finish_pdf(pdf: Path | bytes | PdfWriter, dest: Path | None = None) -> bytes | Path:
+    """The last write consumes the writer. Its objects point back to it and
+    pypdf's close() does nothing. Release the streams before the next paper
+    in a folder export, even when the write failed."""
+    try:
+        return pdf_data(pdf, dest)
+    finally:
+        if isinstance(pdf, PdfWriter):
+            pdf._objects.clear()
 
 
 # --- embedded annotations as the importer takes them --------------------------------
@@ -823,10 +838,11 @@ def _mark_annotation(writer, page_index: int, h, author: str = "", zotero: bool 
     return True
 
 
-def annotate_pdf(pdf_bytes: Path | bytes, highlights, *args, **kwargs) -> tuple[bytes, int]:
-    """``annotated_copy`` as bytes, with its annotation count."""
+def annotate_pdf(pdf_bytes: Path | bytes, highlights, *args, dest: Path | None = None,
+                 **kwargs) -> tuple[bytes | Path, int]:
+    """Save ``annotated_copy`` and return the PDF and its annotation count."""
     writer, written = annotated_copy(pdf_bytes, highlights, *args, **kwargs)
-    return pdf_data(writer), written
+    return finish_pdf(writer, dest), written
 
 
 def annotated_copy(source: Path | bytes, highlights, author: str = "", ink=(),

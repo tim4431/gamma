@@ -15,6 +15,7 @@ import pytest
 
 from conftest import login, make_folder, make_user, mark_work_folder, work_props, workspace_of
 from gamma.db import BLOCK_HOT_INDEXES, PAGES_SCHEMA, SQL_IN_LISTING, connect_pages_db
+from gamma.routers.folders import _order
 from gamma.work_folders import library, marks
 from gamma.work_folders.library import (SQL_LIBRARY_PDF, SQL_LISTED, in_listing, is_library_pdf, library_document,
                                         listed, work_folder_of)
@@ -70,7 +71,7 @@ def test_the_fixture_covers_the_cases():
 
 def test_the_listing_and_a_directory_are_read_on_their_indexes():
     """The listing's statement is planned on idx_ub_listing, a work folder
-    directory's files and their counts on idx_ub_dir, the work folder's
+    directory's files in name order on idx_ub_dir_name, their counts on idx_ub_dir, the work folder's
     files on idx_ub_work_folder, as their readers write them (INDEXED BY,
     +parent_id), before and after db_maintenance's PRAGMA optimize has
     statistics in which idx_ub_parent gives few rows a parent."""
@@ -98,6 +99,11 @@ def test_the_listing_and_a_directory_are_read_on_their_indexes():
                                         f"parent_id = 'root' AND {SQL_IN_LISTING} ORDER BY position ASC")
         assert "idx_ub_dir" in plan("SELECT id FROM unified_blocks INDEXED BY idx_ub_dir WHERE parent_id = 'root' "
                                     "AND work_folder IS NOT NULL AND first_folder = ?", ("D1",))
+        for desc in (False, True):
+            ordered = plan("SELECT id FROM unified_blocks INDEXED BY idx_ub_dir_name WHERE parent_id = 'root' "
+                           "AND work_folder IS NOT NULL AND first_folder = ? "
+                           f"ORDER BY {_order('name', desc)} LIMIT 10 OFFSET 20", ("D1",))
+            assert "SEARCH" in ordered and "idx_ub_dir_name" in ordered and "TEMP B-TREE" not in ordered
         assert "idx_ub_dir" in plan("SELECT first_folder, COUNT(*) FROM unified_blocks INDEXED BY idx_ub_dir "
                                     "WHERE parent_id = 'root' AND work_folder IS NOT NULL GROUP BY first_folder")
         assert "idx_ub_work_folder" in plan("SELECT id FROM unified_blocks WHERE work_folder = ? "

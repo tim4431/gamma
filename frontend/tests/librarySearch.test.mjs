@@ -28,6 +28,25 @@ test("library matcher: typo-tolerant titles, folder/label chips, title hits firs
   assert.equal(createLibraryMatcher("  "), null);
 });
 
+test("typos check whole words, respect the extra first-letter cost and restart on every title", () => {
+  const match = createLibraryMatcher("cavtiy");
+  assert(match("Cavity readout") > 0);
+  assert(match("Cavity") > 0, "the previous search stopped after its first match");
+  assert.equal(match("microcavity"), 0);
+  assert.equal(match("光cavity"), 0);
+  assert(match("光/cavity") > 0);
+  assert(match("optics", ["Cávity"]) > 0);
+  assert.equal(createLibraryMatcher("xavity")("Cavity"), 0);
+  const long = createLibraryMatcher("measurement");
+  for (const word of ["xeasurement", "easurement", "emasurement", "measurament"]) {
+    assert(long(word) > 0, word);
+  }
+  assert(createTitleScorer("measurement", { wholeWord: true })({ id: "a", content: "xmeasurement" }) > 0);
+  assert.equal(long("xeasuremant"), 0, "a changed initial leaves no other edits");
+  assert(createLibraryMatcher("[easurement")("measurement") > 0, "punctuation stays literal");
+  assert(createTitleScorer("量子信息晶格")({ id: "a", content: "量子信息晶体" }) > 0);
+});
+
 // What Ctrl+P, the chat's @ picker and its "+" page picker all list.
 test("page pickers: recents, open tabs, then the rest; a query ranks titles and chips, where you are weighed in", () => {
   const tree = libraryTree({

@@ -8,6 +8,14 @@ import { scanImageSyntax } from "./mdMarks.js";
 import { quoteMarksAt } from "./mdLines.js";
 import { codeFences, codeSpans, codeTest } from "../shared/lib/mdCode.js";
 
+// A small subset that Markdown always renders as <p>text</p>. Start with a
+// letter (no list or indentation), keep syntax out and leave even bare www.
+// links to GFM. Anything uncertain goes through the regular renderer.
+export function isPlainParagraph(text) {
+  return typeof text === "string" && /^\p{L}[\p{L}\p{M}\p{N} .,;:'"!?()“”‘’，。：；！？、（）—–-]*$/u.test(text)
+    && !text.endsWith(" ") && !/www\./i.test(text);
+}
+
 // All CLOSED math spans in the text: [{from, to, display}] with from/to
 // including the delimiters. Same tokenizer as latexEditor's findMathAtCursor
 // (escaped \$ and a dollar in code skipped, a lone "$" ending with its

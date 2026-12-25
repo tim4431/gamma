@@ -577,11 +577,20 @@ has, and `meta` with those of its `title`,
 `authors`, `year`, `venue`, `volume`, `doi` and `arxiv_id` it has
 (`SUMMARY_PROPS` / `SUMMARY_META`); everything else — `bibtex`, `ppt_cite`,
 `summary`, `auto_title`, the rest of `meta`, … — comes with the page itself
-(`GET /blocks/{id}` or its subtree). `preview` is the first ~240 chars of the
-page's first few child blocks that are no highlight, joined with ` · ` (one
-`idx_ub_parent` seek per listed page, so the cost follows the pages, not the
-blocks; `""` when there are none). A sub-page has one too: its card in the
-pinned and recents strips or a label view shows it.
+(`GET /blocks/{id}` or its subtree). `preview` takes up to 240 characters
+from the first five nonempty direct children other than highlights,
+joined with ` · `. One seek in `idx_ub_preview` finds them in sibling order.
+With no candidates the preview is `""`. The pinned and recents strips
+and label views also show previews for sub-pages.
+
+For a member's ordinary listing large enough for JSON compression (1 KiB),
+the server sends `Cache-Control: private, no-cache` and a weak `ETag` over
+the full JSON before compression. Each read still checks access and builds
+the current snapshot. A matching `If-None-Match` returns 304 without
+compressing or sending the body. The browser keeps responses separate by
+cookie, user, workspace and accepted encoding. Shares, `within` and `vault`
+keep their existing full responses.
+
 Beside `children` the listing carries the two trees and the work folders'
 counts, read in the same snapshot:
 
@@ -918,7 +927,7 @@ files by name each a read of their own:
 | DELETE | `/folders/{folder_id}` | delete the folder with its subfolders and, in the same transaction, take their ids off every page filed under them (one op batch per page, logged and fanned out like any) → `{ids, pages, chats, shares}`: the folder ids deleted, the pages refiled (in library order), the conversations of the deleted folders filed into the library chat's history (`home`), the share links stopped. 404 unless it is a folder; workspace editors, never through a share link. A person's delete of a work folder's directory, its root or a folder holding one is 403 `{detail, conflict: "locked"}` ("Stop syncing the synced folder to delete its folder."); the writer is the one `X-Gamma-Client` names (`auth.writer_client`), so a vault of another computer drops a directory |
 | GET | `/folders/{folder_id}/detach` | what detaching the work folder would do, to say before it is asked → `{may, files, in_library, too_large, bytes, computer: {name, online} \| null}`: its files, those in the library already, those too large to keep, the bytes keeping them stores and the computer that keeps it (named to that computer's account alone); `{may: false, why}` alone to a member who may not detach it, `why` the rule that says no (`elsewhere`: a clone or a Zotero-linked workspace; `maker`: a vault of this server keeps it, its maker alone may; `keeper`: else, the workspace's owner or the account whose computer keeps it). The interface calls it *Stop syncing*. A session of a member; 404 for a folder that is no work folder's root ([work_folders.md](work_folders.md) "Detaching a work folder") |
 | POST | `/folders/{folder_id}/detach` | `{pages: "keep" \| "remove"}`: the work folder detached, whatever keeps it (a vault of this server: removed with the choice; a computer's or none: let go in place, the computer woken over its channel) → `{ok, kept, trashed, mark_stays?}`. Its directory stays as it is but for Gamma's own `.gamma/`; `keep`: every file an ordinary page, its bytes stored first (a file too large to keep stays listed); `remove`: the files not in the library to Recently deleted. For the maker of the vault of this server that keeps it alone; where none does, the workspace's owner and an editor whose computer announced a vault of it (403 otherwise, and for a token or a share); 423 while a delete holds the workspace; 404 for a folder that is no work folder's root; 409 in a clone or a Zotero-linked workspace (its mark is a copy: the workspace it comes from detaches it) and when the vault here cannot be removed now |
-| GET | `/folders/{folder_id}/pages` | a work folder's directory (its root or a folder below it), page by page: the files filed right in it (their first folder, `idx_ub_dir`), whatever the library lists → `{folder, pages: [<page summary> + {open_comments}], offset, next, total, seq}`, each row as the library listing has it but with no preview and no parent (a file is inside no page), and `open_comments` its threads neither resolved nor deleted (`comments.open_counts`); `next` the offset of the next page, null at the end; `seq` the change log's as the rows were read (the listing's `work_changes` says when a directory read at it was written since). `?sort=name\|format\|size\|modified` (the file's name then the title; a note's format is `markdown`; no size last; the default `name`), `&order=asc\|desc` (`modified` starts with the newest), `&offset=0&limit=200` (at most 500). The directory's folders are no rows: the client lists them from the folder tree. 400 for a folder in no work folder ("the library lists this folder's pages"), a sort, order or offset there is none of; any member, or a folder share that covers the folder (403 otherwise) |
+| GET | `/folders/{folder_id}/pages` | Files directly in a work folder or one of its directories, including files outside the library. Returns `{folder, pages: [<page summary> + {open_comments}], offset, next, total, seq}`. Each row has an empty preview and parent and counts threads still open (`comments.open_counts`). `next` is the next offset or null at the end. `seq` is the change log position at the read, used with the listing's `work_changes`. `?sort=name\|format\|size\|modified` defaults to name then title (`idx_ub_dir_name`). Other sorts select the directory on `idx_ub_dir`. Notes have format `markdown`, missing sizes sort last. `&order=asc\|desc` defaults to ascending except for newest first on `modified`. `&offset=0&limit=200` allows up to 500 rows. The client reads subdirectories from the folder tree. A folder outside a work folder, invalid sort or order, or negative offset returns 400. Any member or a folder share covering the directory can read it (403 otherwise). |
 | GET | `/folders/{folder_id}/at` | the pages a path names in the work folder of `folder_id` (its root or a directory) ([work_folders.md](work_folders.md) "Paths"): `?path=<a link's target as a note wrote it, or a typed path>&dir=<the directory of the note the link is in, as paths.dir_path spells it; "" for W; by default folder_id's own>` → `{pages: [<page summary> + {path}]}` by path then id, no preview and no parent, `path` the file's path in its work folder (through a folder share of a directory below W, from that directory's parent). Resolved by `paths.page_at_href`: a `#…` or `?…` suffix dropped, `%20` read, then relative to `dir`, then from W's top, a candidate above W skipped; directories and the leaf by name exactly, else ignoring case (`lower()`), both sides NFC, a note by its title, a leaf without an extension with `.tex`, then `.bib`. Two files the rule cannot tell apart are both answered. 404 `no tracked file at that path` for none, and for a link with a scheme or starting with `/`, `#` or `?`; 400 for a folder in no work folder; any member, or a folder share that covers the folder, which resolves among the pages the share reaches alone (a candidate whose pages are all out of reach is tried as naming nothing; 403 otherwise, and for a page share). The note editor's path links ask it with the note's directory as `folder_id` and no `dir` |
 | GET | `/files` | a work folder's files by name or path, quick open's Files group ([work_folders.md](work_folders.md) "Files by name"): `?q=<text>&folder=<id>&limit=20` → `{files: [<page summary> + {path, dir, match: {name, path}}], total}`, best first by `work_folders.file_search` (a query holding `/` or `\` is one path term, its segments in the file's directories and its leaf in the name; any other query is name terms, each in the name alone; `-`, `_` and `.` match a space; no typo pass), `dir` the file's directory (`path`'s directory part, but a note not named yet, whose `path` is its title, has its directory here too), `match` the half-open code-point spans the query matched in the name and in `dir` (none for a name `lower()` lengthens), `total` the files that matched before the cut at `limit` (at most 50). A `q` that names nothing (blank, or separators alone) answers no rows (no `q`: 422). `folder` W or a directory of it keeps to its subtree (400 for a folder in no work folder); none: every work folder. Trashed files and pages of no work folder are none. Any member; a folder share keeps to the files its folder reaches (403 for a `folder` it does not cover, and for a page share), `path` and `dir` measured from the shared folder's parent, and the query ranked against that, so no folder above the share is named or matched. One read of `idx_ub_file_name` (`db.SQL_FILE_NAME`, the name or a note's title, with the directory and the id: no table read), the eight longest runs of the query's ASCII letters and digits a `LIKE` each on it, ranked in Python |
 | DELETE | `/labels/{label_id}` | delete the label and take it off every page → `{ids, pages, chats: 0, shares: 0}` |
@@ -956,6 +965,12 @@ too, the result is the scope's pages among `pages`; `pages` alone is
 listing-side predicates keep (`year:`, `author:`, `is:pinned`…), which the
 server cannot evaluate. `POST /block-search` takes the same three fields.
 
+For document search, `root_pages` applies the selected ids and formats
+in SQLite before extracting the four document fields. An empty selection
+or an empty format list returns immediately. The open page is left out
+before `search.hits.docs_of` groups pages by file hash. Other pages with
+the same bytes remain in library order, each with its own title and path.
+
 The notes index is `block_fts` in pages.db, kept by triggers inside every
 block write's own transaction ([user_db.md](user_db.md) "The notes index"):
 every block inside a page, highlights included, never a page's own row. A
@@ -984,9 +999,11 @@ that carries a document or detaching one drops the rows and manifests of
 documents no block carries (`index.purge_unused`); a replacement drops the
 one hash it let go when no block owns it any more (`index.purge_doc`, one
 indexed lookup). A search counts as pending the documents the index lacks,
-less the linked files out of reach: which are linked is one query
-(`storage.linked_names`), and at most `PROBE_LIMIT` (200) of them are
-tested for reach per search. Extraction and the job are
+less the linked files found out of reach. One query
+(`storage.linked_names`) returns the first `PROBE_LIMIT` (200) linked
+names in missing-hash order. A name with several paths takes one place.
+The search tests just those names for reach. Later ones still count as
+pending. Extraction and the job are
 `gamma/search/indexer.py` (documents written in batches of about 500 units
 per transaction; a PDF at an address is read through the chat's guarded
 resolver, `ai_context.pdf_path`, which downloads it when it is not stored).

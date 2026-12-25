@@ -480,7 +480,7 @@ def test_an_export_whose_file_cannot_be_made_leaves_no_spool(guest, tmp_path, mo
 
     def begin_and_spool(self, conn, root_ids):
         begin(self, conn, root_ids)
-        self.spool("annotated.pdf", b"%PDF")
+        self.spool_path().write_bytes(b"%PDF")
     monkeypatch.setattr(export_router._Builder, "begin", begin_and_spool)
 
     def disk_full(suffix):

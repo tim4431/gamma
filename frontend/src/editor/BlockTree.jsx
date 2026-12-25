@@ -46,7 +46,7 @@ import { DiagramFigure, diagramCodeProps } from "../shared/ui/DiagramFigure";
 import { mapOutsideCodeFences, remarkDiagrams, scanDiagramFences, setDiagramWidth } from "../shared/lib/diagramMarkdown.js";
 import { MdObject, ObjectMenuButton, findObject } from "./MdObject";
 import { cutObject } from "./mdObjects";
-import { blockSpans, mathTex, parseTable, protectedSpans, scanMathSpans, scanTables, tableMathPipes } from "./mdScan";
+import { blockSpans, isPlainParagraph, mathTex, parseTable, protectedSpans, scanMathSpans, scanTables, tableMathPipes } from "./mdScan";
 import { PICTURE_DIFF, diffMarkdown, rehypeDiffMarks, rehypePictureDiffs } from "./mdDiff.js";
 import { PictureDiff } from "./PictureDiff";
 import { ReviewButtons } from "./ReviewButtons";
@@ -518,7 +518,7 @@ export const renderNoteTable = (source, refLabels) => (
 // `onLinkEdit(key, n, change)`: the nth link of `key` (linkEdit.js linkKey)
 // changed through its link card (linkEdit.js applyLinkChange's `change`);
 // absent where the note may not be edited.
-export const BlockMarkdown = React.memo(function BlockMarkdown({ content, blockId, refLabels, onBlockRefClick, onTaskToggle, onEmbedEdit, doubleClickEdits = false, onImageEdit, onTableEdit, onDiagramEdit, onObjectAction, onLinkEdit, nested, diff = false }) {
+function RichBlockMarkdown({ content, blockId, refLabels, onBlockRefClick, onTaskToggle, onEmbedEdit, doubleClickEdits = false, onImageEdit, onTableEdit, onDiagramEdit, onObjectAction, onLinkEdit, nested, diff = false }) {
   // GFM task-list checkboxes render in document order; this counter maps the
   // nth rendered checkbox back to the nth `[ ]`/`[x]` marker in the source so
   // clicking one toggles the right marker. Reset per render — the whole
@@ -719,6 +719,11 @@ export const BlockMarkdown = React.memo(function BlockMarkdown({ content, blockI
       {mdPreprocess(content, nested)}
     </ReactMarkdown>
   );
+}
+
+export const BlockMarkdown = React.memo(function BlockMarkdown(props) {
+  if (!props.diff && isPlainParagraph(props.content)) return <p>{props.content}</p>;
+  return <RichBlockMarkdown {...props} />;
 }, (prev, next) =>
   prev.content === next.content
   && prev.nested === next.nested
