@@ -584,22 +584,12 @@ def test_front_matter_leaves_a_page_s_opening_divider_as_it_is():
 
 
 @pytest.mark.parametrize("mode", ["obsidian", "readable"])
-@pytest.mark.parametrize("title", ['Say "hi" [now]', "back\\slash: x", "'Tis", 'Say "hi"'])
+@pytest.mark.parametrize("title", ['Say "hi" [now]', "back\\slash: x", "'Tis", 'Say "hi"', '"double"'])
 def test_a_title_with_quotes_stays_as_it_is_every_cycle(guest, title, mode):
     for page in _cycles(guest, _page_of(guest, title, ["x"]), mode):
         assert page["title"] == title
 
 
-def test_a_vault_title_in_quotes_keeps_them_every_cycle(guest):
-    for page in _cycles(guest, _page_of(guest, '"double"', ["x"]), "obsidian"):
-        assert page["title"] == '"double"'
-
-
-def test_a_readable_title_in_quotes_loses_them_once(guest):
-    """The readable export writes a title bare, so ``title: "double"`` is a
-    quoted value: what it loses it loses once, and no backslash comes."""
-    for page in _cycles(guest, _page_of(guest, '"double"', ["x"]), "readable"):
-        assert page["title"] == "double"
 
 
 @pytest.mark.parametrize("mode", ["obsidian", "readable", "notion"])

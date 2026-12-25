@@ -12,7 +12,18 @@ def access():
     if (os.environ.get("GAMMA_EXTENSIONS_DIR") == "" or config.hosted()
             or version.UPDATES in ("app", "mas", "store") or server_settings.demo_mode()):
         return "restricted"
-    return "manage" if config.extension_install_enabled() else "operator"
+    return "manage" if server_options.extension_install_enabled() else "operator"
+
+
+def install_switch():
+    """Who decides whether admins install: the admins themselves ("admin"),
+    GAMMA_EXTENSION_INSTALL ("environment"), or nobody (""), where this is
+    never allowed or, on the desktop, always."""
+    if access() == "restricted":
+        return ""
+    if config.extension_install_override() is not None:
+        return "environment"
+    return "" if config.desktop_server() else "admin"
 
 
 def online():

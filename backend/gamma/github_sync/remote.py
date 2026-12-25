@@ -39,6 +39,7 @@ RETRY_S = 1
 INVALID = "GitHub returned an incomplete response. Try again."
 RENAMED = re.compile(re.escape(API) + r"/repositories/\d+(?:[/?].*)?")
 MOVED = "The branch changed on GitHub. Check for changes and pull before pushing."
+make_opener = net_proxy.build_opener  # tools/extension_directory.py, which is no server, takes urllib's
 
 
 class Problem(Exception):
@@ -197,7 +198,7 @@ def _request(url: str, token: str, *, body=None, accept="application/vnd.github+
     req = urllib.request.Request(url, headers=headers, data=json.dumps(body).encode() if body else None)
     again = again and body is None
     try:
-        with net_proxy.build_opener(_NoRedirect()).open(req, timeout=timeout) as response:
+        with make_opener(_NoRedirect()).open(req, timeout=timeout) as response:
             data = response.read(limit + 1)
             if len(data) > limit:
                 raise Problem("The GitHub response exceeds the download limit.", 413)

@@ -28,9 +28,9 @@ them.
 |---|---|
 | Repository | Public, on GitHub, with `gamma.json` at the top. One package per repository |
 | `gamma.json` | [Valid](../dev/extensions.md#author-a-package) for the current extension API, with a `description`, and at most 16 KiB |
-| `id` | Your GitHub name in lower case, then `-` or `.`, then a name: `your-name.reading-tools`. It does not end in `.json`. An id cannot start with a digit, so a GitHub name that does gets `github.` in front: `github.3d-lab.viewer` |
+| `id` | Your GitHub name in lower case, then a dot, then a name: `your-name.reading-tools`. It does not end in `.json`. An id cannot start with a digit, so a GitHub name that does gets `github.` in front: `github.3d-lab.viewer` |
 | Entry files | `ui.js` for views, commands and `activate`, and `server.py` for actions. Gamma runs no build and installs no dependency, so commit the output of a bundler. Every `.py` file parses and is at most 1 MiB |
-| `README.md` | At the top. The marketplace shows it. Say what the extension stores, which services it contacts and what the server needs installed |
+| `README.md` | At the top. The marketplace shows it. Say what the extension stores, which services it contacts, what it sends to the person's AI and what the server needs installed |
 | License | A `LICENSE`, `LICENCE`, `COPYING` or `UNLICENSE` file at the top, with any extension |
 | Tag | `v1.2.3` or `1.2.3`, equal to `version` in `gamma.json`, among the repository's 100 newest tags |
 | Size | At most 8 MiB as GitHub's archive, 32 MiB unpacked and 512 entries, folders included. No links, compiled Python or names that Windows refuses or that differ only in case |
@@ -39,8 +39,8 @@ them.
 | Not taken | No other listing has the id or the repository, and the version is newer than the listed ones |
 
 **Choose the id before the first version.** It stays the same for good,
-since everybody's settings and stored data belong to it. The `-` or `.` after
-your name is what keeps others from taking it.
+since everybody's settings and stored data belong to it. The dot after your
+name is what keeps others from taking it, since no GitHub name has one.
 
 **Keep the repository's address once it is listed.** Do not rename or
 transfer it, or rename your account. A listing keeps its repository, and
@@ -110,18 +110,17 @@ All three open the same GitHub issue form with the repository and the tag
 filled in. You need a GitHub account, and the issue is public.
 
 The check reads the repository at that tag and comments on the issue: what
-the package adds, whether it runs code on the server, and the exact commit.
+the package adds, which actions the assistant can use, what it asks each
+person for, whether it runs code on the server, and the exact commit.
 [If it refuses the version](#if-the-check-refuses-it), the comment lists
 every problem.
 
 ## 5. Approval
 
 A maintainer reads the source at the commit in that comment. There is no
-fixed time for it. They may ask something on the issue. An approval is
-announced there with a link to the pull request that lists the version, and
-the issue closes when it is merged. The listing is then on
-[gammapdf.com](https://gammapdf.com/extensions/) in a few minutes. A Gamma
-server fetches the directory when somebody opens the marketplace and its copy
+fixed time for it. They may ask something on the issue. When they approve the
+version, it is on [gammapdf.com](https://gammapdf.com/extensions/) a minute
+later, and the issue closes with a link to the listing. A Gamma server fetches the directory when somebody opens the marketplace and its copy
 is over six hours old. An admin's **Check for updates** fetches it at once.
 Gamma 0.5.3 and older don't get new listings. An admin of 0.5.3 can use
 **Add from GitHub…** instead.
@@ -137,7 +136,7 @@ changes nothing for anybody.
 3. Push the commit, then its tag.
 
 That is all. A daily check finds newer version tags of listed packages and
-proposes them to the maintainers. Only the newest tag is looked at. If it does
+opens the issue for you. Only the newest tag is looked at. If it does
 not pass, nobody is told except by the check in your own repository, so
 look at its result. Submitting the tag with the form is faster and answers you.
 
@@ -165,10 +164,11 @@ another version.
 |---|---|
 | **has no tag … among its 100 newest** | Push the tag: `git push origin v1.0.0`. `git push` alone sends no tags. The rest of the list is about the default branch |
 | **The tag is … and gamma.json says …** | Commit the new `version` first, then tag that commit |
-| **The id must start with the repository owner** | Use the name in your repository's address, in lower case. For an organization that is its name, not yours. Replace the id in `layouts` too |
+| **The id must start with the repository owner and a dot** | Use the name in your repository's address, in lower case. For an organization that is its name, not yours. Replace the id in `layouts` too |
 | **The id … belongs to …** | Another repository has this id. After a rename or transfer, give the repository its old address back. If you cannot, publish under a new id and have the old one [withdrawn](#withdraw-it) |
 | **The layout … places …** | The window is `ext:<id>:<view>`, with your id and a view whose `location` is `dock`. A layout may also place a window of another listed extension |
 | **The package is not valid: unknown field(s)** | A misspelled field, or one of a newer extension API. The [reference](../dev/extensions.md#author-a-package) lists them, and the [schema](gamma.schema.json) marks them in your editor |
+| **… needs "apiVersion": "^2.1.0"** | `permissions` and `chat` are newer than the version you ask for. Set `apiVersion` as it says. Older servers go on offering your [previous version](standard.md#what-each-version-added) |
 | **The manifest requires ui.js** (or `server.py`) | The file is not at the top, or `.gitignore` names it. A built file must be committed |
 | **… requires extension API …** | The published Gamma is older than `apiVersion` asks for. Lower it, or wait for that release |
 | **GitHub's archive has another … than the commit** | Remove the rule for that file from `.gitattributes`. The check on a push and `try` cannot see this. **Add from GitHub…** and the check of a submission do |

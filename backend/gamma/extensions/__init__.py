@@ -2,6 +2,7 @@
 Never load code from account storage, workspace content or a supplied path.
 """
 
+import asyncio
 import importlib.util
 import os
 import sys
@@ -39,11 +40,12 @@ class Extension:
 
     def _call(self, function, *args):
         """Every call into the package. A library's command line may exit,
-        which would end this server."""
+        which would end this server, and asyncio.run may raise its own
+        cancellation. Neither is an Exception, so no caller expects one."""
         try:
             return function(*args)
-        except SystemExit as exc:
-            raise RuntimeError(f"The extension {self.id} tried to exit.") from exc
+        except (SystemExit, asyncio.CancelledError) as exc:
+            raise RuntimeError("The extension stopped unexpectedly.") from exc
 
     def run(self, name, ctx, args):
         return self._call(self.server.actions[name], ctx, args)
@@ -89,6 +91,7 @@ class Registry:
     installed: dict[str, Extension] = field(default_factory=dict)
     incompatible: dict[str, dict] = field(default_factory=dict)
     sources: dict[str, dict] = field(default_factory=dict)
+    managed: bool = False      # whether the packages admins installed are loaded (market.follow_switch)
     # Every request takes this one, so never hold it for a download or while a
     # package's code runs.
     lock: threading.RLock = field(default_factory=threading.RLock, compare=False)
@@ -139,7 +142,8 @@ def discover() -> Registry:
     from . import directory, market
     if config.USERS_DB.is_file() and market.access() != "restricted":
         directory.restore(found)
-        # GAMMA_EXTENSION_INSTALL=0 recovers from a package that breaks the server.
+        # GAMMA_EXTENSION_INSTALL=0 recovers from a package that breaks the
+        # server, whatever the admins' switch says.
         if market.access() == "manage":
             market.restore(found)
     return found

@@ -67,6 +67,10 @@ test("matchRanges maps normalized matches back to the source characters", () => 
   const broken = "the sys-\ntem works";
   const [b] = matchRanges(broken, "system");
   assert.equal(broken.slice(b[0], b[1]), "sys-\ntem");
+  // A pair of UTF-16 units can normalize to one, and vice versa.
+  assert.deepEqual(matchRanges("🧪𝟠\ufa6cx", "8\u{242ee}x"), [[2, 6]]);
+  assert.deepEqual(matchRanges("🧪x", "🧪"[0]), []); // no half of an emoji
+  assert.deepEqual(matchRanges("🧪x", "🧪"[1]), []);
 });
 
 test("matchRanges falls back to the terms when the phrase is absent", () => {

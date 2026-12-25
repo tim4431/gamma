@@ -31,8 +31,8 @@ function edited(n, add) {
 }
 // The drawing as a page open leaves it: loaded from its file, every outline
 // built. Opened once and shared by a scenario's runs, none of which changes
-// it: the store keeps every file it loads (and their outlines, ~37 MB a
-// drawing here), so a fresh one per run would fill the heap.
+// it. Without a view change the store keeps the loaded files and their
+// outlines (~37 MB per drawing here), so fresh ones would fill the heap.
 async function opened() {
   const url = serve(JSON.parse(bytes));
   return { url, d: buildAll(await store.loadInk(url)) };
@@ -142,4 +142,19 @@ test("mergeInk x20: 500 strokes changed on both sides", async (t) => {
   assert.equal(merged.returned.length, 10);
   assert.equal(merged.ink.strokes.length, 500);
   budget(t, await measure(() => { for (let k = 0; k < 20; k++) ink.mergeInk(base, ours, theirs); }), 12);
+});
+
+test("mergeInk: 2,000 cuts and one addition, both ways", async (t) => {
+  // Short strokes isolate finding the parents and ordering the pieces.
+  const strokes = Array.from({ length: 2000 }, (_, i) => ({ id: `s${i}`, pts: [10, 20, 40, -20] }));
+  const start = { ...base, strokes };
+  const cut = { ...base, strokes: strokes.flatMap((s) => ["x", "y"].map((suffix) => ({ ...s, id: s.id + suffix, from: s.id }))) };
+  const peer = { id: "peer", pts: [1, 2] };
+  const added = { ...base, strokes: [...strokes, peer] };
+  const bothWays = () => [ink.mergeInk(start, cut, added), ink.mergeInk(start, added, cut)];
+  const [sent, received] = bothWays();
+  assert.ok(sent.clean && received.clean);
+  assert.deepEqual(sent.ink.strokes, [peer, ...cut.strokes]);
+  assert.deepEqual(received.ink.strokes, [...cut.strokes, peer]);
+  budget(t, await measure(bothWays), 25);
 });

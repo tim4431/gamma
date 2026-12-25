@@ -24,7 +24,8 @@ export default function UpdateAll({ items: listed, host, close, edit }) {
       try {
         const preview = await apiJson(base + "/market/preview", jsonInit("POST", reviewOf(item.update)));
         const held = { changed: t("The installation changed. Check for updates again."),
-          code: t("This version starts to run Python code on the server.") }[heldBack(item, preview)];
+          code: t("This version starts to run Python code on the server."),
+          permission: t("This version asks for a new permission.") }[heldBack(item, preview)];
         if (!held) await host.manage("install", { token: preview.token });
         set(item.id, held ? { held } : { done: true });
       } catch (err) { set(item.id, { held: err.message }); }

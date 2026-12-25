@@ -32,10 +32,11 @@
 .blockRow .commentCtl.on {
   opacity: 1;
   pointer-events: auto;
+  --row-icon-display: block;
 }
 .blockRow .commentCtl.has { color: var(--accent); }
 /* where nothing hovers (html[data-hover], shared/lib/pointer.js), always there */
-:where([data-hover=none]) .blockRow .commentCtl { opacity: 1; pointer-events: auto; }
+:where([data-hover=none]) .blockRow .commentCtl { opacity: 1; pointer-events: auto; --row-icon-display: block; }
 
 /* The page's own thread: a page action beside the title's buttons, with its
    count when the page has open threads. */

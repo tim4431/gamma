@@ -732,6 +732,7 @@ export async function assertMenuRoles(menu, what, around = 0) {
 // ASCII (the run's text is written as those CIDs, each drawn with its glyph),
 // or "F8", Chinese text in STSong-Light with a full em per character;
 // `rgb` its colour (0 to 1), over `fills`: [{x, y, w, h, rgb}].
+// A page's own padBytes must be read to paint it. The file's need not be.
 export function makePdf(pages, { padBytes = 0 } = {}) {
   const esc = (s) => s.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
   const objs = [];
@@ -769,10 +770,11 @@ export function makePdf(pages, { padBytes = 0 } = {}) {
   for (const pg of pages) {
     const [w, h] = (Array.isArray(pg) ? null : pg.box) || [612, 792];
     const colour = (r) => (r.rgb ? `${r.rgb.join(" ")} rg ` : "");
-    const content = pg.runs
+    let content = pg.runs
       ? [...(pg.fills || []).map((f) => `q ${colour(f)}${f.x} ${f.y} ${f.w} ${f.h} re f Q`),
         ...pg.runs.map((r) => `q BT ${colour(r)}/${r.font || "F2"} ${r.size || 10} Tf 1 0 0 1 ${r.x} ${r.y} Tm ${shown(r)} Tj ET Q`)].join("\n")
       : ["BT", "/F1 20 Tf", `72 ${h - 72} Td`, "26 TL", ...(Array.isArray(pg) ? pg : pg.lines).map((l) => `(${esc(l)}) Tj T*`), "ET"].join("\n");
+    if (pg.padBytes) content += " ".repeat(pg.padBytes);
     const stream = add(`<< /Length ${Buffer.byteLength(content, "latin1")} >>\nstream\n${content}\nendstream`);
     kids.push(add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /Font << ${fonts} >> >> /Contents ${stream} 0 R >>`));
   }

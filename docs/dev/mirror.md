@@ -150,7 +150,12 @@ the frontend changes: editing a mirror is editing a workspace.
   not echo the kind (an older server) gets it whole. Every fetched tree's files are checked, not only the
   changed blocks', and each round ends with a sweep for files the copy's
   pages name but lack (`missing_uploads`), so a round cut short after a
-  page landed but before its PDF did heals by itself. The files that
+  page landed but before its PDF did heals by itself. The unfiltered
+  sweep reads candidate rows one at a time, including escaped JSON
+  that might spell an upload URL. A filtered sweep walks only the
+  selected subtrees. Both compare the names with one directory listing
+  (`storage.stored_names`), without reading the size and date of every
+  file. The files that
   travel are the ones the pages show (`storage.upload_refs` with
   `held=False`): the older PDF a pending highlight holds after a
   replacement ([highlight_relocation.md](highlight_relocation.md)) stays

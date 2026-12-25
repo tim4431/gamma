@@ -7,7 +7,7 @@ schedule is optional.
 
 | You want to… | Read |
 |---|---|
-| Build your first extension | This page, or copy the [starter](../../examples/gamma-extension/) |
+| Build your first extension | This page, or copy the [starter](../../examples/gamma-extension/), which needs a Gamma newer than 0.5.5 |
 | **Publish it in the marketplace** | [Publish an extension](publishing.md) |
 | Look up a manifest field or a service | [API reference](../dev/extensions.md#author-a-package) |
 | Know which Gamma versions it works with, or change stored data | [Compatibility and release standard](standard.md) |
@@ -118,8 +118,11 @@ for shared installations.
 | Add a tool to the palette and share it between views | A `commands` entry and a named function | [Reading count](../../examples/gamma-extension/ui.js) |
 | React to opening a page with no launcher | `activate` and `gamma.events.on` | [Browser services and cleanup](../dev/extensions.md#browser-entry-point) |
 | Call a service and return JSON immediately | A named action and `gamma.backend.call` | [Server entry point](../dev/extensions.md#server-entry-point) |
+| Ask the person's own AI model | `permissions` and `ctx.ai` | [Permissions](../dev/extensions.md#permissions), [requests](../dev/extensions.md#ask-the-persons-ai-model) and the starter's [digest](../../examples/gamma-extension/server.py) |
+| Let the chat's assistant use the extension | `chat` on an action | [Actions for the assistant](../dev/extensions.md#actions-for-the-assistant) |
 | Run work while the browser is closed | A background action and an optional trigger | [Jobs and recovery](../dev/extensions.md#jobs-and-recovery) |
 | Store a preference or a result | `gamma.configure`, `gamma.storage` or `ctx.storage` | [Storage and conflicts](../dev/extensions.md#storage) |
+| Keep each finished piece of a long action | `ctx.save` | [Save during a long action](../dev/extensions.md#save-during-a-long-action) |
 | Send a link to an extension view | `ctx.notify` and `navigation.target` | [Daily arXiv server](https://github.com/tim4431/gamma-daily-arxiv/blob/main/server.py) and [view](https://github.com/tim4431/gamma-daily-arxiv/blob/main/ui.js) |
 
 ## Troubleshooting
@@ -130,6 +133,8 @@ for shared installations.
 | **Incompatible version** | Compare the required API with the server's API. Select a [compatible release](standard.md#choose-a-compatible-release). Existing data remains available when the right package returns. |
 | Enabled but no button | Turn on **Show on the top bar** in Settings. You can also launch from the account menu or **More** on phones. Listener-only packages have no launcher. |
 | An edit seems to do nothing | Check which copy the server loaded. Restart the server and reload the browser after editing the installed copy. |
+| `ctx.ai` is never available | The manifest has `permissions`, the person allowed it under **Options → Permissions**, and a model is set up in **Settings → AI**. An action with `"changes": false` cannot use it. |
+| The assistant doesn't see an action | The action has `chat`, and the extension is attached to the chat with `@`. Look at **Read from extensions** and **Use extensions** in **Settings → AI**. |
 | A stale write returns 409 | Read current settings and data again. Recompute the change before retrying. |
 | A broken view interferes with startup | Open Gamma with `?extensions=off` in that browser. For server-side recovery start with `GAMMA_EXTENSIONS_DIR=""`. |
 
@@ -145,20 +150,17 @@ repository owner, contribution or `@id:daily-arxiv`. The filters
 `@updates` combine with text. The same row represents an installed
 package and its listing.
 
-gammapdf.com keeps the one register of extensions, and every Gamma server
-asks it which ones exist. The register has two parts. **Official** extensions
-are written or reviewed by Gamma's maintainers
-([sites/official.json](../../sites/official.json)).
-**Community** extensions are what [others publish](publishing.md)
-([sites/community.json](../../sites/community.json)). The same check reads
-the files of both, and a maintainer approves each version. For a community
-extension that is no audit of the code. Installation
-is an operator decision either way, and a listing gives a package no
-extra permissions.
+gammapdf.com keeps the one [register of extensions](standard.md#the-directory),
+and every Gamma server asks it which ones exist. The register has two parts.
+**Official** extensions are written or reviewed by Gamma's maintainers.
+**Community** extensions are what [others publish](publishing.md). The same
+check reads the files of both, and a maintainer approves each version. For a
+community extension that is no audit of the code. Installation is an operator
+decision either way, and a listing gives a package no extra permissions.
 
 | Extension | What it adds | Versions | Source |
 |---|---|---|---|
-| **[Daily arXiv](https://github.com/tim4431/gamma-daily-arxiv#readme)** | New papers as a feed or a list, likes and saves, and an optional daily Inbox reminder | [On gammapdf.com](https://gammapdf.com/extensions/daily-arxiv/) | [tim4431/gamma-daily-arxiv](https://github.com/tim4431/gamma-daily-arxiv) |
+| **[Daily arXiv](https://github.com/tim4431/gamma-daily-arxiv#readme)** | New papers by the authors and on the topics you follow, and an optional daily Inbox reminder | [On gammapdf.com](https://gammapdf.com/extensions/daily-arxiv/) | [tim4431/gamma-daily-arxiv](https://github.com/tim4431/gamma-daily-arxiv) |
 
 For a server still on API 1, the register also has
 [Daily arXiv 0.1.0](https://github.com/tim4431/gamma-daily-arxiv/commit/0c95daaecb5570b0a0b564db1ac84b2c1c1e9f7c).

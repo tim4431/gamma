@@ -78,10 +78,7 @@ export function useMarks({ ink, inkSelection, inkFlash, boxes, boxSel, boxFlash,
 // armed the ink layer only draws: the pointer is the text layer's. A
 // read-only surface mounts no ink layer without ink. `replay`: a drawing
 // shown in the ink's place while it plays (NoteSheet's replay of its
-// sheet's handwriting), with no ink layer meanwhile. `active`: the surface
-// is near the view (a PDF page within its viewer's look-ahead); one that is
-// not and carries no marks mounts nothing — each layer listens on the
-// window and the document, and a book has hundreds of pages. A read-only
+// sheet's handwriting), with no ink layer meanwhile. A read-only
 // surface mounts it for peers' strokes in progress too (useHasWet). The
 // ruler (ink.ruler) goes to the layer of the surface it lies on, and so
 // do the zoom window's box (ink.zoom) and the wash over the handwriting the
@@ -96,7 +93,7 @@ export function useMarks({ ink, inkSelection, inkFlash, boxes, boxSel, boxFlash,
 // while the selection is dragged or its handles are; the picture layer
 // draws those pictures carried by it. `onPenDrag(e)`: a surface with a drag
 // of its own for a pen with nothing armed (a PDF page's, InkLayer.jsx).
-export function MarkupLayers({ surface, wrapRef, width, height, marks, active = true, chrome = true, onZoomStroke, onPenDrag }) {
+export function MarkupLayers({ surface, wrapRef, width, height, marks, chrome = true, onZoomStroke, onPenDrag }) {
   // `preview`: the surface is a view of a page that is not the one open
   // (workspace/PagePane.jsx), whose page numbers the open page's peers'
   // strokes, its surface sizes and its journal must not reach.
@@ -104,7 +101,6 @@ export function MarkupLayers({ surface, wrapRef, width, height, marks, active = 
   const wet = useHasWet(preview ? null : surface);
   const [carry, setCarry] = useState(null);
   const edit = readOnly || text.armed ? {} : actions;
-  if (!active && !marks.ink.length && !marks.boxes.length && !marks.pictures.length) return null;
   return (
     <>
       {chrome ? <PictureLayer surface={surface} wrapRef={wrapRef} width={width} height={height} marks={marks} carry={carry} />

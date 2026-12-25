@@ -1,16 +1,41 @@
 {
   "id": "example.reading-count",
   "name": "Reading count",
-  "description": "Keep a personal count of pages you have read.",
-  "version": "0.2.0",
-  "apiVersion": 2,
+  "description": "Keep a personal count of the pages you have read, and a short digest of them.",
+  "version": "0.3.0",
+  "apiVersion": "^2.1.0",
   "icon": "grid",
+  "permissions": { "ai": "Writes a short digest of the pages you counted." },
   "views": [
     { "id": "counter", "location": "dock" },
     { "id": "summary", "title": "Reading summary", "location": "dialog" }
   ],
   "commands": [
     { "id": "increment", "title": "Count a finished page" }
+  ],
+  "actions": [
+    {
+      "id": "count",
+      "title": "Count a page",
+      "chat": {
+        "description": "Add one page the person has finished to their reading count.",
+        "arguments": {
+          "title": { "type": "string", "description": "The title of the page", "required": true }
+        }
+      }
+    },
+    {
+      "id": "list",
+      "title": "List counted pages",
+      "chat": {
+        "description": "How many pages the person counted, and the titles they gave, newest first.",
+        "changes": false,
+        "arguments": {
+          "limit": { "type": "integer", "description": "How many titles, 20 by default" }
+        }
+      }
+    },
+    { "id": "digest", "title": "Write a digest", "background": true }
   ],
   "layouts": [
     {

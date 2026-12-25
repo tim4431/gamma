@@ -315,7 +315,7 @@ import {
   formatShortDate,
   isFreshLibrary,
   welcomePageOf,
-  pageBlocksOf,
+  pageListing,
   pageDescendants,
   topmostPages,
   pagesIntoPage,
@@ -359,9 +359,8 @@ import { createLibraryMatcher } from "../library/librarySearch";
 import { prefetchTrash } from "../library/trashList";
 import { batchText, bulkOutcomes, runBatch, runBulk } from "../library/pageBatch.js";
 import { useComments } from "../comments/useComments";
-import { abandonedCommentHighlight, anchorWords, isOpen, shortCount, threadAnchor, threadLink, threadPlace } from "../comments/comments.js";
+import { abandonedCommentHighlight, anchorWords, isOpen, shortCount, threadAnchor, threadLink } from "../comments/comments.js";
 import { preloadCommentMargin } from "../comments/marginSlot";
-import { ThreadPlaceContext } from "../comments/threadPlaceContext.js";
 import { useInkThreads } from "../comments/useInkThreads.js";
 import { useInbox } from "../inbox/useInbox";
 import { useExtensions } from "../extensions/useExtensions";
@@ -2416,6 +2415,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // programmatic scroll from layout drift and would fight it back.
   const cancelCoarseRestoreRef = useRef(() => {});
   const [blocks, setBlocks] = useState([]);
+  const treeBlocks = useMemo(() => flattenBlocks(blocks), [blocks]);
+  const treeById = useMemo(() => blocksById(treeBlocks), [treeBlocks]);
   const [homeBlocks, setHomeBlocks] = useState([]);
   const [homeLoaded, setHomeLoaded] = useState(false); // the library listing has come back once
   const [homeFailed, setHomeFailed] = useState(false); // its last read failed
@@ -4789,6 +4790,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const flashTimerRef = useRef(null);
   const blocksRef = useRef(blocks);
   blocksRef.current = blocks;
+  const treeByIdRef = useRef(treeById);
+  treeByIdRef.current = treeById;
   const blockRefs = useRef({});
   const pendingFocusRef = useRef(null);
   const pendingBlockScrollRef = useRef(null);
@@ -4825,8 +4828,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // `where.file`) is the code view's to land on once it draws it: a
   // `pageTarget` of kind "hunk" (documents/viewers/useCodeReview.jsx), the
   // document pane opened for it (a phone's notes or chat put away). The
-  // navigation (gammaNav) holds it, so what it reads besides refs is among
-  // the navigation's deps.
+  // navigation (gammaNav) calls the latest handler at the time of the click.
   // The review's cursor (chat/reviewOrder.js) on a note's change landed on,
   // its page's or another's: the header's Previous and Next go on from
   // there. A hunk's landing leaves it where it was.
@@ -4874,11 +4876,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // is the text selected in it ({from, to, text} of its source).
   const focusedNote = useMemo(() => {
     if (!focusedBlockId || !focusedId) return null;
-    const b = findBlock(blocks, focusedId);
+    const b = treeById.get(focusedId);
     if (!b) return null;
     const text = noteSel?.id === b.id ? (b.content || "").slice(noteSel.from, noteSel.to) : "";
     return { id: b.id, text: blockChipText(b), ...(text.trim() ? { sel: { from: noteSel.from, to: noteSel.to, text } } : {}) };
-  }, [blocks, focusedId, focusedBlockId, noteSel]);
+  }, [treeById, focusedId, focusedBlockId, noteSel]);
   const aiMarkTimersRef = useRef(new Map());
   const aiMarkSeqRef = useRef(0);
   // Trees that did not come from an edit here: "load" (fetched from the
@@ -5071,8 +5073,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // (a Zotero link's row on the page itself, its record, comes first)
   const recordMerge = syncKind === "zotero" && focusedBlockId ? merges?.get(focusedBlockId) || null : null;
   const mergeOrder = useMemo(
-    () => (merges ? [...(recordMerge ? [focusedBlockId] : []), ...flattenBlocks(blocks).map((b) => b.id).filter((id) => merges.has(id))] : []),
-    [merges, blocks, recordMerge, focusedBlockId],
+    () => (merges ? [...(recordMerge ? [focusedBlockId] : []), ...treeBlocks.map((b) => b.id).filter((id) => merges.has(id))] : []),
+    [merges, treeBlocks, recordMerge, focusedBlockId],
   );
   function showMerge(id) {
     setMergeOpen(id);
@@ -6090,6 +6092,14 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     // dialog's is (tasks/useTasks.js adopt).
     if (ev.action?.kind === "export" && ev.action.job && !ev.action.error) {
       tasks.adopt(ev.action.job, { download: "auto" });
+      return;
+    }
+    // An extension's action, a failed one too since what it saved stays: its
+    // open view reads its data again. The chip names a background one's job,
+    // which joins this tab's tasks.
+    if (ev.action?.extension) {
+      extensions.refresh(ev.action.extension.id);
+      if (ev.action.job) tasks.fetchJob(ev.action.job).then((job) => tasks.adopt(job)).catch(() => {});
       return;
     }
     if (!focusedBlockId) return;
@@ -8573,13 +8583,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // page opens. Called after the page's collab session, so its pagehide
   // and visibilitychange listeners come after collab's. A group with a
   // comment thread keeps its block when erased empty (inkThreads, below).
-  const { flushInk, scheduleInk, pending: inkPending } = useInkSave({ focusedBlockId, blocksRef, setStatus, liveSaved, keeps: (id) => inkThreads.keeps(id),
+  const { flushInk, scheduleInk, pending: inkPending } = useInkSave({ focusedBlockId, treeByIdRef, setStatus, liveSaved, keeps: (id) => inkThreads.keeps(id),
     treeApplied: collab.applied });
   // The page's ink by surface (ink/useInkSurfaces.js): its groups, each
   // surface's, where a paste without a point goes, a surface's name in
   // messages.
   const { inkBlocks, inkBySurface, onPageInView, pasteTarget, inkPageNumber } = useInkSurfaces({
-    blocks, nbSheets, nbSheetsRef, nbCurrent, notebook, pdfUrl, pdfHidden });
+    blocks, treeBlocks, nbSheets, nbSheetsRef, nbCurrent, notebook, pdfUrl, pdfHidden });
   // Pictures (markup/usePictures.js): the selected picture and its crop
   // mode, its edits, and the new ones the strip's Picture button, a paste
   // and a drop place on the surface in view. One selection in the app: a
@@ -8605,7 +8615,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // of a lasso step that took pictures steps their half in the block
   // history too (undoLinked).
   const { inkHistoryState, inkOf, applyInk, inkUndo, undoableInkStatus, stripUndo, handleUndoGesture,
-    handleInkEraseMany, handleInkEraseAlong } = useInkDocument({ focusedBlockId, readOnly, reading: readingHere, blocksRef, setBlocks,
+    handleInkEraseMany, handleInkEraseAlong } = useInkDocument({ focusedBlockId, readOnly, reading: readingHere, treeByIdRef, setBlocks,
     inkBySurface, inkPageNumber, inkEraserFilter, scheduleInk, liveRemoved,
     clearInkSelection: () => clearInkSelection(), inkStepped: (changes) => inkStepped(changes), boxUndo, undoBlocks,
     undoLinked: blockHistory.undoLinked, sayUndoable, setStatus,
@@ -9369,8 +9379,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     if (page) scrollToRef.current({ position: { pageNumber: page } });
   }
 
-  const treeBlocks = useMemo(() => flattenBlocks(blocks), [blocks]);
-  const treeById = useMemo(() => blocksById(treeBlocks), [treeBlocks]);
   // Every row's [[ref]] and Gamma-link labels, resolved once per tree
   // change (editor/refLabels.js); a row's entry keeps its identity while
   // its labels read the same, so a memoized row (BlockTree.jsx) does not
@@ -9475,9 +9483,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // was written, each list kept while its contents are the same, so the
   // player's marks and the rows' glyphs re-render only for a real change.
   const prevRecRef = useRef({ json: "", value: [] });
-  const recordingBlocks = useMemo(() => keepIfSameJson(prevRecRef, recordingList(blocks)), [blocks]);
+  const recordingBlocks = useMemo(() => keepIfSameJson(prevRecRef, recordingList(treeBlocks)), [treeBlocks]);
   const prevStampedRef = useRef({ json: "", value: [] });
-  const stampedBlocks = useMemo(() => keepIfSameJson(prevStampedRef, stampedList(blocks)), [blocks]);
+  const stampedBlocks = useMemo(() => keepIfSameJson(prevStampedRef, stampedList(treeBlocks)), [treeBlocks]);
   // Only the id of the recording playing, so App never re-renders for a frame.
   const playingRecordingId = useSyncExternalStore(playback.subscribe, () => playback.now()?.scope.recording || null);
   const recordingNow = useSyncExternalStore(recorderStore.subscribe, recorderStore.coarseNow);
@@ -9938,9 +9946,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const libraryBlocks = useMemo(() => homeBlocks.filter((b) => !b._parentPage), [homeBlocks]);
   const unfiledLibrary = useMemo(() => libraryBlocks.length >= 10
     && libraryBlocks.every((b) => !b.properties?.folders?.length && !b.properties?.labels?.length), [libraryBlocks]);
-  // The open page carries enough of the user's own work to be worth
-  // taking out of Gamma: the export hint.
-  const annotatedPage = useMemo(() => blocksToHighlights(blocks).length >= 5, [blocks]);
   // Nothing in the library yet but the seeded Welcome page and Sketchbook, once the listing
   // has come back: the first tour is offered on it, and the library shows
   // "Start your library".
@@ -10006,8 +10011,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // identity, so the compare serializes only the rebuilt ones (sameItems;
   // the whole list as JSON took half of App's time per key).
   const prevHighlightsRef = useRef(null);
-  const highlights = useMemo(() => keepIfSame(prevHighlightsRef, pageHighlights(blocks, treeBlocks, comments.countByBlock, positionKeyOf(doc), fileHash(doc)), sameItems),
-    [blocks, treeBlocks, comments.countByBlock, doc]);
+  const highlights = useMemo(() => keepIfSame(prevHighlightsRef, pageHighlights(blocks, comments.countByBlock, positionKeyOf(doc), fileHash(doc)), sameItems),
+    [blocks, comments.countByBlock, doc]);
+  // The export hint counts PDF highlights even if another document is showing.
+  const annotatedPage = useMemo(() => (positionKeyOf(doc) === POSITION_KEY.pdf ? highlights : blocksToHighlights(blocks)).length >= 5,
+    [blocks, highlights, doc]);
   // The page's highlights to review after its PDF was replaced, in document
   // order: the pending ones (drawn dashed until accepted or moved), the
   // Document menu's Accept all, and with the lost ones (hollow) the review
@@ -10287,14 +10295,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   }, [homeLoaded, libTree]); // eslint-disable-line react-hooks/exhaustive-deps
   // Phone: navigating to another page (or home) closes any overlay panel.
   useEffect(() => { setPhonePanel(null); }, [focusedBlockId, homeMode]);
-  // what each page is filed in (a sub-page in its top's folders), where it
-  // is, how many pages it holds and whether it reads a file on this computer
-  // (libraryUtils.pageBlocksOf). Each listing read makes a new tree, which
-  // also tells the summaries to read again (useSummaries' `version`), so
-  // the rows are kept here instead (keepEach): a read that changed nothing
-  // hands the notes' rows, the link cards and the pickers the same list.
-  const pageBlocksPrev = useRef(null);
-  const pageBlocks = useMemo(() => (pageBlocksPrev.current = keepEach(pageBlocksPrev.current, pageBlocksOf(knownBlocks, libTree))), [knownBlocks, libTree]);
+  // The rows shared by notes, link cards and pickers. Keep the same
+  // list across a refresh when the pages and their filing still match.
+  const listingRef = useRef(null);
+  const pageBlocks = useMemo(() => {
+    listingRef.current = pageListing(knownBlocks, libTree, listingRef.current);
+    return listingRef.current.pages;
+  }, [knownBlocks, libTree]);
   const pagesById = useMemo(() => new Map(pageBlocks.map((b) => [b.id, b])), [pageBlocks]);
   // Flags, labels with an icon (library/useFlags.jsx, docs/dev/home_library.md
   // "Flags"): the marks every row, card, tab and the open page draw, and
@@ -10831,14 +10838,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // What the comment cards stand beside on the document, the highlights or
   // regions and the ink groups (treeDerived.js commentAnchors); the viewer
   // keeps each page's slice while it reads the same.
-  const anchors = useMemo(() => commentAnchors(blocks, comments.countByBlock, positionKeyOf(doc)), [blocks, comments.countByBlock, doc]);
-  // What became of a thread's place once the PDF was rebuilt (comments.js
-  // threadPlace), for every thread the comment surfaces draw
-  // (comments/threadPlaceContext.js).
-  const placeOf = useMemo(() => {
-    const hash = fileHash(doc);
-    return (thread) => threadPlace(thread, treeById.get(thread.block_id), hash);
-  }, [treeById, doc]);
+  const anchors = useMemo(() => commentAnchors(treeBlocks, comments.countByBlock, positionKeyOf(doc)), [treeBlocks, comments.countByBlock, doc]);
   // set by PdfViewer: scrolls to a highlight to review and opens its card
   // (with a step, `done`, the card says what it did: after a move from it)
   const pdfReviewRef = useRef(null);
@@ -10875,10 +10875,19 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     ? () => { setThreadPop(null); setLoginError(""); setShareGate("login"); } : undefined;
   // The comment margin (comments/marginSlot.jsx, docs/dev/comments.md
   // "The margin"): what its cards read, the popover's props with the
-  // active card's target; none on a phone. The handlers reach App's latest
-  // through a ref, so the value changes only with what the cards show.
-  const marginFns = useRef(null);
-  marginFns.current = { commentLabels, openBlockLink, copyThreadLink, onCacheRef, commentSignIn, openThread, openThreadChat };
+  // active card's target; none on a phone. Only data the cards show
+  // should change the value.
+  const marginFns = useStableActions({
+    commentLabels, openBlockLink, copyThreadLink, onCacheRef, commentSignIn, openThreadChat,
+    activate: (blockId, threadId) => openThread(blockId, null, { threadId, toggle: false, pdf: true }),
+  });
+  // Both comment surfaces already look up blocks for their links. Thread
+  // uses the same lookup and the document hash to flag a changed passage.
+  const commentLinks = useMemo(() => ({
+    pages: pageBlocks, rootId: focusedBlockId, near: pageNear, lookupBlock: (id) => treeById.get(id), refCache, docHash: fileHash(doc),
+    onCacheRef: marginFns.onCacheRef, agents: commentAgentList, sendTo: commentSend,
+    onOpenChat: marginFns.openThreadChat, onStopTurn: comments.stopTurn,
+  }), [pageBlocks, focusedBlockId, pageNear, treeById, refCache, doc, marginFns, commentAgentList, commentSend, comments.stopTurn]);
   const commentMargin = useMemo(() => (commentsOn && !isPhone ? {
     threadsByBlock: comments.threadsByBlock,
     target: threadPop?.margin ? threadPop : null,
@@ -10886,24 +10895,19 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     owner: commentOwner,
     canComment,
     people,
-    labelsFor: (body) => marginFns.current.commentLabels(body),
-    links: {
-      pages: pageBlocks, rootId: focusedBlockId, near: pageNear, lookupBlock: (id) => treeById.get(id), refCache,
-      onCacheRef: (...args) => marginFns.current.onCacheRef(...args), agents: commentAgentList, sendTo: commentSend,
-      onOpenChat: (thread) => marginFns.current.openThreadChat(thread), onStopTurn: comments.stopTurn,
-    },
-    onBlockRefClick: (...args) => marginFns.current.openBlockLink(...args),
+    labelsFor: marginFns.commentLabels,
+    links: commentLinks,
+    onBlockRefClick: marginFns.openBlockLink,
     onAdd: comments.add,
     onEdit: comments.edit,
     onDelete: comments.remove,
     onResolve: comments.resolve,
-    onCopyLink: (comment) => marginFns.current.copyThreadLink(comment),
-    onSignIn: commentSignIn ? () => marginFns.current.commentSignIn?.() : undefined,
-    onActivate: (blockId, threadId) => marginFns.current.openThread(blockId, null, { threadId, toggle: false, pdf: true }),
+    onCopyLink: marginFns.copyThreadLink,
+    onSignIn: marginFns.commentSignIn,
+    onActivate: marginFns.activate,
     onClose: () => setThreadPop(null),
-  } : null), [commentsOn, isPhone, comments.threadsByBlock, threadPop, commentMe, shareMode, workspace?.role, canComment, people, // eslint-disable-line react-hooks/exhaustive-deps
-    pageBlocks, pageNear, focusedBlockId, treeById, refCache, commentAgentList, commentSend, !!commentSignIn, comments.add, comments.edit, comments.remove,
-    comments.resolve, comments.stopTurn]);
+  } : null), [commentsOn, isPhone, comments.threadsByBlock, threadPop, commentMe, commentOwner, canComment, people,
+    commentLinks, marginFns, comments.add, comments.edit, comments.remove, comments.resolve]);
   // A press on a highlight or a region in the viewer: a note's ⊕ waiting
   // for its highlight picks it; else its row in the notes, and the chat is
   // fed as a click on the PDF feeds it (quote as the selection, an area or a
@@ -11144,25 +11148,22 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // the page title for its preview, and a short form (first author's
   // surname as a reference prints it, else the title cut short) for text
   // that cites several papers.
-  function citeSource(id) {
+  const citeSource = useCallback((id) => {
     const page = knownBlocks.find((b) => b.id === id);
     const title = page?.content || (id === focusedBlockId ? pageTitle : "") || refCache[id]?.content || "";
     if (!title) return null;
     const first = page?.properties?.meta?.authors?.[0];
     const surname = first ? familyName(first) : "";
     return { title, short: surname || (title.length > 24 ? `${title.slice(0, 24).replace(/\s+\S*$/, "")}…` : title) };
-  }
+  }, [knownBlocks, focusedBlockId, pageTitle, refCache]);
 
-  // One navigation for every Gamma link card on screen (chat, notes, embeds).
-  // Declared above every early return below — it is a hook, and the share
-  // gate appears only after the first render.
-  // Rebuilt when what the handlers close over changes; a click reads the
-  // current value, so the cards themselves never re-render for navigation.
-  const gammaNav = useMemo(
-    () => ({ openPage: openPageLink, openBlock: openBlockLink, openChange: openChangeAt, citeSource,
-      openThread: (threadId, blockId, pageId) => openThreadAt(threadId, blockId, pageId || focusedBlockId) }),
-    [focusedBlockId, blocks, refCache, shareMode, knownBlocks, pageTitle, anchors, pdfHidden],
-  );
+  // Link clicks use the latest handlers. Only the citation labels are
+  // read during render, so a note edit need not notify every link.
+  const navActions = useStableActions({
+    openPage: openPageLink, openBlock: openBlockLink, openChange: openChangeAt,
+    openThread: (threadId, blockId, pageId) => openThreadAt(threadId, blockId, pageId || focusedBlockId),
+  });
+  const gammaNav = useMemo(() => ({ ...navActions, citeSource }), [navActions, citeSource]);
 
   // What every link card reads (shared/ui/LinkCard.jsx): one object for the
   // app's life, its fields read through getters when a card shows, so no
@@ -13070,6 +13071,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           doc={doc} focusedBlockId={focusedBlockId} homeBlocks={knownBlocks} pickerPages={pickerPages} libraryTree={libTree} pageTitle={pageTitle}
           openTabs={documentTabs} recentViews={recentViews}
           onOpenPage={openPageLink}
+          extensionHost={profileOwner && !extensions.off ? extensions : null} personal={!!workspace?.personal}
           pdfSelections={pdfSelections} setPdfSelections={setPdfSelections}
           chatNotes={chatNotes} setChatNotes={setChatNotes} focusedNote={focusedNote} onSelectionSent={() => setNoteSel(null)}
           chatImages={chatImages} setChatImages={setChatImages} chatPictureBudget={chatPictures}
@@ -14232,7 +14234,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     <GammaNavContext.Provider value={gammaNav}>
     <LinkCardContext.Provider value={linkCardCtx}>
     <PageToolsContext.Provider value={pageTools}>
-    <ThreadPlaceContext.Provider value={placeOf}>
     <RecordingContext.Provider value={recordingCtx}>
     <PaletteContext.Provider value={palette}>
     <DiffLayoutContext.Provider value={diffLayout}>
@@ -15964,8 +15965,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             people={people}
             labelsFor={commentLabels}
             // the fields' [[ and @ pickers, as a note row's (rowProps)
-            links={{ pages: pageBlocks, rootId: focusedBlockId, near: pageNear, lookupBlock: (id) => treeById.get(id), refCache, onCacheRef,
-              agents: commentAgentList, sendTo: commentSend, onOpenChat: openThreadChat, onStopTurn: comments.stopTurn }}
+            links={commentLinks}
             onBlockRefClick={openBlockLink}
             onAdd={comments.add}
             onEdit={comments.edit}
@@ -16016,7 +16016,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     </DiffLayoutContext.Provider>
     </PaletteContext.Provider>
     </RecordingContext.Provider>
-    </ThreadPlaceContext.Provider>
     </PageToolsContext.Provider>
     </LinkCardContext.Provider>
     </GammaNavContext.Provider>

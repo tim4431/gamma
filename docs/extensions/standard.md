@@ -1,6 +1,6 @@
 # Gamma extension compatibility and release standard
 
-**Current extension API 2.0.0** · [Build](README.md) · [Publish](publishing.md) ·
+**Current extension API 2.1.0** · [Build](README.md) · [Publish](publishing.md) ·
 [API reference](../dev/extensions.md) · [The directory](#the-directory)
 
 This standard applies to official, community and personal extensions.
@@ -47,17 +47,40 @@ Detect an optional capability at the point of use. For example, check
 library. A workspace can also withhold that capability because of its
 permissions.
 
-| Manifest value | Meaning | Host 2.0.0 | Host 2.4.0 | Host offering only 3.0.0 |
+| Manifest value | Meaning | Host 2.0.0 | Host 2.1.0 | Host offering only 3.0.0 |
 |---|---|---|---|---|
 | `2` | Any API 2 host, equivalent to `"^2.0.0"` | Yes | Yes | No |
-| `"^2.3.1"` | At least 2.3.1 within major 2 | No | Yes | No |
+| `"^2.1.0"` | At least 2.1.0 within major 2 | No | Yes | No |
 | `3` | Any API 3 host | No | No | Yes |
 
-The later host versions in the table are examples. Use a positive JSON
+There is no API 3 yet. Use a positive JSON
 integer or a caret followed by three numeric components. Bare strings
 such as `"2"`, partial versions, wildcards, comparators, prerelease suffixes
 and ranges spanning majors are unsupported. Package releases use
 `MAJOR.MINOR.PATCH` with no leading zeroes except zero itself.
+
+### What each version added
+
+| API | Gamma | New |
+|---|---|---|
+| 2.0.0 | 0.5.2 to 0.5.5 | Named actions, several views, commands, layouts, private storage and a schedule for each action |
+| 2.1.0 | After 0.5.5 | The manifest fields [`permissions`](../dev/extensions.md#permissions) and [`chat`](../dev/extensions.md#actions-for-the-assistant), [`ctx.ai`](../dev/extensions.md#ask-the-persons-ai-model), [`ctx.save`](../dev/extensions.md#save-during-a-long-action), [`ctx.configure`](../dev/extensions.md#server-entry-point), `state.permissions` and `gamma.permissions.request` |
+
+**A manifest with `permissions` or `chat` has to say `"apiVersion": "^2.1.0"`**,
+also when the package works without them. An older Gamma refuses a field it
+doesn't know, but looks at the version first. So it calls that release
+incompatible and offers the newest one it can run. Keep that release working,
+and correct it if you must, since these servers stay on it.
+
+To support older servers with the same release, leave both fields out, say
+`2`, and look for the rest when you need it, as with
+`getattr(ctx, "save", None)`. A package that declares no permission has none,
+so `ctx.ai` is never available to it.
+
+`apiVersion` is about the server. The app in the browser can be older, such as
+a window that was open during an update or a phone's app that connects to the
+server. Check for what the browser API gained later, as with
+`gamma.permissions?.request("ai")`.
 
 **On a mismatch**, Gamma skips the package before importing Python or
 serving browser assets. Settings shows the requirement and the server API.
@@ -76,7 +99,7 @@ error behavior and persistence guarantees in the [reference](../dev/extensions.m
 | Change | Example | Required action |
 |---|---|---|
 | Patch | Correct a bug to match documented behavior | Keep valid packages working. Add a regression test. |
-| Minor | Add an optional event, view property or service | Keep existing defaults. Document the first version providing the addition. |
+| Minor | Add an optional event, view property or service | Keep existing defaults. Document the first version providing the addition. A new manifest field also needs a rule in the [manifest reader](../../backend/gamma/extensions/manifest.py) (`_needs`) and in the [schema](gamma.schema.json): a package that uses it has to ask for that version, such as `^2.1.0`. The loader and the [directory's check](#rules-for-a-listing) share that reader. An older server refuses fields it does not know, and one such official entry makes it refuse the whole directory. |
 | Major | Remove a service, change a callback signature or reinterpret a stored value | Deprecate first, provide a migration path and test old and new packages. |
 
 **Generalize while building the extension.** When a feature exposes a
@@ -108,27 +131,28 @@ preserves data but requires updated extension code.
 Run the following commands from `backend/` in a Gamma checkout.
 
 ```sh
-venv/bin/python -m gamma.extensions resolve ../sites/official.json daily-arxiv
-venv/bin/python -m gamma.extensions resolve ../sites/official.json daily-arxiv --api 1.0.0
+curl -fsS https://gammapdf.com/extensions/official.json -o /tmp/official.json
+venv/bin/python -m gamma.extensions resolve /tmp/official.json daily-arxiv
+venv/bin/python -m gamma.extensions resolve /tmp/official.json daily-arxiv --api 1.0.0
 ```
 
-The first command targets this checkout's extension API. The second looks
+The first `resolve` targets this checkout's extension API. The second looks
 up a release for a different server. The resolver filters by the declared
 requirement, then compares package versions numerically. The highest
 compatible release wins, regardless of file order. The result includes the
 repository URL and full commit id. An unknown id, malformed entry,
 duplicate release or lack of a compatible version exits nonzero.
 
-This is an offline lookup. It does not contact GitHub, install code,
+The lookup itself works offline, on that copy. It does not contact GitHub, install code,
 change a checkout or add API 1 support to a server. The operator chooses
 and installs the revision. For example, to inspect the API 2 release of
-Daily arXiv in a new directory, use the repository and commit returned by
-the first command.
+Daily arXiv in a new directory, use the repository and commit that the
+first `resolve` returned.
 
 ```sh
 stage="$(mktemp -d)"
 git clone --no-checkout https://github.com/tim4431/gamma-daily-arxiv.git "$stage/daily-arxiv"
-git -C "$stage/daily-arxiv" checkout --detach b00c60d9ab169ac2b3467cfcd761ac472bc6c5db
+git -C "$stage/daily-arxiv" checkout --detach "<commit>"
 venv/bin/python -m gamma.extensions check "$stage/daily-arxiv"
 ```
 
@@ -202,6 +226,8 @@ side effects to tolerate a retry.
 - [ ] Test a clean installation, an upgrade, a disable and a recovery.
   Exercise a second account for private data, a read-only workspace for
   write commands and a narrow window for views, where applicable.
+- [ ] Try it without each [permission](../dev/extensions.md#permissions) it
+  asks for, with none answered and with one taken back.
 - [ ] Document installation, dependencies, network destinations, data
   retention, credentials, upgrade steps and rollback limits. Keep local
   data, secrets and build caches out of the repository.
@@ -210,10 +236,14 @@ side effects to tolerate a retry.
 
 ## The directory
 
-`https://gammapdf.com/extensions/index.json` is the one register of
-extensions. Servers read it and the
-[website](https://gammapdf.com/extensions/) shows it. Gamma ships no list of
-its own. The register has two parts.
+gammapdf.com holds the one register of extensions, in a
+[database](../../sites/migrations/0001_extensions.sql). An extension is a row,
+and so is each of its releases. Servers read
+`https://gammapdf.com/extensions/index.json`, and the
+[website](https://gammapdf.com/extensions/) shows the same rows. Both follow
+the database at each request, so a new listing needs no new version of the
+website or of Gamma. This repository has the rules and no list. The
+index has two parts.
 
 ```
 {"schema": 1, "official": {id: entry}, "community": {id: entry}}
@@ -221,18 +251,17 @@ entry = {"name", "repository", "manifest", "releases": [{"version", "apiVersion"
          "stars"?, "updated"?, "withdrawn"?}
 ```
 
-`official` comes from [sites/official.json](../../sites/official.json)
-and `community` from [sites/community.json](../../sites/community.json).
 Both follow the same rules and get their versions the same way.
 The part an entry is in says what it is, so no field of a package can claim
-to be official. The website's build adds `stars` and `updated`, the last
-push, from GitHub when it can.
+to be official. A daily job writes `stars` and `updated`, the last push, from
+GitHub.
 
 **The directory only grows.** An entry, a release, its commit and the
 `withdrawn` field never change or disappear, and an entry keeps its
 repository. Servers rely on it: a copy without something they have seen is
-an old or damaged one, and they keep what they had. A community entry may
-move to `official` with the same repository and releases.
+an old or damaged one, and they keep what they had. The database refuses
+such a change, whoever writes it. A community entry may move to `official`
+with the same repository and releases.
 
 ### Rules for a listing
 
@@ -246,14 +275,9 @@ never imports or runs them. Authors run it on every push through
 rules of `main`. A stricter rule there turns their runs red, so change the
 [table for authors](publishing.md#1-prepare-the-repository) with it.
 
-`python tools/extension_directory.py check` runs the rules that need no
-network over both files, and keeps the index within 4 MiB. With `--against`
-and the published index it also refuses anything the directory would lose.
-The website's workflow does that before every deployment
-([github_actions.md](../dev/github_actions.md#siteyml)), so a branch
-that is behind `main` cannot bring a withdrawn extension back.
-After a branch with a new official release was deployed, merge it before
-`main` deploys again.
+`python tools/extension_directory.py check` reads the published index, runs
+the rules that need no network over every entry, and keeps the index within
+4 MiB.
 
 ### List, update and withdraw an extension
 
@@ -261,39 +285,41 @@ A [submission](publishing.md#4-submit-it) is a GitHub issue. The
 [extension-directory workflow](../dev/github_actions.md#extension-directoryyml)
 posts the result of the check on it. To approve it, read the source at the
 commit in the newest result, then add the label `extension-approved`. That
-opens a pull request listing exactly this commit. Compare the commit it
-shows with the one you read before merging, and merge only pull requests
-that the workflow opened from this repository, never one from a fork. An edit of the issue
-removes the label, since the new text may name another version. Merging the
-pull request deploys the website. The daily pull request with newer
-versions is reviewed the same way, through its compare links.
+takes write access to this repository. It lists exactly this commit, at once,
+and closes the issue. Nothing asks again after the label, and the listing
+keeps the address of the issue. An edit of the issue removes the label, since the new text
+may name another version. To decline, close the issue without the label.
 
-The same steps by hand, from the repository's root with Python 3.12:
+Later versions get the same issue without anybody submitting them: a daily
+check finds new version tags and opens it, with a link to what changed since
+the listed version.
+
+To withdraw an extension, open the workflow under **Actions →
+extension-directory → Run workflow**, choose **withdraw**, and give the id and
+the reason. The reason is shown to everybody who has the extension, so write
+it for them. An empty reason lists the extension again and keeps the field.
+While an entry is withdrawn, submissions and the daily check leave it alone.
+The same form lists a version without an issue.
+
+All of it works for official and community extensions alike. The form runs
+the tool, which prints the change as SQL and has no access to the database.
+Try it from the repository's root with Python 3.12:
 
 ```sh
-python tools/extension_directory.py add owner/repo --ref v1.0.0       # --official for an official one
-python tools/extension_directory.py update               # or the ids to look at
-python tools/extension_directory.py withdraw owner-tool "Why it left"
-python tools/extension_directory.py check
+python tools/extension_directory.py add owner/repo --ref v1.0.0
+python tools/extension_directory.py withdraw owner.tool "Why it left"
 ```
 
-All of it works for official and community extensions alike. The reason of `withdraw` is
-shown to everybody who has the extension, so write it for them. An empty
-reason lists the extension again and keeps the field. While an entry is
-withdrawn, `add`, `update` and submissions leave it alone.
+The [website's guide](../../sites/README.md#the-database) says how a
+maintainer runs a statement, keeps a copy and restores one.
 
 ### Add an official extension
 
 An official extension is one that Gamma's maintainers wrote or reviewed. It
 is registered like any other, from its own repository and a version tag.
-Review the package and its tests, then list it:
-
-```sh
-python tools/extension_directory.py add owner/repo --ref v1.0.0 --official
-```
-
-The same command moves a community extension to the official ones, with a
-newer version. Add a row to the [official list](README.md#official-extensions).
+Review the package and its tests, then choose **list as official** in the
+workflow's form, with `owner/repo` and the tag. The same choice moves a
+community extension to the official ones. Add a row to the [official list](README.md#official-extensions).
 A package cannot declare itself official, and the issue form cannot make it
 so. Later versions need no command: the daily check proposes them.
 
@@ -304,14 +330,15 @@ manifest's `version` and `apiVersion`, plus the complete 40-character Git
 `commit`, since a tag or a branch can move after review. Older releases
 stay, so a server with an older extension API still finds a compatible one.
 
-The [directory build](../../sites/README.md#extension-directory) generates
-one listing page per id and publishes the index.
-Run `node build.mjs --strict` from `sites/` with its dependencies installed.
-Include these checks in the release review.
+The [website](../../sites/README.md#extension-directory) draws one listing
+page per id. Include these checks in the release review.
 
 - The published commit matches the version, entry files and API requirement.
-- Both the website and Gamma show the intended name, description and
-  contributions. An older supported host selects its own compatible commit.
+- Both the website and Gamma show the intended name, description,
+  contributions, chat actions and permissions. An older supported host
+  selects its own compatible commit.
+- The reason for a permission is true. A chat action with `"changes": false`
+  changes nothing on another service either, which Gamma cannot see.
 - No existing version changes repository or commit. Release corrections use
   a new version. Admins refresh metadata and review each code update separately.
 
@@ -320,6 +347,7 @@ them. Keep them offline and independent of the host.
 
 From `backend/`, run `venv/bin/python -m pytest tests/test_extension_manifest.py
 tests/test_extension_market.py tests/test_extension_directory.py tests/test_extensions.py -q`,
-and from the repository's root `python tools/extension_directory.py check`. Run the package's own tests and the
+from the repository's root `python -m unittest discover -s tools -p 'test_extension_directory.py'`,
+and `npm test` from `sites/`. Run the package's own tests and the
 [extension browser scenarios](../../frontend/tests/e2e/scenarios/extensions.mjs)
 before merging.

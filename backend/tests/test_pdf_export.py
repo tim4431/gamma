@@ -1150,6 +1150,81 @@ def test_a_list_block_in_a_popup_keeps_its_one_marker(note, line):
     assert popup_text([(0, "own", "h"), (1, note, "a"), (2, note, "b")]) == f"own\n{line}\n  {line}"
 
 
+def test_the_final_write_releases_page_streams_between_papers():
+    """A folder can contain many large scans. The writer must let each
+    paper's streams go without waiting for cyclic garbage collection."""
+    import weakref
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, NameObject
+    from gamma.pdf_export import finish_pdf, pdf_data
+
+    writer = PdfWriter()
+    page = writer.add_blank_page(PAGE_W, PAGE_H)
+    stream = DecodedStreamObject()
+    stream.set_data(b"BT ET")
+    ref = weakref.ref(stream)
+    page[NameObject("/Contents")] = writer._add_object(stream)
+    del stream
+    snapshot = pdf_data(writer)
+    assert ref() is not None
+    assert finish_pdf(writer) == snapshot
+    assert ref() is None
+
+
+@pytest.mark.parametrize("notes_at", ["beside", "page"])
+def test_cards_on_the_working_copy_keep_marks_and_links(tmp_path, notes_at, monkeypatch):
+    """The second layer draws in the first layer's writer. Its on-page
+    placement sees the highlights just as a reader of the saved file does."""
+    from pypdf import PdfReader, PdfWriter
+
+    from gamma.pdf_export import annotated_copy, pdf_data
+    from gamma.pdf_notes import render_notes
+
+    path = tmp_path / "paper.pdf"
+    path.write_bytes(_blank_pdf(pages=2))
+    marks = [{"position": _position(page=i, y1=300, y2=320), "note": "popup"} for i in (1, 2)]
+    cards = [{**m, "blocks": [(0, "[read more](https://example.org/)")]} for m in marks]
+    writer, written = annotated_copy(path, marks)
+    assert written == 2
+    reference, _ = render_notes(pdf_data(writer), cards, notes_at=notes_at)
+    out, drawn = render_notes(writer, cards, notes_at=notes_at)
+    assert drawn == 2
+    # Folder exports write directly to a part file. Even the intermediate
+    # copy for on-page placement can use that file.
+    dest = tmp_path / "output.part"
+    writer, _ = annotated_copy(path, marks)
+    writes = []
+    write = PdfWriter.write
+
+    def record_write(self, stream):
+        writes.append(stream.name)
+        return write(self, stream)
+
+    monkeypatch.setattr(PdfWriter, "write", record_write)
+    assert render_notes(writer, cards, notes_at=notes_at, dest=dest) == (dest, drawn)
+    assert writes == [str(dest)] * (2 if notes_at == "page" else 1)
+    assert dest.read_bytes() == out
+    assert _shown_words(out) == _shown_words(reference)
+    for page in PdfReader(io.BytesIO(out)).pages:
+        mark, link = [a.get_object() for a in page["/Annots"]]
+        assert mark["/Subtype"] == "/Highlight" and mark["/Contents"] == "popup"
+        assert link["/Subtype"] == "/Link" and link["/A"]["/URI"] == "https://example.org/"
+
+
+def test_free_space_counts_clipped_and_overlapping_cells_once():
+    from gamma.pdf_free_space import CELL, Space
+
+    space = Space(5 * CELL, 4 * CELL)
+    space.mark((-1, -1, 3 * CELL, 2 * CELL))
+    space.mark((2 * CELL, CELL, 6 * CELL, 5 * CELL))
+    space.mark((-20, 0, -10, CELL))  # wholly outside the page
+    space.freeze()
+    assert space.occupied(0, 0, 5 * CELL, 4 * CELL) == 6 + 9 - 1
+    assert space.occupied(CELL, CELL, 4 * CELL, 3 * CELL) == 5
+    assert space.occupied(-1, 2 * CELL, 2 * CELL, 4 * CELL) == 0
+    assert space.occupied(4 * CELL, 3 * CELL, 8 * CELL, 9 * CELL) == 1
+
+
 def test_notes_on_the_page_keep_its_size_and_clear_of_the_highlight():
     """notes_at=page puts a card in the page's own free space, next to its
     highlight: the page keeps its size, the text is page content, and it
@@ -1487,7 +1562,23 @@ def test_export_pdf_notes_mode(guest):
     assert _page_text(plain.content).strip() == ""
 
 
-def test_export_pdf_highlights_switch(guest):
+def test_export_with_nothing_to_draw_preserves_the_original(guest, monkeypatch):
+    from gamma import pdf_export
+
+    original = _pdf_with_annots(b"[4 0 R 5 0 R]")
+    page = make_page(guest, "Unmarked", properties=doc_props(_uploaded(guest, original)))
+
+    def no_copy(*args):
+        pytest.fail("rewrote a PDF without any new annotations or cards")
+
+    monkeypatch.setattr(pdf_export, "copy_pdf", no_copy)
+    for query in ("", "?notes=1&comments=1"):
+        r = guest.get(f"/api/pages/{page['id']}/export-pdf{query}")
+        assert r.status_code == 200 and r.content == original
+        assert r.headers["x-annotations-written"] == r.headers["x-notes-rendered"] == "0"
+
+
+def test_export_pdf_highlights_switch(guest, tmp_path, monkeypatch):
     """highlights=0 skips the annotation layer; with notes=1 that is a clean
     PDF carrying only the written notes, and with both off the file is
     returned untouched."""
@@ -1502,6 +1593,8 @@ def test_export_pdf_highlights_switch(guest):
     ]})
     assert r.status_code == 200, r.text
 
+    import tempfile
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     notes_only = guest.get(f"/api/pages/{page['id']}/export-pdf?highlights=0&notes=1")
     assert notes_only.status_code == 200, notes_only.text
     assert notes_only.headers["x-annotations-written"] == "0"
@@ -1514,6 +1607,12 @@ def test_export_pdf_highlights_switch(guest):
     assert bare.headers["x-notes-rendered"] == "0"
     assert bare.content == original          # byte-for-byte the stored file
     assert "-annotated" not in bare.headers["content-disposition"]
+    url = f"/api/pages/{page['id']}/export-pdf"
+    part = guest.get(url, headers={"Range": "bytes=0-3"})
+    assert part.status_code == 206 and part.content == b"%PDF"
+    assert part.headers["x-annotations-written"] == "1"
+    assert guest.get(url, headers={"Range": "bytes=99999999-"}).status_code == 416
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_render_notes_draws_math_and_images(guest):

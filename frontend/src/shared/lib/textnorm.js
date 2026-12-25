@@ -36,31 +36,40 @@ export function normalizeQuery(s) {
     .trim();
 }
 
-// Page text as [{ch}] (one entry per source character; "\n" for a line
-// break) → {norm, src}: the normalized characters and, for each, the index
-// of the source entry it came from. norm.join("") equals normalize_text of
-// the same text.
+// The exclusive UTF-16 end of the source character that starts at i.
+export const charEnd = (text, i) => i + (text.codePointAt(i) > 0xffff ? 2 : 1);
+
+// Normalize whole code points. Each UTF-16 offset reported by RegExp maps
+// to the start of a source character, even when folding changes its length.
 export function normalizeChars(chars) {
   const norm = [];
   const src = [];
   const push = (c, i) => { norm.push(c); src.push(i); };
-  for (let i = 0; i < chars.length; i++) {
-    const ch = chars[i].ch;
+  let ch, next;
+  for (let i = 0; i < chars.length; i = next) {
+    const prev = ch;
+    next = charEnd(chars, i);
+    ch = chars.slice(i, next);
     if (ch === "\u00AD") continue; // soft hyphen
-    if (isDigitSep(ch) && isDigit(chars[i - 1]?.ch) && isDigit(chars[i + 1]?.ch)) continue;
-    if (isDash(ch) && isWord(chars[i - 1]?.ch)) {
+    if (isDigitSep(ch) && isDigit(prev) && isDigit(chars[next])) continue;
+    if (isDash(ch) && isWord(prev)) {
       // Hyphenated line break: "sys-⏎tem" → "system"
-      let j = i + 1, brk = false;
-      while (j < chars.length && isSpace(chars[j].ch)) { if (chars[j].ch === "\n") brk = true; j++; }
-      if (brk && isWord(chars[j]?.ch)) { i = j - 1; continue; }
+      let j = next, brk = false;
+      while (j < chars.length && isSpace(chars[j])) { if (chars[j] === "\n") brk = true; j++; }
+      if (brk && isWord(chars.slice(j, charEnd(chars, j)))) { next = j; continue; }
     }
-    for (const c of ch.normalize("NFKC")) {
+    // Printable ASCII is already normalized. Handle it after the grouping
+    // and line-break rules above, which can still drop a comma or a dash.
+    if (ch >= "!" && ch <= "~") { push(ch, i); continue; }
+    const folded = ch.normalize("NFKC");
+    for (let j = 0; j < folded.length; j++) {
+      const c = folded[j];
       if (isSpace(c)) { if (norm.length && norm[norm.length - 1] !== " ") push(" ", i); }
       else push(c, i);
     }
   }
   if (norm.length && norm[norm.length - 1] === " ") { norm.pop(); src.pop(); }
-  return { norm, src };
+  return { norm: norm.join(""), src };
 }
 
 // Query → RegExp (null = empty/invalid). Non-regex queries are fuzzy: digits

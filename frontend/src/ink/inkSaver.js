@@ -13,7 +13,6 @@
 import { retryableStatus } from "../collaboration/collabSession.js";
 import { t, tn } from "../shared/i18n/i18n.js";
 import { KEEPALIVE_CAP, bodyBytes } from "../shared/lib/keepalive.js";
-import { flattenBlocks } from "../shared/model/blockModel.js";
 import { inkProps, serializeInk } from "./ink.js";
 import { planFlush } from "./inkFlush.js";
 
@@ -43,7 +42,7 @@ const answeredAt = (saved) => (saved?.page_id && Number.isFinite(saved?.seq) ? {
 // the timeout), a server error, or a timeout or rate limit on the way.
 const mayHaveLanded = (status) => retryableStatus(status);
 
-// blocksRef: the page's block tree, read when a flush runs. setStatus:
+// blockOf(id): look up a group on the current page when a flush runs. setStatus:
 // the status pill. liveSaved(ink): live co-drawing's ledger
 // (useInkLive.js), told what a saved file holds. inkStore: the drafts
 // (inkStore.js). apiJson, API: the API's fetch and its root
@@ -56,7 +55,7 @@ const mayHaveLanded = (status) => retryableStatus(status);
 // keepalive. timeoutMs: SAVE_TIMEOUT_MS.
 // → {flushInk, scheduleInk, pending}: pending() is whether a save waits
 // on its timer, on a group's save on its way, or owes a PUT.
-export function createInkSaver({ blocksRef, setStatus, liveSaved, inkStore, apiJson, API, keepaliveRoom, keeps = () => false,
+export function createInkSaver({ blockOf, setStatus, liveSaved, inkStore, apiJson, API, keepaliveRoom, keeps = () => false,
   hidden = () => typeof document !== "undefined" && document.visibilityState === "hidden", timeoutMs = SAVE_TIMEOUT_MS }) {
   // The pending-upload timer, 0 when none.
   let timer = 0;
@@ -125,7 +124,6 @@ export function createInkSaver({ blocksRef, setStatus, liveSaved, inkStore, apiJ
     base_ids: d.baseIds || [], batch });
   // the group's dirty draft as a flush reads it (with its upload named), or null
   const draftOf = (id) => (inkStore.draft(id)?.dirty ? inkStore.dirtyDrafts().find((d) => d.id === id) || null : null);
-  const inTree = (id) => flattenBlocks(blocksRef.current).some((b) => b.id === id);
 
   // --- a lane's transmissions ---------------------------------------------
   function track(lane, settledSend) {
@@ -150,7 +148,7 @@ export function createInkSaver({ blocksRef, setStatus, liveSaved, inkStore, apiJ
   function transmitDelete(lane, id, ka) {
     track(lane, go(ka, flight.deletes, lane.ink, 0, (signal, o) => apiJson(`${API}/blocks/${id}`, { method: "DELETE", signal }, o))
       .then(() => { lane.answer ||= {}; }, (err) => {
-        if (err?.status === 404 && !inTree(id)) lane.answer ||= {};
+        if (err?.status === 404 && !blockOf(id)) lane.answer ||= {};
         else noteFailure(lane, err);
       }));
   }
@@ -368,12 +366,11 @@ export function createInkSaver({ blocksRef, setStatus, liveSaved, inkStore, apiJ
     timer = 0;
     dirtySince = 0;
     const away = keepalive || leaving;
-    const flat = flattenBlocks(blocksRef.current);
     const waits = [];
     // the server holds the draft's base: the block names it, or the tree is behind this tab's own save of it
     const holdsBase = (d, block) => (block?.properties?.ink_url || "") === (d.base || "") || inkStore.treeBehind(d.id);
     const groups = inkStore.dirtyDrafts().map((d) => {
-      const inTreeBlock = flat.find((b) => b.id === d.id) || null;
+      const inTreeBlock = blockOf(d.id);
       if (inTreeBlock) seen.set(d.id, { block: inTreeBlock, keeps: keeps(d.id) });
       // a group never in a tree a flush read: as the tree has it (no block)
       const rec = seen.get(d.id) || { block: null, keeps: keeps(d.id) };

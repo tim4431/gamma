@@ -1,9 +1,12 @@
 """Server-wide package management and per-account activation."""
 
+from contextlib import contextmanager
+
 from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from .. import jobs
+from ..ai_settings import offered_models
 from ..auth import require_admin, require_personal_user_id
 from ..db import connect_users_db
 from ..extensions import market, readme, runner, store
@@ -163,24 +166,37 @@ class Configuration(Revision):
     settings: dict | None = None
     zone: str | None = Field(default=None, max_length=100)
     schedules: dict[str, str] | None = None
+    grants: dict[str, StrictBool] | None = None
+    aiModel: str | None = Field(default=None, max_length=300)
+
+
+def _changed():
+    return HTTPException(409, "This extension changed. Review the new version and try again.")
+
+
+@contextmanager
+def _unchanged(registry, extension):
+    """The registry lock, with ``extension`` still the installed one. A first
+    activation has no account revision that an update could invalidate."""
+    with registry.lock:
+        if registry.installed.get(extension.id) is not extension:
+            raise _changed()
+        yield
 
 
 @router.put("/{key}")
 def configure(key: str, payload: Configuration, request: Request):
+    if payload.aiModel and not any(model["id"] == payload.aiModel for model in offered_models(_owner(request))):
+        raise HTTPException(400, "This AI model is not offered any more. Pick another one.")
     registry = request.app.state.extensions
     extension, account = _installed(request, key, active=False)
     _check(account, payload.revision)
-    changed = HTTPException(409, "This extension changed. Review the new version and try again.")
     if payload.build is not None and payload.build != extension.manifest["build"]:
-        raise changed
+        raise _changed()
     try:
-        raw = store.normalized(extension, account, payload.settings) if payload.enabled else None
-        with registry.lock:
-            # A first activation has no account revision to invalidate on update.
-            if registry.installed.get(key) is not extension:
-                raise changed
-            store.save(extension, account, enabled=payload.enabled, raw=raw,
-                       zone=payload.zone, schedules=payload.schedules)
+        store.save(extension, account, enabled=payload.enabled, settings=payload.settings,
+                   zone=payload.zone, schedules=payload.schedules, grants=payload.grants,
+                   ai_model=payload.aiModel, held=_unchanged(registry, extension))
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return {"extensions": store.catalog(account.owner, registry)}

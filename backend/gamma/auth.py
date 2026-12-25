@@ -17,7 +17,6 @@ Two questions every endpoint answers through this module:
 """
 
 import asyncio
-import json
 import re
 import secrets
 from urllib.parse import unquote
@@ -566,17 +565,6 @@ class ShareScope:
         if self.page:
             return [self.page, *page_descendants(conn, self.page)] if self.allows_page(conn, self.page) else []
         return pages_in_folder(conn, self.folder)
-
-    def block_ids(self, conn) -> set[str]:
-        """Every block in reach — the pages and everything inside them — for
-        a read that scans the workspace (block search) and must see only
-        what the share opens."""
-        pages = self.pages(conn)
-        if not pages:
-            return set()
-        return {r[0] for r in conn.execute(
-            "SELECT id FROM unified_blocks WHERE page_id IN (SELECT value FROM json_each(?))",
-            (json.dumps(pages),))}
 
     def allows_folder(self, conn, folder_id: str) -> bool:
         """Whether a folder-wide read (export) of the folder ``folder_id``

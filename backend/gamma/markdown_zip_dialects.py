@@ -29,7 +29,8 @@ A dialect says what a file is; ``PageSource`` is how a page is read out of one.
 import re
 
 from .import_zip import READ_ERRORS
-from .markdown_import import _FENCE_LINE_RE, MAX_MARKDOWN_BYTES, _fence_marks, shuts_code, text_column
+from .markdown_import import (_FENCE_LINE_RE, MAX_MARKDOWN_BYTES, _fence_marks, file_front, file_stem, fm_text,
+                              readable_outline, shuts_code, text_column)
 from .markdown_zip_links import _MD_EXTS, MD_LINKS_RE, _split_ext
 from .notion_html import is_notion_page, opens_notion_page
 
@@ -37,6 +38,8 @@ from .notion_html import is_notion_page, opens_notion_page
 # the text ends on no space, and the first run gives nothing back: a heading of
 # only spaces would try the rest of the line from each of them)
 _H1_RE = re.compile(r"^#\s++(.+?)(?<!\s)(?:\s+#+)?\s*$")
+MAX_TITLE = 500
+MAX_HEAD = 10_000  # the characters of front matter a page keeps: its properties are in every list of pages
 _ESCAPED_RE = re.compile(r"\\([!-/:-@\[-`{-~])")
 # Obsidian block anchors: `` ^id`` at the end of a line, or ``^id`` alone on
 # a line after a list / quote / table / fence.
@@ -77,6 +80,33 @@ def _take_title(body: str, fm_title, vault_stem=None):
     if fm_title and fm_title not in (h1, whole):
         return fm_title, body
     return fm_title or _ESCAPED_RE.sub(r"\1", h1), "\n".join(lines[1:]).lstrip("\n")
+
+
+def lone_title(body: str, fm_title):
+    """``_take_title`` for a file imported on its own, whose H1 is what its
+    parser (``file_blocks``) reads as a heading: ``#`` and a no-break or
+    full-width space open a line of text. One longer than a title may be stays
+    in the notes, whole."""
+    if not re.match(r"\n*#[ \t]", body):
+        return fm_title, body
+    title, rest = _take_title(body, fm_title)
+    return (title, rest) if len(title) <= MAX_TITLE else (fm_title, body)
+
+
+def lone_note(text: str, name: str) -> tuple[dict, str | None, str, bool, dict]:
+    """A Markdown file ``name`` imported on its own (``file_text``), read: its
+    front matter, the title it says (None: its name is the title), its body,
+    whether that is an older Gamma's outline (``readable_outline``), and the
+    properties its page keeps for the export (``markdown_export.render_readable``):
+    ``markdown_head``, its front matter as it stands, with the H1 if that was
+    taken for the title too, or that H1 alone where the name says the same."""
+    fields, notes = file_front(text)
+    outline = readable_outline(fields, notes)
+    title, body = lone_title(notes, fm_text(fields, "title") or None)
+    if outline and body == notes:  # (its H1 is the title, whatever quotes the front matter lost)
+        title, body = lone_title(notes, None)
+    head = text[:len(text) - len(body)].strip("\n") if len(notes) < len(text) or title == file_stem(name) else ""
+    return fields, title, body, outline, {"markdown_head": head} if 0 < len(head) <= MAX_HEAD and not outline else {}
 
 
 def _strip_comments(body: str) -> str:

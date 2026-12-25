@@ -114,11 +114,11 @@ def test_readable_export_nests_a_sub_page_beside_its_parent(owner, lab):
     assert {f"{stem['other']}.md", top, child, grandchild, f"{stem['lone']}.md"} <= set(z.namelist())
 
     assert "parent: " not in z.read(top).decode()                        # a library page: as before
-    assert _front(z.read(top).decode())[1:] == ["folder: Sub"]
+    assert _front(z.read(top).decode()) == ["folder: Sub"]
     child_md = z.read(child).decode()
-    assert _front(child_md)[1:] == ["folder: Sub", f"parent: ../{quote(stem['top'])}.md"]  # its top's folder
+    assert _front(child_md) == ["folder: Sub", f'parent: "../{quote(stem["top"])}.md"']  # its top's folder
     md = z.read(grandchild).decode()
-    assert _front(md)[1:] == ["folder: Sub", f"parent: ../{quote(stem['child'])}.md"]
+    assert _front(md) == ["folder: Sub", f'parent: "../{quote(stem["child"])}.md"']
     # links and pictures are relative to the file, so the zip reads anywhere
     assert f"](../../{quote(stem['other'])}.md)" in md and f"![pic](../../assets/{lab['png']})" in md
     assert f"assets/{lab['png']}" in z.namelist()
@@ -128,7 +128,7 @@ def test_readable_export_nests_a_sub_page_beside_its_parent(owner, lab):
 def test_one_sub_page_exported_alone_goes_where_its_top_is_filed(owner, lab):
     r = owner.get(f"/api/pages/{lab['child']}/export", params={"mode": "readable"})
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/markdown")
-    assert _front(r.text)[1:] == ["folder: SPX lab/Sub"]                 # no parent in the export: none named
+    assert _front(r.text) == ["folder: SPX lab/Sub"]                 # no parent in the export: none named
     z = _zip(owner.get(f"/api/pages/{lab['child']}/export", params={"mode": "obsidian"}))
     assert "SPX lab/Sub/Child.md" in z.namelist() and "parent:" not in z.read("SPX lab/Sub/Child.md").decode()
 
@@ -480,7 +480,7 @@ def test_the_readable_export_of_a_sub_page_with_the_pages_inside_it(owner, tree)
         return [line for line in _front(z.read(name).decode()) if line.startswith(("folder:", "parent:"))]
 
     assert filed(f"{b}.md") == ["folder: SPX tree/Inner"]
-    assert filed(f"{b}/{leaf}.md") == ["folder: SPX tree/Inner", f"parent: ../{quote(b)}.md"]
+    assert filed(f"{b}/{leaf}.md") == ["folder: SPX tree/Inner", f'parent: "../{quote(b)}.md"']
     z = _zip(owner.get(f"/api/pages/{tree['branch']}/export", params={"mode": "annotated-pdf", "sub_pages": 1}))
     assert sorted(z.namelist()) == ["Branch.pdf", "Branch/Leaf.pdf"]
 

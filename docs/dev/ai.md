@@ -947,7 +947,10 @@ name, args}]` (an older tab's one `skill` is read too), and a history item
 may carry them too: the server renders the skills' instructions ahead of
 the turn's text from the account's catalog, by id, on every request, and
 answers a skill it no longer holds with 400 kind `skill`
-([skills.md](skills.md#what-the-model-reads)).
+([skills.md](skills.md#what-the-model-reads)). `extensions` lists the ids of
+the extensions the person attached, at most 3, whose actions the assistant
+may then use; one the account cannot use is ignored
+([ai_tools.md](ai_tools.md#extension_read--extension_act-both-scopes)).
 A page's PDF attachment, or its text file, is derived
 server-side from its document (`documents.model.page_document`): the stored
 file it shows (`file_hash`), so a duplicated page reads the original's PDF; a
@@ -2186,6 +2189,8 @@ armed only when `auth.can_write` lets the request write: an editor or
 owner, and through an integration token only a write-scope one. A workspace viewer or a read-scope
 token gets the reading tools only (the prompt then says changes are not
 available here), and `run_agent_tool` refuses a changing tool called anyway.
+The exception is `extension_act`, which changes only the person's own
+extension data: a viewer has it, a token never.
 
 ### Permissions and knobs (Settings → AI → Tools & permissions)
 
@@ -2228,7 +2233,7 @@ server, `chat/chatSettings.js` in the client):
 Reading is allowed by default and changes ask: Save papers, Create pages,
 Rename pages, Move pages, Restore deleted pages, Delete pages, Organize
 folders and labels, Delete folders and labels, Edit note blocks, Comments
-and highlights and Draw on pages start at Ask. The
+and highlights, Draw on pages and Use extensions start at Ask. The
 server gives a permission the request leaves out the same default, so a
 changing tool added later asks until the user allows it. **Use journal
 sign-ins** is part of fetching, not a call of its own, so it is only Allow
@@ -2258,7 +2263,7 @@ description. The stored map is account-synced. Its
 localStorage JSON is `gamma-ai-agent-perms` = `{folder, pdf, notes}` →
 `{list, read, block_read, view, search, show, skills, web_search, web_read,
 publisher_cookies, save, create, rename, move, restore, delete, organize,
-organize_delete, block_edit, comment, draw}` → `"allow"` / `"ask"` / `"off"`, and a pre-kind flat map is
+organize_delete, block_edit, comment, draw, extension_read, extension_act}` → `"allow"` / `"ask"` / `"off"`, and a pre-kind flat map is
 applied to every kind on read.
 A stored boolean is the older on / off value (`normalizePerm`): `false` is
 Off, and `true` is the permission's default. So a change that was on asks,
@@ -2295,7 +2300,10 @@ Edit note blocks (one permission
 for `edit_block`, `create_block`, `move_block`, `delete_block` and
 `clip_region`, which stores a picture for the notes), Comments and
 highlights (`comment` → `comment`, `resolve`, `highlight`) and Draw on
-pages (`draw` → `draw`, `add_text_box`, `place_picture`, `add_sheet`). A
+pages (`draw` → `draw`, `add_text_box`, `place_picture`, `add_sheet`),
+Read from extensions (`extension_read`) and Use extensions
+(`extension_act`), each its tool of the same name, armed only while an
+extension with such an action is attached. A
 tool that acts in the app (`show_page`, `export`) is offered only to a
 streamed chat whose client says it shows pages (`shows_pages`, sent by
 ChatDock; `available`, [ai_tools.md](ai_tools.md#show_page-both-scopes)). The "Read & search" preset (`chat/chatSettings.js` `READ_TOOLS`)
@@ -2431,7 +2439,8 @@ A call of a tool whose permission is Ask waits for the user
    cannot differ. A call that cannot change anything gets the plan's answer
    and no card: a wrong id, a page out of scope, a title it already has, a
    replace without a read. A reading tool set to Ask has no preview; its
-   card shows the call's arguments.
+   card shows the call's arguments. Only `extension_read` has one, the same
+   as `extension_act`'s.
 2. After the call's `{"step"}` line the stream sends `{"approval": {id,
    call_id, tool, perm, args, preview, timeout}}`. The `preview` names the
    page (`page_id`, `title`), and for a note tool the `block_id` and `mode`.
@@ -2450,7 +2459,9 @@ A call of a tool whose permission is Ask waits for the user
    `subfolder_count`, `chats` and `chat_folders` / `chat_folder_count`. A
    card for a call naming two or more pages has `count`, one `diff` line
    per page, `left_out` / `left_out_count`, `same_count`, `to` /
-   `new_folder` or `new_labels`, and a `digest`.
+   `new_folder` or `new_labels`, and a `digest`. An extension's action has
+   `{extension: {id, name, icon}, title, changes, rows: [{name, text,
+   value}], digest}`, a row per argument with its description as `text`.
 3. The loop waits (`ai_permissions.wait_for`) for `POST
    /api/ai/approvals/{id}` with a decision: `once`, `chat`, `always` or
    `deny`, the last optionally with a `note` saying what to do instead. The
@@ -2466,11 +2477,13 @@ A call of a tool whose permission is Ask waits for the user
    its card's `digest` (`run_agent_tool(…, approved=)`): planned again (a
    rename, move or label under the write lock, `ai_tools.organizing._batch_write`), it
    writes nothing when a listed page or the target changed while the card
-   waited (`ai_tools.BATCH_CHANGED`).
+   waited (`ai_tools.BATCH_CHANGED`). An extension's action is held to its
+   `digest` the same way, so an update of the package meanwhile refuses it.
    Declined, or unanswered after `APPROVAL_TIMEOUT` (10 minutes), the call
    is not made. Its action is an error chip with `declined: true` and
    `approval: "deny"` or `"expired"`,
-   plus the page `title`, the `mode`, the `count` (a call naming several
+   plus the page `title` (an extension's action's own, with its
+   `extension`), the `mode`, the `count` (a call naming several
    pages) and the `note`. The model is told that
    the user declined, and not to retry or work around it. With a note it is
    told to do what the note says instead.
@@ -2592,7 +2605,8 @@ inside one of the chat's calls ([ai_tools.md](ai_tools.md#read_paper)).
 **A round's reads run together.** The calls of one turn are grouped
 (`AgentLoop._groups`): a run of armed reads that cannot stop on a card is
 one batch of up to `MAX_PARALLEL_CALLS` (4), executed in threads with a
-connection each, and everything else is a batch of one in call order. So
+connection each, and everything else is a batch of one in call order, an
+extension's actions included. So
 four papers are fetched side by side instead of one after another, while
 changes still happen one at a time — the user watches them in order and the
 `MAX_TOOL_ACTIONS` budget stays exact. A batch's tool results are appended
@@ -4029,7 +4043,8 @@ keeps for reverting (`revert`), nor a batch's per-page `items`; a user
 turn that ran skills sends its `skills` (or an older message's `skill`), whose instructions are rendered
 again from the requester's catalog by id, and a `load_skill` call replays
 its instructions the same way, outside `TOOL_REPLAY_BUDGET` and without
-the replay note ([skills.md](skills.md#replay-across-turns)). Plain chats never replay
+the replay note ([skills.md](skills.md#replay-across-turns)). An extension's
+answer was never saved, so its call replays with the stub its chip keeps. Plain chats never replay
 (providers reject tool blocks without tool defs). Renamed tools replay under
 their current name (`ai_context.DEPRECATED_TOOLS`, e.g. the saved
 `search_pdfs` chips of old chats become `search_library` calls), and a model

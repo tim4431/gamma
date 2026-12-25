@@ -4,12 +4,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { generateKeyBetween } from "fractional-indexing";
+import { keepEach } from "../src/shared/lib/keepIfSame.js";
 import {
   LANGUAGE_LABELS, NO_LABEL, NO_LABEL_TITLE, addToFolder, authorList, authorsFromRow, childFolders, defaultPageTitle, filedIn, findNamed, findPageForUrl,
   firstFolderPath, folderAtPath, folderChain, folderCompletion, folderEntries, folderInside, folderMatches,
   folderNeighbour, folderPath, folderPathHolds, folderPathNames, folderPosition, folderPositions, folderSubtree, folderTargets,
   familyName, formatFullDate, formatLabel, formatRelativeTime, formatShortDate,
-  inFolder, isFreshLibrary, isLinkInput, labelName, libraryTree, normalizeLinkInput, pageBlocksOf, pageFormat, pageKindLabel,
+  inFolder, isFreshLibrary, isLinkInput, labelName, libraryTree, normalizeLinkInput, pageBlocksOf, pageFormat, pageKindLabel, pageListing,
   placeFolder, scorePaperMatch, siblingFolders, undoFiling,
 } from "../src/library/libraryUtils.js";
 
@@ -278,6 +279,36 @@ test("isLinkInput tells a link from a search", () => {
   for (const search of ["", "attention", "Cavity readout", "2101", "10.1103", "https://", "arxiv attention"]) {
     assert.equal(isLinkInput(search), false, search);
   }
+});
+
+test("a library refresh keeps unchanged rows and picks up a folder rename even with the same pages", () => {
+  const others = Array.from({ length: 5 }, (_, i) => ({ id: "q" + i }));
+  const pages = [{ id: "p", properties: { folders: ["bio"], labels: ["rev", "llm"] } }, ...others];
+  const read = [{ id: "p", properties: { labels: ["rev", "llm"], folders: ["bio"] } }, ...others];
+  const before = pageListing(pages, libraryTree(listing));
+  const refresh = pageListing(keepEach(pages, read), libraryTree(listing), before);
+  assert.equal(refresh.rows, pages);
+  assert.equal(refresh.pages, before.pages);
+  const renamed = structuredClone(listing);
+  renamed.folders.children[1].content = "Life sciences";
+  const tree = libraryTree(renamed);
+  const changed = pageListing(pages, tree, refresh);
+  assert.deepEqual(changed.pages[0]._folderChips, [{ id: "bio", name: "Life sciences" }]);
+  read[0].properties.labels.reverse();
+  const [row] = pageListing(keepEach(pages, read), tree, changed).pages;
+  assert.deepEqual(row._labelChips.map((chip) => chip.name), ["llm", "Review"]);
+});
+
+test("a change in flag order reaches unchanged pages without replacing an unrelated row", () => {
+  const pages = [{ id: "p", properties: { labels: ["rev", "llm"] } }, { id: "q" }];
+  const data = { labels: structuredClone(listing.labels) };
+  for (const label of data.labels.children) label.properties.flag = { icon: "star" };
+  const before = pageListing(pages, libraryTree(data));
+  data.labels.children.reverse();
+  const after = pageListing(pages, libraryTree(data), before);
+  assert.deepEqual(before.pages[0]._flags.map((flag) => flag.id), ["llm", "rev"]);
+  assert.deepEqual(after.pages[0]._flags.map((flag) => flag.id), ["rev", "llm"]);
+  assert.equal(before.pages[1], after.pages[1]);
 });
 
 // What a page carries (documents/pageDocument.js), on its listing row.

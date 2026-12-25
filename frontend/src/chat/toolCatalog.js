@@ -32,6 +32,8 @@ export const PERMISSION_TEXT = [
     keywords: "show open navigate jump page passage" },
   { key: "skills", label: T("Use skills on its own"), hint: T("Load one of your skills when a request fits it"),
     keywords: "skills slash commands instructions load_skill" },
+  { key: "extension_read", label: T("Read from extensions"), hint: T("Look things up with the extensions you attach to a chat"),
+    keywords: "extensions add-ons plugins read look up" },
   { key: "web_search", label: T("Search online"), hint: T("Search the web and Crossref, arXiv and OpenAlex, and follow papers' citations"),
     keywords: "web internet research papers references citations crossref arxiv openalex" },
   { key: "web_read", label: T("Fetch documents"), hint: T("Read a web page, DOI or URL without saving it to your library"),
@@ -62,6 +64,8 @@ export const PERMISSION_TEXT = [
     keywords: "comment reply resolve highlight threads annotations" },
   { key: "draw", label: T("Draw on pages"), hint: T("Draw shapes, add text boxes, pictures and pages of paper on a page, on request. You can undo it from the reply."),
     keywords: "draw shapes text boxes pictures paper ink sketch" },
+  { key: "extension_act", label: T("Use extensions"), hint: T("Run the actions of attached extensions that change something. Gamma can't undo them."),
+    keywords: "extensions add-ons plugins actions run change" },
 ];
 const TEXT_OF = Object.fromEntries(PERMISSION_TEXT.map((row) => [row.key, row]));
 // A permission's words, or null for a key the catalog does not have.

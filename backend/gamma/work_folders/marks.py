@@ -10,7 +10,6 @@ included, that carries the mark; none for a library folder and for an id
 that names no folder. Twin of frontend/src/explorer/workFolders.js
 ``treeOf`` / ``workOf`` / ``markOf``."""
 
-import json
 import time
 from contextvars import ContextVar
 
@@ -87,10 +86,7 @@ class Tree:
         parent, names, marks, order = {}, {}, {}, []
         for block_id, parent_id, content, props in rows:
             if isinstance(props, str):
-                try:
-                    props = json.loads(props or "{}")
-                except ValueError:
-                    props = {}
+                props = blocks_store.load_props(props)
             parent[block_id], names[block_id] = parent_id or blocks_store.FOLDERS, content or ""
             order.append(block_id)
             mark = mark_of(props)

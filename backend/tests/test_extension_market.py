@@ -3,18 +3,20 @@
 import io
 import json
 import sqlite3
+import threading
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 import pytest
+from fastapi import HTTPException
 
 from conftest import account_of, fresh_client, login, workspace_of
-from extension_market_fixtures import (ADMIN, BASE, KEY, MARKET, READER, REPO, SHA, accept, admin, check, current,  # noqa: F401
+from extension_market_fixtures import (ADMIN, BASE, KEY, MARKET, READER, REPO, SHA, accept, admin, catalog, check, current,  # noqa: F401
                                        entry, gate, hub, install, later, layout, package, reader, refresh, site,
                                        snapshot, tree)
-from gamma import config, extensions, version
-from gamma.extensions import archive, directory, market, store
+from gamma import config, extensions, jobs, version
+from gamma.extensions import archive, directory, market, runner, store
 from gamma.github_sync import remote
 from gamma.integrations import create_token
 
@@ -406,3 +408,170 @@ def test_startup_removes_only_what_an_interrupted_install_left(admin, monkeypatc
         assert crashed.exists()
     extensions.discover()
     assert unknown.exists() and not crashed.exists()
+
+
+def switch(client, on):
+    return client.put("/api/admin/settings", json={"options": {"extension_install": on}})
+
+
+def test_an_admin_turns_installs_on_and_off_without_a_restart(admin, reader, monkeypatch, tmp_path, server_option):
+    server_option("extension_install", False)
+    monkeypatch.delenv("GAMMA_EXTENSION_INSTALL")
+    monkeypatch.setattr(remote.GitHub, "archive", lambda *a, **k: (SHA, package(tmp_path / "seen")))
+    seen = lambda client: {name: client.get(MARKET + "catalog").json()[name] for name in ("access", "installs", "installSwitch")}
+    assert seen(admin) == {"access": "operator", "installs": False, "installSwitch": "admin"}
+    assert check(admin).status_code == 403
+    assert switch(reader, True).status_code == 403 and not seen(admin)["installs"]
+
+    assert switch(admin, True).json()["options"]["extension_install"] is True
+    assert seen(admin) == {"access": "manage", "installs": True, "installSwitch": "admin"}
+    assert seen(reader) == {"access": "member", "installs": True, "installSwitch": ""}
+    assert accept(admin, check(admin).json()).is_success
+    url = BASE + "/" + KEY
+    assert reader.put(url, json={"enabled": True, "revision": "", "settings": {"color": "red"}}).is_success
+    before = current(reader)
+    monkeypatch.setattr(remote.GitHub, "archive", lambda *a, **k: ("b" * 40, package(tmp_path / "next")))
+    waiting = check(admin).json()
+
+    registry = admin.app.state.extensions
+    running = registry.installed[KEY]
+    assert switch(admin, False).is_success
+    assert running.retired.is_set() and KEY not in registry.installed and not registry.previews
+    assert current(reader)["missing"] and reader.get(url).status_code == 404
+    assert accept(admin, waiting).status_code == 403
+    assert KEY not in extensions.discover().installed, "a restart agrees with the switch"
+
+    assert switch(admin, True).is_success
+    after = current(reader)
+    assert after["enabled"] and after["revision"] != before["revision"], "a late answer of the stopped one is refused"
+    assert reader.get(url).json()["settings"] == {"color": "red"}
+    assert not current(admin)["enabled"]
+    assert switch(admin, True).is_success and current(reader) == after, "nothing to do twice"
+
+
+def test_a_package_that_waited_for_the_switch_is_not_installed(admin, monkeypatch, tmp_path, server_option):
+    server_option("extension_install", True)
+    monkeypatch.delenv("GAMMA_EXTENSION_INSTALL")
+    monkeypatch.setattr(remote.GitHub, "archive", lambda *a, **k: (SHA, package(tmp_path / "seen")))
+    token = check(admin).json()["token"]
+    registry = admin.app.state.extensions
+    owner = registry.previews[token].owner
+    server_option("extension_install", False)
+    with pytest.raises(HTTPException) as refused:
+        market.install(registry, owner, token)
+    assert refused.value.status_code == 403 and not (tmp_path / "seen").exists()
+
+
+def test_a_broken_package_does_not_keep_the_switch_from_turning_on(admin, monkeypatch, tmp_path, server_option):
+    monkeypatch.setattr(remote.GitHub, "archive", lambda *a, **k: (SHA, package(tmp_path / "seen")))
+    assert accept(admin, check(admin).json()).is_success
+    server_option("extension_install", True)
+    monkeypatch.delenv("GAMMA_EXTENSION_INSTALL")
+    assert switch(admin, False).is_success
+    (market.code_folder(KEY, SHA) / "server.py").write_text("raise SystemExit(1)")
+    assert switch(admin, True).is_success
+    assert current(admin)["loadFailed"]
+
+
+@pytest.fixture
+def allowed(admin, monkeypatch, tmp_path, server_option):
+    """The admins decide here and allowed installs. One package is installed."""
+    server_option("extension_install", True)
+    monkeypatch.delenv("GAMMA_EXTENSION_INSTALL")
+    monkeypatch.setattr(remote.GitHub, "archive", lambda *a, **k: (SHA, package(tmp_path / "seen")))
+    install(admin)
+    return admin.app.state.extensions
+
+
+def test_turning_installs_off_cancels_running_work_and_leaves_operator_folders(admin, allowed, monkeypatch, tmp_path):
+    folder = tmp_path / "operator" / "own"
+    folder.mkdir(parents=True)
+    (folder / "gamma.json").write_text(json.dumps(layout("sample.own")))
+    monkeypatch.setenv("GAMMA_EXTENSIONS_DIR", str(folder.parent))
+    registry = admin.app.state.extensions = extensions.discover()
+    assert admin.put(BASE + "/" + KEY, json={"enabled": True, "revision": ""}).is_success
+    started, release = threading.Event(), threading.Event()
+
+    def read(ctx, args):
+        ctx.storage["late"] = True
+        started.set()
+        assert release.wait(20)
+
+    extension, account = registry.installed[KEY], store.get(account_of(ADMIN), KEY)
+    monkeypatch.setitem(extension.server.actions, "read", read)
+    job = runner.start(extension, account, {"id": "read", "title": "Read"}, {})
+    try:
+        assert started.wait(10)
+        assert switch(admin, False).is_success
+        assert jobs.get(job["id"])["stopping"]
+    finally:
+        release.set()
+    assert jobs.wait(job["id"])["state"] == "cancelled"
+    assert not store.entries(store.get(account_of(ADMIN), KEY))
+    assert "sample.own" in registry.installed and KEY not in registry.installed
+
+
+@pytest.mark.parametrize("when", ["install", "restore"])
+def test_a_slow_import_does_not_keep_the_switch_waiting(admin, allowed, monkeypatch, tmp_path, when):
+    waiting = "from extension_market_fixtures import gate\ngate.started.set()\nassert gate.release.wait(20)"
+    monkeypatch.setattr(remote.GitHub, "archive",
+                        lambda *a, **k: ("b" * 40, package(tmp_path / "slow", body=waiting, key="sample.slow")))
+    review = check(admin).json()
+    gate.release.set()
+    if when == "restore":
+        assert accept(admin, review).is_success and switch(admin, False).is_success
+    gate.started.clear()
+    gate.release.clear()
+    with ThreadPoolExecutor(2) as workers:
+        slow = workers.submit(accept, admin, review) if when == "install" else workers.submit(switch, admin, True)
+        try:
+            assert gate.started.wait(10)
+            running = allowed.installed[KEY]
+            assert workers.submit(switch, admin, False).result(timeout=10).is_success
+            assert running.retired.is_set() and not allowed.installed
+        finally:
+            gate.release.set()
+        assert slow.result().status_code == (403 if when == "install" else 200)
+    assert not allowed.installed and not allowed.sources and not allowed.managed
+    assert market.code_folder("sample.slow", "b" * 40).exists() == (when == "restore")
+    assert switch(admin, True).is_success
+    assert set(allowed.installed) == ({KEY} if when == "install" else {KEY, "sample.slow"})
+
+
+def test_a_change_outside_settings_is_followed(admin, allowed, server_option, monkeypatch):
+    server_option("extension_install", False)
+    assert KEY in allowed.installed
+    market.follow_saved_switch(allowed)
+    assert not allowed.installed and admin.get(BASE + "/" + KEY).status_code == 404
+    server_option("extension_install", True)
+    market.follow_saved_switch(allowed)
+    assert KEY in allowed.installed
+    monkeypatch.setattr(market, "follow_switch", lambda registry: pytest.fail("nothing changed"))
+    market.follow_saved_switch(allowed)
+
+
+def test_a_refused_setting_beside_the_switch_does_not_keep_code_running(admin, allowed):
+    answer = admin.put("/api/admin/settings", json={"options": {"extension_install": False}, "cloud_policy": "bogus"})
+    assert answer.status_code == 400
+    assert (KEY in allowed.installed) == (catalog(admin)["access"] == "manage")
+
+
+@pytest.mark.parametrize("env, access, decides", [
+    ({"GAMMA_EXTENSION_INSTALL": "0"}, "operator", "environment"),
+    ({"GAMMA_EXTENSION_INSTALL": "1"}, "manage", "environment"),
+    ({"GAMMA_EXTENSION_INSTALL": "nope"}, "operator", "environment"),
+    ({"GAMMA_EXTENSION_INSTALL": ""}, "operator", "admin"),
+    ({"GAMMA_EXTENSION_INSTALL": "", "GAMMA_DESKTOP_SERVER": "1"}, "manage", ""),
+    ({"GAMMA_EXTENSION_INSTALL": "0", "GAMMA_DESKTOP_SERVER": "1"}, "operator", "environment"),
+    ({"GAMMA_EXTENSION_INSTALL": "1", "GAMMA_DEMO": "1"}, "restricted", ""),
+    ({"GAMMA_EXTENSION_INSTALL": "1", "GAMMA_EXTENSIONS_DIR": ""}, "restricted", ""),
+])
+def test_who_decides_about_installs(admin, monkeypatch, env, access, decides, server_option):
+    server_option("extension_install", False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    answer = admin.get(MARKET + "catalog").json()
+    assert (answer["access"], answer["installSwitch"]) == (access, decides)
+    if decides != "admin":
+        assert switch(admin, True).status_code == 400
+        assert admin.get(MARKET + "catalog").json()["access"] == access

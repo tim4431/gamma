@@ -1,0 +1,27 @@
+{
+  "id": "example.digest",
+  "name": "Reading digest",
+  "description": "Count what you read and sum it up.",
+  "version": "1.0.0",
+  "apiVersion": "^2.1.0",
+  "icon": "book",
+  "permissions": { "ai": "Writes a short digest of what you read." },
+  "views": [{ "id": "digest", "location": "tab" }],
+  "actions": [
+    { "id": "write", "title": "Write a digest" },
+    {
+      "id": "list", "title": "List what you read",
+      "chat": {
+        "description": "The pages counted as read, newest first.", "changes": false,
+        "arguments": { "limit": { "type": "integer", "description": "How many, 20 by default" } }
+      }
+    },
+    {
+      "id": "count", "title": "Count a page",
+      "chat": {
+        "description": "Add a page to the reading count.",
+        "arguments": { "title": { "type": "string", "description": "Its title", "required": true } }
+      }
+    }
+  ]
+}

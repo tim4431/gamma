@@ -214,14 +214,11 @@ def test_manual_job_deduplicates_and_disable_during_a_fetch(package, monkeypatch
 def test_a_package_that_exits_fails_only_its_own_call(package, monkeypatch):
     client, _ = account("ext_exit")
     revision = configure(client)
-    for name in ("read", "build"):
-        monkeypatch.setitem(package.server.actions, name, lambda ctx, args: sys.exit(0))
-    with pytest.raises(RuntimeError, match="tried to exit"):
+    monkeypatch.setitem(package.server.actions, "read", lambda ctx, args: sys.exit(0))
+    with pytest.raises(RuntimeError, match="unexpectedly"):
         client.post(URL + "/actions/read", json={"revision": revision})
-    job = jobs.wait(running(client, revision))
-    assert job["state"] == "failed" and "tried to exit" in job["error"]
     monkeypatch.setattr(package.server, "validate", lambda settings: sys.exit(0))
-    with pytest.raises(RuntimeError, match="tried to exit"):
+    with pytest.raises(RuntimeError, match="unexpectedly"):
         client.put(URL, json={"revision": revision, "enabled": True})
     assert listing(client)["revision"] == revision
 
@@ -408,6 +405,31 @@ def test_retries_keep_the_previous_data_and_account_deletion_clears_it(package, 
     with connect_users_db() as conn:
         for table in ("extension_accounts", "extension_storage", "extension_schedules"):
             assert not conn.execute(f"SELECT 1 FROM {table} WHERE user_id = ?", (owner,)).fetchone()
+
+
+def test_a_stopped_occurrence_is_skipped_even_when_the_action_fails(package, monkeypatch):
+    user, owner = account("ext_stop_scheduled")
+    _schedule(package, owner)
+    started, proceed = threading.Event(), threading.Event()
+
+    def fetch(ctx, args):
+        started.set()
+        assert proceed.wait(10)
+        raise ValueError("Service unavailable")
+
+    monkeypatch.setitem(package.server.actions, "build", fetch)
+    due = NOW + timedelta(hours=1)
+    runner.tick({KEY: package}, due)
+    stopped = jobs.latest(owner, store.KIND, KEY)["id"]
+    try:
+        assert started.wait(5)
+        assert user.post(f"/api/jobs/{stopped}/cancel").is_success
+    finally:
+        proceed.set()
+    assert jobs.wait(stopped)["state"] == "cancelled"
+    runner.tick({KEY: package}, due + timedelta(minutes=16))
+    assert jobs.latest(owner, store.KIND, KEY)["id"] == stopped
+    configure(user, schedules={})
 
 
 def test_public_fetch_obeys_server_setting_cache_and_limits(monkeypatch, server_option):

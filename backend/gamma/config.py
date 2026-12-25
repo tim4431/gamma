@@ -50,10 +50,13 @@ def desktop_server() -> bool:
     return _env_on("GAMMA_DESKTOP_SERVER") and not hosted()
 
 
-def extension_install_enabled() -> bool:
-    """Self-hosted operators must explicitly delegate code installation
-    to server admins. On the desktop the user runs their own server."""
-    return _env_on("GAMMA_EXTENSION_INSTALL", "1" if desktop_server() else "0")
+def extension_install_override() -> bool | None:
+    """GAMMA_EXTENSION_INSTALL as set: True on, None unset or empty, which
+    leaves it to the admins (gamma/server_options.py). Any other word is
+    False, so a typo never lets anybody install code."""
+    if not os.environ.get("GAMMA_EXTENSION_INSTALL", "").strip():
+        return None
+    return _env_on("GAMMA_EXTENSION_INSTALL")
 
 
 def folder_links_enabled() -> bool:

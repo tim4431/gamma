@@ -105,8 +105,8 @@ def test_export_switches_drop_highlights_or_notes(guest):
 
     no_hl = guest.get(f"/api/pages/{page['id']}/export", params={"highlights": 0}).text
     assert "the quoted passage" not in no_hl and "`p.2`" not in no_hl
-    # the note under the highlight survives, as a plain bullet
-    assert "- what I thought" in no_hl and "a free-standing note" in no_hl
+    # the note under the highlight survives, as a plain note
+    assert "\nwhat I thought\n" in no_hl and "a free-standing note" in no_hl
 
     no_notes = guest.get(f"/api/pages/{page['id']}/export", params={"notes": 0}).text
     assert "> the quoted passage" in no_notes and "`p.2`" in no_notes
@@ -125,9 +125,8 @@ def _text_box(bid, text, page=None):
 
 
 def test_readable_export_writes_a_text_box_as_a_note_with_its_page():
-    """A text box is your own writing placed on a page: a note bullet, with
-    the `p.N` line a highlight carries when it is on a PDF page — never a
-    quote. The switches treat it as a note."""
+    """A text box is your own writing placed on a page: a note, on a PDF page
+    a list item with the `p.N` line a highlight carries — never a quote. The switches treat it as a note."""
     page = {"id": "tb", "content": "Boxes", "properties": {}, "children": [
         _text_box("tb1", "typed on the paper\nsecond line", page=4),
         {"id": "tbs", "content": "", "properties": {"sheet": {}}, "children": [
@@ -139,8 +138,8 @@ def test_readable_export_writes_a_text_box_as_a_note_with_its_page():
     ]}
     md = render_readable(page)
     assert "- typed on the paper\n  second line\n  `p.4`\n" in md
-    assert "- typed on the sheet\n" in md and md.count("`p.") == 1
-    assert "  - moved onto the sheet\n" in md and "- on no page\n" in md
+    assert "\ntyped on the sheet\n" in md and md.count("`p.") == 1
+    assert "- a note on the sheet\n\n    moved onto the sheet\n" in md and "\non no page\n" in md
     assert "> typed" not in md
     no_hl = render_readable(page, highlights=False)
     assert "- typed on the paper\n  second line\n  `p.4`\n" in no_hl
@@ -230,10 +229,10 @@ def test_folder_export_zips_matching_pages(guest):
     zf = zipfile.ZipFile(io.BytesIO(r.content))
     mds = {n: zf.read(n).decode() for n in zf.namelist() if n.endswith(".md")}
     assert len(mds) == 2  # the folder page + the subfolder page, not "cooking"
-    by_title = {next(line for line in text.splitlines() if line.startswith("title: ")): text
+    by_title = {next(line for line in text.splitlines() if line.startswith("# ")): text
                 for text in mds.values()}
-    assert "folder:" not in by_title["title: In folder A"]           # the export's top
-    assert "\nfolder: lasers\n" in by_title["title: In subfolder"]  # below the exported folder
+    assert "folder:" not in by_title["# In folder A"]           # the export's top
+    assert "\nfolder: lasers\n" in by_title["# In subfolder"]  # below the exported folder
 
 
 def test_one_page_writes_its_folders_whole_path(guest):
@@ -480,7 +479,7 @@ def test_an_export_whose_file_cannot_be_made_leaves_no_spool(guest, tmp_path, mo
 
     def begin_and_spool(self, conn, root_ids):
         begin(self, conn, root_ids)
-        self.spool("annotated.pdf", b"%PDF")
+        self.spool_path().write_bytes(b"%PDF")
     monkeypatch.setattr(export_router._Builder, "begin", begin_and_spool)
 
     def disk_full(suffix):

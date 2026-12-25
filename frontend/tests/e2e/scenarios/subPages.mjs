@@ -906,9 +906,9 @@ with zipfile.ZipFile(sys.argv[1], 'w') as z:
       assert(innerFile.startsWith(`${stem}/`) && !innerStem.includes("/"), `the page inside in the page's directory: ${innerFile}`);
       assert(leafFile.startsWith(`${stem}/${innerStem}/`), `the one below in its parent's: ${leafFile}`);
       assert(files[topFile].includes("Export top") && !files[topFile].includes("parent:"), "the top names no parent");
-      assert(files[innerFile].includes("Export inner") && files[innerFile].includes(`parent: ../${encodeURIComponent(stem)}.md`),
+      assert(files[innerFile].includes("Export inner") && files[innerFile].includes(`parent: "../${encodeURIComponent(stem)}.md"`),
         `the page inside names its parent: ${files[innerFile]}`);
-      assert(files[leafFile].includes("Export leaf") && files[leafFile].includes(`parent: ../${encodeURIComponent(innerStem)}.md`),
+      assert(files[leafFile].includes("Export leaf") && files[leafFile].includes(`parent: "../${encodeURIComponent(innerStem)}.md"`),
         `the one below names its own: ${files[leafFile]}`);
       await choice(dialog, "Done").click();
       await dialog.waitFor({ state: "detached" });

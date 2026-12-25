@@ -13,6 +13,7 @@
 // request, a CID font drawn from the CMaps the build ships, and selection
 // along lines of Chinese and English on a 125% screen at two zooms.
 import { MAC, embeddedWidth, launchBrowser } from "../harness.mjs";
+import { BACKFILL_DELAY_MS } from "../../../src/pdf/pdfSource.js";
 
 export async function pdfLoadScenarios({ server, browser, alice, makePdf, step, until, assert, assertNoProblems, openPage }) {
   const PAGES = 300;
@@ -104,12 +105,12 @@ export async function pdfLoadScenarios({ server, browser, alice, makePdf, step, 
   // unnoticed.
   const probeWs = await alice.api("/api/workspaces", { method: "POST", body: { name: "Probe" } });
   const account = Object.assign(Object.create(Object.getPrototypeOf(alice)), alice, { ws: probeWs.id });
-  async function bigDoc(title, lines) {
-    const pdf = makePdf(Array.from({ length: PAGES }, (_, i) => lines(i + 1)), { padBytes: PAD });
+  async function uploadDoc(title, pdf) {
     const up = await account.upload("/api/uploads", pdf, `${title}.pdf`, "application/pdf");
     const created = await account.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: title, source_url: up.source_url } });
     return { up, pageId: created.id, url: `${server.base}/?page=${created.id}&ws=${account.ws}` };
   }
+  const bigDoc = (title, lines) => uploadDoc(title, makePdf(Array.from({ length: PAGES }, (_, i) => lines(i + 1)), { padBytes: PAD }));
   const A = await bigDoc("Timing probe", (n) => [`Timing probe page ${n}`, "Lorem ipsum dolor sit amet"]);
 
   await step("pdf load: worker MIME failure stays visible after a late manifest, and reload recovers", async () => {
@@ -201,18 +202,52 @@ export async function pdfLoadScenarios({ server, browser, alice, makePdf, step, 
 
   // ---- behaviours -----------------------------------------------------------
 
-  await step("pdf load: page boxes come from the manifest — a landscape page far below the fold has its own shape", async () => {
-    // 40 pages so page 30 sits well past the render look-ahead: its box is
-    // never measured by pdf.js here, so a landscape box can only have come
-    // from the manifest (the old estimate gave every unmeasured page page 1's
-    // portrait shape).
-    const pdf = makePdf(Array.from({ length: 40 }, (_, i) => (i === 29
-      ? { lines: [`Wide page ${i + 1}`], box: [792, 612] }
-      : [`Narrow page ${i + 1}`])));
-    const up = await account.upload("/api/uploads", pdf, "mixed.pdf", "application/pdf");
-    const created = await account.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Mixed sizes", source_url: up.source_url } });
+  await step("pdf load: a book larger than the cache paints while its manifest is pending and stays on ranges", async () => {
+    // Advertise the size on HEAD so the test needs no 513 MiB fixture.
+    // The worker still reads the real 300-page document.
     const c = await account.context(browser);
-    const p = await openPage(c, `${server.base}/?page=${created.id}&ws=${account.ws}`);
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    await c.route("**/api/pdf-info/**", async (route) => { await gate; await route.continue(); });
+    await c.route("**/api/uploads/**", (route) => route.request().method() === "HEAD"
+      ? route.fulfill({ status: 200, headers: { "content-length": String(513 * 1024 * 1024) } })
+      : route.continue());
+    try {
+      const p = await openPage(c);
+      await p.clock.install();
+      const stat = await meter(p, false);
+      await p.goto(A.url, { waitUntil: "domcontentloaded" });
+      // Playwright's clock replaces performance marks. Look for the page
+      // itself, with its text and a displayed bitmap, before releasing it.
+      await p.waitForFunction(() => {
+        const first = document.querySelector('[data-page="1"]');
+        const canvas = first?.querySelector(".pdfPageCanvas > canvas:not(.pdfDetailCanvas):not([data-spare])");
+        return canvas?.width > 0 && first.querySelector(".textLayer")?.textContent.includes("Timing probe page 1");
+      }, null, { timeout: 15000 });
+      // Count starts too: a backfill in flight has no completed transfer yet.
+      const backfill = p.waitForRequest((r) => r.method() === "GET" && r.url().includes(A.up.source_url)
+        && !r.headers().range, { timeout: 1000 }).catch((e) => {
+        if (e.name !== "TimeoutError") throw e;
+      });
+      release();
+      await p.clock.fastForward(BACKFILL_DELAY_MS + 1);
+      assert(!await backfill, "no whole-file GET begins after paint");
+      assert(!await hasDiskCopy(p, A.up.source_url), "a book over the byte limit stays out of IndexedDB");
+      assert(stat.ranges > 0 && !stat.whole, stat.text());
+      assertNoProblems(p);
+    } finally {
+      release();
+      await c.close();
+    }
+  });
+
+  // Page 30 sits well past the render look-ahead.
+  const mixed = await uploadDoc("Mixed sizes", makePdf(Array.from({ length: 40 }, (_, i) => (i === 29
+    ? { lines: [`Wide page ${i + 1}`], box: [792, 612] }
+    : [`Narrow page ${i + 1}`]))));
+  await step("pdf load: page boxes come from the manifest — a landscape page far below the fold has its own shape", async () => {
+    const c = await account.context(browser);
+    const p = await openPage(c, mixed.url);
     await waitPainted(p, 0);
     const first = await box(p, '[data-page="1"]');
     const wide = await box(p, '[data-page="30"]');
@@ -220,8 +255,57 @@ export async function pdfLoadScenarios({ server, browser, alice, makePdf, step, 
     assert(!(await p.$('[data-page="30"] .textLayer span')), "page 30 is not rendered (below the look-ahead)");
     assert(Math.abs(first.width / first.height - 612 / 792) < 0.02, `page 1 portrait: ${first.width}x${first.height}`);
     assert(Math.abs(wide.width / wide.height - 792 / 612) < 0.02, `page 30 landscape: ${wide.width}x${wide.height}`);
+    // A small file uses one whole GET. Handing bytes to the worker must
+    // leave the IndexedDB copy intact for a new tab.
+    await until(() => hasDiskCopy(p, mixed.up.source_url), { what: "small PDF stored on disk" });
+    const warm = await openPage(c);
+    const stat = await meter(warm, false);
+    await warm.goto(p.url());
+    await waitPainted(warm, 0);
+    await until(async () => (await pageText(warm, 1)).includes("Narrow page 1"), { what: "cached page text" });
+    assert(!stat.whole && !stat.ranges, stat.text());
+    assertNoProblems(warm);
     assertNoProblems(p);
     await c.close();
+  });
+
+  await step("pdf load: leaving during measurement and reopening resumes the mixed-size book", async () => {
+    const c = await account.context(browser);
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    await c.route("**/api/pdf-info/**", async (route) => { await gate; await route.continue(); });
+    try {
+      const p = await openPage(c);
+      // Hold one worker round trip before the landscape page so the switch
+      // interrupts measurement even on the fastest machine.
+      await p.addInitScript(() => {
+        const post = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (msg, ...rest) {
+          if (msg.action === "GetPage" && msg.data.pageIndex === 19) {
+            window.resumeBook = () => post.call(this, msg, ...rest);
+          } else post.call(this, msg, ...rest);
+        };
+      });
+      await p.goto(mixed.url, { waitUntil: "domcontentloaded" });
+      await waitPainted(p, 0);
+      await p.waitForFunction(() => !!window.resumeBook);
+      const before = await paintCount(p);
+      await p.click("button[aria-label='Home']");
+      const card = p.locator(".pageCard", { hasText: /Mixed sizes|Narrow page/ }).first();
+      await card.waitFor({ timeout: 15000 });
+      await p.evaluate(() => window.resumeBook());
+      await card.dblclick();
+      await waitPainted(p, before);
+      assert((await marks(p)).cached != null, "reopened from cache");
+      await until(async () => {
+        const wide = await box(p, '[data-page="30"]');
+        return wide && Math.abs(wide.width / wide.height - 792 / 612) < 0.02;
+      }, { what: "landscape page measured on return" });
+      assertNoProblems(p);
+    } finally {
+      release();
+      await c.close();
+    }
   });
 
   await step("pdf load: a paper opened and left without scrolling gets its cover on the recents card", async () => {
@@ -571,6 +655,33 @@ export async function pdfLoadScenarios({ server, browser, alice, makePdf, step, 
     assertNoProblems(p); // a HEAD, a manifest or a range without the token would have logged a 401/403
     await c.close();
     return stat.text();
+  });
+
+  await step("pdf load: a 5 MiB page read in full by ranges reaches the disk cache without a second download", async () => {
+    const pdf = makePdf([{ lines: ["Single large page"], padBytes: 5 * 1024 * 1024 }]);
+    const up = await account.upload("/api/uploads", pdf, "single.pdf", "application/pdf");
+    const doc = await account.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Single", source_url: up.source_url } });
+    const url = `${server.base}/?page=${doc.id}&ws=${account.ws}`;
+    const c = await account.context(browser);
+    try {
+      const p = await openPage(c);
+      const stat = await meter(p);
+      await p.goto(url);
+      await waitPainted(p, 0);
+      await until(() => hasDiskCopy(p, up.source_url), { timeout: 20000, what: "the complete ranges saved in IndexedDB" });
+      assert(stat.ranges > 0 && stat.whole === 0, stat.text());
+      const warm = await openPage(c);
+      const reopened = await meter(warm, false);
+      await warm.goto(url);
+      await waitPainted(warm, 0);
+      await until(async () => (await pageText(warm, 1)).includes("Single large page"), { timeout: 15000, what: "the cached page's text" });
+      assert(!reopened.whole && !reopened.ranges, reopened.text());
+      assertNoProblems(p);
+      assertNoProblems(warm);
+      return stat.text();
+    } finally {
+      await c.close();
+    }
   });
 
   // pdf.js stretches each run of characters to the PDF's width from a canvas

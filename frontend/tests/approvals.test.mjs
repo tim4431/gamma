@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  approvalTitle, batchNotes, conversationId, declinedSummary, deletionNotes, grantsIn, placeText, readGrants,
+  approvalTitle, batchNotes, conversationId, declinedSummary, deletionNotes, extensionNote, grantsIn, placeText, readGrants,
   toolAnswers, waitsForPapers, withGrant, withoutGrants, withoutPaperWait, writeGrants,
 } from "../src/chat/approvals.js";
 
@@ -61,6 +61,17 @@ test("a tool call's card allows it with Allow once, Allow in this chat and Alway
   assert.match(answers[2].title, /^Set “Edit note blocks” to Allow for all chats of this kind \(page chats\)\./);
   // A deletion's Allow once is the red one.
   assert.equal(toolAnswers({ tool: "delete_page" })[0].danger, true);
+});
+
+test("an extension's card names it and its action, and says how far a lasting answer reaches", () => {
+  const extension = { id: "example.digest", name: "Reading digest", icon: "book" };
+  const args = { extension: "example.digest", action: "count" };
+  assert.equal(approvalTitle({ tool: "extension_act", args, preview: { extension, title: "Count a page" } }), "Reading digest: Count a page");
+  assert.equal(declinedSummary({ approval: "deny", tool: "extension_act", args, extension, title: "Count a page" }),
+    "Not allowed by you: Reading digest: Count a page");
+  const scope = "“Allow in this chat” and “Always allow” cover every extension you attach, not only this one.";
+  assert.equal(extensionNote({ changes: true }), `${scope} Gamma can't undo what an extension does.`);
+  assert.equal(extensionNote({ changes: false }), scope, "a reading action leaves nothing to undo");
 });
 
 test("folder and label cards say what goes", () => {

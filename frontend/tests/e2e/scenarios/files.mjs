@@ -229,7 +229,7 @@ export async function fileScenarios({ server, browser, alice, makePdf, step, unt
     await until(async () => (await tree(account, projectId)).some((b) => /Squeezing notes\.md/.test(b.content)), { what: "md chip saved" });
     await chip.click({ button: "right" });
     await page.click(".ctxMenuItem:has-text('Add to library')");
-    await until(async () => (await page.textContent(".titleText")) === "Squeezing notes", { what: "note page titled after the file" });
+    await until(async () => (await page.textContent(".titleText")) === "Setup", { what: "note page titled by the file's heading" });
     const noteId = new URL(page.url()).searchParams.get("block");
     const note = await account.api(`/api/blocks/${noteId}`);
     assertEq(JSON.stringify(note.properties.folders), JSON.stringify([rydberg]), "filed with the project");
@@ -238,7 +238,7 @@ export async function fileScenarios({ server, browser, alice, makePdf, step, unt
     await page.locator(".blockRow", { hasText: "first point" }).waitFor();
     // editing the note leaves the file as it was
     const mdUrl = (await tree(account, projectId)).find((b) => /Squeezing notes\.md/.test(b.content)).content.match(/\((\/api\/uploads\/[^)]+)\)/)[1];
-    await account.api(`/api/blocks/${noteId}`, { method: "PUT", body: { content: "Squeezing notes (edited)" } });
+    await account.api(`/api/blocks/${noteId}`, { method: "PUT", body: { content: "Setup (edited)" } });
     const served = await account.api(mdUrl, { raw: true });
     assertEq(await served.text(), md.toString(), "file untouched");
     // back on the project page: the chip has the open button, and it goes to the note
@@ -641,7 +641,7 @@ export async function fileScenarios({ server, browser, alice, makePdf, step, unt
     const inFolder = async (folder) => (await account.api("/api/blocks/root/children")).children.filter((p) => (p.properties?.folders || []).includes(folder.id));
     const thesis = await until(() => folderNamed("thesis"), { timeout: 20000, what: "the dropped folder's folder" });
     await until(async () => (await inFolder(thesis)).length === 2, { timeout: 30000, what: "main.tex and the README in it" });
-    assertEq(JSON.stringify((await inFolder(thesis)).map((p) => p.content).sort()), JSON.stringify(["README", "main.tex"]), "the source as a file page, the README as a note");
+    assertEq(JSON.stringify((await inFolder(thesis)).map((p) => p.content).sort()), JSON.stringify(["Thesis", "main.tex"]), "the source as a file page, the README as a note, titled by its heading");
     const figures = await until(() => folderNamed("figures", "thesis"), { timeout: 20000, what: "its figures folder" });
     const figure = await until(async () => (await inFolder(figures)).find((p) => p.content === "setup.gif") || null, { timeout: 20000, what: "the figure's page" });
     assertEq((await account.api(`/api/blocks/${figure.id}`)).properties.doc?.format, "image", "the figure is a picture page");

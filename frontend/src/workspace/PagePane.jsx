@@ -35,6 +35,7 @@ import { useMarks } from "../markup/MarkupLayers";
 import { textBoxesBySurface } from "../markup/textBox.js";
 import { picturesBySurface } from "../markup/picture.js";
 import { groupsBySurface } from "../ink/inkSurfaces.js";
+import { useInkBlocks } from "../ink/useInkSurfaces.js";
 import { inkBySheet, sheetsOf } from "../notebook/notebook.js";
 import { BlockTree } from "../editor/BlockTree";
 import { PageTitle } from "../editor/PageTitle";
@@ -43,11 +44,11 @@ import { pageReading, useReading } from "../editor/pageReading.js";
 import { ReviewModeStandIn } from "../editor/ReviewMode";
 import { refLabelsByBlock } from "../editor/refLabels.js";
 import { FileChipContext } from "../transfers/FileChip";
-import { blocksToHighlights, flattenBlocks, isFolded, isInkGroup, positionKeyOf } from "../shared/model/blockModel.js";
-import { pageHighlights } from "../app/treeDerived.js";
+import { blocksToHighlights, flattenBlocks, isFolded, positionKeyOf } from "../shared/model/blockModel.js";
+import { blocksById, pageHighlights } from "../app/treeDerived.js";
 import { filingChips } from "../library/libraryUtils.js";
 import { FlagSlot } from "../library/Flags.jsx";
-import { defaultFlag, pageFlags, treeFlags } from "../library/flags.js";
+import { defaultFlag, pageFlags } from "../library/flags.js";
 import { documentFileUrl, documentViewerUrl, fileHash, isPdf, pageDocument } from "../documents/pageDocument.js";
 import { documentView, viewerOf } from "../documents/documentView.js";
 import DocumentPane from "../documents/DocumentPane.jsx";
@@ -179,7 +180,7 @@ export default function PagePane({ pageId, title, dock = false, overlay, scroll,
   // by surface (a PDF page's number, a sheet's id), as the live page builds
   // them (ink/useInkSurfaces.js).
   const flat = useMemo(() => flattenBlocks(page.children), [page.children]);
-  const inkBlocks = useMemo(() => flat.filter(isInkGroup).map((b) => ({ id: b.id, properties: b.properties })), [flat]);
+  const inkBlocks = useInkBlocks(flat);
   const marks = useMarks({
     ink: useMemo(() => groupsBySurface(inkBlocks, sheets.length ? inkBySheet(page.children) : new Map()), [inkBlocks, sheets.length, page.children]),
     inkSelection: null, inkFlash: null,
@@ -210,7 +211,7 @@ export default function PagePane({ pageId, title, dock = false, overlay, scroll,
     body = <FileView view={view} pageId={pageId} doc={doc} children_={page.children} zoomIn={zoomIn} scroll={scroll}
       onScroll={onScroll} onZoom={onZoom} reportRef={reportRef} zoomRef={zoomRef} />;
   } else {
-    body = <NotesView pageId={pageId} block={page.block} children_={page.children} title={title} dock={dock} doc={doc}
+    body = <NotesView pageId={pageId} block={page.block} children_={page.children} flat={flat} title={title} dock={dock} doc={doc}
       hasSheets={sheets.length > 0} notebookView={notebookView} marks={marks} url={url} notesPlace={notesPlace} shared={shared} canWrite={canWrite}
       press={press} foldsRef={foldsRef} onNotesPlace={onNotesPlace} onScroll={onScroll} reportRef={reportRef} />;
   }
@@ -238,7 +239,7 @@ function PdfView({ pageId, url, fileId, children_, marks, zoomIn, scroll, startP
   const zoomTo = (z) => { setZoom(z); onZoom?.(pageId, z); };
   const effRef = useRef(1);
   const restoreRef = useRef(scroll?.top != null ? scroll : startPage > 1 ? { page: startPage } : null);
-  const highlights = useMemo(() => pageHighlights(children_, flattenBlocks(children_), NO_COUNTS), [children_]);
+  const highlights = useMemo(() => pageHighlights(children_, NO_COUNTS), [children_]);
   const scroller = () => wrapRef.current?.querySelector(".pdfViewer");
   const onLoadState = (loadUrl, st) => {
     if (loadUrl !== url || (st.phase !== "layout" && st.phase !== "rendered")) return;
@@ -292,7 +293,7 @@ function FileView({ view, pageId, doc, children_, zoomIn, scroll, onScroll, onZo
   zoomRef.current = zoom;
   const [place] = useState(scroll);
   const fileUrl = documentFileUrl(doc, { asset: assetUrl });
-  const regions = useMemo(() => pageHighlights(children_, flattenBlocks(children_), NO_COUNTS, positionKeyOf(doc), fileHash(doc)), [children_, doc]);
+  const regions = useMemo(() => pageHighlights(children_, NO_COUNTS, positionKeyOf(doc), fileHash(doc)), [children_, doc]);
   const surface = useMemo(() => ({
     doc, fileUrl, pageId, readOnly: true, preview: true, place, onPlace: (p) => onScroll?.(pageId, p), reportRef, regions,
     scale: { value: zoom, onZoomTo: (z) => { setZoom(z); onZoom?.(pageId, z); }, onEffectiveScale: noop },
@@ -334,13 +335,13 @@ function BookView({ pageId, sheets, marks, zoomIn, place, onScroll, onZoom, repo
 // buttons at rest, and the tree in BlockTree's preview. Inside a group it
 // stands where the live notes stand when a page has no viewer (div.main
 // pdfHidden); in the dock it is the window's body.
-function NotesView({ pageId, block, children_, title, dock, doc, hasSheets, notebookView, marks, url, notesPlace, shared, canWrite, press,
+function NotesView({ pageId, block, children_, flat, title, dock, doc, hasSheets, notebookView, marks, url, notesPlace, shared, canWrite, press,
   foldsRef, onNotesPlace, onScroll, reportRef }) {
   const listRef = useRef(null);
   const [folds, setFolds] = useState(() => ({}));
   foldsRef.current = Object.keys(folds).length ? folds : null;
   const view = useMemo(() => ({ editingId: null, folds }), [folds]);
-  const byId = useMemo(() => new Map(flattenBlocks(children_).map((b) => [b.id, b])), [children_]);
+  const byId = useMemo(() => blocksById(flat), [flat]);
   const prevLabelsRef = useRef(null);
   const refLabelsById = useMemo(() => {
     const next = refLabelsByBlock(children_, byId, shared?.refCache, prevLabelsRef.current);
@@ -444,7 +445,7 @@ function NotesView({ pageId, block, children_, title, dock, doc, hasSheets, note
           <div className="pageActionCol">
             {/* the live page's flag slot, as it draws it; a press makes the pane live */}
             {shared?.labels ? (
-              <FlagSlot flags={flags} first={defaultFlag(treeFlags(shared.libTree))} size={16} className="pageFlags"
+              <FlagSlot flags={flags} first={defaultFlag(shared.libTree.flags)} size={16} className="pageFlags"
                 {...(shared.canWrite ? { onSet: () => press(), onClear: () => press(), onMenu: () => press() } : {})} />
             ) : null}
             {/* the account's mode, as the live page's header has it where it may be changed */}

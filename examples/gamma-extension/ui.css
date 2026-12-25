@@ -11,3 +11,7 @@
   margin: 0;
   font-size: var(--fs-lg);
 }
+.readingCount p {
+  margin: 0;
+  white-space: pre-line;
+}

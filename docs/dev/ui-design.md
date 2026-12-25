@@ -584,12 +584,21 @@ two-sided grips as an image (`shared/ui/ResizeGrip.jsx`). A Mermaid diagram
 follows the color scheme; an SVG drawing keeps a white page in every theme,
 like a picture.
 
+For a single plain sentence, `editor/mdScan.js`'s `isPlainParagraph`
+recognizes a small set of letters, numbers and punctuation that Markdown
+leaves unchanged. `BlockMarkdown` renders that text as a React child of
+`<p>`. Markup, links (including GFM's bare `www.`), multi-line content
+and tracked changes go through the full parser.
+
 Rendered note HTML is untrusted, including collaborative notes and imports.
 `editor/noteSanitize.js` runs `rehype-sanitize` after `rehype-raw` and before
 KaTeX. It removes executable documents, forms, global styles and event
 handlers; IDs are prefixed to prevent DOM clobbering. The schema keeps
 callouts, task lists, tables, image sizes, internal links and diagram-fence
-metadata. Spans retain only text/background colors, not arbitrary CSS.
+metadata. An inline `style` keeps its text and background colors on any
+element (the editor's `<span>`, a redline's `<del>` and `<ins>`) and no other
+CSS; what `BlockMarkdown` draws with its own components (links, tables, code
+blocks, pictures) does not show one set on its own tag.
 KaTeX adds its own generated MathML and styles after this boundary. Test
 with `node --test tests/noteSanitize.test.mjs` and
 `node tests/e2e/markdownSecurity.mjs` from `frontend/`.
@@ -1156,7 +1165,9 @@ right-aligned `.reportModalBtns` row. Long names wrap and the heading can
 scroll while the actions stay in view. Escape closes the dialog.
 `confirmBox` opens as an alert dialog with focus on Cancel. It shares
 `trapDialogTab` in `shared/ui/listKeys.js` with `SubDialog`, so Tab stays
-in the confirmation even when another dialog opened it.
+in the confirmation even when another dialog opened it. `useHeldFocus`
+(`Surfaces.jsx`) gives a dialog the focus back when its focused control
+goes away or is disabled.
 
 A press on the backdrop closes a dialog only when it goes down and comes
 up there (`backdropPress` in `shared/ui/press.js`). A click alone lands on
@@ -2759,6 +2770,11 @@ row's text therefore stands 12 px further right than the drag/menu handle alone
 needed. A read-only row has no gutter. `onBlockDragOver` counts in the same
 12 px: a drop nests past the row's text edge, 62 px from the row's box, and
 `BlockDropIndicator`'s line starts 40 px in, 22 px short of that edge.
+The gutter, comment and delete controls reserve their space on a long
+page. Only their icons skip layout while invisible. The reveal rules set
+`--row-icon-display` on hover, focus and other visible states. Keeping the
+buttons themselves rendered matters for keyboard focus in WebKit.
+
 Add uses the same sibling creation path as Enter: below by default, above with Alt+click;
 a home-library row creates a page. The handle menu copies a link or the block
 with its sub-blocks ([Copying and pasting notes](#copying-and-pasting-notes)),

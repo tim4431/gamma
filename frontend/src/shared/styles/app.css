@@ -511,6 +511,14 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   100% { background: transparent; }
 }
 
+/* Skip layout for invisible icons on long pages. Leave the controls
+   themselves in place for keyboard focus and alignment. Keep the icon
+   through its button's fade out where discrete transitions work. */
+:is(.addHandle, .dragHandle, .commentCtl, .blockDeleteBtn) > svg {
+  display: var(--row-icon-display, none);
+  transition: display var(--dur-fast) allow-discrete;
+}
+
 /* Look comes from .uiClose; this only handles layout + hover-reveal. Out of
    sight it takes no press, so a stray tap never deletes a row. */
 .blockDeleteBtn {
@@ -526,6 +534,7 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 .blockDeleteBtn:focus-visible {
   opacity: 1;
   pointer-events: auto;
+  --row-icon-display: block;
 }
 
 .collapseBtn {
@@ -2243,11 +2252,12 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
 .rowHandles > :is(.dragHandle, .addHandle)[data-guide-active] {
   opacity: 1;
   pointer-events: auto;
+  --row-icon-display: block;
 }
 /* Where nothing hovers (html[data-hover]), every row's ⋮⋮ stays, quiet, so
    its menu and drag are in reach; the "+" still comes with the row being
    edited. */
-:where([data-hover=none]) .rowHandles > .dragHandle { opacity: 0.4; pointer-events: auto; }
+:where([data-hover=none]) .rowHandles > .dragHandle { opacity: 0.4; pointer-events: auto; --row-icon-display: block; }
 .rowHandles > .dragHandle:hover,
 .rowHandles > .addHandle:hover {
   background: var(--bg-subtle);
@@ -4610,6 +4620,12 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 }
 :is(.chatApprovalDiff, .hlReviewDiff) ins, ins.mdDiff { background: color-mix(in srgb, var(--ok) 16%, transparent); text-decoration: none; }
 .chatApprovalArg { color: var(--text-muted); }
+/* The arguments of an extension's action: what each is over its value. */
+.chatApprovalRows { margin-bottom: 0; }
+.chatApprovalRows > div + div { margin-top: var(--space-2); }
+.chatApprovalRows dt { color: var(--text-muted); }
+.chatApprovalRows dt .chatApprovalArg { font-weight: 600; }
+.chatApprovalRows dd { margin: 0; color: var(--text-primary); }
 .chatApprovalActions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
 .chatApprovalSpacer { flex: 1; }
 .chatApprovalStatus { margin-top: 8px; color: var(--text-secondary); }
@@ -5518,6 +5534,8 @@ a.shareBrand:hover { background: var(--bg-hover); }
 .chatReferenceChip .crumbBtn { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
 .chatReferenceChip svg { flex-shrink: 0; }
 .chatReferenceChip .uiClose { flex-shrink: 0; margin-right: 3px; }
+/* An extension the chat can't use now: turned off, or its tools are. */
+.chatReferenceChip.off .crumbBtn { color: var(--text-dim); }
 /* --- Login page --- */
 /* The card hangs from a fixed height near the optical centre instead of being
    centred: an error box appearing mid-form grows it downward, so the fields

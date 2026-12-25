@@ -2,7 +2,7 @@
 
 The directory lists an official package with an update, a community one with
 a README and a withdrawn one. A fourth package is on GitHub only, and its
-branch moves on once somebody installed it."""
+branch moves on once somebody installed it, to a version that asks for AI."""
 
 import io
 import json
@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw
 
 from gamma import registry_http
 from gamma.app import app
-from gamma.extensions import directory
+from gamma.extensions import ai, directory
 from gamma.github_sync import remote
 
 TIMER = {"id": "sample.timer", "name": "Reading timer", "description": "Time a reading session.",
@@ -30,6 +30,8 @@ OLD_NOTES_COMMIT = "f" * 40
 FIELD_NOTES = {"id": "sample.field-notes", "name": "Field notes", "description": "Keep a log of each day outside.",
                "version": "1.0.0", "apiVersion": 2, "views": [{"id": "log"}]}
 FIELD_COMMIT, NEXT_FIELD_COMMIT = "1" * 40, "2" * 40
+NEXT_FIELD_NOTES = {**FIELD_NOTES, "version": "1.0.1", "apiVersion": "^2.1.0",
+                    "permissions": {"ai": "Sums up what you wrote each day."}}
 
 CARDS_README = b"""# Flash cards
 
@@ -70,7 +72,7 @@ COMMITS = {
     ("lab-tools/flash-cards", OLD_CARDS_COMMIT): package({**CARDS, "version": "0.2.0"}, "Turn the old card"),
     ("north-lab/old-notes", OLD_NOTES_COMMIT): package(OLD_NOTES, "Notes of last year"),
     ("sample/field-notes", FIELD_COMMIT): package(FIELD_NOTES, "Write what you saw"),
-    ("sample/field-notes", NEXT_FIELD_COMMIT): package({**FIELD_NOTES, "version": "1.0.1"}, "Write where you were"),
+    ("sample/field-notes", NEXT_FIELD_COMMIT): package(NEXT_FIELD_NOTES, "Write where you were"),
 }
 TAGS = {
     "sample/reading-timer": {"v1.1.0": UPDATED_COMMIT, "v1.0.0": TIMER_COMMIT},
@@ -155,6 +157,15 @@ def papers(url, **_):
 registry_http.fetch_metadata = papers
 
 
+def answer(messages, system, entry, runtime, *, on_usage, **_):
+    """The AI: says which model was asked."""
+    on_usage({"input": 1200, "output": 80})
+    return f"A digest by {entry['model']}"
+
+
+ai.call_ai = answer
+
+
 def two_days():
     """Simulate the server running on two mornings with no browser open."""
     from datetime import datetime, timedelta, timezone
@@ -167,9 +178,8 @@ def two_days():
         owner = account_id(db, "ext-digest")
     package = app.state.extensions.installed["example.reading-list"]
     morning = datetime(2031, 5, 12, 7, tzinfo=timezone.utc)
-    account = store.get(owner, package.id)
-    store.save(package, account, enabled=True, schedules={"find": "0 8 * * *"}, at=morning,
-               raw=store.normalized(package, account, {"topic": "optics"}))
+    store.save(package, store.get(owner, package.id), enabled=True, schedules={"find": "0 8 * * *"}, at=morning,
+               settings={"topic": "optics"})
     for day in range(2):
         runner.tick(app.state.extensions.installed, morning + timedelta(days=day, hours=2))
         assert jobs.wait(jobs.latest(owner, store.KIND, package.id)["id"])["state"] == "done"

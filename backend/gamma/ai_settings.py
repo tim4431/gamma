@@ -898,6 +898,11 @@ def ai_runtime(user_id: str) -> dict:
     }
 
 
+def offered_models(user_id: str) -> list:
+    """The account's model entries, without renewing any sign-in."""
+    return _registry(user_id, refresh=False)[1]
+
+
 def model_roles(user_id: str) -> dict:
     """``resolve_roles`` of the account without renewing any sign-in or
     reading the allowance: what the notices check on every poll."""

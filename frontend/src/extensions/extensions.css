@@ -112,3 +112,7 @@
   flex-wrap: wrap;
   gap: var(--space-3);
 }
+/* What a package asks for (PermissionSheet.jsx), over any other surface. */
+.permissionSheet .settingsDialogContent { display: flex; flex-direction: column; gap: var(--layout-gutter); }
+.permissionSheet .settingsDialogContent > p { margin: 0; overflow-wrap: anywhere; }
+.permissionLead { color: var(--text-secondary); font-size: var(--fs-sm); line-height: var(--lh-label); }
