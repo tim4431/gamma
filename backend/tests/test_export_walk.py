@@ -1,8 +1,9 @@
 """The export walker (gamma/export_walk.py): each kind, each switch, a block
 with nothing to show giving its place to its children, and one tree through
 ``walk``, ``render_readable`` and ``render_vault_page``, which must show the
-same blocks in the same order and depth. The vault's known differences are
-named where they are allowed: ``no_ink``, ``in_vault`` and ``broken_as_box``."""
+same blocks in the same order and depth. The known differences are named
+where they are allowed: ``in_document`` for both exports, ``no_ink``,
+``in_vault`` and ``broken_as_box`` for the vault."""
 
 import re
 from copy import deepcopy
@@ -11,6 +12,7 @@ import pytest
 
 from gamma.export_walk import walk
 from gamma.markdown_export import render_readable
+from gamma.markdown_import import file_blocks
 from gamma.obsidian_export import VaultContext, render_vault_page
 from gamma.picture import is_picture, markdown_of
 
@@ -141,6 +143,20 @@ def shape(text):
     return [tuple(b) for b in blocks]
 
 
+def read_back(text):
+    """The same for the Markdown export, as an import reads the page: its
+    children stand under their parent by their indent alone."""
+    out = []
+
+    def add(nodes, depth):
+        for node in nodes:
+            name, page = re.search(r"\b[abz]\d\d\b", node["content"]), re.search(r"\bp\. ?(\d+)", node["content"])
+            out.append((name and name.group(0), depth, int(page.group(1)) if page else None))
+            add(node["children"], depth + 1)
+    add(file_blocks(text.split("\n", 1)[1], flat_headings=True), 0)     # (below its H1)
+    return out
+
+
 def shown_page(item):
     """The page a renderer writes for an item: a link region names none and
     neither does a highlight without a quote, which reads as a note."""
@@ -152,6 +168,16 @@ def walked(items, depth=0):
     for item in items:
         out.append((item.node["id"], depth, shown_page(item)))
         out += walked(item.children, depth + 1)
+    return out
+
+
+def in_document(items):
+    """``walked`` for a document, where what stands under a heading is at its
+    level."""
+    out = []
+    for item in items:
+        out.append((item.node["id"], 0, shown_page(item)))
+        out += in_document(item.children) if item.text.startswith("#") else walked(item.children, 1)
     return out
 
 
@@ -344,7 +370,7 @@ def test_the_tree_is_left_as_it_was():
 @pytest.mark.parametrize("highlights, notes", SWITCHES)
 def test_walk_shows_what_the_readable_export_shows(highlights, notes):
     page = tree()
-    assert walked(walk(page, highlights=highlights, notes=notes)) == shape(readable(page, highlights, notes))
+    assert in_document(walk(page, highlights=highlights, notes=notes)) == read_back(readable(page, highlights, notes))
 
 
 @pytest.mark.parametrize("highlights, notes", SWITCHES)

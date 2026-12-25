@@ -629,6 +629,15 @@ def page_preview(conn, page_id: str) -> str:
     return preview[:PREVIEW_CHARS]
 
 
+def _shown(block: dict, scope) -> dict:
+    """``block`` as the request may read it: a share's visitor does not get the
+    front matter of the file a page was made from (``markdown_head``), which
+    the page itself does not show."""
+    if scope is not None:
+        block["properties"].pop("markdown_head", None)
+    return block
+
+
 @router.get("/blocks/{block_id}/subtree")
 def ub_get_subtree(block_id: str, request: Request):
     """The block with its whole subtree. For a page — or the pseudo-page
@@ -655,7 +664,7 @@ def ub_get_subtree(block_id: str, request: Request):
         conn.rollback()
     if not rows:
         raise HTTPException(status_code=404, detail="block not found")
-    out = {"block": build_tree(rows, block_id)}
+    out = {"block": _shown(build_tree(rows, block_id), scope)}
     if seq is not None:
         out["seq"] = seq
     if page:
@@ -703,7 +712,7 @@ def ub_get_block(block_id: str, request: Request):
         ).fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="block not found")
-    return block_to_dict(row)
+    return _shown(block_to_dict(row), scope)
 
 
 def op_refusal(e: OpError) -> JSONResponse:

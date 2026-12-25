@@ -351,7 +351,7 @@ def page_summaries(payload: SummariesLookup, request: Request):
 
 class FromFile(BaseModel):
     filename: str          # a stored upload, ``<hash>.md`` / ``.markdown``
-    original: str = ""     # the chip's display name (the page title when there is no front-matter title)
+    original: str = ""     # the chip's display name (the page title when the file has none: no front-matter title, no H1)
     folder: str = ""       # a folder id: files the new page; ignored when the page exists
 
 

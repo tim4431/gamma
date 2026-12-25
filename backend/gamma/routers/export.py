@@ -61,6 +61,7 @@ from ..markdown_export import (
     block_ref_resolver,
     build_tree,
     collect_and_rewrite,
+    own_name,
     render_readable,
     slugify,
 )
@@ -519,15 +520,19 @@ class _MarkdownBuilder(_Builder):
     files sit at the top, their folders in the front matter, but a sub-page
     whose parent is in the export sits in a directory named for the parent,
     beside the parent's file (``Filing.parent_dir``, Notion's layout), and
-    names that file as ``parent:``."""
+    names that file as ``parent:``. A page made from a Markdown file and
+    exported on its own is that file again (``markdown_export.own_name``)."""
 
     def __init__(self, ws, base, opts):
         super().__init__(ws, base, opts)
         self.filenames = {}          # page id → arcname inside the zip
         self.resolve_ref = None
+        self.alone = False           # one page, not a folder's or one with its sub-pages
+        self.own = ""                # the name of the file that one page was made from
 
     def begin(self, conn, root_ids):
         super().begin(conn, root_ids)
+        self.alone = self.opts.get("folder_scope") is None and len(root_ids) == 1
         # Every page's filename up front, so cross-page links can be written
         # while the first page renders.
         for rid in root_ids:
@@ -556,22 +561,24 @@ class _MarkdownBuilder(_Builder):
             name = self.filenames.get(page_id)
             return posixpath.relpath(name, here or ".") if name else None
 
+        # (a share's visitor gets no front matter the page does not show)
+        self.own = own_name(page) if self.alone and self.opts.get("share") is None else ""
         md, page_assets = collect_and_rewrite(
-            render_readable(page, highlights=self.opts["highlights"], notes=self.opts["notes"],
+            render_readable(page, highlights=self.opts["highlights"], notes=self.opts["notes"], own=bool(self.own),
                             resolve_ref=self.resolve_ref, page_file=page_file,
                             folder=self.filing.folder(page["id"], page["properties"]),
                             parent=page_file(self.filing.parents.get(page["id"])) or ""),
             include_pdf=self.opts["pdf"], prefix="../" * arcname.count("/") + "assets/")
         self.assets |= page_assets
         self.render_ink_svgs(page_assets)
-        self.entries.append((arcname, md))
+        self.entries.append((self.own or arcname, md))
 
     def save(self, dest, progress=jobs.no_progress):
         # One page (no folder) referencing no local files is just its .md.
         if self.opts.get("folder_scope") is None and not self.assets and len(self.entries) == 1:
             Path(dest).write_bytes(self.entries[0][1].encode("utf-8"))
             self.discard()
-            return f"{self.base}.md", "text/markdown; charset=utf-8"
+            return self.own or f"{self.base}.md", "text/markdown; charset=utf-8"
         return super().save(dest, progress)
 
 
@@ -1011,6 +1018,7 @@ class _GammaBuilder(_Builder):
                 self._put(row)
             if share is not None:
                 self._confine(kept)
+                self.db.execute("UPDATE unified_blocks SET properties = json_remove(properties, '$.markdown_head')")
                 # what the share reads of the chats: each page's active conversation
                 copy_chats(src, self.db, "bucket IN (SELECT value FROM json_each(?))",
                            [json.dumps(self.page_ids)], tables=("chats",))
@@ -1514,18 +1522,19 @@ def page_builder(ws: str, block_id: str, mode: str, opts: dict, scope=None, sub_
         return _run_export(conn, ws, mode, _page_ids(conn, block_id, sub_pages), slugify(title, block_id), opts)
 
 
-def page_markdown(ws: str, page_id: str, *, highlights=True, notes=True) -> tuple[str, str]:
+def page_markdown(ws: str, page_id: str, *, highlights=True, notes=True, alone=True) -> tuple[str, str]:
     """One page as readable Markdown, unbundled — upload references stay
-    ``/api/uploads/…`` links: ``(markdown, file name)``. For callers that
-    hand over the text itself (the MCP export); downloads bundle through
-    ``_MarkdownBuilder``."""
+    ``/api/uploads/…`` links: ``(markdown, file name)``. ``alone``: not one of
+    several (``markdown_export.own_name``). For callers that hand over the text
+    itself (the MCP export); downloads bundle through ``_MarkdownBuilder``."""
     with connect_pages_db(ws) as conn:
         page = build_tree(fetch_subtree(conn, page_id), page_id) if page_root_id(conn, page_id) else None
         if page is None:
             raise HTTPException(status_code=404, detail="page not found")
+        own = own_name(page) if alone else ""
         md = render_readable(page, highlights=highlights, notes=notes, resolve_ref=block_ref_resolver(conn),
-                             folder=Filing(conn, None).folder(page_id, page["properties"]))
-    return md, f"{slugify(page.get('content'), page_id)}.md"
+                             folder=Filing(conn, None).folder(page_id, page["properties"]), own=bool(own))
+    return md, own or f"{slugify(page.get('content'), page_id)}.md"
 
 
 def page_notes_pdf(ws: str, page_id: str, *, highlights=True, notes=True) -> tuple[bytes, str]:

@@ -95,10 +95,11 @@ from .import_review import archive_entries, destination, validate_selection
 from .import_staging import MIN_FREE_BYTES
 from .import_zip import READ_ERRORS, check_ratio, new_walk, walk_zip
 from .logbuf import log
-from .markdown_import import (_WRAPPED_RE, MAX_BLOCKS, MAX_MARKDOWN_BYTES, TooManyBlocks, fm_list, fm_text,
-                              md_to_blocks, parse_frontmatter, readable_outline)
-from .markdown_zip_dialects import _ANCHOR_END_RE, _ANCHOR_LINE_RE, PageSource, Vault, dialect_of, html_pages
-from .markdown_zip_links import _MD_EXTS, _SCHEME_RE, Links, _clean_stem, _norm_heading, _split_ext, _walk
+from .markdown_import import (_WRAPPED_RE, MAX_BLOCKS, MAX_MARKDOWN_BYTES, TooManyBlocks, file_blocks, file_stem,
+                              file_text, fm_list, fm_text, md_to_blocks, parse_frontmatter, readable_outline)
+from .markdown_zip_dialects import (_ANCHOR_END_RE, _ANCHOR_LINE_RE, MAX_TITLE, PageSource, Vault, dialect_of, html_pages,
+                                    lone_note)
+from .markdown_zip_links import _MD_EXTS, _SCHEME_RE, Links, _clean_stem, _norm_heading, _notion_id, _split_ext, _walk
 from .note_app_import import MAX_WARNINGS, page_kind
 from .ops import after_commit, apply_batches, ensure_filing
 from .storage import content_digest, is_pdf, store_file_stream
@@ -239,7 +240,8 @@ def _prepare_tree(nodes, plan, keeps, places=None):
 
 def markdown_page(ws: str, conn, raw: bytes, original: str, folder: str = "", *, actor: str) -> dict:
     """One Markdown file → a note page made by ``actor``: title from front
-    matter else the file name, blocks from the body, filed in the folder
+    matter, else its H1, else the file name, as the Import dialog reads one
+    (``lone_note``), blocks from the body, filed in the folder
     ``folder`` (an id; "" the library's top) or — with a front-matter
     ``folder:`` path (what Gamma's own export writes) — in the folder at
     that path below it, made where missing in the page's own transaction
@@ -254,17 +256,16 @@ def markdown_page(ws: str, conn, raw: bytes, original: str, folder: str = "", *,
     if len(raw) > MAX_MARKDOWN_BYTES:
         raise HTTPException(status_code=413, detail="Markdown file exceeds 5 MB")
     try:
-        text = raw.decode("utf-8-sig")
+        text = file_text(raw)
     except UnicodeDecodeError:
         raise HTTPException(status_code=400, detail="Markdown file must be UTF-8")
-    fields, body = parse_frontmatter(text)
-    fallback = re.sub(r"\.(?:md|markdown)$", "", original, flags=re.I).strip() or "Untitled note"
-    title = (fm_text(fields, "title") or fallback).strip()[:500]
+    fields, title, body, outline, head = lone_note(text, original)
+    title = (title or file_stem(original)).strip()[:MAX_TITLE]
     try:
-        tree = md_to_blocks(body, outline=readable_outline(fields, body))
+        tree = (md_to_blocks if _notion_id(file_stem(original)) else file_blocks)(body, outline=outline)
     except TooManyBlocks as exc:
         raise HTTPException(status_code=413, detail=f"Markdown file has {exc}")
-    props = {"original_filename": original, "markdown_import": content_digest(raw)}
+    props = {"original_filename": original, "markdown_import": content_digest(raw), **head}
     page_id = new_block_id()
     write_lock(conn)
     try:
@@ -323,15 +324,20 @@ class MarkdownSource(PageSource):
 
     def read(self, run, plan, raw):
         try:
-            text = raw.decode("utf-8-sig")
+            text = file_text(raw)
         except UnicodeDecodeError:
             run.warn(plan.entry.path, "not UTF-8")
             return False
-        fm, body = parse_frontmatter(text)
+        if run.lone:
+            fm, title, body, outline, head = lone_note(text, posixpath.basename(plan.entry.path))
+            plan.props |= head
+        else:
+            fm, body = parse_frontmatter(text)
+            outline = readable_outline(fm, body)
+            title, body = run.dialect.take_title(plan, body, fm_text(fm, "title") or None)
         # (a vault's or a Notion page's bullets are lists, whatever the note's shape)
-        plan.outline = run.dialect.name != "vault" and not plan.notion_id and readable_outline(fm, body)
-        title, body = run.dialect.take_title(plan, body, fm_text(fm, "title") or None)
-        plan.title = (title or plan.file_title).strip()[:500] or "Untitled note"
+        plan.outline = run.dialect.name != "vault" and not plan.notion_id and outline
+        plan.title = (title or plan.file_title).strip()[:MAX_TITLE] or "Untitled note"
         if fm.get("folder") is not None:
             plan.path = split_path(fm_text(fm, "folder"))
         bibtex, body = _take_bibtex(body)
@@ -358,7 +364,9 @@ class MarkdownSource(PageSource):
         return True
 
     def blocks(self, run, plan):
-        return md_to_blocks(plan.body, outline=plan.outline, flat_headings=run.dialect.flat_headings(plan))
+        # (Gamma's own export is a plain zip: read as it is written. Notion indents what a block holds)
+        read = file_blocks if not plan.notion_id and (run.lone or run.dialect.name == "plain") else md_to_blocks
+        return read(plan.body, outline=plan.outline, flat_headings=run.dialect.flat_headings(plan))
 
     def link_text(self, plan):
         return plan.body
@@ -384,9 +392,10 @@ class ZipRun:
     ``excluded_ids``; ``build_links`` ``links``; ``find_parents`` ``parent_of``;
     ``file`` the folders and labels made."""
 
-    def __init__(self, ws, zf, conn, folder, unpacked, *, actor, preview, selected, progress, vault=False):
+    def __init__(self, ws, zf, conn, folder, unpacked, *, actor, preview, selected, progress, vault=False, lone=False):
         self.ws, self.zf, self.conn, self.folder, self.unpacked = ws, zf, conn, folder, unpacked
         self.actor, self.preview, self.selected, self.vault = actor, preview, selected, vault
+        self.lone = lone  # one Markdown file, not a zip of notes
         self.progress = progress or jobs.no_progress
         self.under, self.under_path = destination(conn, folder)
         self.report = {"pages_created": 0, "pages_skipped": 0, "blocks_imported": 0,
@@ -818,7 +827,7 @@ class ZipRun:
 
 def import_markdown_zip(ws: str, zf: zipfile.ZipFile, conn, folder: str = "", *, actor: str = "",
                         preview: bool = False, selected: set[str] | None = None, progress=None,
-                        vault: bool = False) -> dict:
+                        vault: bool = False, lone: bool = False) -> dict:
     """Import every note in ``zf`` into workspace ``ws`` through the open ``pages.db``
     connection, its pages made by ``actor`` and filed below the folder
     ``folder`` (an id; "" the library's top; 400 when it is no folder). The
@@ -830,10 +839,11 @@ def import_markdown_zip(ws: str, zf: zipfile.ZipFile, conn, folder: str = "", *,
     ``progress`` (a background job's report, gamma/jobs.py) hears each
     note; a stopped job keeps the notes it got to. ``vault``: the zip is an
     Obsidian vault whether or not it holds ``.obsidian/`` (the Import
-    dialog's Obsidian card), read in that dialect. Returns the report
+    dialog's Obsidian card), read in that dialect. ``lone``: the zip is only
+    the wrapping of one Markdown file. Returns the report
     dict: each page entry's ``folders`` are the paths (lists of names from
     the top) the page is, or would be, filed in, and its ``parent`` the id
     of the page it is, or would be, inside ("" for a library page)."""
     with contextlib.ExitStack() as unpacked:  # the zips opened inside it
         return ZipRun(ws, zf, conn, folder, unpacked, actor=actor, preview=preview, selected=selected,
-                      progress=progress, vault=vault).run()
+                      progress=progress, vault=vault, lone=lone).run()

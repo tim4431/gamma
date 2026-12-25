@@ -86,7 +86,8 @@ def export_page(ws: str, base: str, user_id: str, args: dict) -> tuple[str, tupl
     media_type = "application/pdf"
     try:
         if fmt == "markdown":
-            parts = [page_markdown(ws, page, highlights=highlights and page not in kept, notes=notes)
+            parts = [page_markdown(ws, page, highlights=highlights and page not in kept, notes=notes,
+                                   alone=not inside)
                      for page in pages]
             query = urlencode({"ws": ws})
             md = "\n\n---\n\n".join(UPLOAD_RE.sub(lambda m: f"{base}/api/uploads/{m.group(1)}?{query}", text)
