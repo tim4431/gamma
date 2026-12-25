@@ -66,7 +66,7 @@ from pathlib import Path
 from . import backups, bibtex, bibtex_keys, bibtex_parse, config, meta_fields, names, version
 from .blocks_store import FOLDERS, folder_by_path
 from .colors import normalize_color
-from .db import (BUSY_TIMEOUT_S, EXTENSION_SCHEMA_78, READING_SCHEMA, SCHEMA_VERSION, USERS_SCHEMA,
+from .db import (BUSY_TIMEOUT_S, READING_SCHEMA, SCHEMA_VERSION, USERS_SCHEMA,
                  WORKSPACE_PREFS_SCHEMA, WS_VERSION_BASE,
                  connect_pages_db, connect_users_db, new_account_id, page_now, register_functions, safe_ws_id,
                  users_db_version,
@@ -2542,6 +2542,39 @@ def _v77_extensions(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+EXTENSION_SCHEMA_78 = (
+    """CREATE TABLE IF NOT EXISTS extension_accounts (
+        user_id TEXT NOT NULL,
+        extension_id TEXT NOT NULL,
+        revision TEXT NOT NULL,
+        enabled INTEGER NOT NULL,
+        settings TEXT NOT NULL,
+        zone TEXT NOT NULL,
+        storage_version INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(user_id, extension_id)
+    )""",
+    """CREATE TABLE IF NOT EXISTS extension_schedules (
+        user_id TEXT NOT NULL,
+        extension_id TEXT NOT NULL,
+        action TEXT NOT NULL,
+        cron TEXT NOT NULL,
+        last TEXT NOT NULL,
+        attempted TEXT NOT NULL DEFAULT '',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        retry_after REAL NOT NULL DEFAULT 0,
+        PRIMARY KEY(user_id, extension_id, action)
+    )""",
+    """CREATE TABLE IF NOT EXISTS extension_storage (
+        user_id TEXT NOT NULL,
+        extension_id TEXT NOT NULL,
+        key TEXT NOT NULL,
+        updated TEXT NOT NULL,
+        data TEXT NOT NULL,
+        PRIMARY KEY(user_id, extension_id, key)
+    )""",
+)
+
+
 def _v78_extension_storage(conn: sqlite3.Connection) -> None:
     """Keep private values with their original keys and timestamps. A
     package now owns the meaning and retention of each key."""
@@ -2567,6 +2600,19 @@ def _v78_extension_storage(conn: sqlite3.Connection) -> None:
         conn.execute("INSERT OR IGNORE INTO extension_storage (user_id, extension_id, key, updated, data) "
                      "SELECT user_id, extension_id, day, updated, data FROM extension_results")
         conn.execute("DROP TABLE extension_results")
+    conn.commit()
+
+
+def _v79_extension_permissions(conn: sqlite3.Connection) -> None:
+    """What each person allows a package, the AI model they picked for it and
+    its requests of the day. Nobody was asked yet, so nothing is allowed."""
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+    present = _columns(conn, "extension_accounts")
+    for column in ("grants TEXT NOT NULL DEFAULT '{}'", "ai_model TEXT NOT NULL DEFAULT ''",
+                   "ai_day TEXT NOT NULL DEFAULT ''", "ai_calls INTEGER NOT NULL DEFAULT 0"):
+        if column.split()[0] not in present:
+            conn.execute(f"ALTER TABLE extension_accounts ADD COLUMN {column}")
     conn.commit()
 
 
@@ -2879,6 +2925,7 @@ STEPS = [
     (76, "gemini_signin", _v76_gemini_signin),
     (77, "extensions", _v77_extensions),
     (78, "extension_storage", _v78_extension_storage),
+    (79, "extension_permissions", _v79_extension_permissions),
 ]
 
 # The workspace parts of the steps from version 34 on: (version, name,

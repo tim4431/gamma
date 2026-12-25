@@ -32,7 +32,7 @@ function Review({ preview, installed, listing }) {
     {state === "incompatible" ? <FormNotice>{t("Requires extension API {required}. This server provides {available}.",
       { required: item.apiVersion, available: hostApiVersion })}</FormNotice> : <>
       <p className="marketCompatible">{t("Compatible with this server · API {version}", { version: item.apiVersion })}</p>
-      <Additions item={item} />
+      <Additions item={item} before={updating ? installed : null} />
     </>}
     {state === "taken" && <FormNotice>{t("This extension ID is already in use on this server. Open the installed copy to see its source.")}</FormNotice>}
     {state === "installed" && <p className="reportModalHint">{t("This commit is already installed.")}</p>}

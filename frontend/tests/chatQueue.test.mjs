@@ -96,6 +96,21 @@ test("Steer compares the queued page, notes and PDF settings against each new re
   assert.equal(q.canSteer(item, false, same), true);
 });
 
+test("Steer keeps the running reply's extensions: other ones need their own message", () => {
+  const digest = { id: "example.digest", title: "Reading digest", icon: "book" };
+  const list = { id: "example.reading-list", title: "Reading list", icon: "book" };
+  const item = (...extensions) => ({ text: "and this", parts: { context: { pages: [], extensions, includeNotes: false, attachPdf: false } } });
+  const user = { contextExtensions: [digest, list] };
+  assert.equal(q.steerLimit(item(list, digest), false, user), "", "the same, in any order");
+  for (const extensions of [[], [digest], [digest, { ...list, id: "example.other" }]]) {
+    assert.equal(q.steerLimit(item(...extensions), false, user), "extensions");
+  }
+  assert.equal(q.steerLimit(item(digest), false, {}), "extensions", "one attached while the reply runs");
+  assert.equal(q.steerLimit(item(), false, {}), "");
+  assert.deepEqual(q.steeredMessage([item(digest), item(digest)], "u1").contextExtensions, [digest]);
+  assert.equal("contextExtensions" in q.steeredMessage([item()], "u1"), false);
+});
+
 test("Steer checks the complete prompt and quotes without cutting off text or counting surrogate pairs twice", () => {
   const item = { text: "😀".repeat(32000), parts: {} };
   assert.equal(q.canSteer(item), true);

@@ -15,7 +15,7 @@ import { backdropPress, doublePress } from "../shared/ui/press.js";
 import { trapDialogTab } from "../shared/ui/listKeys.js";
 import { CHARS_MAX, CHARS_MIN, SLIDER_STEPS, charsOf, fromSlider, pageCount, toSlider } from "./charBudget.js";
 import { t, tn } from "../shared/i18n/i18n.js";
-import { DialogOverlay } from "../shared/ui/Surfaces";
+import { DialogOverlay, useHeldFocus } from "../shared/ui/Surfaces";
 import { IconSwap } from "../shared/ui/MotionWidgets";
 import { SectionLookContext } from "./SettingsKit";
 import { HelpFor } from "../help/HelpButton.jsx";
@@ -113,13 +113,7 @@ export function SubDialog({ title, onClose, children, draft, guard = null, class
       if (!now || now.contains(previous)) previous?.focus?.();
     };
   }, []);
-  // The focused control gone (the question answered, or what it asked
-  // about over; a button disabled while its work runs): the dialog takes
-  // the focus back, so Escape and Tab stay its own.
-  React.useEffect(() => {
-    const active = document.activeElement;
-    if (!active || active === document.body || active.disabled) ref.current?.focus({ preventScroll: true });
-  });
+  useHeldFocus(ref);
   return (
     <DialogOverlay className="subDialog" {...backdrop} onClick={(event) => { event.stopPropagation(); backdrop.onClick(event); }}>
       <div className={`reportModal ${className}`} role="dialog" aria-modal="true" aria-label={title} data-guide={guide}

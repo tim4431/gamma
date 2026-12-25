@@ -34,6 +34,7 @@ import { failureCopy } from "./chatErrors";
 import { actionSummary, chipNote, helperStatus, runningLabel, splitActions, stepsSummary, workedTime } from "./agentSteps";
 import { skillMentions, skillsOf, skillText } from "./skills.js";
 import { pageMentions, sentChips } from "./paperMentions.js";
+import { extensionIcon } from "../extensions/ExtensionButton";
 import { sendsOnEnter } from "./enterKey.js";
 import { splitQuoted } from "./chatQuotes.js";
 import { effortLabel } from "./modelPrefs.js";
@@ -255,24 +256,31 @@ function ToolCallDetail({ action: a }) {
 // A user message's words, the passages it quoted drawn as quotes ahead of
 // or after them (chat/chatQuotes.js splitQuoted), and what they mention
 // marked where they do: the skills it ran (`skills`, chat/skills.js
-// skillMentions), each titled "/name", and the pages (chat/paperMentions.js
-// pageMentions) as chips, one that names a page of its context (`pages`,
-// the message's contextPages) opening it (`onOpenPage`). Each copies as it
+// skillMentions), each titled "/name", and the pages and extensions
+// (chat/paperMentions.js pageMentions) as chips, one that names a page of
+// its context (`pages`, the message's contextPages) or else an extension
+// attached (`extensions`, its contextExtensions) opening it. Each copies as it
 // was written (the copy serializer reads `data-mention`,
 // shared/ui/Widgets.jsx). A quote shows a few lines, the whole of it in its
 // title.
-function UserText({ text, skills = [], pages = [], onOpenPage }) {
+function UserText({ text, skills = [], pages = [], extensions = [], onOpenPage, onOpenExtension }) {
   const parts = useMemo(() => splitQuoted(text), [text]);
   const words = (said) => {
     const marks = [...skillMentions(said, skills.map((s) => s.name)), ...pageMentions(said)].sort((a, b) => a.start - b.start);
     if (!marks.length) return said;
     const out = [];
     let from = 0;
+    const opens = ({ title }) => {
+      const page = pages.find((p) => p.title === title);
+      if (page) return onOpenPage && (() => onOpenPage(page.id));
+      const extension = extensions.find((x) => x.title === title);
+      return extension && onOpenExtension && (() => onOpenExtension(extension.id));
+    };
     for (const m of marks) {
       out.push(said.slice(from, m.start), m.name ? (
         <span key={m.start} className="chatMsgSkill" data-mention={`/${m.name}`}
           title={t("Ran the skill /{name}", { name: m.name })}>/{m.name}</span>
-      ) : <PageMention key={m.start} title={m.title} page={pages.find((p) => p.title === m.title)} onOpen={onOpenPage} />);
+      ) : <Mention key={m.start} title={m.title} onOpen={opens(m)} />);
       from = m.end;
     }
     return [...out, said.slice(from)];
@@ -285,13 +293,14 @@ function UserText({ text, skills = [], pages = [], onOpenPage }) {
   ) : <div key={i} className="chatUserText">{words(p.text)}</div>));
 }
 
-// A page a user message mentions (@“title”), drawn in its words without
-// the quotes: one its context carried (`page`) opens with a press.
-function PageMention({ title, page, onOpen }) {
+// A page or an extension a user message mentions (@“title”), drawn in its
+// words without the quotes: one that went with it opens with a press
+// (`onOpen`).
+function Mention({ title, onOpen }) {
   const written = `@“${title}”`;
-  return page && onOpen ? (
+  return onOpen ? (
     <button type="button" className="chatMsgPage" data-mention={written} title={t("Open {title}", { title })}
-      onClick={() => onOpen(page.id)}>@{title}</button>
+      onClick={onOpen}>@{title}</button>
   ) : <span className="chatMsgPage" data-mention={written} title={title}>@{title}</span>;
 }
 
@@ -347,7 +356,7 @@ const OPEN_ROWS = 2;
 // at the height it was drawn at.
 const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, findHit, titleOf, errors, rows, opening, late, props }) {
   const {
-    replying, onOpenPage, openActions, toggleAction, onEdit, copiedIdx, onCopy, canReport, approvals, onAnswer,
+    replying, onOpenPage, onOpenExtension, openActions, toggleAction, onEdit, copiedIdx, onCopy, canReport, approvals, onAnswer,
     changes, handoffs, papers,
   } = props;
   const [settled] = useState(!responding);
@@ -393,22 +402,30 @@ const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, f
             </div>
           ) : null}
           {/* what went with the message, each once (paperMentions.js
-              sentChips): the files, the open page's PDF, the pages of its
-              context, each opening with a press */}
+              sentChips): the files, the open page's PDF, then the pages of
+              its context and the extensions, each opening with a press */}
           {chips.length || m.passages?.length ? (
             <div className="chatMsgPdfs" data-markdown-copy-ignore="">
-              {chips.map((c, j) => (c.kind === "page" ? (
-                <button type="button" key={c.id} className="chatPdfChip" onClick={() => onOpenPage?.(c.id)}
-                  title={c.pdf ? t("{title} — its PDF went with this message", { title: c.title }) : c.title}>
-                  {c.pdf ? <FileIcon size={14} /> : <BookIcon size={14} />}
-                  <span className="linkChipText">{c.title}</span>
-                </button>
-              ) : (
-                <span key={j} className="chatPdfChip" title={c.name}>
-                  <FileIcon size={14} />
-                  <span className="linkChipText">{c.name}</span>
-                </span>
-              )))}
+              {chips.map((c, j) => {
+                if (c.kind === "file") {
+                  return (
+                    <span key={j} className="chatPdfChip" title={c.name}>
+                      <FileIcon size={14} />
+                      <span className="linkChipText">{c.name}</span>
+                    </span>
+                  );
+                }
+                const page = c.kind === "page";
+                const Icon = !page ? extensionIcon(c) : c.pdf ? FileIcon : BookIcon;
+                return (
+                  <button type="button" key={`${c.kind}:${c.id}`} className="chatPdfChip"
+                    onClick={() => (page ? onOpenPage : onOpenExtension)?.(c.id)}
+                    title={c.pdf ? t("{title} — its PDF went with this message", { title: c.title }) : c.title}>
+                    <Icon size={14} />
+                    <span className="linkChipText">{c.title}</span>
+                  </button>
+                );
+              })}
               {(m.passages || []).map((s, j) => (
                 <span key={`q${j}`} className="chatPdfChip" title={s.text}>
                   <QuoteMarkIcon size={14} />
@@ -432,7 +449,7 @@ const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, f
               titleOf={titleOf}>
               <div className="chatToolActions">
                 {(m.actions || []).map((a, j) => {
-                  const Icon = ACTION_ICONS[a.kind] || FolderIcon;
+                  const Icon = a.extension ? extensionIcon(a.extension) : ACTION_ICONS[a.kind] || FolderIcon;
                   // Chats saved before tool output was recorded, and a
                   // computer agent's steps that kept nothing of what they
                   // did (computerChat.js stepDetail), have no raw call: their
@@ -483,7 +500,8 @@ const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, f
             </div>
           ) : null}
           {isUser
-            ? <UserText {...skillsOf(m)} pages={m.contextPages} onOpenPage={onOpenPage} />
+            ? <UserText {...skillsOf(m)} pages={m.contextPages} extensions={m.contextExtensions}
+                onOpenPage={onOpenPage} onOpenExtension={onOpenExtension} />
             : m.text && !(m.error && m.errorKind) ? <ChatMarkdown text={m.text} copyBlocks /> : null}
           {responding && m.approval ? (
             <ApprovalCard key={m.approval.id} approval={m.approval} kindLabel={approvals.kindLabel}
@@ -566,6 +584,8 @@ const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, f
 // view if it follows it, asked before paint as a conversation opens and as
 // rows come. The rest are what the rows offer:
 //   titleOf(pageId)          a page a step names; onOpenPage(id) opens one
+//   onOpenExtension(id)      shows an extension's view (none where the reader
+//                            has no extensions)
 //   openActions, toggleAction  the chips unfolded ("<row>:<chip>", "<row>:steps")
 //   editing, onEdit, onResend  a sent message edited and sent again
 //                            ({idx, text, skill}; onResend(i, text, skill);

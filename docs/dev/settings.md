@@ -339,6 +339,20 @@ before leaving Settings for the marketplace. The account menu and
 detail share a dialog on wide screens, and use separate history steps in
 a narrow one. The host checks installation permissions on the server.
 
+A package can ask for a permission, so far only to use the person's AI.
+Its first turn-on, here or in the marketplace, opens
+[PermissionSheet.jsx](../../frontend/src/extensions/PermissionSheet.jsx)
+with a switch and the author's reason. The answer goes out in one `PUT`
+with the activation, and closing the dialog turns nothing on. The same
+dialog opens over a view when the package asks again. **Options →
+Permissions**
+([PermissionOptions.jsx](../../frontend/src/extensions/PermissionOptions.jsx))
+changes the answer. While it is allowed, it also shows the model
+(`ModelMenuList`, **Same as chat** first) and today's requests. A
+permission that came with an update stays off and is marked **New
+permission** there, with a line in this list and on the package's page.
+**Update all…** leaves such an update to its own review.
+
 **Show on the top bar** is independent of activation. Each enabled
 launcher remains in the account menu or **More**. In the account profile,
 `extensionButtons` keeps ordered package ids, visibility, label, preferred
@@ -1373,7 +1387,8 @@ AI:
   windows as meters with "38% left · resets Fri 3:00 PM" (`planWindows`),
   in columns wide enough for that whole line, so two windows halve a wide
   card and stack on a narrow one.
-  **By task** (a sortable table; a task's name is the button that narrows
+  **By task** (a sortable table; an extension's requests are a task under
+  its name; a task's name is the button that narrows
   **By model** to it, with a Total row and a chip on By model's rule that
   shows every task again) and By model, each its section's card, a table
   running to the card's edges (its rows data lines, its first column on S1,

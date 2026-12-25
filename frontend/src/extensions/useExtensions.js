@@ -9,6 +9,7 @@ import { t } from "../shared/i18n/i18n.js";
 import { base, createClient } from "./client";
 import { createSlot, isExtensionTab, viewsOf } from "./model";
 import { changeButton, extensionLaunchers, launchView, swapButtons } from "./launchers";
+import { chatOffers } from "./permissions";
 
 const empty = { items: [], loading: true };
 const disabled = new URLSearchParams(window.location.search).get("extensions") === "off";
@@ -27,6 +28,7 @@ export function useExtensions(owner, options) {
   const writes = useMemo(() => ({ count: 0, refresh: false }), [owner]);
   const current = catalog.owner === owner && scope ? catalog : empty;
   const enabled = useMemo(() => current.items.filter((item) => item.enabled), [current.items]);
+  const chatExtensions = useMemo(() => chatOffers(enabled), [enabled]);
   const launchers = useMemo(() => extensionLaunchers(enabled, options.buttons), [enabled, options.buttons]);
   const buttons = launchers.filter((launcher) => launcher.show);
   const views = useMemo(() => launchers.flatMap((launcher) => launcher.views), [launchers]);
@@ -70,10 +72,15 @@ export function useExtensions(owner, options) {
     },
     closeMarket: () => setExplorer(null),
     manage: (operation, payload) => request("/market/" + operation, jsonInit("POST", payload), false),
-    toggle: (item, active) => actions.save(item, {
-      enabled: active,
+    toggle: (item, active, grants) => actions.save(item, {
+      enabled: active, grants,
       ...(!item.revision ? { zone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" } : {}),
     }),
+    // Something outside the package's own views changed its data: the chat.
+    refresh: (id) => {
+      const client = installed.find(({ item }) => item.id === id);
+      if (client?.snapshot().state) client.reload();
+    },
     context: () => ({ scope, workspaceId, pageId: pageId || null, canEdit: options.canEdit }),
     status: options.onStatus,
     adopt: options.onJob,
@@ -226,7 +233,7 @@ export function useExtensions(owner, options) {
     });
   }
 
-  return { ...actions, ...current, enabled, launchers, buttons, installed, views, byKey, tab, dialog, navigation, palette, pageId, scope,
+  return { ...actions, ...current, enabled, chatExtensions, launchers, buttons, installed, views, byKey, tab, dialog, navigation, palette, pageId, scope,
     market: owner && explorer?.owner === owner ? explorer : null,
     canRestoreLayout: beforePreset?.scope === scope && beforePreset.pageId === pageId,
     openViews: views.filter((view) => openKeys.has(view.key)), docks: docks.filter((key) => byKey.has(key)), off: disabled };

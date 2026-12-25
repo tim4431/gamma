@@ -4,9 +4,12 @@ come from where the package says. No calls to gammapdf.com or GitHub."""
 import io
 import json
 import logging
+import subprocess
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -224,6 +227,58 @@ def test_refresh_preserves_pins_and_selects_compatible_versions_offline(admin, m
     for damaged in ("not an index", "[]", '{"schema": 2, "official": {}, "community": {}}'):
         (config.EXTENSION_PACKAGES / "catalog.json").write_text(damaged)
         assert KEY not in directory.current(extensions.discover()).official
+
+
+def test_a_release_for_a_newer_gamma_hides_nothing_this_one_can_run(admin, site):
+    """It may have fields and permissions this server does not know. Asking
+    for the API that has them is what keeps the directory readable."""
+    def ahead(key, *releases, **more):
+        published = entry(key, *releases, **more)
+        published["manifest"].update(permissions={"files": "Reads them."}, actions=[{"id": "run", "stream": True}])
+        return published
+
+    site.official[KEY] = ahead(KEY, ("1.1.0", NEXT, "^2.99.0"), ("1.0.0", SHA))
+    site.official["sample.new"] = ahead("sample.new", ("1.0.0", SHA, "^2.99.0"), repo="author/new")
+    site.official["sample.other"] = entry("sample.other", ("1.0.0", SHA), repo="author/other")
+    assert not refresh(admin).json()["problem"]
+    assert (listing(admin, KEY)["version"], listing(admin, KEY)["commit"]) == ("1.0.0", SHA)
+    assert listing(admin, "sample.new")["incompatible"] and not listing(admin, "sample.other").get("incompatible")
+    # The same fields without that would cost everybody the whole index.
+    site.official["sample.new"] = ahead("sample.new", ("1.0.0", SHA), repo="author/new")
+    later(admin, 90)
+    assert refresh(admin).json()["problem"] == "offline"
+
+
+def test_a_listing_says_what_a_release_asks_for_and_offers_the_chat(admin, site):
+    site.official[KEY] = entry(KEY, ("1.0.0", SHA, "^2.1.0"))
+    site.official[KEY]["manifest"].update(permissions={"ai": "Writes a digest."}, actions=[
+        {"id": "list", "chat": {"description": "Lists it", "changes": False}}, {"id": "run"}])
+    site.official["sample.old"] = entry("sample.old", ("1.0.0", SHA), repo="author/old")
+    assert not refresh(admin).json()["problem"]
+    assert listing(admin, KEY)["permissions"] == {"ai": "Writes a digest."}
+    assert [action["chat"] and action["chat"]["changes"] for action in listing(admin, KEY)["actions"]] == [False, None]
+    assert listing(admin, "sample.old")["permissions"] == {}
+
+
+def test_the_published_index_is_checked_for_what_older_servers_refuse(tmp_path):
+    """The maintainers' tool runs by itself, without a server."""
+    def check(api, **fields):
+        published = entry(KEY, ("1.1.0", NEXT, api), ("1.0.0", SHA))
+        published["manifest"].update(fields)
+        path = tmp_path / "index.json"
+        path.write_text(json.dumps({"schema": 1, "official": {KEY: published}, "community": {}}))
+        tool = Path(__file__).resolve().parents[2] / "tools/extension_directory.py"
+        done = subprocess.run([sys.executable, tool, "--index", path, "check"], capture_output=True, text=True)
+        return done.returncode, done.stdout + done.stderr
+
+    asks = {"permissions": {"ai": "Writes a digest."}}
+    offers = {"actions": [{"id": "run", "chat": {"description": "Runs it"}}]}
+    assert check("^2.1.0", **asks, **offers)[0] == 0
+    for api in (2, "^2.0.0"):
+        assert check(api)[0] == 0
+        for field, value in {"permissions": asks, "chat": offers}.items():
+            code, answer = check(api, **value)
+            assert code == 1 and f'{field} needs "apiVersion": "^2.1.0"' in answer
 
 
 def test_the_catalog_of_the_first_marketplace_keeps_its_pins(admin, site):

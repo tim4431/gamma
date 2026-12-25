@@ -72,6 +72,20 @@ test('a request reads the whole register only after it changed', async t => {
   assert.equal(new Set([...kept.keys()].map(key => new URL(key).pathname)).size, 4);
 });
 
+test('a page says what the extension asks for and what the assistant can do', async () => {
+  const { DB, text } = site();
+  DB.list('acme/tools', manifest('acme.tools', '1.0.0', { apiVersion: '^2.1.0', permissions: { ai: 'Writes a <b>digest</b>.' }, actions: [
+    { id: 'list', title: 'List pages', chat: { description: 'Lists them', changes: false } },
+    { id: 'count', title: 'Count a page', background: true, chat: { description: 'Counts it' } }, { id: 'read', title: 'Read' }] }));
+  DB.list('acme/old', manifest('acme.old', '1.0.0', { actions: [{ id: 'read', title: 'Read' }] }));
+  const page = await text('/extensions/acme.tools/');
+  assert.match(page, /<dt>List pages<\/dt><dd>Server action\. For the assistant: reads only<\/dd>/);
+  assert.match(page, /<dt>Count a page<\/dt><dd>Background action\. For the assistant: can change something<\/dd>/);
+  assert.match(page, /<dt>Read<\/dt><dd>Server action<\/dd>/);
+  assert.match(page, /<dt>Your AI model<\/dt><dd>Writes a &lt;b&gt;digest&lt;\/b&gt;\.<\/dd>/);
+  assert.doesNotMatch(await text('/extensions/acme.old/'), /What it asks for|For the assistant/);
+});
+
 test('text of a stranger is text, and a withdrawn listing keeps only its page', async () => {
   const { DB, get, text } = site();
   const attack = '"><img src=x onerror=alert(1)> {{source}} $&';

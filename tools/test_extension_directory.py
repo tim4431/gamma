@@ -217,6 +217,8 @@ class DirectoryTest(unittest.TestCase):
             ("not valid: This repository has no gamma.json", {}, {"files": {"gamma.json": None}}, {}),
             ("not valid: The manifest requires ui.js", {}, {"files": {"ui.js": None}}, {}),
             ("requires extension API 9", {}, {"meta": {"apiVersion": 9}}, {}),
+            # An older Gamma would refuse the whole directory over the field.
+            ('permissions needs "apiVersion": "^2.1.0"', {}, {"meta": {"permissions": {"ai": "Writes a digest."}}}, {}),
             ("gamma.json says 1.0.1", {}, {"meta": {"version": "1.0.1"}}, {}),
             ("Add a README.md", {}, {"files": {"README.md": None, "docs/README.md": "x"}}, {}),
             ("Add a LICENSE", {}, {"files": {"LICENSE": None}}, {}),
@@ -395,6 +397,18 @@ class DirectoryTest(unittest.TestCase):
         self.approve((bot, comment), (bot, "Thanks"), (bot, later, "2026-12-23T10:00:20Z"), run=self.change)
         self.assertEqual(self.listed()["acme.tools"]["releases"], [{"version": "1.0.0", "apiVersion": 2, "commit": A}])
         self.assertEqual(self.listed()["acme.tools"]["repository"], "https://github.com/" + REPO)
+
+    def test_a_result_says_what_the_package_asks_for_and_offers_the_assistant(self):
+        self.assertNotIn("asks each person", self.submit(issue())[1])
+        self.hub(Hub(commits={A: package(apiVersion="^2.1.0", permissions={"ai": "Writes a <b>digest</b>."}, actions=[
+            {"id": "list", "title": "List", "chat": {"description": "Lists it", "changes": False}},
+            {"id": "add", "title": "Add", "background": True, "chat": {"description": "Adds it"}}, {"id": "read", "title": "Read"}])}))
+        comment = self.submit(issue())[1]
+        self.assertIn("**It asks each person for requests to their own AI model.** Its reason: Writes a &#60;b&#62;digest", comment)
+        for row in ("| List | Server action. For the assistant: reads only |",
+                    "| Add | Background action. For the assistant: can change something |", "| Read | Server action |"):
+            self.assertIn(row, comment)
+        self.assertEqual(directory.PERMISSIONS.keys(), set(directory.manifest.PERMISSIONS))
 
     def test_a_request_needs_no_package(self):
         """The workflow's Python has none, and only a request that is really

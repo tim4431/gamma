@@ -18,17 +18,23 @@ const tile = icon => `<span class="directory__tile" aria-hidden="true">
       : '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>'}
   </svg></span>`;
 
+// What a permission of the manifest is for. The reason is the author's.
+const PERMISSIONS = { ai: 'Your AI model' };
+
 function additions(m) {
   const locations = { tab: 'Workspace tab', dialog: 'Dialog', dock: 'Dock window' };
   return [
     ...(m.views || []).map(v => [v.title || m.name, locations[v.location || 'tab']]),
     ...(m.commands || []).map(c => [c.title || c.id, 'Command']),
     ...(m.layouts || []).map(l => [l.title || l.id, 'Layout preset']),
-    ...(m.actions || []).map(a => [a.title || a.id, a.schedule ? 'Background action with optional schedule'
-      : a.background ? 'Background action' : 'Server action']),
+    ...(m.actions || []).map(a => [a.title || a.id, (a.schedule ? 'Background action with optional schedule'
+      : a.background ? 'Background action' : 'Server action') + chat(a)]),
     ...(m.activate ? [['Activation hook', 'Runs when enabled']] : []),
   ];
 }
+
+// An action changes something unless its manifest says otherwise.
+const chat = action => (!action.chat ? '' : `. For the assistant: ${action.chat.changes === false ? 'reads only' : 'can change something'}`);
 
 const starred = entry => (entry.stars ? `★ ${entry.stars.toLocaleString('en')}` : '');
 const line = parts => parts.filter(Boolean).join(' · ');
@@ -43,6 +49,7 @@ export function detailPage(shell, id, entry, channel) {
   const m = entry.manifest;
   const { git, owner, name, description, info } = common(entry);
   const { commit } = entry.releases[0];
+  const asks = Object.entries(m.permissions || {});
   const pushed = entry.updated && new Date(entry.updated).toLocaleDateString('en', { dateStyle: 'long', timeZone: 'UTC' });
   return page(shell, { path: `/extensions/${esc(id)}/`, title: `${m.name} · Extensions`, description: m.description || m.name, content: `
   <a class="directory__back" href="/extensions/">← All extensions</a>
@@ -72,6 +79,10 @@ export function detailPage(shell, id, entry, channel) {
   <section><h2>What it adds</h2><dl>${additions(m).map(([title, type]) => `<div><dt>${esc(title)}</dt><dd>${type}</dd></div>`).join('')}</dl>
     <a href="${git}/tree/${commit}#readme">Read the documentation ↗</a>
   </section>
+  ${asks.length ? `<section><h2>What it asks for</h2>
+    <p>Gamma asks each person who turns it on. They can say no and change the answer later. The reason is the publisher’s.</p>
+    <dl>${asks.map(([permission, reason]) => `<div><dt>${esc(PERMISSIONS[permission] || permission)}</dt><dd>${esc(reason)}</dd></div>`).join('')}</dl>
+  </section>` : ''}
   <section><h2>Releases</h2>
     <p>Gamma selects the newest release compatible with your server’s extension API.</p>
     <dl>${entry.releases.map(r => `<div><dt>v${esc(r.version)}</dt><dd>API ${esc(r.apiVersion)}</dd>

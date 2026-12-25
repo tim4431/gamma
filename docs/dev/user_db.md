@@ -118,6 +118,12 @@ All state is SQLite + files on disk under a data directory (env
     "Reminders");
   - `extension_accounts`, `extension_schedules` and `extension_storage` hold each account's
     [extension configuration and private JSON values](extensions.md#storage).
+    In `extension_accounts`, `grants` is what the person
+    [allows a package](extensions.md#permissions), `{"ai": true}` or
+    `{"ai": false}`; a name that is missing was never asked. `ai_model` is the
+    model its requests go to (`''`: the chat's), and `ai_calls` how many it
+    made on `ai_day`, a UTC date (`''` before the first). Uninstalling the
+    package empties `grants` and `ai_model` for everybody.
     Code installed from GitHub is in `extension-packages/`, beside the
     directory's `catalog.json` ([extensions.md](extensions.md#server-files-and-permissions)).
   - `inbox_items` — each account's Inbox, a row per event that concerns

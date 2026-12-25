@@ -1,9 +1,10 @@
 """Server-wide package management and per-account activation."""
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from .. import jobs
+from ..ai_settings import offered_models
 from ..auth import require_admin, require_personal_user_id
 from ..db import connect_users_db
 from ..extensions import market, readme, runner, store
@@ -163,10 +164,14 @@ class Configuration(Revision):
     settings: dict | None = None
     zone: str | None = Field(default=None, max_length=100)
     schedules: dict[str, str] | None = None
+    grants: dict[str, StrictBool] | None = None
+    aiModel: str | None = Field(default=None, max_length=300)
 
 
 @router.put("/{key}")
 def configure(key: str, payload: Configuration, request: Request):
+    if payload.aiModel and not any(model["id"] == payload.aiModel for model in offered_models(_owner(request))):
+        raise HTTPException(400, "This AI model is not offered any more. Pick another one.")
     with request.app.state.extensions.lock:
         extension, account = _installed(request, key, active=False)
         _check(account, payload.revision)
@@ -175,7 +180,8 @@ def configure(key: str, payload: Configuration, request: Request):
             raise HTTPException(409, "This extension changed. Review the new version and try again.")
         try:
             store.save(extension, account, enabled=payload.enabled, settings=payload.settings,
-                       zone=payload.zone, schedules=payload.schedules)
+                       zone=payload.zone, schedules=payload.schedules, grants=payload.grants,
+                       ai_model=payload.aiModel)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         return {"extensions": store.catalog(account.owner, request.app.state.extensions)}

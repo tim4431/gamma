@@ -7,12 +7,13 @@ import { ArrowUpDownIcon, ChevronLeftIcon, ChevronRightIcon, GridIcon, PlusIcon,
 import { stepList, trapDialogTab } from "../shared/ui/listKeys.js";
 import { MenuSelect } from "../shared/ui/Menus";
 import { backdropPress } from "../shared/ui/press.js";
-import { DialogOverlay } from "../shared/ui/Surfaces";
+import { DialogOverlay, useHeldFocus } from "../shared/ui/Surfaces";
 import { Empty, FormNotice, SectionLookContext, Segmented } from "../settings/SettingsKit";
 import { FilterField } from "../settings/ScrollBox";
 import { DIRECTORY, GUIDE, SORTS, channelIn, githubInput, inTab, matches, reviewOf, withChannel } from "./market";
 import MarketDetails, { Link, Origin, Stars, Tile, unavailable } from "./MarketDetails";
 import { DirectoryNote, MarketSheet, RefreshButton } from "./MarketParts";
+import { unanswered } from "./permissions";
 import { useMarket } from "./useMarket";
 
 function Entry({ item, active, compact, busy, canInstall, select, open, edit }) {
@@ -55,7 +56,8 @@ export default function ExtensionMarket({ host }) {
   const [selected, select] = useState(asked.id.includes("/") ? "" : asked.id);
   const [page, turn] = useState(asked.page || "");
   // The one dialog over the marketplace: {repository…} reviews an install,
-  // {remove} uninstalls, {updates} applies several, {publish} submits.
+  // {remove} uninstalls, {updates} applies several, {publish} submits,
+  // {enable, apply} asks for the permissions of a package being turned on.
   const [sheet, setSheet] = useState(() => {
     const parsed = githubInput(asked.id);
     return !off && parsed ? { ...parsed, ref: asked.ref || parsed.ref } : null;
@@ -102,6 +104,7 @@ export default function ExtensionMarket({ host }) {
       modal.current?.focus({ preventScroll: true });
     }
   }, [showing, sheet]);
+  useHeldFocus(modal, !sheet);
   useEffect(() => {
     if (detail.current) detail.current.scrollTop = 0;
   }, [current?.id]);
@@ -112,14 +115,17 @@ export default function ExtensionMarket({ host }) {
     if (launchAfterSave && host.enabled.some((i) => i.id === launchAfterSave)) launch(launchAfterSave);
   }, [host.enabled, launchAfterSave, launch]);
 
-  async function toggle(item, enabled, thenOpen) {
+  async function run(operation) {
     setBusy(true);
-    try {
-      await host.toggle(item, enabled);
-      if (thenOpen) setLaunch(item.id);
-    } catch { /* host.error includes the recovery action */ }
+    try { await operation(); return true; }
+    catch { return false; /* host.error includes the recovery action */ }
     finally { setBusy(false); }
   }
+  async function toggle(item, enabled, thenOpen, grants) {
+    if (enabled && !grants && unanswered(item).length) setSheet({ enable: item, apply: (answers) => toggle(item, true, thenOpen, answers) });
+    else if (await run(() => host.toggle(item, enabled, grants)) && thenOpen) setLaunch(item.id);
+  }
+  const save = (item, changes) => run(() => host.save(item, { enabled: item.enabled, ...changes }));
   // The list moves on: to its first row, or on a phone back to the list.
   function leave() {
     select("");
@@ -228,7 +234,7 @@ export default function ExtensionMarket({ host }) {
           </aside>
           <SectionLookContext.Provider value="card">
             {current ? <MarketDetails key={current.id} host={host} market={market} item={current} page={page} turn={turn} busy={busy}
-              toggle={toggle} edit={setSheet} publish={(publish) => setSheet({ publish })} launch={launch} detail={detail} problem={note} />
+              toggle={toggle} save={save} edit={setSheet} publish={(publish) => setSheet({ publish })} launch={launch} detail={detail} problem={note} />
               : !compact && <div className="marketDetail">{note}
                 {(candidate || !reading) && <Empty icon={GridIcon}>{candidate ? t("Check this GitHub repository to see what it adds.") : t("Select an extension to see its details.")}</Empty>}
               </div>}

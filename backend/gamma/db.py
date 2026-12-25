@@ -48,7 +48,7 @@ from .textnorm import normalize_text
 # The data-directory schema version this code expects (users.db
 # ``PRAGMA user_version``). Bump it together with a new step in
 # gamma/migrations.py — never without one, never without bumping.
-SCHEMA_VERSION = 78
+SCHEMA_VERSION = 79
 # A workspace's pages.db keeps a version of its own (its ``PRAGMA
 # user_version``): the newest step whose per-workspace part has run on it
 # (gamma/migrations.py WORKSPACE_STEPS). One stamped 0 is at this version:
@@ -110,7 +110,7 @@ def safe_doc_id(doc_id: str) -> str:
     return doc_id
 
 
-EXTENSION_SCHEMA_78 = (
+EXTENSION_SCHEMA = (
     """CREATE TABLE IF NOT EXISTS extension_accounts (
         user_id TEXT NOT NULL,
         extension_id TEXT NOT NULL,
@@ -119,6 +119,10 @@ EXTENSION_SCHEMA_78 = (
         settings TEXT NOT NULL,
         zone TEXT NOT NULL,
         storage_version INTEGER NOT NULL DEFAULT 0,
+        grants TEXT NOT NULL DEFAULT '{}',
+        ai_model TEXT NOT NULL DEFAULT '',
+        ai_day TEXT NOT NULL DEFAULT '',
+        ai_calls INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY(user_id, extension_id)
     )""",
     """CREATE TABLE IF NOT EXISTS extension_schedules (
@@ -143,7 +147,7 @@ EXTENSION_SCHEMA_78 = (
 )
 
 USERS_SCHEMA = [
-    *EXTENSION_SCHEMA_78,
+    *EXTENSION_SCHEMA,
     # A token belongs to one owner on this server, outside workspace backups.
     """CREATE TABLE IF NOT EXISTS github_tokens (
         workspace_id TEXT NOT NULL,
