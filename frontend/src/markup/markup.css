@@ -92,9 +92,9 @@
    and the export's code tint, link blue and mark yellow
    (gamma/pdf_typeset.py), fixed colours on the page's paper. */
 .textBoxText :is(p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6, .katex-display) { margin: 0; }
-.textBoxText h1 { font-size: 1.45em; }
-.textBoxText h2 { font-size: 1.25em; }
-.textBoxText h3 { font-size: 1.1em; }
+.textBoxText h1, .textBoxEditor.blockEditorCm .cm-line.cmH1 { font-size: 1.45em; }
+.textBoxText h2, .textBoxEditor.blockEditorCm .cm-line.cmH2 { font-size: 1.25em; }
+.textBoxText h3, .textBoxEditor.blockEditorCm .cm-line.cmH3 { font-size: 1.1em; }
 .textBoxText :is(h4, h5, h6) { font-size: 1em; }
 .textBoxText :is(ul, ol) { padding-left: 1.5em; }
 .textBoxText ul { list-style-type: disc; }
@@ -149,7 +149,7 @@
 /* ui-allow inherit-size: CodeMirror's scroller, not a control */
 .textBoxEditor.blockEditorCm .cm-scroller { font-size: inherit; line-height: inherit; }
 .textBoxEditor.blockEditorCm .cm-content { color: inherit; caret-color: currentColor; }
-.textBoxEditor.blockEditorCm .cm-line.cmHeadLine { line-height: inherit; }
+.textBoxEditor.blockEditorCm .cm-line.cmHeadLine { line-height: inherit; padding-block: 0; }
 /* Trailing spaces count toward an auto box's width, so the caret stays in it. */
 .textBoxEditor .cm-lineWrapping { white-space: break-spaces; }
 /* The outline after a jump from the notes. */

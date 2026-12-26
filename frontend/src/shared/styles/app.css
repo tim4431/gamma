@@ -3561,8 +3561,7 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
 }
 /* A field at the head of its popup (the palette's, the search popover's):
    the popup and the hairline under the field frame it. */
-:is(.quickOpenInput, .searchInputWrap) .searchInput,
-:is(.quickOpenInput, .searchInputWrap) .searchInput:focus-visible {
+:is(.quickOpenInput, .searchInputWrap) .searchInput {
   flex: 1;
   min-width: 0;
   padding: var(--space-2) 0;
