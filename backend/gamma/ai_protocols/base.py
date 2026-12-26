@@ -43,6 +43,10 @@ EMPTY_REPLY_HINT = ("a reasoning model may have spent the whole token budget thi
                     "try effort: low or a shorter request")
 
 
+class EmptyReply(RuntimeError):
+    """The provider finished a call without any usable content."""
+
+
 class NotAnAIStream(RuntimeError):
     """A streamed call answered without a single server-sent event: the
     endpoint is reachable but is not an AI API (a web page, a proxy's login
@@ -595,7 +599,7 @@ class Protocol:
         if not state["got"] and not seen:
             raise NotAnAIStream("the endpoint answered without any AI stream events — check the connection's base URL")
         if not state["got"]:
-            raise RuntimeError(f"empty response (stop reason={state['stop'] or 'unknown'} — {EMPTY_REPLY_HINT})")
+            raise EmptyReply(f"empty response (stop reason={state['stop'] or 'unknown'} — {EMPTY_REPLY_HINT})")
 
     def stream_event(self, event, state):
         """The events one parsed SSE event yields; ``state`` is the stream's

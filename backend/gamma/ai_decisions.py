@@ -9,10 +9,11 @@ import json
 import re
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints, field_validator, model_validator
 
 from . import ai_catalog, ai_client, ai_protocols
-from .ai_protocols.base import truncated_stop
+from .ai_pictures import inline_picture
+from .ai_protocols.base import EmptyReply, truncated_stop
 from .ai_roles import MAX_PICK_LEN
 
 Text = Annotated[str, StringConstraints(min_length=1, max_length=200_000, pattern=r"\S")]
@@ -66,9 +67,16 @@ class InputImage(_Fields):
     type: Literal["input_image"]
     # Inline only. Never fetch an evidence URL on the server or ask a
     # local provider to do so.
-    image_url: str = Field(max_length=10_000_000,
-                           pattern=r"^data:image/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$")
+    image_url: str = Field(max_length=10_000_000)
     detail: Literal["low", "high", "auto", "original"] | None = None
+
+    @field_validator("image_url")
+    @classmethod
+    def check_picture(cls, url):
+        picture = inline_picture(url)
+        if not picture or not url.startswith(f"data:{picture[1]};"):
+            raise ValueError("Expected an inline base64 image with a matching media type.")
+        return url
 
 
 class InputMessage(_Fields):
@@ -173,6 +181,11 @@ def _answer(question, answer, *, native):
         result["confidence"] = answer["confidence"]
     if "probabilities" in answer:
         result["probabilities"] = _distribution(question, answer["probabilities"])
+        if kind == "score":
+            # Providers may round the score and the individual probabilities.
+            mean = sum(row["value"] * row["probability"] for row in result["probabilities"])
+            if abs(mean - result["score"]) > 0.01 * (len(question.levels) - 1):
+                raise InvalidAnswers()
     return result
 
 
@@ -224,7 +237,7 @@ def decide(request: DecisionRequest, entry, runtime, *, slot=None, timeout=60, o
                     on_usage(usage)
         else:
             data = _chat(payload, entry, runtime, timeout=timeout, slot=slot, on_usage=on_usage)
-    except (json.JSONDecodeError, UnicodeDecodeError, RecursionError) as exc:
+    except (EmptyReply, json.JSONDecodeError, UnicodeDecodeError, RecursionError) as exc:
         raise InvalidAnswers() from exc
     answers = data.get("answers") if isinstance(data, dict) else None
     if not isinstance(answers, list) or len(answers) != len(request.questions):

@@ -4122,11 +4122,14 @@ the following answers.
   be a list of up to 128 parts, each with `type` and its corresponding
   field. Use `input_text` with `text`, `input_json` with `data` (an object
   or list of objects), or `input_image` with an inline base64 `image_url`
-  for a vision model. Gamma accepts up to 200,000 characters per text and
+  for a vision model. The declared PNG, JPEG, GIF or WebP type must
+  match the image signature. Gamma accepts up to 200,000 characters per text and
   12 million characters across the serialized request. Providers may set
   lower limits. Extensions take text only and retain their own limits.
-- Invalid requests return 422 before contacting the provider. An incomplete,
-  mismatched or invalid answer set returns 502 with `kind: "unreadable"`.
+- Invalid requests return 422 before contacting the provider. An empty,
+  truncated, mismatched or invalid answer set returns 502 with `kind: "unreadable"`.
+  When a score includes probabilities, its weighted level index must agree
+  with the reported score within 1% of the scale to allow for rounding.
   A valid refusal remains an answer. Provider errors use the chat failure
   categories. Gamma counts reported usage even on an unreadable answer.
 

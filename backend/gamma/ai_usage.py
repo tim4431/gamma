@@ -55,7 +55,7 @@ def record(user_id: str, kind: str, provider_id: str, provider_name: str,
                 "INSERT INTO ai_usage (user_id, at, kind, provider_id, provider_name, model, "
                 "input, output, cache_read, cache_write, billing, cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (user_id, page_now(), kind, str(provider_id or "")[:64],
-                 str(provider_name or "")[:80], str(model or "")[:120], *counts,
+                 str(provider_name or "")[:80], str(model or ""), *counts,
                  billing if billing in BILLINGS else "", cost if billing == "api" else None))
             cutoff = (datetime.now(timezone.utc) - timedelta(days=KEEP_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
             conn.execute("DELETE FROM ai_usage WHERE user_id = ? AND at < ?", (user_id, cutoff))

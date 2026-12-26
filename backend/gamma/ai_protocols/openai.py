@@ -8,7 +8,7 @@ import json
 import re
 from urllib.request import Request as URLRequest
 
-from .base import (EMPTY_REPLY_HINT, OPENAI_PICTURE_TOKENS, TOOL_IMAGES_NOTE, Protocol, api_url, as_int,
+from .base import (EMPTY_REPLY_HINT, OPENAI_PICTURE_TOKENS, TOOL_IMAGES_NOTE, EmptyReply, Protocol, api_url, as_int,
                    attach_target, bearer, multipart_body, note_speed, parse_tool_args, served_speed_name,
                    tool_image_turns, turn_attachments)
 from .responses import OPENAI_RESPONSES
@@ -210,7 +210,7 @@ class OpenAIChat(Protocol):
         text = (choices[0].get("message") or {}).get("content") or ""
         if not text.strip():
             reason = choices[0].get("finish_reason", "unknown")
-            raise RuntimeError(f"empty response (finish_reason={reason} — {EMPTY_REPLY_HINT})")
+            raise EmptyReply(f"empty response (finish_reason={reason} — {EMPTY_REPLY_HINT})")
         return text
 
     def stop_reason(self, data):

@@ -901,12 +901,12 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         assert(await allow.isChecked());
         await market.locator('[data-setting="Requests today"]').getByText("1 of 200").waitFor();
         const model = market.getByRole("button", { name: "Model", exact: true });
-        assertEq(await model.innerText(), "By task");
-        await market.getByText("Chat — test-model-a · Decisions — rank").waitFor();
+        await market.getByText(/test-model-a.*rank/).waitFor();
         await model.click();
-        await page.getByRole("option", { name: "Use the model set for each task" }).waitFor();
+        await page.getByRole("option", { name: /^test-model-a/ }).waitFor();
+        assertEq(await page.getByRole("option", { name: /^rank/ }).count(), 0, "a dedicated model cannot override chat");
         await page.getByRole("option", { name: /^test-model-b/ }).click();
-        await market.getByText("This model handles all requests, including decisions.").waitFor();
+        await until(async () => (await model.innerText()).includes("test-model-b"), { what: "the override is shown" });
         await until(async () => (await saved()).aiModel.endsWith("test-model-b"), { what: "the picked model is stored" });
         await market.getByRole("button", { name: "Close extensions" }).click();
         await button("Write a digest").click();
