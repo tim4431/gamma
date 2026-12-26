@@ -1,6 +1,6 @@
 # Gamma extension compatibility and release standard
 
-**Current extension API 2.3.0** · [Build](README.md) · [Publish](publishing.md) ·
+**Current extension API 2.4.0** · [Build](README.md) · [Publish](publishing.md) ·
 [API reference](../dev/extensions.md) · [The directory](#the-directory)
 
 This standard applies to official, community and personal extensions.
@@ -47,11 +47,12 @@ Detect an optional capability at the point of use. For example, check
 library. A workspace can also withhold that capability because of its
 permissions.
 
-| Manifest value | Meaning | Host 2.0.0 | Host 2.1.0 to 2.3.0 | Host offering only 3.0.0 |
-|---|---|---|---|---|
-| `2` | Any API 2 host, equivalent to `"^2.0.0"` | Yes | Yes | No |
-| `"^2.1.0"` | At least 2.1.0 within major 2 | No | Yes | No |
-| `3` | Any API 3 host | No | No | Yes |
+| Manifest value | Meaning | Host 2.0.0 | Host 2.1.0 to 2.3.0 | Host 2.4.0 | Host offering only 3.0.0 |
+|---|---|---|---|---|---|
+| `2` | Any API 2 host, equivalent to `"^2.0.0"` | Yes | Yes | Yes | No |
+| `"^2.1.0"` | At least 2.1.0 within major 2 | No | Yes | Yes | No |
+| `"^2.4.0"` | At least 2.4.0 within major 2 | No | No | Yes | No |
+| `3` | Any API 3 host | No | No | No | Yes |
 
 There is no API 3 yet. Use a positive JSON
 integer or a caret followed by three numeric components. Bare strings
@@ -67,8 +68,9 @@ and ranges spanning majors are unsupported. Package releases use
 | 2.1.0 | 0.5.6 | The manifest fields [`permissions`](../dev/extensions.md#permissions) and [`chat`](../dev/extensions.md#actions-for-the-assistant), [`ctx.ai`](../dev/extensions.md#ask-the-persons-ai-model), [`ctx.save`](../dev/extensions.md#save-during-a-long-action), [`ctx.configure`](../dev/extensions.md#server-entry-point), `state.permissions`, `gamma.permissions.request` and [`gamma.chat.quote`](../dev/extensions.md#browser-entry-point) |
 | 2.2.0 | 0.5.7 | [`gamma.workspace.papers`](../dev/extensions.md#browser-entry-point), which lists the papers in the library. An optional service: a package that checks for it can go on asking for an earlier version |
 | 2.3.0 | 0.5.8 and later | No size limits on [what a package stores](../dev/extensions.md#storage), nor on arguments and results. A package for an older Gamma has to live with 32 KiB of settings, 1 MiB per value, argument object and interactive result, 512 values and 32 MiB in all there |
+| 2.4.0 | In development | [`ctx.ai.decide` and `ctx.ai.decisions_available`](../dev/extensions.md#decisions) for questions about a text using the existing `ai` permission. |
 
-**A manifest with `permissions` or `chat` has to say `"apiVersion": "^2.1.0"`**,
+**A manifest with `permissions` or `chat` must require at least API 2.1.0**,
 also when the package works without them. An older Gamma refuses a field it
 doesn't know, but looks at the version first. So it calls that release
 incompatible and offers the newest one it can run. Keep that release working,

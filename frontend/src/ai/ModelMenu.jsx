@@ -28,7 +28,7 @@ import { composing } from "../shared/lib/hotkeys.js";
 import { touchTyping } from "../shared/lib/pointer.js";
 import { t } from "../shared/i18n/i18n.js";
 import { billingLabel } from "../chat/tokenUsage.js";
-import { followed, modelName } from "./aiModels.js";
+import { allModels, followed, modelName } from "./aiModels.js";
 import { menuGroups, modelFacts, pickableRows } from "./modelMenu.js";
 import { ProviderLogo } from "./ProviderLogo.jsx";
 import "./modelMenu.css";
@@ -192,13 +192,14 @@ export function TaskModelMenu({ role, ai, label }) {
   const r = ai.roles[role] || { pick: "", model: "", state: "follows" };
   const engines = role === "translate" ? info?.translate_engines || NONE : NONE;
   const target = followed(info, role);
-  const follow = engines.some((e) => e.id === target) ? t("Default: {name}", { name: modelName(info, target) })
+  const useDefault = engines.some((e) => e.id === target) || (role === "decision" && !ai.models.length);
+  const follow = useDefault ? t("Default: {name}", { name: modelName(info, target) })
     : t("Use chat model ({model})", { model: target ? modelName(info, target) : t("none") });
   return (
     <MenuSelect label={label} options={[]} disabled={!ai.canWrite}
       display={r.state === "missing" ? t("Choose…") : modelName(info, r.model) || t("None")}
       listbox={(at) => (
-        <ModelMenuList {...at} label={label} models={ai.models} missing={info?.missing}
+        <ModelMenuList {...at} label={label} models={role === "decision" ? allModels(info) : ai.models} missing={info?.missing}
           value={r.pick} onPick={(id) => ai.setRole(role, id)} follow={follow} engines={engines} task={role} />
       )} />
   );

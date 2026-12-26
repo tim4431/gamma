@@ -80,6 +80,8 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
   const target = JSON.stringify([form?.id, form?.protocol, form?.api_key, form?.base_url, form?.oauthConnectedAt]);
   const targetRef = React.useRef(target);
   targetRef.current = target;
+  // The form keeps one ordered list of picks, including those reserved
+  // for decisions. Split it on save, so switching a pick never moves it.
   const formModels = modelList(form?.models);
 
   // API protocols list live from the provider (the typed key, the stored
@@ -261,9 +263,12 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
     // open on the new entry) is handed on once saved.
     let made = null;
     await run(async () => {
+      const dedicated = f.protocol === "openai" ? f.decisionOnly : [];
       const next = await apiJson(`${base}${f.id ? `/${encodeURIComponent(f.id)}` : ""}`, {
         method: f.id ? "PUT" : "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ protocol: f.protocol, name: f.name.trim(), base_url: f.base_url.trim(), models: f.models.trim(),
+        body: JSON.stringify({ protocol: f.protocol, name: f.name.trim(), base_url: f.base_url.trim(),
+          models: formModels.filter((name) => !dedicated.includes(name)).join(", "),
+          decision_models: formModels.filter((name) => dedicated.includes(name)).join(", "),
           test_model: (f.test_model || "").trim(), ...(f.api_key.trim() ? { api_key: f.api_key.trim() } : {}),
           ...(oauth ? {} : { billing: f.billing || "" }),
           ...(f.access ? { access: f.access } : {}) }),
@@ -290,7 +295,7 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
     const protocol = preset?.protocol || (custom ? protocols.find((p) => p.auth !== "oauth")?.id : service) || "";
     setForm({
       id: "", protocol: protocols.some((p) => p.id === protocol) ? protocol : (protocols.find((p) => p.auth === "oauth") || protocols[0])?.id || "chatgpt",
-      name: "", api_key: "", base_url: preset?.base_url || "", models: "", test_model: "", billing: "",
+      name: "", api_key: "", base_url: preset?.base_url || "", models: "", decisionOnly: [], test_model: "", billing: "",
       ...(custom ? { custom: true } : {}),
       ...(fromChat ? { fromChat: true } : {}),
       ...(shared ? { access: DEFAULT_ACCESS } : {}),
@@ -317,9 +322,12 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
     addCatalogModel: (m) => m && setForm((f) => {
       if (!f) return f;
       const cur = modelList(f.models);
-      return cur.includes(m) ? f : { ...f, models: [...cur, m].join(", ") };
+      if (cur.includes(m)) return f;
+      const dedicated = f.protocol === "openai" && catalog?.facts?.[m]?.decision_only === true;
+      return { ...f, models: [...cur, m].join(", "), decisionOnly: dedicated ? [...f.decisionOnly, m] : f.decisionOnly };
     }),
-    removeModel: (m) => setForm((f) => f ? { ...f, models: modelList(f.models).filter((x) => x !== m).join(", ") } : f),
+    removeModel: (m) => setForm((f) => f ? { ...f, models: modelList(f.models).filter((x) => x !== m).join(", "),
+      decisionOnly: f.decisionOnly.filter((x) => x !== m), test_model: f.test_model === m ? "" : f.test_model } : f),
     submitAiProvider: submit,
     run,
     startAdd,
@@ -328,7 +336,8 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
     // key or the sign-in instead (a failure's Update key / Sign in again).
     startEdit: (p, { open = "" } = {}) => {
       setError("");
-      setForm({ id: p.id, protocol: p.protocol, name: p.name || "", api_key: "", base_url: p.base_url || "", models: p.models || "",
+      setForm({ id: p.id, protocol: p.protocol, name: p.name || "", api_key: "", base_url: p.base_url || "",
+        models: [p.models, p.decision_models].filter(Boolean).join(", "), decisionOnly: modelList(p.decision_models),
         test_model: p.test_model || "", billing: p.billing_override || "", ...(shared ? { access: p.access || DEFAULT_ACCESS } : {}),
         ...(open ? { open } : {}) });
     },

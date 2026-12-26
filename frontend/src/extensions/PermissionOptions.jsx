@@ -2,7 +2,8 @@
 // requests go to and how many it made today.
 import React, { useEffect, useState } from "react";
 import { ModelMenuList } from "../ai/ModelMenu.jsx";
-import { modelName } from "../ai/aiModels.js";
+import { allModels, modelFor, modelName } from "../ai/aiModels.js";
+import { modelChoiceLabel } from "../ai/modelMenu.js";
 import { Row, Section, Toggle } from "../settings/SettingsKit";
 import { t } from "../shared/i18n/i18n.js";
 import { API, apiJson } from "../shared/lib/utils";
@@ -23,15 +24,18 @@ function ModelRow({ item, busy, save }) {
   const picked = item.aiModel;
   const offered = (id) => info.models.some((model) => model.id === id);
   const gone = !!info && !!picked && !offered(picked);
-  const none = !!info && !info.models.length;
+  const models = allModels(info);
+  const name = (role) => modelChoiceLabel(models.find((m) => m.id === modelFor(info, role)), models) || t("unavailable");
+  const defaults = t("Chat — {chat} · Decisions — {decision}", { chat: name("chat"), decision: name("decision") });
   return <Row icon={BotIcon} label={t("Model")} className={gone ? "aiTaskMissing" : ""}
-    hint={problem || (none ? t("Set up an AI model in Settings → AI first.")
-      : gone ? t("This model is no longer offered. The chat's model answers instead.") : "")}>
-    {info && !(none && !picked) ? <MenuSelect label={t("Model")} options={[]} disabled={busy}
-      display={gone ? t("Choose…") : picked ? modelName(info, picked) : t("Same as chat")}
+    hint={problem || (!info ? "" : !models.length ? t("Set up an AI model in Settings → AI first.")
+      : gone ? t("This model is no longer offered. Using the model set for each task.")
+        : picked ? t("This model handles all requests, including decisions.") : defaults)}>
+    {info && (info.models.length > 0 || picked) ? <MenuSelect label={t("Model")} options={[]} disabled={busy}
+      display={gone ? t("Choose…") : picked ? modelName(info, picked) : t("By task")}
       listbox={(at) => <ModelMenuList {...at} label={t("Model")} models={info.models} missing={info.missing} value={picked}
         onPick={(aiModel) => save({ aiModel })}
-        follow={none ? t("Same as chat") : t("Same as chat ({model})", { model: modelName(info, info.roles.chat.model) })} />} /> : null}
+        follow={t("Use the model set for each task")} />} /> : null}
   </Row>;
 }
 

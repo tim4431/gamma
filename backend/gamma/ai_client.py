@@ -417,14 +417,15 @@ def _urlopen(request, timeout, retries: int, model: str, stream: bool = False, w
 def open_ai(
     messages, system, entry, runtime, pdf_b64s=None, effort="", speed="",
     max_tokens=8192, timeout=60, images=None, stream=False, tools=None,
-    cache_key="", slot=None, retries=0, within=None,
+    cache_key="", slot=None, retries=0, within=None, decision=None,
 ):
     """Open a provider call without consuming response bytes. The one door
     every token-spending call goes through (call_ai too): a shared entry's
     allowance is checked here (AllowanceExhausted, a 429), and so is the
     account's cap on calls open at once (TooManyCalls, a 429) — the call
     holds one of its slots until the response is closed, unless it runs
-    under ``slot``, one its caller holds (call_slot). ``cache_key`` names
+    under ``slot``, one its caller holds (call_slot). A native ``decision``
+    supplies input and questions in place of chat messages. ``cache_key`` names
     the conversation for the provider's prompt cache, and ``speed`` the
     service tier to ask the provider for (ai_protocols.SPEED_ORDER; "" = its
     usual routing). ``retries``: how many more times a call that failed
@@ -434,8 +435,11 @@ def open_ai(
     conf = runtime["providers"][entry["provider"]]
     check_allowance(conf)
     wire = ai_protocols.of(conf).wire(conf, tools)
-    request = wire.request(conf, messages, system, entry["model"], pdf_b64s,
-                           effort, max_tokens, images, stream, tools, cache_key, speed)
+    if decision is not None:
+        request = wire.decision_request(conf, entry["model"], decision)
+    else:
+        request = wire.request(conf, messages, system, entry["model"], pdf_b64s,
+                               effort, max_tokens, images, stream, tools, cache_key, speed)
     # The account whose slot this call takes and frees: none under ``slot``.
     user_id = "" if slot is not None else runtime.get("user") or ""
     if user_id:

@@ -133,6 +133,7 @@ json_response.py   OrjsonResponse: large JSON answers encoded in the handler's w
 # AI: providers, the agent and its reach
 ai_protocols/      one adapter per AI wire protocol (request, stream, usage, models, quota)
 ai_client.py       provider-agnostic AI transport (open, read, stream, errors)
+ai_decisions.py    typed questions and answer validation for native Decisions and chat models
 ai_catalog.py      live model listings, context windows and prices (provider, then models.dev)
 ai_settings.py     AI provider entries (GUI-managed keys): each account's own, the server's shared ones
 ai_roles.py        the model each task uses (the ai-models pref) and the model a request runs on

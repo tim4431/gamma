@@ -27,9 +27,9 @@ import { ProviderForm, ServiceTiles } from "./ProviderForm.jsx";
 import { GeminiPlan } from "./SettingsAgents.jsx";
 import { ConnectionCard } from "./ConnectionCard.jsx";
 import { serviceSections } from "./aiServices.js";
-import { ActivityIcon, ChevronRightIcon, GlobeIcon, KeyIcon, LanguagesIcon, MicIcon, PaperIcon, PenIcon, PlusIcon,
+import { ActivityIcon, BranchIcon, ChevronRightIcon, GlobeIcon, KeyIcon, LanguagesIcon, MicIcon, PaperIcon, PenIcon, PlusIcon,
   RefreshIcon, SparklesIcon, UserIcon, UsersIcon } from "../shared/ui/Icons";
-import { connectionsInUse, modelName, roleStatus, taskRow } from "../ai/aiModels.js";
+import { allModels, connectionsInUse, modelName, roleStatus, taskRow } from "../ai/aiModels.js";
 import { TaskModelMenu } from "../ai/ModelMenu.jsx";
 import { ChatModels } from "./ChatModels.jsx";
 import { T, getLocale, t } from "../shared/i18n/i18n.js";
@@ -211,10 +211,11 @@ export function AiSettings({ value, admin = false, confirm, setStatus }) {
   const listed = admin ? own : providers;
   const ai = value.models;
   const info = ai?.aiInfo;
+  const decisionModels = allModels(info);
   const form = value.aiKeysForm;
   // The connections the tasks use: what the check when Gamma opens asks about.
   const checked = connectionsInUse(info).map((id) => providers.find((p) => p.id === id)?.label
-    || ai.models.find((m) => m.provider === id)?.provider_name).filter(Boolean);
+    || decisionModels.find((m) => m.provider === id)?.provider_name).filter(Boolean);
   const openPlans = nav?.has("usage") ? () => nav.go("usage", t("Plans")) : null;
   const cards = listed.map((provider) => {
     // A shared entry is read-only here: an admin edits it under Shared with everyone.
@@ -259,7 +260,7 @@ export function AiSettings({ value, admin = false, confirm, setStatus }) {
         // The tiles are their own surface: a plain section, its lead and
         // captions on S1 in the pane's flow (modelsPane.css).
         <Section title={t("Connections")} plain>
-          <p className="aiConnLead">{t("Connect an AI service to turn on chat, metadata, translation and handwriting.")}</p>
+          <p className="aiConnLead">{t("Connect an AI service to turn on chat, metadata, translation, handwriting and decisions.")}</p>
           <ServiceTiles sections={serviceSections(keys, { onGeminiPlan })} onPick={(card) => value.startAdd(card.plans[0].id)} />
           {notice}
         </Section>
@@ -304,9 +305,11 @@ export function AiSettings({ value, admin = false, confirm, setStatus }) {
       {providers.length ? (
         <Section title={t("What each task uses")}>
           {!info ? <Empty icon={SparklesIcon} loading>{t("Loading…")}</Empty> : <>
-            {!ai.models.length ? (
+            {!decisionModels.length ? (
               <Row icon={SparklesIcon} label={t("No model picked yet")} hint={t("Edit… a connection to choose its models")}
                 className="aiTaskMissing" />
+            ) : !ai.models.length ? (
+              <Row icon={SparklesIcon} label={t("No chat model picked")} hint={t("Add a chat model to use the other AI tasks.")} />
             ) : <>
               <ChatModels ai={ai} />
               <Row icon={PaperIcon} label={t("Metadata & citations")} {...taskRow(info, "metadata")}
@@ -327,6 +330,12 @@ export function AiSettings({ value, admin = false, confirm, setStatus }) {
                 <TaskModelMenu role="ink" ai={ai} label={t("Handwriting")} />
               </Row>
             </>}
+            {info.roles?.decision && decisionModels.length > 0 && (
+              <Row icon={BranchIcon} label={t("Decisions")} {...taskRow(info, "decision")}
+                title={t("Check conditions, choose between options or score an input. Gamma validates answers from chat models and the Decisions API.")}>
+                <TaskModelMenu role="decision" ai={ai} label={t("Decisions")} />
+              </Row>
+            )}
             <Row icon={MicIcon} label={t("Speech to text")} scope="browser" hint={speechHint(info)}
               className={info.transcribe ? "" : "aiTaskMissing"}
               title={t("The model behind the chat's mic and the transcripts written under recordings, on this browser. gpt-4o-transcribe is what ChatGPT dictation uses; it needs an OpenAI-protocol key.")}>

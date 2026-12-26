@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from .db import connect_users_db, page_now
 from .logbuf import log
 
-KINDS = ("chat", "translate", "metadata", "cite", "ink", "test")
+KINDS = ("chat", "decision", "translate", "metadata", "cite", "ink", "test")
 EXTENSION = "extension:"     # + a package id: the requests one extension made (gamma/extensions/ai.py)
 BILLINGS = ("api", "subscription", "shared", "local")
 # The provider ids of the server's shared entries (ai_settings.SERVER_ID_PREFIX
@@ -55,7 +55,7 @@ def record(user_id: str, kind: str, provider_id: str, provider_name: str,
                 "INSERT INTO ai_usage (user_id, at, kind, provider_id, provider_name, model, "
                 "input, output, cache_read, cache_write, billing, cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (user_id, page_now(), kind, str(provider_id or "")[:64],
-                 str(provider_name or "")[:80], str(model or "")[:120], *counts,
+                 str(provider_name or "")[:80], str(model or ""), *counts,
                  billing if billing in BILLINGS else "", cost if billing == "api" else None))
             cutoff = (datetime.now(timezone.utc) - timedelta(days=KEEP_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
             conn.execute("DELETE FROM ai_usage WHERE user_id = ? AND at < ?", (user_id, cutoff))
@@ -99,7 +99,7 @@ def cost_of(usage: dict | None, price: dict | None, speed: str = "") -> float | 
     return round(total * factor / 1e6, 8)
 
 
-def recorder(kind: str, entry: dict, runtime: dict, speed: str = ""):
+def recorder(kind: str, entry: dict, runtime: dict, speed: str = "", *, decision: bool = False):
     """An ``on_usage`` callback for ``ai_client`` bound to one call site:
     the runtime (``ai_settings.ai_runtime``) names the account and the
     connection, the model registry entry the provider and model. ``speed``
@@ -118,10 +118,14 @@ def recorder(kind: str, entry: dict, runtime: dict, speed: str = ""):
             return
         cost = None
         if billing == "api" and conf:
-            from . import ai_catalog  # the catalog's fetches stay out of this module's imports
+            from . import ai_catalog, ai_protocols  # the catalog's fetches stay out of this module's imports
             served = usage.get("speed")
-            price = ai_catalog.price(conf, entry.get("model", ""), entry.get("provider", ""),
-                                     wait=ai_catalog.RECORD_WAIT)
+            model = entry.get("model", "")
+            if decision and entry.get("decisions") == "native":
+                # Decisions can have a different tariff even on the same model.
+                price = ai_protocols.of(conf).decision_price(conf, model)
+            else:
+                price = ai_catalog.price(conf, model, entry.get("provider", ""), wait=ai_catalog.RECORD_WAIT)
             cost = cost_of(usage, price, speed if served is None else served)
         usage["billing"] = billing
         usage["cost"] = cost

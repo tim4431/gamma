@@ -38,6 +38,7 @@ export const NOTICE_MESSAGES = [
   T("The metadata model {model} is no longer available; the chat model is used instead."),
   T("The translation model {model} is no longer available; the chat model is used instead."),
   T("The handwriting model {model} is no longer available; the chat model is used instead."),
+  T("The decision model {model} is no longer available. Check your model settings."),
   T("Microsoft's free translation keeps failing — set up Google or Youdao"),
   T("Your storage is full ({used} of {quota} MB used)"),
   T("Your storage is nearly full ({used} of {quota} MB used)"),
@@ -75,6 +76,7 @@ const ACTIONS = {
   "ai-model-metadata": T("Choose model"),
   "ai-model-translate": T("Choose model"),
   "ai-model-ink": T("Choose model"),
+  "ai-model-decision": T("Choose model"),
 };
 export const noticeAction = (notice) => t(ACTIONS[notice?.id] || T("Open settings"));
 
