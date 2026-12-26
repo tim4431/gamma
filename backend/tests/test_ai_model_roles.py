@@ -28,10 +28,12 @@ SHARED = json.loads((Path(__file__).resolve().parents[2] / "tests" / "shared" / 
 def test_each_task_resolves_as_the_shared_cases_say(case):
     engines = [{"id": e} for e in case["engines"]]
     picks = ai_roles.model_prefs(case["picks"])
-    assert ai_roles.resolve_roles(case["models"], picks, engines) == case["roles"]
+    decisions = case.get("decision_models", [])
+    assert ai_roles.resolve_roles(case["models"], picks, engines, decisions) == case["roles"]
     if "without" in case:
         left = [m for m in case["models"] if m["provider"] != case["without"]["provider"]]
-        assert ai_roles.resolve_roles(left, picks, engines) == case["without"]["roles"]
+        remaining = [m for m in decisions if m["provider"] != case["without"]["provider"]]
+        assert ai_roles.resolve_roles(left, picks, engines, remaining) == case["without"]["roles"]
 
 
 def test_the_keyless_cases_use_the_server_s_own_choices():

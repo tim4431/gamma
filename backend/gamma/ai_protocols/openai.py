@@ -74,7 +74,12 @@ def _merge_details(kept: list, chunk: list) -> None:
 def is_openai_platform(base_url: str) -> bool:
     """Whether an entry talks to OpenAI itself rather than a compatible
     server (DeepSeek, a gateway, a local model)."""
-    return (base_url or "").startswith("https://api.openai.com")
+    return (base_url or "").rstrip("/") in ("https://api.openai.com", "https://api.openai.com/v1")
+
+
+def _openai_decisions(conf, model):
+    # Only this model on OpenAI's Platform API currently takes both calls.
+    return model == "gpt-6-luna" and is_openai_platform(conf.get("base_url"))
 
 
 class OpenAIChat(Protocol):
@@ -86,6 +91,27 @@ class OpenAIChat(Protocol):
     # The same tiers as its Responses wire: "priority" is fast mode (it also
     # answers to "fast"), "flex" the cheaper, slower one.
     speeds = OPENAI_RESPONSES.speeds
+
+    def decision_mode(self, conf, model):
+        if _openai_decisions(conf, model) or model in (conf.get("decision_models") or []):
+            return "native"
+        return "chat"
+
+    def decision_request(self, conf, model, payload):
+        body = {"model": model, "input": payload["input"], "questions": payload["questions"]}
+        return URLRequest(api_url(conf["base_url"], "/decisions"), data=json.dumps(body).encode(),
+                          headers={**bearer(conf["api_key"]), "Content-Type": "application/json"})
+
+    def decision_usage(self, raw):
+        return OPENAI_RESPONSES.usage(raw)
+
+    def decision_price(self, conf, model):
+        if not _openai_decisions(conf, model):
+            return None
+        # https://developers.openai.com/api/docs/guides/decisions#pricing-and-availability
+        # Standard input and 30-minute prompt caching rates. Output is free.
+        return {"input": 0.10, "output": 0, "cache_read": 0.01, "cache_write": 0.125,
+                "tiers": [{"size": 272000, "input": 0.20, "output": 0, "cache_read": 0.02, "cache_write": 0.25}]}
 
     def speed_tiers(self, conf):
         # A compatible server bills and routes however it likes; only
@@ -245,10 +271,19 @@ class OpenAIChat(Protocol):
 
     def models(self, data, conf):
         platform = is_openai_platform(conf["base_url"])
-        # OpenAI's own listing is narrowed to its conversational families; a
-        # compatible server names its models however it likes.
-        return [m for m in super().models(data, conf)
-                if not _NOT_CHAT.search(m["id"]) and (not platform or _OPENAI_CHAT_FAMILIES.match(m["id"]))]
+        # Vercel AI Gateway marks its decision models "evaluation". A
+        # decision-only listing may have any name, even on a mixed endpoint.
+        decisions = {str(row["id"]) for row in data.get("data") or [] if isinstance(row, dict)
+                     and row.get("id") and row.get("type") in ("decision", "evaluation")}
+        offered = []
+        for model in super().models(data, conf):
+            mid = model["id"]
+            if mid in decisions:
+                model["decision_only"] = True
+            elif _NOT_CHAT.search(mid) or (platform and not _OPENAI_CHAT_FAMILIES.match(mid)):
+                continue
+            offered.append(model)
+        return offered
 
     def transcription(self, conf):
         # OpenAI surely transcribes; a compatible server (DeepSeek) may not.

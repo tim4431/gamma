@@ -87,7 +87,7 @@ import { FlagMark } from "../library/Flags.jsx";
 import { useFlags } from "../library/useFlags.jsx";
 import { createChatSession } from "../chat/chatSession";
 import { useAiModels } from "../ai/useAiModels.js";
-import { connectionsInUse, modelName, probeModel, removalNotice } from "../ai/aiModels.js";
+import { allModels, connectionsInUse, modelName, probeModel, removalNotice } from "../ai/aiModels.js";
 import { useModelInfo } from "../ai/modelInfo.js";
 import { sentEffort } from "../chat/modelPrefs.js";
 import { addPictures, isPdfPicture, pictureUrl, regionBox, regionPicture, round4 } from "../chat/chatPictures.js";
@@ -3863,7 +3863,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const target = service ? { service } : entry ? { entry } : null;
     if (isAiPane(settingsOpen) && aiKeysInfo) openAiForm(target, aiKeysInfo);
     else pendingAiFormRef.current = target;
-    const shared = !!entry && !!authUser?.is_admin && (aiInfo?.models || []).some((m) => m.provider === entry && m.shared);
+    const shared = !!entry && !!authUser?.is_admin && allModels(aiInfo).some((m) => m.provider === entry && m.shared);
     openSettingsPane(shared ? "shared-ai" : "ai");
   }
   function openAiForm(target, info) {
@@ -3879,7 +3879,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const [chatFocusSignal, setChatFocusSignal] = useState(0);
   function finishNewConnection(entry, fromChat) {
     testAiProvider(entry);
-    if (!fromChat) return;
+    if (!fromChat || (!entry.models && entry.decision_models)) return;
     const model = modelList(entry.models)[0];
     aiEditor.close();
     setSettingsOpen(null);

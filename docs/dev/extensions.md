@@ -1,6 +1,6 @@
 # In-app extensions
 
-**Extension API 2.3.0** · [Build an extension](../extensions/README.md)
+**Extension API 2.4.0** · [Build an extension](../extensions/README.md)
 · [Publish it](../extensions/publishing.md)
 · [Compatibility and release standard](../extensions/standard.md)
 · [Manifest schema](../extensions/gamma.schema.json)
@@ -494,7 +494,7 @@ permissions stay as they are.
 ### Permissions
 
 A package says in its manifest what it asks each person for, and why. `ai`
-is the only permission so far. It needs `"apiVersion": "^2.1.0"`.
+is the only permission so far. It needs at least `"apiVersion": "^2.1.0"`.
 
 ```json
 { "permissions": { "ai": "Writes a short digest of what you read." } }
@@ -507,8 +507,10 @@ An unknown name is an error.
   answer yet. Nothing is allowed before. They can turn it on without
   allowing anything, so the package has to work without.
 - **Changing the answer.** **Options → Permissions** on the extension's page
-  has the switch, the model its requests go to (**Same as chat** by default)
-  and today's requests. A change acts at once and never runs the package's
+  has the switch, the model its requests go to and today's requests.
+  A model picked here handles all three methods. With no pick or when it
+  disappears, `text` and `json` use the account's chat model and `decide`
+  uses its decision model. A change acts at once and never runs the package's
   code. Like a change of the settings, it ends what the package is doing.
 - **After an update.** A permission that the new version adds is off and
   marked **New permission** there. **Update all** leaves such a version for a
@@ -554,10 +556,12 @@ result also when something else was stored in the meantime.
 
 | Call | Result |
 |---|---|
-| `ctx.ai.available` | Whether a request has a chance now: allowed, a model is set up, requests left today, and the server isn't read-only. |
+| `ctx.ai.available` | Whether `text` or `json` can run now. The action needs permission, a chat model, requests left today and a writable server. |
+| `ctx.ai.decisions_available` | The same check for `decide`. A decision model or a chat model can answer (API 2.4.0). |
 | `ctx.ai.text(prompt, system="")` | The answer as text. |
 | `ctx.ai.json(prompt, system="")` | The object or array in the answer, also when it stands in a code fence or between sentences. Without one it asks a second time, for JSON only. Describe the shape in the prompt and check what comes back. |
-| `ctx.ai.Error` | What both raise when there is no answer. |
+| `ctx.ai.decide(input, questions)` | One typed answer per question about the text, including any refusals. See [Decisions](#decisions) (API 2.4.0). |
+| `ctx.ai.Error` | What the methods raise when a request fails. |
 
 A prompt is text only. Gamma keeps no answers and no conversation, so each
 request says everything it needs.
@@ -572,20 +576,21 @@ provider's own words are only in the server log. `exc.kind` is one of these.
 | `limit` | The package has used its requests for today. |
 | `read_only` | The server takes no changes at the moment. |
 | `not_configured`, `auth`, `blocked`, `bad_endpoint` | No model is set up, or its connection has to be corrected in Settings → AI. |
+| `model_unavailable` | The account's selected decision model is missing and the extension has no available override. Choose another model before trying again. |
 | `allowance` | The server's shared AI allowance is used up. |
 | `rate` | Too many requests at once, at the provider or here. |
 | `overloaded`, `unreachable` | The provider has a problem or did not answer. |
 | `too_long` | The prompt is too long, for Gamma or for the model. |
 | `cut_off` | The answer reached its length limit. A part of an answer is never returned. |
-| `unreadable` | `ctx.ai.json` found no JSON in the second answer either. |
+| `unreadable` | `ctx.ai.json` found no JSON in the second answer either, or a decision response failed validation. |
 | `other` | Anything else. |
 
 | Limit | |
 |---|---|
 | Requests | 200 a day for each person and package. The day begins at midnight UTC |
 | At once | 3 for each person and package, so that their chat still gets through. An interactive action is refused when no place is free. A background one waits up to a minute |
-| Prompt | 200,000 characters together with `system` |
-| Answer | As many tokens as the chat allows for that model, usually 8,192 or more |
+| Prompt | 200,000 characters including the system text or the questions encoded as JSON |
+| Chat answer | As many tokens as the chat allows for that model, usually 8,192 or more |
 | Waiting for the provider | 60 seconds in an interactive action, 120 in a background one. Use a background action for anything long |
 
 **What counts** is every request that Gamma sends, a failed one too. The
@@ -600,6 +605,46 @@ Before each request Gamma checks that the package is still on and allowed. If
 the person stops the job, or changes the package's settings or permissions
 meanwhile, the action ends there and stores nothing more. `except Exception`
 doesn't catch that.
+
+#### Decisions
+
+Use `"apiVersion": "^2.4.0"` when the action needs `ctx.ai.decide`. For
+an optional feature on earlier API 2 servers, check
+`getattr(ctx.ai, "decisions_available", False)` before calling it. It uses the same
+`ai` permission, model override and limits as `ctx.ai.text`. A group of
+questions in a single call counts as one request.
+
+Users with a chat model can run the action without setting up a dedicated
+model. By default, Decisions follows Chat. A model chosen for the extension
+overrides both tasks. Gamma validates the same answer fields for native
+and chat calls, so the action needs no separate chat fallback. Check
+[model routing](ai.md#decision-models-and-providers) before relying on
+score thresholds across providers.
+
+```python
+def classify(ctx, args):
+    answers = ctx.ai.decide(args["abstract"], [
+        {"name": "review", "type": "predicate", "instructions": "Is this a literature review?"},
+        {"name": "method", "type": "choice", "instructions": "What is the main method?",
+         "choices": [{"value": "theory"}, {"value": "experiment"}, {"value": "other"}]},
+    ])
+    return {a["name"]: a for a in answers if a["type"] != "refusal"}
+```
+
+Pass a string as `input` and a list of 1 to 400 question dictionaries.
+Each has a `type`, text `instructions` and an optional unique `name`.
+Invalid input raises `ValueError` before spending a request.
+
+| Question type | Additional fields | Answer |
+|---|---|---|
+| `predicate` | None | `probability` between 0 and 1 |
+| `choice` | `choices` with 2 to 255 distinct options, each with a string or boolean `value` and optional `description` | `choice`, one of those values |
+| `score` | `levels` with 2 to 10 ordered levels, each with a distinct `label` and optional `description` | `score`, a number from 0 to the last level's zero-based index |
+
+The answer list follows question order. Every answer has the question's
+`name` (`None` if omitted) and its `type` or `"refusal"`. Check the type
+before using the answer. Additional fields like `confidence` and
+`probabilities` depend on the model.
 
 ### Actions for the assistant
 
@@ -636,7 +681,8 @@ the assistant reads them with every message.
 **An action with `"changes": false` is held to it.** Whoever calls it, a write
 to `ctx.storage`, `ctx.save`, `ctx.configure`, `ctx.notify` and `ctx.dismiss`
 raise `ValueError`. So does `ctx.ai`, since a request spends the person's
-money, and `ctx.ai.available` is false. Gamma sees only its own API, so an
+money. Both `ctx.ai.available` and `ctx.ai.decisions_available` are false.
+Gamma sees only its own API, so an
 action that changes something on another service must not say `false`. A
 background action always counts as changing something, and `"changes": false`
 on one is an error.
@@ -811,7 +857,7 @@ links have no access. Writes supply the current configuration `revision`
 
 | Method and path | Purpose |
 |---|---|
-| `GET /api/extensions` | Manifest summaries and this account's activation state. A package that asks for a permission also has `grants` (the answers, without a name that was never asked), `aiModel` (`""`: as the chat) and `aiToday: {used, limit}`. An incompatible entry includes `incompatible: true`, `apiVersion` and `hostApiVersion`. |
+| `GET /api/extensions` | Manifest summaries and this account's activation state. A package that asks for a permission also has `grants` (the answers, without a name that was never asked), `aiModel` (`""` follows the account's chat and decision models) and `aiToday: {used, limit}`. An incompatible entry includes `incompatible: true`, `apiVersion` and `hostApiVersion`. |
 | `PUT /api/extensions/{id}` | Set `enabled`, optionally update `settings`, `zone`, `schedules`, `grants` or `aiModel`. What is left out stays. With only `grants` or `aiModel` on an enabled package, none of its code runs. Returns the catalog. |
 | `GET /api/extensions/{id}` | Settings, `permissions` (what is allowed now), time zone, schedules, storage version and job status. |
 | `GET /api/extensions/{id}/assets/{file}?build=…` | Read an enabled browser module or stylesheet. |

@@ -26,7 +26,7 @@ import { T, t, tn } from "../shared/i18n/i18n.js";
 import "./usagePane.css";
 
 const USAGE_KIND_LABELS = { chat: t("Chat"), translate: t("Translation"), metadata: t("Metadata"), cite: t("Citations"), ink: t("Handwriting"),
-  test: t("Connection tests") };
+  decision: t("Decisions"), test: t("Connection tests") };
 // An extension's requests count under its own name (gamma/ai_usage.py
 // EXTENSION), its id once it is gone.
 const EXTENSION = "extension:";

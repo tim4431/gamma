@@ -437,6 +437,25 @@ class Protocol:
         """The default endpoint (config.AI_BASE_URLS)."""
         return AI_BASE_URLS.get(self.id, "")
 
+    # --- decisions ---------------------------------------------------------
+
+    def decision_mode(self, conf, model) -> str:
+        """How to ask this model typed questions. A wire with a dedicated
+        endpoint returns "native" for the models it can serve there."""
+        return "chat"
+
+    def decision_request(self, conf, model, payload) -> URLRequest:
+        """A native request for a set of questions over shared input."""
+        raise NotImplementedError
+
+    def decision_usage(self, raw) -> dict | None:
+        """A native decision's token report, normalized as in usage."""
+        raise NotImplementedError
+
+    def decision_price(self, conf, model) -> dict | None:
+        """A native decision's tariff in USD per million tokens, if known."""
+        return None
+
     # --- chat --------------------------------------------------------------
 
     def tool_wire(self, conf) -> "Protocol":
@@ -596,8 +615,8 @@ class Protocol:
         return bearer_json_request(api_url(conf["base_url"], "/models"), conf["api_key"])
 
     def models(self, data, conf) -> list:
-        """The chat models of a listing body as ``[{id, context_window,
-        efforts, speeds, images, price}]`` (0 = the listing names no window,
+        """The models of a listing body as ``[{id, context_window,
+        efforts, speeds, images, price, decision_only?}]`` (0 = the listing names no window,
         efforts / speeds None = it names no effort levels / speed tiers —
         listed_efforts, listed_speeds; images None = it doesn't say whether
         the model reads pictures — listed_images; price None = it names

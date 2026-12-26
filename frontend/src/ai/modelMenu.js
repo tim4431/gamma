@@ -67,6 +67,10 @@ export function menuGroups(models, { favorites = [], query = "", value = "", fol
 // favorite is listed twice.
 export const pickableRows = (groups) => groups.flatMap((g) => g.rows.filter((r) => !r.unavailable).map((r) => ({ ...r, key: `${g.key}|${r.id}` })));
 
+export function decisionMethod(model) {
+  return model?.decisions === "native" ? t("Decisions API") : model?.decisions === "chat" ? t("Via chat") : "";
+}
+
 // A model's facts as a row shows them (the model menu's, the connect
 // dialog's checklist), in order: it can't call tools (the model's own
 // check, its reason on hover), it sees pictures, its context window, its
@@ -78,7 +82,12 @@ export const pickableRows = (groups) => groups.flatMap((g) => g.rows.filter((r) 
 export function modelFacts(m, { task = "" } = {}) {
   if (!m) return [];
   const facts = [];
-  if (m.tools === false) facts.push({ kind: "tools", text: t("no tools"), title: m.tools_reason || t("This model can't call tools on its connection") });
+  if (task === "decision") {
+    const method = decisionMethod(m);
+    if (method) facts.push({ kind: "decision", text: method, title: method });
+    // Chat prices and context windows do not describe a native Decisions call.
+    if (m.decisions === "native") return facts;
+  } else if (m.tools === false) facts.push({ kind: "tools", text: t("no tools"), title: m.tools_reason || t("This model can't call tools on its connection") });
   if (task === "ink" && m.images === false) {
     facts.push({ kind: "ink", text: t("can't convert to text"), title: t("This model sees no pictures: it can redraw handwriting as shapes, but not convert it to text") });
   }

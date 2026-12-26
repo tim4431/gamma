@@ -64,7 +64,8 @@ export function ConnectionCard({ provider, protocol, oauth, test = null, health 
   const state = connectionState({ test, health, name, oauth });
   const paid = provider.billing || (provider.shared ? "shared" : "");
   const billing = access && paid === "shared" ? "" : paid;
-  const models = modelList(provider.models);
+  const dedicated = modelList(provider.decision_models);
+  const models = [...modelList(provider.models), ...dedicated];
   const folds = models.length > FOLD_AT + 1;
   const shown = folds && !unfolded ? models.slice(0, FOLD_AT) : models;
   const plan = !provider.quota || !usage ? ""
@@ -91,7 +92,9 @@ export function ConnectionCard({ provider, protocol, oauth, test = null, health 
         <span className="aiConnLine">{credentialLine(provider, { protocol, oauth })}</span>
         {access ? <span className="aiConnLine">{t("For {who}", { who: accessSummary(access) })}</span> : null}
         <div className="aiConnModels" role="group" aria-label={t("Models of {name}", { name })}>
-          {models.length ? shown.map((model) => (
+          {models.length ? shown.map((model) => dedicated.includes(model) ? (
+            <span className="categoryTag aiConnModel" key={model}>{model} · {t("Decisions only")}</span>
+          ) : (
             <ModelTag key={model} model={model} check={provider.tool_checks?.[model]} onCheck={onCheckModel} busy={test?.busy} />
           )) : <span className="aiConnEmpty">{onEdit ? t("No model picked: Edit… to choose one") : t("No model picked")}</span>}
           {folds ? (

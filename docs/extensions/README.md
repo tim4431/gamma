@@ -119,6 +119,7 @@ for shared installations.
 | React to opening a page with no launcher | `activate` and `gamma.events.on` | [Browser services and cleanup](../dev/extensions.md#browser-entry-point) |
 | Call a service and return JSON immediately | A named action and `gamma.backend.call` | [Server entry point](../dev/extensions.md#server-entry-point) |
 | Ask the person's own AI model | `permissions` and `ctx.ai` | [Permissions](../dev/extensions.md#permissions), [requests](../dev/extensions.md#ask-the-persons-ai-model) and the starter's [digest](../../examples/gamma-extension/server.py) |
+| Classify or score a text | `ctx.ai.decide` | [Decisions](../dev/extensions.md#decisions) (API 2.4.0) |
 | Let the chat's assistant use the extension | `chat` on an action | [Actions for the assistant](../dev/extensions.md#actions-for-the-assistant) |
 | Run work while the browser is closed | A background action and an optional trigger | [Jobs and recovery](../dev/extensions.md#jobs-and-recovery) |
 | Store a preference or a result | `gamma.configure`, `gamma.storage` or `ctx.storage` | [Storage and conflicts](../dev/extensions.md#storage) |

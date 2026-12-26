@@ -25,7 +25,7 @@ There are NO env API keys; providers are GUI entries: each account's own
 (Settings → AI → Models, its Connections section), plus the server's shared
 ones an admin adds (below). An account's entries are stored under the
 reserved account-wide `ai-settings` pref in `users.db` — a LIST of
-`{id, name, protocol, api_key, base_url, models, test_model, billing?}`
+`{id, name, protocol, api_key, base_url, models, decision_models?, test_model, billing?}`
 managed via `POST/PUT/DELETE /api/ai/providers[/{id}]` (`billing`: how its
 calls are paid for, an override "Token usage" describes). Every change to the list is
 one read-modify-write transaction (`ai_settings.update_provider_entries`,
@@ -127,9 +127,9 @@ another endpoint is a connection's own base URL, and no environment
 variable moves the default (an `ANTHROPIC_BASE_URL` a shell exports is not
 read either).
 
-There is no active connection. Every model picked on any connection the
-account may use is offered everywhere, and each task picks its own from
-any connection ("Models for each task").
+There is no active connection. Every task can use a chat model from any
+available connection. [Decisions](#decisions) also accepts dedicated
+models that can only answer typed questions.
 
 Named services (`SERVICES` in `gamma/ai_protocols/services.py`, sent as
 `services` with the settings) are form presets, data rather than code: a
@@ -198,14 +198,15 @@ sync never copies it, and only the two writes below change it:
 
 ```json
 {"chat": "<entry>:<model>", "metadata": "", "translate": "engine:microsoft",
- "ink": "", "favorites": ["<entry>:<model>"], "chat_migrated": false}
+ "ink": "", "decision": "", "favorites": ["<entry>:<model>"], "chat_migrated": false}
 ```
 
 - **The tasks** (`ai_roles.ROLES`): `chat` (the chat, its generated
   titles and structured notes), `metadata` (the AI's pick among the records
   a paper names, its own reading of the metadata, the slide citation),
   `translate` (PDF translation: a model, or a set-up service as
-  `engine:<id>`) and `ink` (Redraw as shapes and Convert to text).
+  `engine:<id>`), `ink` (Redraw as shapes and Convert to text) and
+  `decision` (typed questions from integrations and extensions).
   Speech to text (dictation and recording transcripts) is no task: it
   keeps its own transcription pref, and
   `/api/ai/models`' `transcriber` names the connection it goes through
@@ -239,7 +240,9 @@ model, state}` per task. `state` is one of:
 `model` is the pick while `ok`, else the chat model (for chat itself the
 first model offered), else `""`. Translation with no model offered at all
 resolves to the free service instead, so an account with services alone
-keeps translating. A missing pick keeps its stored value, so it comes back
+keeps translating. With no chat model, Decisions follows the first dedicated
+model. When a saved Decisions pick goes missing, `model` is empty and
+requests without an override fail with `model_unavailable`. A missing pick keeps its stored value, so it comes back
 when its access does: the same entry picks the model again, or a shared
 entry admits the account again. A connection removed and made again is a
 new entry, and the old pick stays missing.
@@ -255,14 +258,14 @@ new entry, and the old pick stays missing.
   (`ai_client.failure_kind` reads `error.kind`). The client reads the
   top-level `kind` (`app/translateClient.js`, the chat's error card).
 - A request that names no model gets its task's model, the chat model
-  while the task's own pick is unset or missing.
+  while the task's own pick is unset or missing, with the exceptions above.
 - With no model offered at all, a route answers the standard 503 "AI not
   configured" first, a named model included.
 
 The callers pass their task: the chat and `/ai/chat/context` `chat`;
 metadata's extraction, record pick and slide citation `metadata`;
 translation's chunk, brief and lookup `translate`; the ink routes `ink`.
-Only the chat and translation take a model in the request. The chat, its
+Chat, translation and Decisions take an optional model in the request. The chat, its
 titles and structured notes send the model the chip shows, and a
 translation job sends the translate task's model as the job started and
 keeps it ([translation.md](translation.md#the-request)). `/metadata/fetch`,
@@ -278,7 +281,7 @@ result (the last lookup's, `fallback` when any lookup fell back), on
 `/metadata/cite` and on `/ai/translate`'s final object.
 
 **Writing.** `PUT /api/ai/models/roles` takes any of `chat`, `metadata`,
-`translate` and `ink` (a registry id offered, `""`, or for translate a
+`translate`, `ink` and `decision` (a registry id offered, `""`, or for translate a
 configured `engine:<id>`; a role left out is unchanged) and
 `favorites_add` / `favorites_remove`, never a whole favorites list. A pick
 not offered, or a 51st favorite added, is a 400 and writes nothing (the
@@ -296,7 +299,7 @@ the models it may use; never a link visitor (401) or an integration
 token (403).
 
 **Notices.** A missing pick raises a notice per task (`notices.py`:
-`ai-model-chat`, `ai-model-metadata`, `ai-model-translate`, `ai-model-ink`;
+`ai-model-chat`, `ai-model-metadata`, `ai-model-translate`, `ai-model-ink`, `ai-model-decision`;
 tone `warn`, pane `ai`, action "Choose model"). Its fingerprint is the pick,
 so it shows once per pick that went missing: "The metadata model gpt-x is
 no longer available; the chat model is used instead." One source,
@@ -4072,6 +4075,103 @@ completions — but only against the official api.openai.com base URL; custom
 gateways keep chat-completions tools.
 
 
+## Decisions
+
+Use `POST /api/ai/decisions` with a signed-in session or a manual token for
+the workspace, including a read token. The model sees only the submitted
+evidence and questions. The call has no library context or tools. Extensions
+use [`ctx.ai.decide`](extensions.md#decisions) under the existing AI grant.
+
+```json
+{
+  "input": "This paper surveys methods for detecting gravitational waves.",
+  "questions": [
+    {"type": "predicate", "name": "review", "instructions": "Is this a survey?"},
+    {"type": "choice", "name": "field", "instructions": "Choose a subject.",
+     "choices": [{"value": "physics"}, {"value": "other"}]},
+    {"type": "score", "name": "fit", "instructions": "Rate relevance to astronomy.",
+     "levels": [{"label": "unrelated"}, {"label": "partly"}, {"label": "central"}]}
+  ]
+}
+```
+
+The response includes the resolved registry id in `model`, the selected
+`mode` (`native` or `chat`), `routed`, any reported `usage`, and an
+`answers` array in question order. For example, a caller could receive
+the following answers.
+
+```json
+[
+  {"type": "predicate", "name": "review", "probability": 0.95},
+  {"type": "choice", "name": "field", "choice": "physics"},
+  {"type": "score", "name": "fit", "score": 1.8}
+]
+```
+
+- Send 1–400 questions with text instructions. Names are optional and
+  unique when supplied. Each answer carries the matching name or `null`.
+  Any question can return `{"type":"refusal","name":"fit"}` instead.
+  Check the type before reading an answer.
+- Predicates return a probability in [0, 1]. Choices take 2–255 distinct
+  string or boolean values. Scores use 2–10 ordered levels with distinct
+  labels, starting at index zero. Options and levels may include a text
+  `description`. Some providers return `confidence` and a distribution in
+  `probabilities` for choices and scores.
+- HTTP input can be text or up to 256 messages with `role` and text
+  `content` (user, assistant, system or developer). User content can also
+  be a list of up to 128 parts, each with `type` and its corresponding
+  field. Use `input_text` with `text`, `input_json` with `data` (an object
+  or list of objects), or `input_image` with an inline base64 `image_url`
+  for a vision model. Gamma accepts up to 200,000 characters per text and
+  12 million characters across the serialized request. Providers may set
+  lower limits. Extensions take text only and retain their own limits.
+- Invalid requests return 422 before contacting the provider. An incomplete,
+  mismatched or invalid answer set returns 502 with `kind: "unreadable"`.
+  A valid refusal remains an answer. Provider errors use the chat failure
+  categories. Gamma counts reported usage even on an unreadable answer.
+
+### Decision models and providers
+
+Settings → AI → Models → Decisions controls the default for extensions
+and API clients. A chat connection is enough to use all three question
+types. When a caller omits `model`, Gamma uses the account's Decisions
+selection. An unset selection follows Chat, or the first dedicated model
+if there are no chat models. With no models available, an unconfigured
+account gets HTTP 503. A missing explicit selection stops the request
+until the user replaces it or the model returns. This keeps scoring
+thresholds from silently moving to a different model.
+
+A request can specify `model` as a registry id or an unambiguous offered
+name. The session's `GET /api/ai/models` exposes chat-capable `models` and
+dedicated `decision_models` separately. Both arrays have a `decisions`
+field on each row. The chat picker, other tasks and an extension's single
+model override use only the first array. `enabled` still tracks chat.
+
+- **Decisions API** (`native`). An OpenAI API key with `gpt-6-luna`
+  uses [OpenAI Decisions](https://developers.openai.com/api/docs/guides/decisions)
+  automatically. An OpenAI-compatible gateway can offer dedicated models
+  alongside chat models. Choose the names under **Decisions only** in
+  the connection editor. Gamma preselects that option for catalog entries
+  of type `decision` or `evaluation`. The two provider fields `models` and
+  `decision_models` are disjoint comma-separated lists. A dedicated model
+  gets a predicate for its connection test. Shared entries work the same way.
+- **Via chat** (`chat`). ChatGPT sign-in and other chat models get one
+  JSON request over their existing chat protocol. Probabilities and scores
+  are model estimates. Test thresholds using representative examples
+  before automating a decision. A native request that fails never changes
+  to chat. See [provider notes](../research/decision-models.md).
+
+Both paths use the same call slots, shared allowance and usage recorder.
+Native calls use the protocol's decision tariff when known. A gateway
+with no known decision tariff shows token counts and unknown cost.
+
+Gamma's built-in use is [matching a paper to a record](paper_metadata.md).
+This stays on the Metadata & citations connection and counts as metadata
+usage. A change to Decisions alone never sends a paper to another provider.
+The matcher uses a native choice when the metadata model supports it,
+otherwise its existing chat prompt. If AI is unavailable, Gamma keeps
+the highest-ranked candidate and flags it for review.
+
 ## PDF translation
 
 The translated view (`POST /api/ai/translate`, the 文A button, the engines
@@ -4180,6 +4280,7 @@ cost and Settings → AI → Usage what a month cost. Code: `gamma/ai_usage.py`,
   the step could not prove, shown as unknown. `ai_usage.recorder` is the
   `on_usage` callback the call sites bind (`rt["user"]` names the
   account). Kinds: `chat` (every chat turn, agent rounds included),
+  `decision` (direct Decisions API requests), `extension:<id>` (calls from one extension),
   `translate` (each batch, and a paper's brief), `metadata` (AI
   extraction), `cite` (the slide citation), `ink` (the handwriting
   selection's Redraw as shapes and Convert to text,

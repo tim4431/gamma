@@ -163,6 +163,7 @@ const entries = [
   e("ai", t("Metadata & citations"), t("What each task uses"), t("Used when identifiers do not settle which paper the PDF is"), "metadata model AI extraction identifiers check slide citation"),
   e("ai", t("Translation"), t("What each task uses"), t("Picked in Language & translation"), "translation model translate with engine service"),
   e("ai", t("Handwriting"), t("What each task uses"), t("Redraw as shapes and Convert to text"), "handwriting ink model convert text shapes redraw"),
+  e("ai", t("Decisions"), t("What each task uses"), t("Check conditions, choose between options or score an input"), "decision models API AI classify classification predicate probability choice score rubric"),
   e("ai", t("Speech to text"), t("What each task uses"), t("Dictation and recording transcripts"),
     "dictation model speech voice mic microphone transcription transcribe recording whisper"),
   e("ai", t("Spoken language"), t("What each task uses"), t("Naming the language improves accuracy"), "dictation language speech voice mic transcription"),
@@ -174,7 +175,7 @@ const entries = [
     "token usage statistics consumption cost spend estimate price money dollars bill input output cached chart history subscription quota plan remaining"),
   e("usage", t("Shared allowance"), null, t("What the server's shared connections still allow you today"), "shared AI tokens daily limit quota used up"),
   e("usage", t("Plans"), null, t("What is left of each subscription, and when it resets"), "subscription plan quota remaining window reset limit ChatGPT coding plan"),
-  e("usage", t("By task"), null, t("Chat, translation, metadata and the other tasks; a task narrows By model"), "token usage per kind task chat translation metadata citations handwriting filter"),
+  e("usage", t("By task"), null, t("Chat, translation, metadata and the other tasks; a task narrows By model"), "token usage per kind task chat translation metadata citations handwriting decisions filter"),
   e("usage", t("By model"), null, t("Calls, tokens and estimated cost of each model, sorted by any column"), "token usage per model connection cost sort"),
   e("usage", t("Reset token usage"), t("Danger zone"), t("Forget every count recorded on this server"), "reset clear delete forget token usage counts history"),
   // Chat: Sending, What a message reads, Prompts (the prompts found by

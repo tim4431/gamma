@@ -294,18 +294,19 @@ a plausible hallucination):
   extraction reads (the pref-sized head), the whole first page at least (an
   issue-clipped article's title sits after the previous article's tail),
   and the records numbered (title, authors, year, type, venue, publisher,
-  identifiers), `MATCH_PROMPT` asking which is the same work (this version
-  or another: a preprint, the published article, the paper a supplement
-  belongs to) and not a work the document cites or shares a topic or a
-  title phrase with. The answer is the last JSON object in the reply that
-  names a record (`_answer`), whatever reasoning surrounds it. It runs on
-  the account's metadata model (its metadata task; a lookup names no
-  model, [ai.md](ai.md#models-for-each-task)) at the model's lowest reasoning effort and
-  is counted as metadata usage. Its pick is stored confirmed (`match:
-  "ai"`); "none" drops them all and the AI reads the document itself; a
-  refused call (a used-up allowance, too many calls) or any failure keeps
-  the best ranked, flagged, and the lookup does not fail. Without AI the
-  best ranked is kept, flagged.
+  identifiers). `MATCH_CRITERIA` asks which record describes the same work.
+  A preprint, the published article or the paper a supplement belongs to
+  can match. A citation, a shared topic or a title phrase alone cannot.
+  The call always uses the account's [Metadata & citations model](ai.md#models-for-each-task)
+  and counts as metadata usage. If that model supports the native
+  [Decisions API](ai.md#decisions), a single `choice` question offers the
+  record numbers and `"0"` for none. Otherwise `MATCH_PROMPT` asks via chat
+  at the model's lowest reasoning effort. `_answer` reads the last JSON
+  object that names a record. Neither path needs a separate Decisions
+  selection. Gamma stores a confirmed pick with `match: "ai"`. An explicit
+  "none" drops all candidates so the AI can read the document itself.
+  If AI is unavailable, refuses or fails, Gamma keeps the best-ranked
+  candidate and flags it for review.
 - AI output goes through `_verify_ai_meta`: an identifier it produced is
   resolved, and its registry record replaces the reading only when it is
   the work the AI read (`_same_work`: ≥0.92 title similarity and a

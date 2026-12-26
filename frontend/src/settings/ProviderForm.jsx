@@ -204,7 +204,7 @@ export function ProviderForm({ value, onCancel, onGeminiPlan }) {
   const note = preset?.note ? t(preset.note) : null;
   const choose = (next) => {
     const named = services.find((item) => item.id === next);
-    const reset = { service: next, models: "", test_model: "", billing: "" };
+    const reset = { service: next, models: "", decisionOnly: [], test_model: "", billing: "" };
     if (named) setAiKeysForm((form) => ({ ...form, ...reset, protocol: named.protocol, base_url: named.base_url }));
     else if (next !== "custom") setAiKeysForm((form) => ({ ...form, ...reset, protocol: next, base_url: "" }));
     else setAiKeysForm((form) => ({ ...form, ...reset, ...(oauth ? { protocol: "openai", base_url: "" } : {}) }));
@@ -283,7 +283,7 @@ export function ProviderForm({ value, onCancel, onGeminiPlan }) {
           ) : null}
           {service === "custom" ? <Field label={t("API format")} hint={t("Use the format supported by your service")}>
             <MenuSelect block label={t("API protocol")} value={aiKeysForm.protocol}
-              onChange={(next) => setAiKeysForm((form) => ({ ...form, protocol: next }))}
+              onChange={(next) => setAiKeysForm((form) => ({ ...form, protocol: next, decisionOnly: [] }))}
               options={aiKeysInfo.protocols.filter((item) => !isOauthProto(item.id)).map((item) => [item.id, item.label])} />
           </Field> : null}
         </>}
@@ -343,7 +343,9 @@ export function ProviderForm({ value, onCancel, onGeminiPlan }) {
       <Step
         n={3}
         title={t("Models")}
-        hint={autoPicked && formModels.length
+        hint={aiKeysForm.decisionOnly.length
+          ? t("Models marked Decisions only stay out of chat.")
+          : autoPicked && formModels.length
           ? t("The first model of your list is picked for you; add more for the chat menu.")
           : formModels.length
             ? t("Offered in the chat model menu.") : t("None picked yet — pick at least one to use this connection.")}
@@ -352,7 +354,8 @@ export function ProviderForm({ value, onCancel, onGeminiPlan }) {
           <div className="aiModelChips">
             {formModels.map((model) => (
               <span className="categoryTag" key={model}>
-                {model}
+                <span className="attachName">{model}</span>
+                {aiKeysForm.decisionOnly.includes(model) ? <> · {t("Decisions only")}</> : null}
                 <button className="uiClose uiCloseSm" title={t("Remove model")} aria-label={t("Remove {model}", { model: model })} onClick={() => removeModel(model)}><XIcon size={14} /></button>
               </span>
             ))}
@@ -374,14 +377,15 @@ export function ProviderForm({ value, onCancel, onGeminiPlan }) {
           <div className="reportPageList aiModelList" role="group" aria-label={t("Available models")}>
             {rows.map((model) => {
               const picked = formModels.includes(model);
+              const dedicated = picked ? aiKeysForm.decisionOnly.includes(model) : facts[model]?.decision_only;
               return (
                 <label className="docPickerItem" key={model}>
                   <input type="checkbox" checked={picked} onChange={() => (picked ? removeModel(model) : addCatalogModel(model))} />
                   <span className="attachName">{model}</span>
-                  {unlisted.includes(model) && listing.length ? (
+                  {dedicated ? <span className="uiTag">{t("Decisions only")}</span> : unlisted.includes(model) && listing.length ? (
                     <span className="uiTag" title={t("Picked by name; the provider's list doesn't show it")}>{t("not listed")}</span>
                   ) : null}
-                  <ModelFacts model={facts[model] ? { ...facts[model], billing } : null} />
+                  {!dedicated && <ModelFacts model={facts[model] ? { ...facts[model], billing } : null} />}
                 </label>
               );
             })}
@@ -407,6 +411,24 @@ export function ProviderForm({ value, onCancel, onGeminiPlan }) {
             <button className="uiBtn sm" disabled={!customModel.trim()} onClick={addByName}>{t("Add")}</button>
           </div>
         </Field>
+        {aiKeysForm.protocol === "openai" && formModels.length > 0 && (
+          <details className="aiMoreOptions">
+            <summary>{t("Decisions only")}</summary>
+            <p className="settingDesc">{t("Select models that require /v1/decisions. They will be unavailable for chat and other tasks.")}</p>
+            {formModels.map((model) => (
+              <label className="uiCheckRow" key={model}>
+                <input type="checkbox" checked={aiKeysForm.decisionOnly.includes(model)}
+                  aria-label={t("Use {model} only for decisions", { model })}
+                  onChange={(event) => {
+                    const on = event.target.checked;
+                    setAiKeysForm((form) => ({ ...form, decisionOnly: on
+                      ? [...form.decisionOnly, model] : form.decisionOnly.filter((item) => item !== model) }));
+                  }} />
+                <span className="attachName">{model}</span>
+              </label>
+            ))}
+          </details>
+        )}
         <details className="aiMoreOptions" open={moreOpen} onToggle={(event) => setMoreOpen(event.currentTarget.open)}>
           <summary>{oauth ? t("More options — name, test model") : t("More options — name, test model, billing")}</summary>
           <Field label={t("Name")} hint={t('Optional — e.g. "work key"')}>

@@ -352,19 +352,22 @@ A connection is a sign-in, a subscription or an API key plus the address the cha
 
 ### What each task uses
 
-Every model you picked on any connection, and on the connections the server shares with you, can serve any task. Under the connections, **Settings → AI → Models** lists **What each task uses**:
+Any chat model on your own or a shared connection can serve these tasks. Under the connections, **Settings → AI → Models** lists **What each task uses**:
 
 - **Chat**: the model a new chat starts with, also used for generated titles and structured notes. Picking another model on the chat's model chip changes it too.
-- **Metadata & citations**: checks which record is the paper, reads the details off the PDF when no registry has them, and writes the slide citation. A fast, cheap model is usually enough.
+- **Metadata & citations** checks which record matches a paper, reads details from the PDF when no registry has them, and writes slide citations. When several records look plausible, Gamma asks this model to pick one or reject them all. It uses the model's Decisions API if available, or asks via chat. Changing the **Decisions** setting leaves paper matching on this connection. Without AI, Gamma flags the best candidate for you to check.
 - **Translation**: a model, or a translation service. The row says which; it is picked in [Settings → Language & translation](#follow-links-and-translate), beside the services, and the row's **Language & translation** button leads there.
 - **Handwriting**: Redraw as shapes and Convert to text. Converting to text needs a model that sees pictures; the menu marks the others *can't convert to text*.
+- **Decisions** lets extensions and connected apps check a condition, choose from a list or score an input. **If you already use Chat, no extra setup is needed.** Decisions follows your Chat model by default. With only dedicated decision models available, it uses the first one.
+  - **Via chat** asks the model for a structured answer and checks it. This works with ChatGPT sign-in. Scores and probabilities are estimates and can vary across models.
+  - **Decisions API** uses a model that answers these questions directly. For OpenAI, connect an API key and select `gpt-6-luna`. For a compatible gateway, mark dedicated models under **Edit… → Models → Decisions only** to keep them out of Chat.
 - **Speech to text**: the chat's mic and the transcripts written under recordings, with the **Spoken language** under it. It names the connection it goes through and needs an OpenAI key.
 
 **Check connections when Gamma opens**, the last row of Connections, checks the connections your tasks use each time Gamma opens: for free by default, with a tiny test request, or not at all.
 
 A task left alone says **Follows Chat** and uses whatever model Chat has. Its menu searches every connection's models, grouped by connection, your favorites first, with each model's context size, whether it reads pictures and, on a connection paid per token, its price.
 
-Your picks belong to your account on this server, so every device, and the server's own work such as the metadata of a clipped paper, use them. **If a model goes away** (you remove its connection or untick the model), its task keeps working on the chat model and says so: the task's row turns red with *…is no longer available. Using … instead* and a **Choose…** button, the account menu shows a notice with **Choose model**, and a translation or metadata lookup that used the chat model instead says so in Background tasks. Your pick comes back if the model does. **Removing a connection** first says which tasks lose their model and what each will use instead; with no connection left, AI features stop until you add one.
+Your picks belong to your account on this server, so every device, and the server's own work such as the metadata of a clipped paper, use them. **If a model goes away** (you remove its connection or untick the model), Decisions waits for a replacement if you picked that model explicitly. Other tasks keep working on the chat model and say so: the task's row turns red with *…is no longer available. Using … instead* and a **Choose…** button, the account menu shows a notice with **Choose model**, and a translation or metadata lookup that used the chat model instead says so in Background tasks. Your pick comes back if the model does. **Removing a connection** first says which tasks lose their model and what each will use instead; with no connection left, AI features stop until you add one.
 
 ### Usage
 

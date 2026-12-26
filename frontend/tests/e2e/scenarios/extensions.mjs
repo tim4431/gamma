@@ -847,8 +847,9 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
     await step("extensions: the first turn-on asks for AI, a package asks again from a click, and Options takes it back", async () => {
       await server.manage("create-user", "ext-ai", "reader-password");
       const account = await new Account(server, "ext-ai", "reader-password").login();
-      await account.api("/api/ai/providers", { method: "POST", body: { protocol: "openai", name: "Test connection",
-        api_key: "test-extensions-only", base_url: server.base, models: "test-model-a, test-model-b" } });
+      const provider = await account.api("/api/ai/providers", { method: "POST", body: { protocol: "openai", name: "Test connection",
+        api_key: "test-extensions-only", base_url: server.base, models: "test-model-a, test-model-b", decision_models: "rank" } });
+      await account.api("/api/ai/models/roles", { method: "PUT", body: { decision: `${provider.providers[0].id}:rank` } });
       const saved = async () => (await account.api("/api/extensions")).extensions.find((item) => item.id === "example.digest");
       const ctx = await account.context(browser);
       try {
@@ -900,10 +901,12 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         assert(await allow.isChecked());
         await market.locator('[data-setting="Requests today"]').getByText("1 of 200").waitFor();
         const model = market.getByRole("button", { name: "Model", exact: true });
-        assertEq(await model.innerText(), "Same as chat");
+        assertEq(await model.innerText(), "By task");
+        await market.getByText("Chat — test-model-a · Decisions — rank").waitFor();
         await model.click();
-        await page.getByRole("option", { name: "Same as chat (test-model-a)" }).waitFor();
+        await page.getByRole("option", { name: "Use the model set for each task" }).waitFor();
         await page.getByRole("option", { name: /^test-model-b/ }).click();
+        await market.getByText("This model handles all requests, including decisions.").waitFor();
         await until(async () => (await saved()).aiModel.endsWith("test-model-b"), { what: "the picked model is stored" });
         await market.getByRole("button", { name: "Close extensions" }).click();
         await button("Write a digest").click();
