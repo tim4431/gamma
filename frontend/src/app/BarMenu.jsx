@@ -110,9 +110,15 @@ export function BarMenu({ menu, target, onClose }) {
   const x = menu.item ? target.bar.item(menu.item) : null;
   const beside = useBeside(menu.item, menu.el);
   const gone = !!menu.item && !x; // its extension was turned off meanwhile
+  // The menu takes the focus in the frame after it opens (ContextMenu is
+  // laid out hidden until it is placed), unless a row has it already: the
+  // keys or a press that reached one first keep it.
   useEffect(() => {
     if (gone) { onClose(); return undefined; }
-    const frame = requestAnimationFrame(() => tabbables(document.getElementById(id))[0]?.focus());
+    const frame = requestAnimationFrame(() => {
+      const el = document.getElementById(id);
+      if (el && !el.contains(document.activeElement)) tabbables(el)[0]?.focus();
+    });
     return () => cancelAnimationFrame(frame);
   }, [menu, id, gone, onClose]);
   if (gone) return null;
