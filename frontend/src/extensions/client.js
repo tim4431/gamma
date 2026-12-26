@@ -3,6 +3,7 @@
 import { API, apiJson, jsonInit } from "../shared/lib/utils";
 import { makeId } from "../shared/model/blockModel.js";
 import { t } from "../shared/i18n/i18n.js";
+import { libraryPapers } from "./papers.js";
 
 export const base = API + "/extensions";
 
@@ -171,6 +172,12 @@ export function createClient(item, host) {
       get id() { current(); return host.context().workspaceId; },
       get pageId() { current(); return host.context().pageId; },
       openPage(id) { current(); return host.openPage(id); },
+      async papers() {
+        current();
+        const listing = await apiJson(API + "/blocks/root/children");
+        current();
+        return libraryPapers(listing);
+      },
       get importPdf() { current(); return host.context().canEdit ? importPdf : null; },
       get createPage() { current(); return host.context().canEdit ? createPage : null; },
     },

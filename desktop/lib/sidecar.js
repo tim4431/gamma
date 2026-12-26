@@ -1,6 +1,8 @@
 // Local-server lifecycle. A "sidecar" is one Gamma backend process bound to
-// 127.0.0.1 — on the port it had last time when that is free, else a free
-// one — with GAMMA_DATA_DIR pointing at the server's data directory. Which
+// 127.0.0.1, or to every interface once the person opened it to the local
+// network (`ws.lan`, lib/lanAccess.js) — on the port it had last time when
+// that is free, else a free one — with GAMMA_DATA_DIR pointing at the
+// server's data directory. Which
 // backend runs (resolveBackend):
 //
 //   - packaged: the frozen server bundled under resources/gamma-server, and
@@ -21,7 +23,7 @@ const fs = require('fs');
 const path = require('path');
 const { startupError } = require('./startup');
 
-const running = new Map(); // server id -> { child, port, url, logPath, access }
+const running = new Map(); // server id -> { child, port, url, lan, logPath, access }
 // Processes spawned and not yet answering: a quit stops these too, so a
 // server still starting (a background host at launch) is not left running.
 const starting = new Set();
@@ -37,12 +39,21 @@ function freePort() {
   });
 }
 
-function portFree(port) {
+const LOCAL = '127.0.0.1';
+const EVERY = '0.0.0.0';
+
+function bindable(port, host) {
   return new Promise((resolve) => {
     const srv = net.createServer();
     srv.once('error', () => resolve(false));
-    srv.listen(port, '127.0.0.1', () => srv.close(() => resolve(true)));
+    srv.listen(port, host, () => srv.close(() => resolve(true)));
   });
+}
+
+// `lan`: on every interface too. Windows and macOS let one program hold a
+// port on 127.0.0.1 and another on 0.0.0.0, so both are tried.
+async function portFree(port, lan = false) {
+  return (await bindable(port, LOCAL)) && (!lan || bindable(port, EVERY));
 }
 
 // The port the server had last time (`ws.port`) while it is free, so its
@@ -51,14 +62,14 @@ function portFree(port) {
 // from the IANA dynamic range: the OS may hand out any port above 1024 (it
 // does on Windows machines set up that way), and a port kept for good should
 // not be one another program expects, such as a developer's Gamma on 9001.
+const valid = (p) => Number.isInteger(p) && p > 0 && p < 65536;
 async function pickPort(ws, avoid) {
-  const valid = (p) => Number.isInteger(p) && p > 0 && p < 65536;
-  if (valid(ws.port) && (await portFree(ws.port))) return ws.port;
+  if (valid(ws.port) && (await portFree(ws.port, Boolean(ws.lan)))) return ws.port;
   const taken = new Set(avoid);
   const from = Math.floor(Math.random() * 16384);
   for (let i = 0; i < 16384; i++) {
     const port = 49152 + ((from + i) % 16384);
-    if (!taken.has(port) && (await portFree(port))) return port;
+    if (!taken.has(port) && (await portFree(port, Boolean(ws.lan)))) return port;
   }
   return freePort();
 }
@@ -146,7 +157,12 @@ async function start(ws, settings, appInfo, { avoid = [] } = {}) {
 
   const backend = resolveBackend(settings, appInfo);
   const port = await pickPort(ws, avoid);
-  const url = `http://127.0.0.1:${port}`;
+  // Open to the network only on the port the other devices were given: with
+  // that one taken, this run is for this computer alone (main.js
+  // startLocalNow keeps the port for the next start).
+  const lan = Boolean(ws.lan) && (!valid(ws.port) || port === ws.port);
+  const host = lan ? EVERY : LOCAL;
+  const url = `http://${LOCAL}:${port}`; // the shell's own way in, whoever else has one
   fs.mkdirSync(ws.dataDir, { recursive: true });
 
   // GAMMA_VERSION: the shell's own version, so the server's admin dashboard
@@ -171,6 +187,12 @@ async function start(ws, settings, appInfo, { avoid = [] } = {}) {
     // only a request that carries it as X-Gamma-Shell, so a page of Gamma
     // never names a path itself. Empty: no check (the smoke run, tests).
     GAMMA_SHELL_SECRET: appInfo?.shellSecret || '',
+    // Open to the local network: only its addresses are answered, and no
+    // guest signs in (backend/gamma/config.py lan_access).
+    GAMMA_LAN_ACCESS: lan ? '1' : '',
+    // Only a proxy on this computer may say whom it speaks for (uvicorn's
+    // default), whatever the shell inherited.
+    FORWARDED_ALLOW_IPS: LOCAL,
   };
   if (appInfo?.updates === 'mas') env.GAMMA_UPDATE_CHECK = 'off';
   // Fresh data dir: hand the server its first-admin credentials so the
@@ -182,7 +204,7 @@ async function start(ws, settings, appInfo, { avoid = [] } = {}) {
 
   let child;
   if (backend.mode === 'frozen') {
-    child = spawn(backend.exe, ['--port', String(port), '--data-dir', ws.dataDir], {
+    child = spawn(backend.exe, ['--host', host, '--port', String(port), '--data-dir', ws.dataDir], {
       env,
       windowsHide: true,
     });
@@ -193,7 +215,7 @@ async function start(ws, settings, appInfo, { avoid = [] } = {}) {
     env.GAMMA_STATIC_DIR = backend.staticDir;
     child = spawn(
       backend.pythonPath,
-      ['-m', 'uvicorn', 'app:app', '--host', '127.0.0.1', '--port', String(port)],
+      ['-m', 'uvicorn', 'app:app', '--host', host, '--port', String(port)],
       { cwd: backend.backendDir, env, windowsHide: true }
     );
   }
@@ -224,7 +246,7 @@ async function start(ws, settings, appInfo, { avoid = [] } = {}) {
     if (exited) throw startupError('exit', logPath, logFrom, install);
     if (await healthy(url)) {
       // `access`: the folder grants it started with (lib/folderAccess.js).
-      const entry = { child, port, url, logPath, access: appInfo?.access || 0 };
+      const entry = { child, port, url, lan, logPath, access: appInfo?.access || 0 };
       starting.delete(child);
       running.set(ws.id, entry);
       return entry;
@@ -277,4 +299,4 @@ function status(id) {
   return running.get(id) || null;
 }
 
-module.exports = { start, stop, stopAll, status, detectDev, resolveBackend, pickPort, stillUp };
+module.exports = { start, stop, stopAll, status, detectDev, resolveBackend, pickPort, portFree, stillUp };

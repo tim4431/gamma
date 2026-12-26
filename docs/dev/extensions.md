@@ -1,6 +1,6 @@
 # In-app extensions
 
-**Extension API 2.1.0** · [Build an extension](../extensions/README.md)
+**Extension API 2.3.0** · [Build an extension](../extensions/README.md)
 · [Publish it](../extensions/publishing.md)
 · [Compatibility and release standard](../extensions/standard.md)
 · [Manifest schema](../extensions/gamma.schema.json)
@@ -411,6 +411,7 @@ across the package's views and commands in the current workspace.
 | `gamma.commands.execute(id, args = {})` | Invoke a declared `commands[id](gamma, args)` from the same package. The palette also calls it with empty arguments. |
 | `gamma.layouts.apply(id)` | Apply a declared dock preset. |
 | `gamma.workspace.id`, `pageId`, `openPage(id)` | Current workspace id, active page id or null, and navigation to a library page. Since API 2.1.0, `openPage` resolves once the page is open. |
+| `gamma.workspace.papers()` | The papers of the current workspace's library, in its order: every page with a paper record or a PDF of its own, not plain notes or files read in place. Resolves to `[{id, title, authors, year, doi, arxivId, url, folders, added}]`: `id` is the page's, for `openPage`, `authors` have the given name first, `folders` the paths it is filed under, such as `"Reading / Cooling"`, and `added` an ISO time. What a page doesn't have is `""` or `[]`. Each call reads the library again and changes nothing. New in API 2.2.0: check for it before you offer it. |
 | `gamma.workspace.createPage(title)`, `importPdf(url)` | Use the normal library commands. Both are null when the workspace cannot be edited. |
 | `gamma.events.on(name, handler)` | Subscribe to `page.opened` or `page.closed` events carrying `{id}`. Returns an unsubscribe function. |
 | `gamma.chat.quote(text)` | Opens the chat with `text`, Markdown, as a quote in its composer, for the person to ask about. They can remove it, and nothing is sent until they send it. So it needs no permission. A message takes 6 quotes of up to 8,000 characters each. A dialog of the extension closes. The quote goes to the chat on screen, and opening a page changes that: to quote about a page, `await gamma.workspace.openPage(id)` first. New in API 2.1.0. |
@@ -478,8 +479,9 @@ Use `ctx.dismiss()` to clear only entries with no target. The package
 chooses when to send and retire them.
 `ctx.fetch_metadata(url, cache_seconds=0, min_interval=0, rate_group=None)`
 fetches bytes from a public registry using Gamma's online services setting,
-network guard and shared cache. Use a common rate group for provider hosts
-sharing a request limit. Never cache private requests or credentials here.
+network guard and shared cache. Since API 2.2.0 the request carries Gamma's name,
+without which some providers, such as Wikidata, answer 403. Use a common rate
+group for provider hosts sharing a request limit. Never cache private requests or credentials here.
 
 `ctx.configure(settings)` (API 2.1.0) replaces the account's settings from an
 action, for example to keep a choice the person made in the chat. It runs
@@ -691,10 +693,13 @@ Workspace backups and mirrors exclude them. The ordinary server backup includes 
 Keep a separate record of installed versions. Use a package-owned
 [format marker](../extensions/standard.md#migrate-package-data) when data changes.
 
-Settings are limited to 32 KiB. Each storage key has 1–256 characters.
-An account can store 512 values per package with a total of 32 MiB and
-1 MiB per value. Argument objects and interactive results also have a
-1 MiB limit. This is general JSON storage. It provides no secret vault or
+Gamma sets no size limit on settings, values, arguments or results, and none
+on the number of keys. [Before API 2.3.0](../extensions/standard.md#what-each-version-added)
+it did. A value is read and written whole, so split data that grows over
+several keys, such as one for each month. Everything is in the one database
+that all accounts of the server share. Each storage key has 1–256 characters.
+
+This is general JSON storage. It provides no secret vault or
 writable package filesystem. Keep credentials out of preferences and code.
 
 An action stages its writes. Success commits storage, settings, Inbox changes and any

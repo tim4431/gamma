@@ -69,6 +69,7 @@ const windowControls = require('./lib/windowControls');
 const terminal = require('./lib/terminal');
 const certs = require('./lib/certs');
 const hostScope = require('./lib/hostScope');
+const lanAccess = require('./lib/lanAccess');
 const addresses = require('./lib/addresses');
 const vaults = require('./lib/vaults');
 const remoteFolders = require('./lib/remoteFolders');
@@ -961,13 +962,30 @@ function startLocal(srv) {
   return start;
 }
 
+// A running server stopped and started again, as one start: whoever asks for
+// it meanwhile waits for the new process, so no second one ever runs on its
+// data directory.
+async function restartLocal(srv) {
+  await Promise.resolve(starting.get(srv.id)).catch(() => {});
+  const start = sidecar.stop(srv.id).then(() => startLocalNow(srv)).finally(() => starting.delete(srv.id));
+  starting.set(srv.id, start);
+  const entry = await start;
+  if (current && current.id === srv.id && entry.url !== current.url) {
+    current = null;
+    await openServer(srv.id);
+  }
+  return entry;
+}
+
 async function startLocalNow(srv) {
   const state = registry.load();
   const ws = registry.get(srv.id) || srv;
   if (folderAccess && !folderAccess.reachable(ws.dataDir)) throw accessError(ws);
   const avoid = state.servers.filter((s) => s.id !== srv.id && s.port).map((s) => s.port);
   const entry = await sidecar.start(ws, state.settings, appInfo(), { avoid });
-  registry.setPort(srv.id, entry.port);
+  // a server open to the network whose port another program holds runs on another for now: the
+  // other devices' address stays the one it is to have
+  if (!ws.lan || entry.lan) registry.setPort(srv.id, entry.port);
   // its trusted certificates as the registry has them, before its first round reads one
   await addresses.pushPins(srv.id);
   // the host started again: its asks are followed again when the last reading wanted them
@@ -997,12 +1015,37 @@ function accessError(ws) {
 async function reachFolder(srv, dir) {
   const entry = folderAccess && sidecar.status(srv.id);
   if (!entry || !folderAccess.grantedSince(dir, entry.access)) return false;
-  await sidecar.stop(srv.id);
-  const next = await startLocal(srv);
-  if (current && current.id === srv.id && next.url !== current.url) {
-    current = null;
-    await openServer(srv.id);
+  await restartLocal(srv);
+  return true;
+}
+
+// The launcher's switch over a local server: open to the local network
+// (`on`), asked first, on the port typed (`port`, '' for the one it has), or
+// for this computer only again. A running server starts again, once any
+// start in flight is over. A port that does not do throws with words and
+// changes nothing. → whether it was done (false: the person cancelled).
+async function setLan(id, { on, port } = {}) {
+  const srv = registry.get(id);
+  if (!srv || srv.type !== 'local') throw new Error('Unknown server');
+  const moving = () => {
+    if (dataMove && dataMove.ids.has(id)) throw new Error(`${srv.name} is being moved to the new storage folder: change this once the move is done.`);
+  };
+  moving();
+  const others = registry.load().servers.filter((s) => s.id !== id && s.port).map((s) => s.port);
+  const wanted = on ? lanAccess.parsePort(port, others) : 0;
+  const changed = wanted && wanted !== srv.port;
+  if (Boolean(on) === Boolean(srv.lan) && !changed) return true;
+  const runs = sidecar.status(id);
+  if (changed && !(runs && runs.port === wanted) && !(await sidecar.portFree(wanted, true))) throw new Error(`Another program uses port ${wanted}. Choose another one.`);
+  if (on && !srv.lan) {
+    const q = lanAccess.question(srv.name);
+    if (await ask({ type: 'warning', message: q.message, detail: q.detail, buttons: q.buttons, defaultId: 1, cancelId: 1 }, 1) !== 0) return false;
   }
+  await Promise.resolve(starting.get(id)).catch(() => {});
+  moving(); // one may have begun meanwhile
+  registry.setLan(id, Boolean(on), wanted);
+  if (sidecar.status(id)) await restartLocal(srv);
+  pushState();
   return true;
 }
 
@@ -1486,6 +1529,10 @@ function fullState() {
       // Paths as the file manager can find them (hostPath, a Store install).
       dataDir: hostPath(ws.dataDir),
       sizeBytes: ws.type === 'local' ? registry.dirSize(ws.dataDir) : undefined,
+      // Opened to the local network: where other devices reach it now, [] while it is
+      // stopped or on no network; `lanBlocked` once another program held its port.
+      lanUrls: ws.lan && (sidecar.status(ws.id) || {}).lan ? lanAccess.addresses().map((ip) => `http://${ip}:${sidecar.status(ws.id).port}`) : [],
+      lanBlocked: Boolean(ws.lan && sidecar.status(ws.id) && !sidecar.status(ws.id).lan),
       logPath: ws.type === 'local' ? hostPath(logPath(ws.id)) : undefined,
     })),
     settings: state.settings,
@@ -1764,6 +1811,7 @@ function registerIpc() {
     pushState();
     return ws;
   }));
+  ipcMain.handle('shell:set-lan', shellOnly((id, want) => setLan(id, want || {})));
   ipcMain.handle('shell:remove', shellOnly((id, opts) => removeServer(id, opts || {})));
   ipcMain.handle('shell:open-workspace', shellOnly(async (id) => {
     setBarExpanded(false);
@@ -2204,6 +2252,7 @@ if (process.env.GAMMA_SHELL_TEST) {
     sidecar,
     startup,
     openServer,
+    setLan,
     openGammaWorkspace,
     openCopy,
     openOriginal,

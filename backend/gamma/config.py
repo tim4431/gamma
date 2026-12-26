@@ -50,6 +50,15 @@ def desktop_server() -> bool:
     return _env_on("GAMMA_DESKTOP_SERVER") and not hosted()
 
 
+def lan_access() -> bool:
+    """Whether the desktop app opened this server to the local network
+    (GAMMA_LAN_ACCESS, set by the launcher's switch): it listens on every
+    interface, answers local addresses only (gamma/lan_access.py) and takes
+    no guest logins (gamma/guests.py). Whatever else is set, so the gate is
+    there whenever the shell opened the port."""
+    return _env_on("GAMMA_LAN_ACCESS")
+
+
 def extension_install_override() -> bool | None:
     """GAMMA_EXTENSION_INSTALL as set: True on, None unset or empty, which
     leaves it to the admins (gamma/server_options.py). Any other word is

@@ -39,9 +39,11 @@ container — and the row is then read-only. A hosted container
 Two predicates, because a server that *cannot* take guests is not the same
 as one whose admin turned them off:
 
-- `guests.logins_possible()` — the cap is above 0 and this is no share
-  host. False means no switch could bring guests back, so Settings → Users
-  leaves its Guests section out (`guest_logins_available: false` in
+- `guests.logins_possible()` — the cap is above 0, this is no share host
+  and no desktop library opened to the local network
+  ([desktop.md](desktop.md#open-to-the-local-network)). False means no
+  switch could bring guests back, so Settings → Users leaves its Guests
+  section out (`guest_logins_available: false` in
   `GET /api/admin/settings`, [hosted.md](hosted.md));
 - `guests.logins_open()` — that, and the **Guest sign-in** switch admins
   set in Settings → Users › Sign-in (`settings` KV `guest_logins`, on until

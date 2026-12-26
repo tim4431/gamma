@@ -33,13 +33,15 @@ NAME_PREFIX = "guest-"
 def logins_possible() -> bool:
     """Whether this server could take guest logins at all: not with
     ``GAMMA_GUEST_MAX=0``, not on a hosted container
-    (``server_options.guest_max``) and not on a share host, which holds
-    strangers' published pages. False leaves
+    (``server_options.guest_max``), not on a desktop library opened to the
+    local network (``config.lan_access``), where anyone on it could, and not
+    on a share host, which holds strangers' published pages. False leaves
     Settings → Users without its Guests rows: there is nothing an admin
     could turn on."""
     from . import cloud_auth  # local: cloud_auth imports auth, which imports this module
 
-    return server_options.guest_max() > 0 and not cloud_auth.settings()["share_host"]
+    return (server_options.guest_max() > 0 and not config.lan_access()
+            and not cloud_auth.settings()["share_host"])
 
 
 def logins_open() -> bool:

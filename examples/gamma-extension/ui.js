@@ -12,6 +12,7 @@ export default function ReadingCount({ React, gamma, viewId, state, busy, close 
   const h = React.createElement;
   const [count, setCount] = React.useState(null);
   const [digest, setDigest] = React.useState(null);
+  const [papers, setPapers] = React.useState(null);
   const [error, setError] = React.useState("");
   // The assistant and other windows write too. Read again after each write.
   React.useEffect(() => {
@@ -24,6 +25,13 @@ export default function ReadingCount({ React, gamma, viewId, state, busy, close 
     return () => { alive = false; };
   }, [gamma, state.storageVersion, state.settings.count]);
 
+  // New in API 2.2, so this package still opens without it.
+  React.useEffect(() => {
+    let alive = true;
+    gamma.workspace.papers?.().then((list) => { if (alive) setPapers(list.length); }, () => {});
+    return () => { alive = false; };
+  }, [gamma]);
+
   const button = (text, run, more) => h("button", { className: "uiBtn", ...more, onClick: async () => {
     setError("");
     try { await run(); }
@@ -35,6 +43,7 @@ export default function ReadingCount({ React, gamma, viewId, state, busy, close 
     error && h("p", { role: "alert" }, error),
     viewId === "summary"
       ? h(React.Fragment, null,
+        papers !== null && h("p", null, papers === 1 ? "1 paper in this library" : papers + " papers in this library"),
         digest && h("p", null, digest.text),
         digest?.note && h("small", null, digest.note),
         // A background action. The new digest arrives with the next storageVersion.

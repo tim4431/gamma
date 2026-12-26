@@ -6,10 +6,13 @@ import time
 from collections import OrderedDict
 from contextlib import contextmanager
 from urllib.parse import urlsplit
+from urllib.request import Request
 from weakref import WeakValueDictionary
 
 from . import net_guard, server_options
 
+# Some providers refuse Python's own name with a 403, Wikidata among them.
+USER_AGENT = "gamma-pdf-annotator/1.0 (metadata lookup)"
 _MAX_BODY = 12 * 1024 * 1024
 _CACHE_BYTES = 32 * 1024 * 1024
 
@@ -81,7 +84,8 @@ def fetch_metadata(url: str, *, cache_seconds=0, min_interval=0, rate_group=None
         if raw is not None:
             return raw
         try:
-            with request_slot(url, min_interval, rate_group), net_guard.guarded_urlopen(url, timeout=20) as response:
+            request = Request(url, headers={"User-Agent": USER_AGENT})
+            with request_slot(url, min_interval, rate_group), net_guard.guarded_urlopen(request, timeout=20) as response:
                 raw = response.read(_MAX_BODY + 1)
         except OSError as exc:
             raise ValueError(f"Could not read {origin}. Check your connection and try again.") from exc

@@ -29,7 +29,8 @@ it is on until the admin saves another account server or none,
 [cloud_accounts.md](cloud_accounts.md)), `GAMMA_DESKTOP_SERVER=1` (the desktop sidecar role used by
 certificate pins, Zotero sign-in and local agents), `GAMMA_FOLDER_LINKS` (this server keeps
 synced vaults and reads PDFs where they are, anywhere the user picks,
-[synced_vaults.md](synced_vaults.md#the-desktop-app)), `GAMMA_SHELL_SECRET`
+[synced_vaults.md](synced_vaults.md#the-desktop-app)), `GAMMA_LAN_ACCESS=1` (the person opened this
+library to the local network, [below](#open-to-the-local-network)), `GAMMA_SHELL_SECRET`
 (made anew at each start of the app: the routes that take a path on this
 computer answer only a request that carries it as `X-Gamma-Shell`, so a page
 of Gamma never names a path, [api.md](api.md) "Synced vaults and PDFs read
@@ -75,6 +76,31 @@ computer-links and mirrors items (`error_kind`, `move_to`, `upgrade`,
 `cert`, `blocked`) and the folder-links and computer-links items' `plain`;
 and the `data-theme` attribute on `<html>` (the shell mirrors it into its
 own chrome).
+
+## Open to the local network
+
+A desktop library listens on `127.0.0.1` until the person opens it from the
+launcher, which warns first
+([architecture.md](../../desktop/docs/architecture.md#open-to-the-local-network)
+has the shell's half). It then listens on every IPv4 interface with
+`GAMMA_LAN_ACCESS=1`, read by `config.lan_access()`. Two things follow in
+the backend:
+
+- `lan_access.LocalNetworkOnly`, the outermost middleware, answers 403 to
+  an http request, and closes a websocket (1008), unless its address is
+  this computer's or in `host_scope.LAN_NETS` (`host_scope.local_peer`). So
+  a router that forwards the port does not put the library on the internet,
+  unless the router puts its own address in place of the visitor's. Every
+  local network of the computer counts, an office VPN too. The standby of a
+  library a newer Gamma wrote has the same gate. The address is the
+  socket's; only a proxy on the same computer may name another
+  (`X-Forwarded-For`; the shell pins `FORWARDED_ALLOW_IPS`), so one that
+  passes on visitors from the internet and says so is refused as well.
+- `guests.logins_possible()` is false: nobody on the network gets an account
+  without a password ([guests.md](guests.md)).
+
+What a signed-in admin can do is not narrowed. The routes that take a path
+on the computer still ask for `X-Gamma-Shell`, which no other device has.
 
 ## Addresses and certificates
 

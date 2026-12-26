@@ -654,6 +654,15 @@ export function familyName(name) {
   return words.slice(at < 0 ? words.length - 1 : at).join(" ");
 }
 
+// "Pereira Campos, Rui" and "King, Jr., Martin Luther" with the given name
+// first, any other name as it is (backend names.given_first).
+export function givenFirst(name) {
+  const clean = String(name || "").replace(/\s+/g, " ").trim();
+  const [, family, suffix, given] = /^([^,]+),(?: ?(Jr\.?|Sr\.?|II|III|IV),)? ?([^,]+)$/.exec(clean) || [];
+  if (!given || /^(Jr\.?|Sr\.?|II|III|IV)$/.test(given)) return clean;
+  return given + " " + family + (suffix ? ", " + suffix : "");
+}
+
 // Names as one line of text, "; " between them, since a "Last, First"
 // name holds a comma; with `limit`, the first `limit` of them and "et al."
 // when there are more (backend names.author_list).

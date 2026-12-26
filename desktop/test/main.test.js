@@ -51,6 +51,72 @@ test('a server is started once however many ask while it starts: the launch, the
   }
 });
 
+test('a local server is opened to the network once the person agrees, on the port typed, and starts again; a port another program holds changes nothing', async (t) => {
+  fresh();
+  const { srv } = server('Library');
+  const other = server('Other', [], { running: false }).srv;
+  registry.setPort(srv.id, 50999);
+  registry.setPort(other.id, 50998);
+  const done = []; // each stop, and each start as the registry then had the server
+  t.mock.method(sidecar, 'stop', async (id) => { done.push(['stop', id]); });
+  t.mock.method(sidecar, 'start', async (ws) => {
+    done.push(['start', ws.id, Boolean(ws.lan), ws.port]);
+    return { url: `http://127.0.0.1:${ws.port}`, port: ws.port, lan: Boolean(ws.lan) };
+  });
+  const free = t.mock.method(sidecar, 'portFree', async () => true);
+  const kept = () => { const { lan, port } = registry.get(srv.id); return { lan, port }; };
+
+  shell.answers.push(1);
+  assert.equal(await shell.setLan(srv.id, { on: true, port: '50100' }), false, 'cancelled');
+  assert.match(shell.asked.at(-1), /Let other devices on this network open Library\?.*not encrypted/s);
+  await assert.rejects(shell.setLan(srv.id, { on: true, port: '50998' }), /Another local server has port 50998/);
+  free.mock.mockImplementationOnce(async () => false);
+  await assert.rejects(shell.setLan(srv.id, { on: true, port: '50100' }), /Another program uses port 50100/);
+  assert.deepEqual([kept(), done], [{ lan: undefined, port: 50999 }, []], 'nothing changed yet');
+
+  shell.answers.push(0);
+  assert.equal(await shell.setLan(srv.id, { on: true, port: '50100' }), true);
+  assert.deepEqual(kept(), { lan: true, port: 50100 });
+  assert.deepEqual(done.splice(0), [['stop', srv.id], ['start', srv.id, true, 50100]]);
+
+  // saved again as it is: no question, no restart
+  const asked = shell.asked.length;
+  await shell.setLan(srv.id, { on: true, port: '50100' });
+  assert.deepEqual([shell.asked.length, done], [asked, []]);
+
+  await shell.setLan(srv.id, { on: false, port: '50100' });
+  assert.deepEqual(kept(), { lan: undefined, port: 50100 });
+  assert.deepEqual(done, [['stop', srv.id], ['start', srv.id, false, 50100]]);
+});
+
+test('a server opened while it starts again waits for the new process: never a second one on its data directory', async (t) => {
+  fresh();
+  const { srv } = server('Library');
+  registry.setPort(srv.id, 50999);
+  let exited;
+  let starts = 0;
+  t.mock.method(sidecar, 'stop', () => new Promise((resolve) => { exited = resolve; }));
+  t.mock.method(sidecar, 'start', async () => { starts += 1; return { url: 'http://127.0.0.1:50999', port: 50999, lan: true }; });
+  shell.answers.push(0);
+  const turned = shell.setLan(srv.id, { on: true, port: '' });
+  await until(() => exited, 'the old process is asked to stop');
+  const opened = shell.startLocal(srv);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(starts, 0, 'nothing starts before it has exited');
+  exited();
+  await Promise.all([turned, opened]);
+  assert.equal(starts, 1);
+});
+
+test('a server open to the network that had to start on another port keeps the one the other devices were given', async (t) => {
+  fresh();
+  const { srv } = server('Library', [], { running: false });
+  registry.setLan(srv.id, true, 50100);
+  t.mock.method(sidecar, 'start', async () => ({ url: 'http://127.0.0.1:50222', port: 50222, lan: false }));
+  await shell.startLocal(srv);
+  assert.equal(registry.get(srv.id).port, 50100);
+});
+
 async function cloneServers(t) {
   fresh();
   const origin = 'https://lab.example';

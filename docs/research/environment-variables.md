@@ -92,7 +92,7 @@ can set in Settings.
 
 `GAMMA_VERSION`, `GAMMA_COMMIT`, `GAMMA_BRANCH` (the build),
 `GAMMA_UPDATES` and `GAMMA_UPDATE_CHECK` (who installs updates),
-`GAMMA_SHELL_SECRET`, `GAMMA_DESKTOP_SERVER` and `GAMMA_FOLDER_LINKS` (the desktop app),
+`GAMMA_SHELL_SECRET`, `GAMMA_DESKTOP_SERVER`, `GAMMA_LAN_ACCESS` and `GAMMA_FOLDER_LINKS` (the desktop app),
 `GAMMA_CLOUD_DEFAULT_ISSUER` (desktop, Android, iPad), `GAMMA_HOSTED` and
 `GAMMA_CLOUD_ADMIN_SUBJECT` (the fleet). The shells also set the data
 dir, static dir, port and first admin.
