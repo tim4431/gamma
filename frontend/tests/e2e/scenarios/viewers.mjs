@@ -1218,8 +1218,10 @@ export async function viewerScenarios(env) {
         const first = await editorPage(ctx);
         const { diskText, textApi } = first;
         const original = diskText();
+        let refusals = 0;
         await first.page.route(textApi, (route) => route.request().method() === "PUT"
-          ? route.fulfill({ status: 400, json: { detail: "Cannot write this file now.", reason: "untrackable" } }) : route.continue());
+          ? route.fulfill({ status: 400, json: { detail: "Cannot write this file now.", reason: "untrackable" } }).then(() => { refusals++; })
+          : route.continue());
         await first.page.keyboard.insertText("unsaved ");
         await first.page.keyboard.press("ControlOrMeta+s");
         await first.view.getByText("Cannot write this file now.", { exact: true }).waitFor();
@@ -1233,6 +1235,11 @@ export async function viewerScenarios(env) {
         await second.view.locator(".ec-status[data-kind=saved]").waitFor();
         assertNoProblems(second.page);
         await second.page.close();
+        // The first window takes in that save and sends its typing again,
+        // refused again. It closes once that answer is in: a page's close
+        // drops its routes first (harness.mjs openPage), so a PUT sent in
+        // between would write the draft to the file.
+        await until(() => refusals >= 2, { what: "the first window's typing refused again over the other's save" });
         assertNoProblems(first.page, [/PUT \/api\/pages\/[^/]+\/text.* -> 400$/]);
         await first.page.close();
         const next = await editorPage(ctx);
