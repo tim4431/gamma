@@ -36,6 +36,11 @@ npm run dev     # :5173, proxies /api → 127.0.0.1:9001
 npm run build   # outputs dist/ (FastAPI serves it in the Docker image)
 ```
 
+The build holds about 1.7 GB of modules at once (December 2026), and Node's
+own heap limit is a quarter of the machine's memory: 1.8 GB on GitHub's 7 GB
+Mac runner, where it stopped now and then with "JavaScript heap out of
+memory". So the script sets the 4 GB a larger machine gets by default.
+
 First run: the app seeds an `admin` account with a random password printed
 once to the console (only while zero non-guest accounts exist). User CRUD
 also via `python manage.py` (create-user, set-password, set-admin,
@@ -844,7 +849,9 @@ The races CI has met, and what each needs:
   `data_dir` of its own a round opened that test's `users.db` and kept it
   open, so a restore found it in use, or a new file was read before it had
   its schema version. The suite's app starts without them (conftest's
-  `_untimed`): a test calls the round it is about.
+  `_untimed`): a test calls the round it is about. The backup scheduler has
+  a loop of its own, since Run now wakes it, and took a test's task on that
+  test's fake clock; there it runs only when woken (`ROUND_S`).
 - **`monkeypatch.setattr` on `app.state`.** Starlette keeps state outside
   `__dict__`, so pytest 9.2 deletes the attribute at teardown instead of
   putting it back, and every later test of the worker fails. A fixture

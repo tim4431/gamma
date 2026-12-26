@@ -97,7 +97,7 @@ def create_mirror(payload: MirrorCreate, request: Request):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except sync_engine.RemoteError as e:
-        raise HTTPException(status_code=502, detail=f"the remote answered {e}")
+        raise HTTPException(status_code=502, detail=e.said)
     sync_engine.sync_in_background(mirror["workspace_id"])
     return _info(mirror)
 
@@ -134,7 +134,7 @@ def relink(ws: str, payload: Relink, request: Request):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except sync_engine.RemoteError as e:
-        raise HTTPException(status_code=502, detail=f"the remote answered {e}")
+        raise HTTPException(status_code=502, detail=e.said)
     sync_engine.sync_in_background(ws)
     return _info(mirror)
 

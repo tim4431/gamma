@@ -66,7 +66,8 @@ So the address stays the same across restarts and relaunches. That is the
 address a browser's Gamma Connector, a bookmark or a script was given
 ([docs/dev/extension.md](../../docs/dev/extension.md) "Auth and
 permissions"). A port another program took by then is given up for a new
-one, and the new address shows in the places below.
+one, and the new address shows in the places below. (One the person opened
+to the local network keeps its saved port: "Open to the local network".)
 
 The address of a running local server shows beside its name in the bar
 menu (`127.0.0.1:<port>`) and on its launcher card. The card has a *Copy
@@ -74,6 +75,45 @@ address* button (`shell:copy-address`; under the test harness the copy is
 only recorded) and the credentials dialog names it too. In the browser the
 Connector signs in with those credentials, since the window's session lives
 in Electron's cookie jar, not the browser's.
+
+### Open to the local network
+
+A local server answers this computer only until the person turns on *Let
+other devices on this network open it* in *Edit server*, the pencil on its
+card (`shell:set-lan`, `setLan` in `main.js`; the words, the port rules and
+the addresses are `lib/lanAccess.js`). A native question first says what
+that opens and that nothing is encrypted, with *Cancel* its default. The
+registry entry then has `lan: true` (absent means off), and a running
+server starts again (`restartLocal`: an open meanwhile waits for the new
+process), on the same port or the one typed: 1024–65535, not one browsers
+refuse, not another local server's, free now. A new port changes the
+window's own address too, and the Connector's.
+
+The switch holds on every network the computer joins later. Gamma does not
+tell a home from a hotel, so the warning asks to turn it off.
+
+- `lib/sidecar.js` starts such a server with `--host 0.0.0.0` and
+  `GAMMA_LAN_ACCESS=1`, and always sets that variable, so a value in the
+  shell's own environment opens nothing. The shell itself still goes to
+  `http://127.0.0.1:<port>`, so the window's session and every origin check
+  stay as they are. IPv6 is not listened on: a computer's IPv6 address is
+  often public.
+- The backend then answers loopback and `host_scope`'s local networks only
+  and takes no guest logins ([docs/dev/desktop.md](../../docs/dev/desktop.md#open-to-the-local-network)).
+- The other devices were given its port, so it is not traded for a new one.
+  With the port taken at a start (on `127.0.0.1` or on every interface:
+  Windows and macOS let two programs hold those side by side), that run is
+  for this computer only, on another port, and the saved one is kept for
+  the next start. The card says so.
+- The card and the credentials dialog list `http://<address>:<port>` for
+  each IPv4 address the computer has on a local network, a VPN's
+  (Tailscale) last, those of virtual machines and containers left out. The
+  badge says when there is none now. The dialog opens by itself once a
+  server was opened.
+
+It is plain http: there is no certificate to give a phone. A library that
+is to be reached over the internet belongs on the server
+([docs/dev/https.md](../../docs/dev/https.md)).
 
 ### Gamma's workspaces in the switcher
 
@@ -2421,7 +2461,8 @@ dialog, `GAMMA_SHELL_PICK_DIR=<dir>` answers the folder picker and
   admin saves another, `GAMMA_DESKTOP_SERVER=1` for the sidecar role,
   `GAMMA_FOLDER_LINKS` = this server keeps synced
   vaults and reads PDFs where they are, anywhere the user picks, since the
-  sidecar runs as the user, `GAMMA_SHELL_SECRET` = the shell's word for the
+  sidecar runs as the user, `GAMMA_LAN_ACCESS=1` for one opened to the local
+  network, `GAMMA_SHELL_SECRET` = the shell's word for the
   routes that take a path, "Synced vaults"), `/api/health` and
   `/api/session` (+ the `?ws=` and `?page=` URL parameters). No imports from `backend/`,
   no frontend patches. The one thing it reads off the page is the
@@ -2450,8 +2491,9 @@ dialog, `GAMMA_SHELL_PICK_DIR=<dir>` answers the folder picker and
   `keeping`: a control only the desktop answers either reads one of those
   keys or checks the bridge for that action. The one only the apps answer, the bar's hide chevron,
   reads `barHideable`, which only their state has.
-- Local sidecars bind `127.0.0.1` only (the LAN-exposed use case is the
-  existing server/Docker deployment, not the desktop app).
+- Local sidecars bind `127.0.0.1` only, but for one the person opened to
+  the local network after a warning ("Open to the local network"), which
+  refuses every address outside it.
 - Navigation allowlist: only registered server origins render in the
   content view; foreign URLs (including `window.open` and cross-origin
   redirects) go to the system browser. A Gamma Cloud sign-in runs there

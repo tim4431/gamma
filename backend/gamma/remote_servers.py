@@ -1,7 +1,7 @@
-"""The other Gamma servers this computer's links name (docs/dev/https.md):
-on the desktop app's own server only (``config.folder_links_enabled``),
-what an address over plain http may be used for, and the move of every
-link of one account from a server's old address to its new one.
+"""The other Gamma servers this server's links name (docs/dev/https.md):
+what an address over plain http may be used for and, on the desktop app's
+own server only (``config.folder_links_enabled``), the move of every link
+of one account from a server's old address to its new one.
 
 **Plain http** (``plain``, ``refuse_plain_far``, ``check``). A link to
 another server carries a token of it; over http:// that token travels in
@@ -11,9 +11,9 @@ on the internet over http:// is refused before any request (the vault's
 ``sync_engine._check_remote``, a move's ``to``); a link that exists at
 that address keeps its upkeep (a new token, a channel re-tokened, a
 mirror linked again at the same address) with the warning's words
-instead. Lists say it without DNS (``plain``); the shell asks ``check``
-before each token it mints, and asks the person once per origin on the
-local network.
+instead. Lists say it without DNS (``plain``); the shells ask ``check``
+before each token they mint, and the desktop's asks the person once per
+origin on the local network.
 
 **The move** (``plan``, ``move``): the account's synced vaults, this
 computer's channels and the offline copies (users.db ``folder_links``,
@@ -120,9 +120,10 @@ def plain(url: str) -> str:
 
 
 def _refusal(url: str) -> str:
-    host = _host(url)
-    return (f"{host} is on the internet and this address is http://: Gamma sends its tokens there only over "
-            f"https://. Use https://{host}.")
+    # no https:// address is named: which port serves it, if any does, is not known here
+    return (f"{_host(url)} is on the internet and this address is http://: Gamma sends its tokens there only over "
+            "https://. This is for your safety: over http:// anyone on the way could read the token and open your "
+            "library with it. Use an https:// address of that server, or its address on your own network or VPN.")
 
 
 def _far_warning(url: str) -> str:

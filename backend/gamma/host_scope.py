@@ -70,6 +70,14 @@ def literal(host: str) -> str:
     return NAME
 
 
+def local_peer(address: str) -> bool:
+    """Whether a connection from ``address`` comes from this computer or its
+    local networks. Only an IP counts: a name in its place is no address a
+    socket gave."""
+    ip = _address(_bare(address))
+    return ip is not None and (ip.is_loopback or _in_lan(ip))
+
+
 def _scope_of(host: str, infos) -> str:
     """What ``host``'s DNS answer ``infos`` makes it: loopback when every
     address is, lan when every one is loopback or in LAN_NETS, far for any

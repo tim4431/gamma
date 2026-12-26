@@ -28,7 +28,8 @@ protocol TokenCalls {
 /// A clone (`keepOffline`): one at a time; the workspace's own copy opens
 /// instead when This iPad holds one, detached too, as last read and again
 /// once its server answers, before any token is made. Otherwise This
-/// iPad's server is started and waited for, a write token is minted on the
+/// iPad's server is started, waited for and asked whether a token may go to
+/// that address at all (`mayMint`), a write token is minted on the
 /// remote with the page's session there, as the account the page showed
 /// (TokenCalls), and the clone is made here as the page's account here,
 /// signed in with the seeded account when no one is (LocalCalls: only the
@@ -153,6 +154,7 @@ final class Clones {
         try await running()
         if let existing = try await cloneHeld(origin, ws) { return open(existing.workspace) }
         guard let remote = URL(string: origin.string) else { throw Refusal(Self.openARemote) }
+        try await mayMint(origin)
         let token = try await tokens.mint(origin: remote, workspace: ws, user: user, name: Self.tokenName)
         let clone: KeptClone
         do {
@@ -175,6 +177,15 @@ final class Clones {
         }
         keeping.hosting(clone)
         open(clone.workspace)
+    }
+
+    /// This iPad's server asked about `origin` before a token is minted there
+    /// (desktop/lib/addresses.js beforeMint): over http:// to a host on the
+    /// internet it refuses the clone, and the token would have crossed the
+    /// internet in clear by then.
+    private func mayMint(_ origin: Origin) async throws {
+        let answer = try await api.post("/api/remote-servers/check", ["url": origin.string], signIn: true)
+        if let said = answer["refused"] as? String, !said.isEmpty { throw Refusal(said) }
     }
 
     /// The clone This iPad's server holds of `ws` at `origin` now, detached ones too, signed in as for the clone.

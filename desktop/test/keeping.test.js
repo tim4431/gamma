@@ -291,6 +291,9 @@ test('a row of another server that failed on the way there reads by its kind, th
     ['Sign-in in the way', 'x A sign-in page in front of nas.lan answered instead of Gamma: let this computer\'s requests to /api/ through it (a bypass rule for /api/, or a service token).']);
   assert.deepEqual(said(row({ last_error: 'x', error_kind: 'blocked', blocked: 'cloudflare' })).slice(1, 3),
     ['Blocked by a proxy', 'x If it asks you to sign in (Cloudflare Access and the like), let this computer\'s requests to /api/ through it.']);
+  assert.deepEqual(said(row({ last_error: 'x', error_kind: 'blocked', blocked: 'gateway' })).slice(1),
+    ['Server not answering', 'x The proxy in front of nas.lan answered and Gamma behind it did not: it may be stopped, or on another port. Syncing goes on once it answers.', null, null],
+    'no sign-in to let through');
   assert.deepEqual(said(row({ last_error: 'x', error_kind: 'certificate', cert }, undefined, { accepted: { 'nas.lan': cert.sha256 } })).slice(1),
     ['Certificate not trusted for syncing', 'x This window trusts it; Gamma\'s server on this computer does not.', 'trust-sync', 'Trust it for syncing too'],
     'the one the window accepted');

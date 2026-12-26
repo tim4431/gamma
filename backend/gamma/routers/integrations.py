@@ -12,7 +12,6 @@ is never shown or pasted and the command holds no secret.
 """
 
 import secrets
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
@@ -20,7 +19,7 @@ from pydantic import BaseModel, Field
 
 from .. import agent_changes, ratelimit
 from ..ai_revert import RevertError
-from ..auth import SESSION_COOKIE, actor_of, require_personal_user_id, require_ws, ws_role
+from ..auth import SESSION_COOKIE, actor_of, refuse_other_origin, require_personal_user_id, require_ws, ws_role
 from ..computers import registry
 from ..db import connect_users_db
 from ..integrations import (ALL, EDITING_ROLES, TURN, comment_grant, create_token, edit_grant, grant, granted, named,
@@ -37,9 +36,7 @@ CODE_LETTERS = "BCDFGHJKLMNPQRSTVWXZ"
 
 def _owner(request: Request) -> tuple[str, str]:
     user_id = require_personal_user_id(request, "Sign in with a personal account to connect an assistant.")
-    origin = request.headers.get("origin")
-    if origin and urlsplit(origin).netloc != request.url.netloc:
-        raise HTTPException(403, "Cross-origin token management is not allowed.")
+    refuse_other_origin(request, "Cross-origin token management is not allowed.")
     return user_id, require_ws(request)
 
 

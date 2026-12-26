@@ -39,7 +39,7 @@ from pydantic import BaseModel, Field
 
 from .. import ai_usage, bibtex_keys, item_types, jobs, meta_fields, server_options, storage, web_page
 from .. import bibtex as bibtex_mod
-from ..registry_http import request_slot
+from ..registry_http import USER_AGENT, request_slot
 from ..ai_client import CallRefused, call_ai as _call_ai
 from ..ai_context import ensure_indexed as _ensure_indexed
 from ..ai_context import pdf_excerpt as _pdf_excerpt
@@ -93,7 +93,7 @@ NO_PAPER = "This page's document is no PDF: it has no paper's record to look up.
 def _http_get(url: str, accept: str = "", timeout: int = 20, headers: dict | None = None) -> bytes:
     if not server_options.get("metadata_lookup"):
         raise OSError(LOOKUPS_OFF)
-    headers = {"User-Agent": "gamma-pdf-annotator/1.0 (metadata lookup)", **(headers or {})}
+    headers = {"User-Agent": USER_AGENT, **(headers or {})}
     if accept:
         headers["Accept"] = accept
     req = urllib.request.Request(url, headers=headers)

@@ -21,7 +21,8 @@ os.environ["GAMMA_SYNC_INTERVAL"] = "0"  # mirror rounds run only when a test as
 for var in ("GAMMA_STATIC_DIR", "GAMMA_EXTENSIONS_DIR", "GAMMA_EXTENSION_INSTALL",
             "GAMMA_AI_ANTHROPIC_API_KEY", "GAMMA_AI_OPENAI_API_KEY",
             "GAMMA_AI_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GAMMA_AI_MODELS", "GAMMA_AI_MODEL",
-            "GAMMA_ADMIN_USER", "GAMMA_ADMIN_PASSWORD", "GAMMA_FOLDER_LINKS", "GAMMA_DESKTOP_SERVER", "GAMMA_SHELL_SECRET",
+            "GAMMA_ADMIN_USER", "GAMMA_ADMIN_PASSWORD", "GAMMA_FOLDER_LINKS", "GAMMA_DESKTOP_SERVER",
+            "GAMMA_LAN_ACCESS", "GAMMA_SHELL_SECRET",
             "GAMMA_AGENT_CODEX", "GAMMA_AGENT_CLAUDE", "GAMMA_AGENT_ANTIGRAVITY", "GAMMA_LOCAL_AGENTS", "GAMMA_AGENT_RUN_TIMEOUT"):
     os.environ.pop(var, None)
 # Nor a developer's off-site bucket: a test server's startup round must never
@@ -277,7 +278,8 @@ async def _untimed(seconds, fn, failed):
 
 def session_client():
     """The worker's one context-managed TestClient: it runs the app's
-    lifespan, without its timed rounds (``_untimed``), and its portal is
+    lifespan, without its timed rounds (``_untimed``; the backup scheduler's
+    own loop runs only when woken), and its portal is
     the event loop every client made here shares (``fresh_client``), so the
     whole suite's sockets live on one loop, as they do under uvicorn.
     Entered on first use, left when the session ends
@@ -285,8 +287,10 @@ def session_client():
     c = _SESSION.get("client")
     if c is None:
         import gamma.app as app_mod
+        from gamma import backup_schedule
         with pytest.MonkeyPatch.context() as startup:
             startup.setattr(app_mod, "every", _untimed)
+            startup.setattr(backup_schedule, "ROUND_S", None)
             c = _SESSION["client"] = TestClient(app_mod.app).__enter__()
     return c
 

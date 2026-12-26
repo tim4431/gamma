@@ -450,6 +450,19 @@ function setPort(id, port) {
   save(state);
 }
 
+// Whether local server `id` is open to the local network (lib/lanAccess.js),
+// `lan` kept only while it is, and the port it is to have (0: as it is).
+function setLan(id, on, port = 0) {
+  const state = load();
+  const srv = state.servers.find((s) => s.id === id && s.type === 'local');
+  if (!srv) throw new Error('Unknown server');
+  if (on) srv.lan = true;
+  else delete srv.lan;
+  if (port) srv.port = port;
+  save(state);
+  return srv;
+}
+
 // Whether local server `id` holds a Zotero link that is not detached, as
 // the shell last read its links (lib/syncPanel.js refreshKeeping); such a server
 // starts at launch. Written only when it changes.
@@ -637,7 +650,8 @@ function dirSize(dir) {
 
 module.exports = {
   init, load, get, addLocal, addRemote, setRemoteUrl, moveKind, currentOrigin, movedAway, markHttpsSeen, withScheme,
-  parseServerUrl, rename, remove, setPort, setZoteroHost, setPublishHost, launchHosts,
+  parseServerUrl, rename, remove, setPort,
+  setLan, setZoteroHost, setPublishHost, launchHosts,
   markOpened, getLastOpened,
   getSettings, setSettings, getWindowBounds, setWindowBounds, getAccess, setAccess, dirSize,
   defaultDataRoot, dataRoot, localsUnderRoot, setDataRoot,

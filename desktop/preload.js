@@ -55,6 +55,8 @@ if (process.isMainFrame && shellPages.includes(pageUrl.href)) {
     trustCert: (id, nonce, sha256) => ipcRenderer.invoke('shell:trust-cert', id, nonce, sha256),
     forgetCert: (id) => ipcRenderer.invoke('shell:forget-cert', id),
     forgetPlain: (id) => ipcRenderer.invoke('shell:forget-plain', id),
+    // A local server opened to the local network, or closed: `{ on, port }`.
+    setLan: (id, want) => ipcRenderer.invoke('shell:set-lan', id, want),
     remove: (id, opts) => ipcRenderer.invoke('shell:remove', id, opts),
     open: (id) => ipcRenderer.invoke('shell:open', id),
     openWorkspace: (id) => ipcRenderer.invoke('shell:open-workspace', id),

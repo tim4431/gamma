@@ -1228,7 +1228,10 @@ drive them over fakes.
 2. A clone This iPad holds of that workspace, a detached one too, opens
    instead: as last read, and again once its server answers, before any
    token is made.
-3. This iPad's server is started, and waited for.
+3. This iPad's server is started, waited for, and asked whether a token
+   may go to that address (`mayMint`, `POST /api/remote-servers/check`): an
+   http:// address on the internet is refused with nothing sent
+   ([https.md](https.md#plain-http)).
 4. A write token is minted on the remote (`RemoteTokens`, `POST
    /api/integrations/tokens`, 365 days, named "Gamma for iPad offline
    copy"). It goes with the page's own session there, the web view's
@@ -1424,7 +1427,8 @@ owner shares the file.
     the panel's actions), then the requests over fakes of `LocalCalls`
     and `TokenCalls`, as Android's `ClonesTest`: a clone made and the
     window moved, only its own calls signing in; a copy the server holds
-    opened before any token; a refusal taking the token back and naming
+    opened before any token; no token for an address This iPad refuses; a
+    refusal taking the token back and naming
     one it could not; a clone made meanwhile opening; no answer keeping
     the token of a clone made with it, taking it back when none came, and
     saying nothing can tell when the rows cannot be read; the panel's

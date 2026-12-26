@@ -130,9 +130,19 @@ _locks_guard = threading.Lock()
 
 
 class RemoteError(Exception):
+    """A request the remote did not grant. ``status`` is the HTTP status of
+    the remote's own refusal, ``detail`` its words; 0 when nothing the
+    remote said came back (not reached, a redirect or a TLS failure, a
+    proxy's page in its place), ``detail`` then saying what did."""
+
     def __init__(self, status: int, detail: str = ""):
-        super().__init__(f"{status}: {detail}" if detail else str(status))
+        super().__init__(f"{status}: {detail}" if status and detail else detail or str(status))
         self.status, self.detail = status, detail
+
+    @property
+    def said(self) -> str:
+        """The failure as a sentence for the person who asked."""
+        return f"the remote answered {self}" if self.status else str(self)
 
 
 class FormatMismatch(Exception):
@@ -211,6 +221,11 @@ class Remote:
         self.ws = ws
         self.token = token
         self.fetch = fetch or default_fetch or self._urllib_fetch
+        self.last_headers = {}   # the last refusal's, when the real transport read it
+
+    @property
+    def host(self) -> str:
+        return urllib.parse.urlsplit(self.url).hostname or self.url
 
     def _urllib_fetch(self, method, path, body, headers):
         # a redirect is never followed (gamma_sync.opener): the token goes to the remote's address alone
@@ -219,6 +234,7 @@ class Remote:
             with gamma_sync.opener().open(req, timeout=60) as resp:
                 return resp.status, resp.read()
         except urllib.error.HTTPError as e:
+            self.last_headers = e.headers
             return e.code, e.read()
         except (gamma_sync.RedirectRefused, urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
             # (IncompleteRead, the answer cut short, is an HTTPException)
@@ -235,27 +251,60 @@ class Remote:
         failure.__cause__ = named or e
         return failure
 
+    def _refused(self, status: int, data: bytes, headers=None) -> "RemoteError":
+        """An answer other than the one asked for, as a RemoteError. A page
+        of something in front of the remote (``gamma_sync.blocked``: a
+        proxy's 401 or 403, a gateway's 502) is no word of the remote's, so
+        it is status 0, raised from ``gamma_sync.Blocked``: it is never
+        taken for a refused token. Any other page is named, never quoted."""
+        kind = gamma_sync.blocked(status, headers, data)
+        if kind:
+            named = gamma_sync.Blocked(self.host, status, kind)
+            failure = RemoteError(0, str(named))
+            failure.__cause__ = named
+            return failure
+        try:
+            detail = str(json.loads(data.decode("utf-8")).get("detail", ""))
+        except (ValueError, AttributeError):
+            detail = ""
+            if status == 413:
+                detail = (f"a proxy in front of {self.host} takes no request this large: raise its limit on "
+                          f"request bodies (nginx: client_max_body_size)")
+            elif data.lstrip()[:1] == b"<":
+                detail = f"a page that is not Gamma's, from {self.host}"
+            else:
+                detail = data[:200].decode("utf-8", "replace")
+        return RemoteError(status, detail)
+
+    def _parsed(self, data: bytes):
+        """The JSON of an answer, None for an empty one. A page in its place
+        (a sign-in or captive portal's, answered with 200) is a RemoteError."""
+        try:
+            return json.loads(data) if data else None
+        except ValueError as e:
+            raise RemoteError(0, f"{self.host} answered with a page that is not Gamma's: a sign-in or proxy in "
+                                 f"front of it, or another server at that address") from e
+
     def request(self, method, path, *, body=None, content_type=None, ok=(200,), client=""):
         headers = self._headers(content_type)
         if client:  # the op client the route judges the write as (auth.writer_client)
             headers[CLIENT_HEADER] = client
+        self.last_headers = {}
         status, data = self.fetch(method, path, body, headers)
         if status not in ok:
-            try:
-                detail = json.loads(data.decode("utf-8")).get("detail", "")
-            except Exception:
-                detail = (data or b"")[:200].decode("utf-8", "replace")
-            raise RemoteError(status, str(detail))
+            if method == "HEAD":  # no body to tell whose refusal it is
+                raise RemoteError(status)
+            raise self._refused(status, data or b"", self.last_headers)
         return status, data
 
     def get(self, path):
         _, data = self.request("GET", path)
-        return json.loads(data) if data else None
+        return self._parsed(data)
 
     def post(self, path, payload, ok=(200, 201), client=""):
         _, data = self.request("POST", path, body=json.dumps(payload).encode("utf-8"),
                                content_type="application/json", ok=ok, client=client)
-        return json.loads(data) if data else None
+        return self._parsed(data)
 
     def delete(self, path, ok=(200, 404)):
         self.request("DELETE", path, ok=ok)
@@ -287,7 +336,7 @@ class Remote:
         try:
             return (opener or gamma_sync.opener()).open(req, timeout=timeout)
         except urllib.error.HTTPError as e:
-            raise RemoteError(e.code, (e.read() or b"")[:200].decode("utf-8", "replace")) from e
+            raise self._refused(e.code, e.read() or b"", e.headers)
         except (gamma_sync.RedirectRefused, urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
             raise self._unreached(req, e)
 
@@ -367,7 +416,7 @@ class Remote:
             _, out = self.request("POST", path, body=body, content_type=content_type)
             if progress:
                 progress(len(data), len(data))
-            return json.loads(out) if out else None
+            return self._parsed(out)
         total = len(body)
 
         class Reader(io.BytesIO):
@@ -382,7 +431,7 @@ class Remote:
         req = urllib.request.Request(self.url + path, data=Reader(body), method="POST", headers=headers)
         with self._open(req, 600) as resp:
             out = resp.read()
-        return json.loads(out) if out else None
+        return self._parsed(out)
 
 
 def _multipart(fields: dict, file_field: str, filename: str, data: bytes) -> tuple[bytes, str]:

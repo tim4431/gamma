@@ -441,8 +441,9 @@ def test_public_fetch_obeys_server_setting_cache_and_limits(monkeypatch, server_
     monkeypatch.setattr(metadata, "_cache", metadata.BodyCache(1 << 20, 8))
     monkeypatch.setattr(metadata, "_last", {})
 
-    def load(url, **_):
-        requests.append(url)
+    def load(request, **_):
+        requests.append(request.full_url)
+        assert "python" not in request.get_header("User-agent").lower()   # Wikidata refuses that name
         return BytesIO(b"public")
 
     monkeypatch.setattr(metadata.net_guard, "guarded_urlopen", load)
@@ -470,7 +471,8 @@ def test_public_fetch_isolates_providers_and_combines_simultaneous_cache_misses(
     slow = "https://slow.example.com/items"
     fast = "https://fast.example.com/items"
 
-    def load(url, **_):
+    def load(request, **_):
+        url = request.full_url
         requests.append(url)
         if url == slow:
             started.set()

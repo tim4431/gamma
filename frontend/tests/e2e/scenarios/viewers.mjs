@@ -1033,7 +1033,8 @@ export async function viewerScenarios(env) {
           "the editor reopens on the saved revision even if an older preview was fetched");
         await page.route(textApi, async (route) => {
           if (route.request().method() === "PUT" && ++writes === 1) write(file, original.replace(/^[^\n]*/, "% on disk"));
-          if (changeOnCheck && route.request().method() === "GET") {
+          // The folder's watcher reads the file too: wait for a read while Apply is busy.
+          if (changeOnCheck && route.request().method() === "GET" && await view.locator(".docTextCompare [aria-busy=true]").count()) {
             changeOnCheck = false;
             write(file, original.replace(/^[^\n]*/, "% a newer disk version"));
           }
@@ -1296,6 +1297,9 @@ export async function viewerScenarios(env) {
         await input.focus();
         await page.keyboard.press("ControlOrMeta+z");
         await view.locator(".docDiffHunk").waitFor();
+        // The line is back before the Undo has read the page again, and the keys
+        // do nothing until it has: its notice is its end.
+        await page.locator(".statusPill", { hasText: "Undone: rejecting the suggestion." }).waitFor();
         await until(() => diskText() === deleted, { what: "Undo reopens the deletion on disk" });
         await page.keyboard.press("ControlOrMeta+Shift+z");
         await restored("Redo");

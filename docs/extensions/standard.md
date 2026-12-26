@@ -1,6 +1,6 @@
 # Gamma extension compatibility and release standard
 
-**Current extension API 2.1.0** · [Build](README.md) · [Publish](publishing.md) ·
+**Current extension API 2.2.0** · [Build](README.md) · [Publish](publishing.md) ·
 [API reference](../dev/extensions.md) · [The directory](#the-directory)
 
 This standard applies to official, community and personal extensions.
@@ -47,7 +47,7 @@ Detect an optional capability at the point of use. For example, check
 library. A workspace can also withhold that capability because of its
 permissions.
 
-| Manifest value | Meaning | Host 2.0.0 | Host 2.1.0 | Host offering only 3.0.0 |
+| Manifest value | Meaning | Host 2.0.0 | Host 2.1.0 or 2.2.0 | Host offering only 3.0.0 |
 |---|---|---|---|---|
 | `2` | Any API 2 host, equivalent to `"^2.0.0"` | Yes | Yes | No |
 | `"^2.1.0"` | At least 2.1.0 within major 2 | No | Yes | No |
@@ -64,7 +64,8 @@ and ranges spanning majors are unsupported. Package releases use
 | API | Gamma | New |
 |---|---|---|
 | 2.0.0 | 0.5.2 to 0.5.5 | Named actions, several views, commands, layouts, private storage and a schedule for each action |
-| 2.1.0 | 0.5.6 and later | The manifest fields [`permissions`](../dev/extensions.md#permissions) and [`chat`](../dev/extensions.md#actions-for-the-assistant), [`ctx.ai`](../dev/extensions.md#ask-the-persons-ai-model), [`ctx.save`](../dev/extensions.md#save-during-a-long-action), [`ctx.configure`](../dev/extensions.md#server-entry-point), `state.permissions`, `gamma.permissions.request` and [`gamma.chat.quote`](../dev/extensions.md#browser-entry-point) |
+| 2.1.0 | 0.5.6 | The manifest fields [`permissions`](../dev/extensions.md#permissions) and [`chat`](../dev/extensions.md#actions-for-the-assistant), [`ctx.ai`](../dev/extensions.md#ask-the-persons-ai-model), [`ctx.save`](../dev/extensions.md#save-during-a-long-action), [`ctx.configure`](../dev/extensions.md#server-entry-point), `state.permissions`, `gamma.permissions.request` and [`gamma.chat.quote`](../dev/extensions.md#browser-entry-point) |
+| 2.2.0 | 0.5.7 and later | [`gamma.workspace.papers`](../dev/extensions.md#browser-entry-point), which lists the papers in the library. An optional service: a package that checks for it can go on asking for an earlier version |
 
 **A manifest with `permissions` or `chat` has to say `"apiVersion": "^2.1.0"`**,
 also when the package works without them. An older Gamma refuses a field it

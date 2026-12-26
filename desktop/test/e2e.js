@@ -675,6 +675,46 @@ async function main() {
       return `${new URL(urls.alpha).host}, ${new URL(urls.beta).host}`;
     });
 
+    await step('a local server opened to the local network from its card answers at this computer\'s address there, the credentials dialog says where, and closed again it answers this computer only', async () => {
+      const port = Number(new URL(urls.beta).port);
+      const [ip] = require('../lib/lanAccess').addresses();
+      const answers = (host) => fetch(`http://${host}:${port}/api/health`, { signal: AbortSignal.timeout(5_000) }).then((r) => r.ok, () => false);
+      if (ip) assert.equal(await answers(ip), false, 'not on the network before');
+      await hook(app, (s) => s.loadLauncher());
+      const card = content.locator('.card', { hasText: 'Beta' });
+      const edit = async (on) => {
+        await card.locator('button[title="Edit server"]').click();
+        await content.click('#swLan');
+        assert.equal(await content.isVisible('#lanPort'), on, 'the port is asked while it is open');
+        if (on) assert.equal(await content.inputValue('#lanPort'), String(port), 'its own port to begin with');
+        await content.click('#btnRename');
+      };
+      // Cancelled at the warning: the dialog stays, nothing changed.
+      await hook(app, (s) => { s.asked.length = 0; s.answers.length = 0; s.answers.push(1); });
+      await edit(true);
+      await waitFor(async () => (await hook(app, (s) => s.asked.join('\n'))).includes('Let other devices on this network open Beta?'), 'the warning', 10_000);
+      assert.equal(await hook(app, (s, id) => Boolean(s.registry.get(id).lan), ids.beta), false, 'cancelled');
+      await hook(app, (s) => { s.answers.push(0); });
+      await content.click('#btnRename');
+      await content.locator('#dlgCreds[open]').waitFor({ timeout: 60_000 });
+      const creds = await content.textContent('#credsText');
+      if (ip) {
+        assert(creds.includes(`http://${ip}:${port}`), 'the address for the other devices: ' + creds.replace(/password: .*/, ''));
+        assert.equal(await answers(ip), true, 'answers on the network');
+      }
+      assert.equal(await answers('127.0.0.1'), true, 'and on this computer');
+      await content.locator('#dlgCreds button', { hasText: 'Close' }).click();
+      if (ip) await card.locator('.badge', { hasText: 'open to your network' }).waitFor({ timeout: 10_000 });
+      await edit(false);
+      await waitFor(async () => (await card.locator('.badge', { hasText: 'open to your network' }).count()) === 0, 'closed again', 60_000);
+      if (ip) assert.equal(await answers(ip), false, 'no longer on the network');
+      await hook(app, (s, id) => s.openServer(id), ids.beta);
+      await waitLoggedIn(content);
+      assert.equal(new URL(content.url()).origin, urls.beta, 'the same address on this computer throughout');
+      pids.beta = await hook(app, (s, id) => s.sidecar.status(id).child.pid, ids.beta); // started again, twice
+      return ip ? `http://${ip}:${port}` : 'no local network here: this computer\'s side only';
+    });
+
     await step('import the Alpha backup into Beta', async () => {
       const r = await content.evaluate(async (b64) => {
         const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -1706,7 +1746,7 @@ async function main() {
 
     await step('rename + remove from the launcher', async () => {
       const beta = content.locator('.card', { hasText: 'Beta' }).first();
-      await beta.locator('button[title="Rename"]').click();
+      await beta.locator('button[title="Edit server"]').click();
       await content.fill('#renameName', 'Beta renamed');
       await content.click('#btnRename');
       await content.locator('.card', { hasText: 'Beta renamed' }).waitFor();

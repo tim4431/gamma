@@ -177,7 +177,13 @@ the frontend changes: editing a mirror is editing a workspace.
   from `gamma_sync.Redirected` or `Blocked` (a redirect to another path:
   a sign-in page), and a TLS failure from `CertificateRefused` or
   `NotHttps`, so the token never reaches the address it points at and a
-  write never turns into a read. What
+  write never turns into a read. A refusal by something in front of the
+  remote (`gamma_sync.blocked`: a proxy's 401 or 403 page, a gateway's 502)
+  is status 0 too, raised from `Blocked` (`Remote._refused`): status is
+  otherwise the remote's own, so only Gamma's 401 or 403 reads as "the
+  remote did not accept the token". A page in place of an answer is named,
+  never quoted, and a 413 without Gamma's words says the proxy's limit on
+  request bodies is what to raise. What
   is stored goes through the store, written whole
   (`storage.put_upload`, [user_db.md](user_db.md) "Stored files"), and so
   do the presence checks, the missing-file sweep and a push's reads. A

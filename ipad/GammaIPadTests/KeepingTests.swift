@@ -243,6 +243,8 @@ private final class FakeLocalCalls: LocalCalls {
     var mirrors: [[String: Any]] = []
     var made: [String: Any] = [:]
     var unreadable = false
+    /// What This iPad's server says of a new link to an address it refuses, "" when a token may go there.
+    var refused = ""
     /// What making a mirror throws instead, and what happens on This iPad as it does.
     var refusal: Error?
     var meanwhile: (@MainActor () -> Void)?
@@ -261,6 +263,7 @@ private final class FakeLocalCalls: LocalCalls {
     func post(_ path: String, _ body: [String: Any], signIn: Bool) async throws -> [String: Any] {
         calls.append("POST \(path)")
         if signIn { signIns.append("POST \(path)") }
+        if path == "/api/remote-servers/check" { return ["refused": refused] }
         guard path == "/api/mirrors" else { return [:] }
         meanwhile?()
         if let refusal { throw refusal }
@@ -379,7 +382,8 @@ final class ClonesTests: XCTestCase {
         try await rig.clones.keepOffline("w1", session: session, page: lab)
         XCTAssertEqual(rig.tokens.calls, ["mint https://lab.example w1 ana \(Clones.tokenName)"])
         XCTAssertEqual(rig.api.calls.first, "GET /api/mirrors", "This iPad's own copies read before any token")
-        XCTAssertEqual(rig.api.signIns, ["GET /api/mirrors", "GET /api/zotero/links", "POST /api/mirrors"], "the clone's own calls sign in")
+        XCTAssertEqual(rig.api.signIns, ["GET /api/mirrors", "GET /api/zotero/links", "POST /api/remote-servers/check", "POST /api/mirrors"],
+                       "the clone's own calls sign in")
         XCTAssertEqual(rig.opened.workspaces, ["c1"])
         XCTAssertEqual(rig.keeping.clones.map(\.workspace), ["c1"])
         XCTAssertTrue(rig.keeping.hosts, "its server starts at launch from now on")
@@ -409,6 +413,17 @@ final class ClonesTests: XCTestCase {
         said = await refusal { try await rig.clones.keepOffline("w1", session: self.session, page: self.lab) }
         let left = try XCTUnwrap(said)
         XCTAssertTrue(left.contains(Clones.tokenName) && left.contains("lab.example"), "a token left behind is named, with where it is: \(left)")
+    }
+
+    @MainActor
+    func testAnAddressThisIPadRefusesGetsNoToken() async throws {
+        let rig = try makeRig()
+        rig.api.refused = "lab.example is on the internet and this address is http://."
+        let said = await refusal { try await rig.clones.keepOffline("w1", session: self.session, page: self.lab) }
+        XCTAssertEqual(said, rig.api.refused)
+        XCTAssertTrue(rig.tokens.calls.isEmpty, "nothing was minted in clear")
+        XCTAssertFalse(rig.api.calls.contains("POST /api/mirrors"))
+        XCTAssertNil(rig.model.cloning)
     }
 
     @MainActor
