@@ -844,7 +844,9 @@ The races CI has met, and what each needs:
   `data_dir` of its own a round opened that test's `users.db` and kept it
   open, so a restore found it in use, or a new file was read before it had
   its schema version. The suite's app starts without them (conftest's
-  `_untimed`): a test calls the round it is about.
+  `_untimed`): a test calls the round it is about. The backup scheduler has
+  a loop of its own, since Run now wakes it, and took a test's task on that
+  test's fake clock; there it runs only when woken (`ROUND_S`).
 - **`monkeypatch.setattr` on `app.state`.** Starlette keeps state outside
   `__dict__`, so pytest 9.2 deletes the attribute at teardown instead of
   putting it back, and every later test of the worker fails. A fixture

@@ -43,6 +43,7 @@ from .logbuf import log
 
 MAX_TASKS = 5         # per account
 MAX_RETENTION = 90    # days, or snapshots per workspace
+ROUND_S = 30          # between the scheduler's rounds; None: only when woken
 
 
 class TaskBusy(TaskError):
@@ -345,7 +346,7 @@ def _wake():
 @asynccontextmanager
 async def lifespan():
     stop, wake = asyncio.Event(), asyncio.Event()
-    running = asyncio.get_running_loop()
+    running, pause = asyncio.get_running_loop(), ROUND_S
 
     async def loop():
         while not stop.is_set():
@@ -355,7 +356,7 @@ async def lifespan():
             except Exception:
                 log.exception('[backups] Scheduler round failed')
             waiters = [asyncio.ensure_future(stop.wait()), asyncio.ensure_future(wake.wait())]
-            await asyncio.wait(waiters, timeout=30, return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait(waiters, timeout=pause, return_when=asyncio.FIRST_COMPLETED)
             for w in waiters:
                 w.cancel()
 

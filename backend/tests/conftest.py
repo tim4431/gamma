@@ -278,7 +278,8 @@ async def _untimed(seconds, fn, failed):
 
 def session_client():
     """The worker's one context-managed TestClient: it runs the app's
-    lifespan, without its timed rounds (``_untimed``), and its portal is
+    lifespan, without its timed rounds (``_untimed``; the backup scheduler's
+    own loop runs only when woken), and its portal is
     the event loop every client made here shares (``fresh_client``), so the
     whole suite's sockets live on one loop, as they do under uvicorn.
     Entered on first use, left when the session ends
@@ -286,8 +287,10 @@ def session_client():
     c = _SESSION.get("client")
     if c is None:
         import gamma.app as app_mod
+        from gamma import backup_schedule
         with pytest.MonkeyPatch.context() as startup:
             startup.setattr(app_mod, "every", _untimed)
+            startup.setattr(backup_schedule, "ROUND_S", None)
             c = _SESSION["client"] = TestClient(app_mod.app).__enter__()
     return c
 
