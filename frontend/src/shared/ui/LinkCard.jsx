@@ -346,7 +346,14 @@ export function LinkHover({ describe, edit, siteHref, children }) {
     clearTimeout(timer.current);
     setCard((c) => ({ pinned: true, editing: c?.editing || null }));
   };
-  useEffect(() => () => clearTimeout(timer.current), []);
+  // A link drawn under a mouse at rest gets no mouseenter: a note draws its
+  // links anew when a [[ref]] label lands (BlockTree's renderers), maybe
+  // just after the pointer came to rest on one. Under the pointer as it
+  // mounts, it counts as entered (where the pointer hovers: pointer.js).
+  useEffect(() => {
+    if (ref.current?.matches("[data-hover=hover] :hover")) later(preview, 250);
+    return () => clearTimeout(timer.current);
+  }, []);
   // A pinned card closes on a press anywhere else, or Escape.
   useEffect(() => {
     if (!card?.pinned) return undefined;

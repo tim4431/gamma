@@ -2160,6 +2160,13 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     const src = await alice2.api("/api/pages", { method: "POST", body: { title: "Alias source" } });
     await alice2.api(`/api/pages/${src.id}/ops`, { method: "POST", body: { client: "e2e", ops: [
       { op: "insert", id: "alblock", parent: src.id, position: "a0", content: `see [[${target.id}|the target]] now` }] } });
+    // The target's label is held until the pointer rests on the chip: its
+    // landing draws the block's links anew under a pointer that does not
+    // move, and the card still comes (LinkCard.jsx LinkHover).
+    const labelFetch = new RegExp(`/api/block-search\\?ids=.*${target.id}`);
+    const held = [];
+    const hold = (route) => { held.push(route); };
+    await ctx.route(labelFetch, hold);
     const p2 = await openPage(ctx, `${server.base}/?ws=${second.id}&page=${src.id}`);
     try {
       const chip = row(p2, "now").locator(".blockRefChip");
@@ -2167,6 +2174,9 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       // Its link card names the page (the words show at once, the card's
       // title once the target's label arrives).
       await chip.hover();
+      await until(() => held.length > 0, { what: "the page asks for the target's label" });
+      for (const route of held) await route.continue();
+      await ctx.unroute(labelFetch, hold);
       const cardTitle = p2.locator(".linkCard .citePreviewTitle");
       await until(async () => (await cardTitle.count()) && (await cardTitle.innerText()) === "Aliased Link Target",
         { what: "its card names the page" });
@@ -2190,6 +2200,7 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       await until(() => new URL(p2.url()).searchParams.get("block") === target.id, { what: "the chip opens its page" });
       assertNoProblems(p2);
     } finally {
+      await ctx.unroute(labelFetch, hold);
       await p2.close();
     }
   });
