@@ -1,6 +1,6 @@
 # In-app extensions
 
-**Extension API 2.2.0** · [Build an extension](../extensions/README.md)
+**Extension API 2.3.0** · [Build an extension](../extensions/README.md)
 · [Publish it](../extensions/publishing.md)
 · [Compatibility and release standard](../extensions/standard.md)
 · [Manifest schema](../extensions/gamma.schema.json)
@@ -693,10 +693,13 @@ Workspace backups and mirrors exclude them. The ordinary server backup includes 
 Keep a separate record of installed versions. Use a package-owned
 [format marker](../extensions/standard.md#migrate-package-data) when data changes.
 
-Settings are limited to 32 KiB. Each storage key has 1–256 characters.
-An account can store 512 values per package with a total of 32 MiB and
-1 MiB per value. Argument objects and interactive results also have a
-1 MiB limit. This is general JSON storage. It provides no secret vault or
+Gamma sets no size limit on settings, values, arguments or results, and none
+on the number of keys. [Before API 2.3.0](../extensions/standard.md#what-each-version-added)
+it did. A value is read and written whole, so split data that grows over
+several keys, such as one for each month. Everything is in the one database
+that all accounts of the server share. Each storage key has 1–256 characters.
+
+This is general JSON storage. It provides no secret vault or
 writable package filesystem. Keep credentials out of preferences and code.
 
 An action stages its writes. Success commits storage, settings, Inbox changes and any

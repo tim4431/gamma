@@ -58,7 +58,7 @@ class Context:
     def configure(self, settings):
         """Replace this account's settings when the action ends."""
         self._may_change()
-        raw = store.encoded(self._validate(settings), store.MAX_SETTINGS)
+        raw = store.encoded(self._validate(settings))
         self._settings[:] = [raw]
         self.settings.clear()
         self.settings.update(json.loads(raw))
@@ -135,7 +135,7 @@ def invoke(extension, account, name, args, *, trigger=None, at=None, job=None, s
     if job:
         job.progress(stoppable=False)
     else:
-        store.encoded(result, store.MAX_VALUE)
+        store.encoded(result)
         progress()
     _publish(extension, current, ctx, trigger)
     return result
