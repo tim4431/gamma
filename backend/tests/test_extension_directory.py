@@ -147,6 +147,20 @@ def test_the_first_opening_waits_for_a_refresh_that_runs_already(admin, reader, 
     assert names(answer["listings"]) == {KEY} and not answer["stale"] and site.calls == 1
 
 
+def test_a_list_read_while_a_refresh_ends_is_current_or_says_it_is_stale(admin, site, monkeypatch):
+    # An empty list that calls itself current is never asked for again.
+    registry, access = admin.app.state.extensions, market.access
+    site.official[KEY] = entry(KEY, ("1.0.0", SHA))
+
+    def ends_meanwhile():
+        market.refresh(registry, force=False)
+        return access()
+
+    monkeypatch.setattr(market, "access", ends_meanwhile)
+    answer = market.catalog(registry, False)
+    assert site.calls == 1 and (answer["stale"] or names(answer["listings"]) == {KEY})
+
+
 def test_a_server_that_never_read_the_directory_lists_nothing(admin, reader, site, monkeypatch):
     site.official[KEY] = entry(KEY, ("1.0.0", SHA))
 

@@ -1025,14 +1025,14 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
       await page.click("button[aria-label='Search']");
       await page.waitForSelector(".searchPopover .searchInput");
       const details = page.locator("button[aria-label='Toggle result details']");
-      if (!/\bon\b/.test(await details.getAttribute("class"))) await details.click();
+      if ((await details.getAttribute("aria-expanded")) !== "true") await details.click();
       const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/block-search"
         && r.request().method() === "POST" && blockSearchQuery(r.request()) === "zebrafish");
       await page.fill(".searchPopover .searchInput", "zebrafish");
       await answered;
       const notice = page.locator(".searchPopover .searchHint", { hasText: "Stopped early — refine the search to see more." });
       await notice.waitFor();
-      await until(async () => (await page.locator(".searchPopover .searchHint", { hasText: "Searching…" }).count()) === 0, { what: "the search settles" });
+      await page.locator('.searchPopover .searchResults[aria-busy="false"]').waitFor(); // the search settled
       assertEq(await page.locator(".searchPopover .searchSection", { hasText: "Other notes" }).count(), 1, "under the notes group");
       assertEq(await page.locator(".searchPopover .searchHint", { hasText: "No matches." }).count(), 0, "an incomplete search claims no \"No matches.\"");
       await page.keyboard.press("Escape");
@@ -1328,7 +1328,7 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
       const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
       await page.getByRole("button", { name: "Add attachments or chat context" }).click();
       const chooser = page.waitForEvent("filechooser");
-      await page.locator(".chatPlusMenuItem", { hasText: "Add photos & files" }).click();
+      await page.locator(".ctxMenuItem", { hasText: "Add photos & files" }).click();
       await (await chooser).setFiles({ name: "figure.png", mimeType: "image/png", buffer: png });
       const thumbs = page.locator('[data-guide="chat.imageContext"] img');
       await thumbs.first().waitFor();
@@ -2931,10 +2931,10 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
     const child = await account.api("/api/blocks", { method: "POST", body: { parent_id: noted.id, content: "Hahn 1950" } });
     await account.api("/api/blocks", { method: "POST", body: { parent_id: child.id, content: "Phys. Rev. 80, 580" } });
     await account.api(`/api/pages/${doc.id}/comments`, { method: "POST", body: { block_id: noted.id, body: "Check the reference list" } });
-    // notes enough that the next highlights' rows start out of the notes panel's sight
-    for (let i = 0; i < 30; i++) await account.api("/api/blocks", { method: "POST", body: { parent_id: doc.id, content: `Remark ${i + 1}` } });
     const bare = await make(lines2[2], dashed(2));
     const lost = await make(lines1[3], { ...linePosition(3, lines1[3]), lost: true, doc_id: up1.doc_id });
+    // notes enough above these two (a new note lands over the earlier ones) that their rows start out of the notes panel's sight
+    for (let i = 0; i < 30; i++) await account.api("/api/blocks", { method: "POST", body: { parent_id: doc.id, content: `Remark ${i + 1}` } });
     const c = await account.context(browser);
     try {
       const p = await openPage(c, `${server.base}/?page=${doc.id}&ws=${account.ws}`);
@@ -2993,6 +2993,9 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
       // Move… and a selection: Moved, the card as it was, Accept there to take the new place
       await stepOf(lostCard, "move").click();
       await p.waitForSelector(`.attachModeBanner[data-move-highlight="${lost.id}"]`, { timeout: 5000 });
+      // The walk's glide to the hollow one may still run on a busy machine, and a scroll puts the selection's popup away.
+      await until(() => p.locator(".pdfViewer").evaluate(async (v) => { const top = v.scrollTop; await new Promise((r) => setTimeout(r, 100)); return v.scrollTop === top; }),
+        { what: "the viewer standing still" });
       await selectPdfText(p, 1, "new sentence replaced");
       await p.waitForSelector(".plainTip .tipMoveBtn", { timeout: 5000 });
       await p.locator(".plainTip .tipMoveBtn").click();

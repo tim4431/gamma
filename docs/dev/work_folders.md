@@ -498,8 +498,7 @@ ranks nothing (so the rule has no shared fixture).
   file in a work folder is a row here by its file name and a page in the
   title ranking (the client keeps one row, the page's). While a query is
   asked, the rows of the one before stay only when it extends it; the
-  palette's selection stays on its row (by key) when the files land above
-  it.
+  palette lists them last, so they move no other row when they land.
 
 ### Migration step 53
 

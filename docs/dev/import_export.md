@@ -2674,7 +2674,8 @@ button by default, a share's visitors' too) opens the same dialog for the
 open page. It is one of the header's buttons the account arranges
 (Settings → Toolbars › Page header, the `pageHeader` preference,
 [settings.md](settings.md#bars-order-and-modes)): hidden, it is the
-*Export…* row of the ⋯ at the buttons' end, and an account that had the
+*Export…* row of the ⋯ at the buttons' end, as it is in a header too
+narrow for it beside the title, and an account that had the
 released builds' Export button switch (`pageExportButton`) off starts
 with it hidden. The View menu keeps its row either way. While pages are
 side by side, the pane beside it draws the button too, and a press makes

@@ -67,7 +67,7 @@ export function UsersSettings({ value }) {
   const openable = new Set((value.workspaces || []).map((w) => w.id));
   return (
     <>
-      <PaneHead icon={UsersIcon} title={t("Users")} />
+      <PaneHead title={t("Users")} />
       <UsersSummary waiting={waiting} />
       <Accounts value={value} />
       {waiting ? <WaitingToJoin setStatus={setStatus} confirm={confirm} /> : null}

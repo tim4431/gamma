@@ -32,11 +32,10 @@ import { markOf, refusalText, treeOf } from "./workFolders.js";
 // `tasks`, Background tasks; `reload(ids)`, the listing and the open page
 // read again once `ids` changed; `menuFolder`, the folder whose menu is
 // open ("" for none), a synced folder's root of which is asked whether it
-// may be detached here; `listing` App's listing tree, with which the
-// computers that keep the synced folders are read again while `signedIn`
-// (an account's own session).
+// may be detached here; `signedIn`: an account's own session, in which the
+// computers that keep the synced folders are read, again with each new tree.
 export function useWorkFolderActions({ tree, pages, focusedId, focusedBlock, vault, setStatus, confirm, openPage, tasks, reload,
-  menuFolder = "", listing, signedIn = false, canEdit = false }) {
+  menuFolder = "", signedIn = false, canEdit = false }) {
   const open = openFile(pages.get(focusedId), focusedBlock, tree);
 
   // An action on pages that names a work folder's file the rule refuses
@@ -120,11 +119,11 @@ export function useWorkFolderActions({ tree, pages, focusedId, focusedBlock, vau
   // own vault of it first.
   const [kept, setKept] = useState({});
   useEffect(() => {
-    if (!signedIn) { setKept({}); return undefined; }
+    if (!signedIn || !treeOf(tree).marks.size) { setKept({}); return undefined; }
     let on = true;
     apiJson(`${API}/folders/computers`).then((d) => { if (on) setKept(d?.folders || {}); }, () => { if (on) setKept({}); });
     return () => { on = false; };
-  }, [listing, signedIn]);
+  }, [tree, signedIn]);
   const keeperOf = (folderId) => {
     const mark = markOf(tree, folderId);
     if (mark?.github) return { label: "GitHub", icon: BranchIcon, github: true };

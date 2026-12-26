@@ -102,7 +102,7 @@ export async function subPageScenarios(env) {
       await goHome(page);
       await fileRow(page, "Family top").waitFor({ timeout: 15000 });
       assertEq(await fileRow(page, "Child one").count(), 0, "the home library leaves the sub-page out");
-      assert((await page.locator(".fileList .folderRow", { hasText: "Shelf" }).innerText()).includes("1 page"), "the folder counts its one library page");
+      assert((await page.locator(".fileList .folderRow", { hasText: "Shelf" }).textContent()).includes("1 page"), "the folder counts its one library page");
       await page.locator(".fileList .folderRow", { hasText: "Shelf" }).dblclick();
       await until(() => new URL(page.url()).searchParams.get("folder") === shelf, { what: "the folder opens" });
       await fileRow(page, "Family top").waitFor({ timeout: 15000 });
@@ -438,7 +438,7 @@ export async function subPageScenarios(env) {
       assertEq(await found(page).count(), 0, "with no query a page inside is not listed");
       await box.fill("Inside label");
       await found(page).waitFor({ timeout: 15000 });
-      assertEq(await found(page).locator(".insideTagBadge").innerText(), "Family top", "its row names the page it is in");
+      assertEq(await found(page).locator(".insideTagBadge").textContent(), "Family top", "its row names the page it is in");
       assert(!(await found(page).getAttribute("class")).includes("homeDim"), "it is a match, not a dimmed row");
       await box.fill("Child one");
       await found(page).waitFor({ timeout: 15000 });
@@ -456,7 +456,7 @@ export async function subPageScenarios(env) {
       await page.goto(`${home}&folder=${other}`);
       await fileRow(page, "Elsewhere page").waitFor({ timeout: 15000 });
       await page.locator(".homeFindInput").fill("Inside label");
-      await page.locator(".homeSearchBanner").waitFor({ timeout: 15000 });
+      await page.locator(".homeSearchMore").waitFor({ timeout: 15000 });
       assertEq(await found(page).count(), 0, "a folder its top is not in does not find it");
       assertNoProblems(page);
     } finally { await ctx.close(); }
@@ -487,7 +487,7 @@ export async function subPageScenarios(env) {
     try {
       const holds = fileRow(page, "Hearth top").locator(".pagesTagBadge");
       await holds.waitFor({ timeout: 15000 });
-      assertEq(await holds.innerText(), "1", "the row counts the page inside");
+      assertEq(await holds.textContent(), "1", "the row counts the page inside");
       assertEq(await holds.getAttribute("title"), "1 page inside");
       const pinned = page.locator(".pinnedStrip .pageCard", { hasText: "Ledger inside" });
       await pinned.waitFor({ timeout: 15000 });
@@ -497,7 +497,7 @@ export async function subPageScenarios(env) {
       await page.getByRole("button", { name: "Grid view", exact: true }).click();
       const card = page.locator(".fileGrid .pageCard", { has: page.locator(".pageCardTitle", { hasText: /^Hearth top$/ }) });
       await card.waitFor({ timeout: 15000 });
-      assertEq(await card.locator(".pagesTagBadge").innerText(), "1", "the card counts it too");
+      assertEq(await card.locator(".pagesTagBadge").textContent(), "1", "the card counts it too");
       await page.getByRole("button", { name: "List view", exact: true }).click();
 
       // Quick open: the top's folder and the title; the folder it carries

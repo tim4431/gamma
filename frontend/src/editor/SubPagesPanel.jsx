@@ -13,7 +13,7 @@
 import React from "react";
 import { FileGlyph, PlusIcon } from "../shared/ui/Icons";
 import { MenuButton } from "../shared/ui/Menus";
-import { Collapse } from "../shared/ui/MotionWidgets";
+import { Chevron, Collapse } from "../shared/ui/MotionWidgets";
 import { menuPress } from "../shared/ui/press.js";
 import { t, tn } from "../shared/i18n/i18n.js";
 
@@ -23,7 +23,7 @@ export function SubPagesPanel({ pages, onOpen, onNew, onMenu, rowProps, collapse
     <section className="subPagesPanel" data-motion-key="subpages">
       <button type="button" className="backlinksHead" aria-expanded={!collapsed}
         onClick={() => onCollapsedChange(!collapsed)}>
-        <span className={`backlinksCaret turnCaret${collapsed ? "" : " open"}`} aria-hidden="true">▸</span>
+        <Chevron open={!collapsed} dir="right" size={12} />
         {tn("{n} page inside", "{n} pages inside", pages.length)}
       </button>
       <Collapse open={!collapsed}>

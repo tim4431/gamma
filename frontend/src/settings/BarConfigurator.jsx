@@ -209,13 +209,15 @@ export function BarConfigurator({ itemWords, frame = "topbar", bar, value, onCha
   );
   const autoDrawn = items.some((x) => layout.modes[x.id] === "auto");
   const fadedOne = items.find((x) => faded(x));
-  const caption = (
+  // How a tile is moved is said once, under the pane's first bar.
+  const how = frame === "topbar";
+  const caption = how || autoDrawn || fadedOne ? (
     <>
-      <span>{t("Drag a tile to move or hide it, or press it for more")}</span>
+      {how ? <span>{t("Drag a tile to move or hide it, or press it for more")}</span> : null}
       {autoDrawn ? <span className="barLegend"><span className="barLegendMark auto" />{t("Shows only when it has something to show")}</span> : null}
       {fadedOne ? <span className="barLegend"><span className="barLegendMark faded" />{faded(fadedOne)}</span> : null}
     </>
-  );
+  ) : null;
   return (
     <Section title={title} scope={scope} prefs={prefs} plain
       action={(

@@ -1636,7 +1636,7 @@ export async function settingsScenarios(env) {
     } finally { await ctx.close(); }
   });
 
-  await step("settings: the page header's buttons follow Toolbars › Page header: Export before the trash can exports the open page, a button dragged or moved off the header is a row of its ⋯ and still works, and an account that had the Export button off starts with Export hidden", async () => {
+  await step("settings: the page header's buttons follow Toolbars › Page header: Export before the trash can exports the open page, a narrow header keeps the two in its ⋯, a button dragged or moved off the header is a row of its ⋯ and still works, and an account that had the Export button off starts with Export hidden", async () => {
     const made = await user.api("/api/pages", { method: "POST", body: { title: "Header export" } });
     await user.api("/api/blocks", { method: "POST", body: { parent_id: made.id, content: "a note to export" } });
     const ctx = await user.context(browser);
@@ -1647,7 +1647,21 @@ export async function settingsScenarios(env) {
       const more = page.locator(".pageActionCol").getByRole("button", { name: "More page actions", exact: true });
       await button.waitFor();
       assert(await button.evaluate((el) => el.nextElementSibling?.classList.contains("pageDeleteBtn")), "Export stands right before the trash can");
-      assertEq(await more.count(), 0, "no ⋯ while every button is on the header");
+      assertEq(await more.isVisible(), false, "no ⋯ while every button is on the header");
+      // a phone has room for both, under the title; where the header has none
+      // they are rows of the ⋯
+      const wide = page.viewportSize();
+      await page.setViewportSize({ width: 420, height: wide.height });
+      await page.locator(".app.phoneUI").waitFor();
+      assertEq(await page.locator(".pageActionCol :is(.pageExportBtn, .pageDeleteBtn)").filter({ visible: true }).count(), 2, "both on a phone's header");
+      assertEq(await more.isVisible(), false, "and no ⋯ there");
+      await page.setViewportSize({ width: 340, height: wide.height });
+      await more.click();
+      assertEq((await page.getByRole("menu", { name: "More page actions" }).getByRole("menuitem").evaluateAll((els) => els.map((el) => el.textContent.trim()))).join(" | "),
+        "Export… | Delete this page | Customize…", "the rows a narrow header keeps in the ⋯");
+      assertEq(await page.locator(".pageActionCol :is(.pageExportBtn, .pageDeleteBtn)").filter({ visible: true }).count(), 0, "neither beside the title there");
+      await page.keyboard.press("Escape");
+      await page.setViewportSize(wide);
       await button.click();
       // the page's dialog, not a folder's ("Export “folder”")
       const dialog = page.getByRole("dialog", { name: "Export", exact: true });
@@ -1716,7 +1730,7 @@ export async function settingsScenarios(env) {
       await until(async () => (await stored())?.modes?.export === "always", { what: "shown again, the layout now stored" });
       await page.getByRole("button", { name: "Close settings", exact: true }).click();
       await button.waitFor();
-      assertEq(await more.count(), 0, "nothing hidden: no ⋯");
+      assertEq(await more.isVisible(), false, "nothing hidden: no ⋯");
       assertNoProblems(page);
     } finally {
       await ctx.close();

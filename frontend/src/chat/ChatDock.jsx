@@ -44,7 +44,7 @@ import { rankLibraryPages } from "../library/librarySearch";
 import { filedIn, topPageOf } from "../library/libraryUtils";
 import { extensionIcon } from "../extensions/ExtensionButton";
 import { fileHash, isPdf, pageDocument, pdfFileHash } from "../documents/pageDocument.js";
-import { ActionMenu, MenuItem } from "../shared/ui/Menus";
+import { ActionMenu, MenuItem, MenuScope } from "../shared/ui/Menus";
 import { backdropPress } from "../shared/ui/press.js";
 import { useAltVariant } from "../shared/ui/altVariant.js";
 import { touchTyping } from "../shared/lib/pointer.js";
@@ -198,7 +198,7 @@ function ChatSetupCard({ info, isAdmin, onConnect, openSettings, intent, agents 
         <>
           <div className="chatSetupTiles" role="group" aria-label={t("Connect an AI service")}>
             {tiles.map((tile) => (
-              <button key={tile.value} type="button" className="chatSetupTile" {...intent} onClick={() => onConnect(tile.value)}>
+              <button key={tile.value} type="button" className="uiTile chatSetupTile" {...intent} onClick={() => onConnect(tile.value)}>
                 <span className="chatSetupTileName">{tile.label}</span>
                 <span className="chatSetupTileHint">{tile.hint}</span>
               </button>
@@ -214,7 +214,7 @@ function ChatSetupCard({ info, isAdmin, onConnect, openSettings, intent, agents 
             {agents.map((a) => {
               const Icon = agentIcon(a.id);
               return (
-                <button key={a.id} type="button" className="chatSetupTile" onClick={() => onPick(a.id)}>
+                <button key={a.id} type="button" className="uiTile chatSetupTile" onClick={() => onPick(a.id)}>
                   <span className="chatSetupTileName"><Icon size={16} />{agentChoice(a)}</span>
                   <span className="chatSetupTileHint">{a.ready === false ? <span className="agentProblem">{a.problem}</span>
                     : a.where ? t("Works on {computer}, with no AI service", { computer: a.where }) : t("Works on this computer, with no AI service")}</span>
@@ -224,7 +224,7 @@ function ChatSetupCard({ info, isAdmin, onConnect, openSettings, intent, agents 
             {openSettings ? found.map((a) => {
               const Icon = agentIcon(a.name);
               return (
-                <button key={a.name} type="button" className="chatSetupTile" {...intent} onClick={() => openSettings("agents")}>
+                <button key={a.name} type="button" className="uiTile chatSetupTile" {...intent} onClick={() => openSettings("agents")}>
                   <span className="chatSetupTileName"><Icon size={16} />{agentLabel(a.name, a.label)}</span>
                   <span className="chatSetupTileHint">{t("Found on this computer: turn it on in Settings → AI → Local agents")}</span>
                 </button>
@@ -571,11 +571,9 @@ export default function ChatDock({
   // Empty-state intro and input placeholder for an agent-enabled home chat.
   const agentScopeName = organizeFolder ? t("this folder") : t("your library");
   const agentIntro = organizeFolder == null || !toolsEnabled ? null
-    : agentWrites
-      ? t("Ask AI anything — it can {and}organize {agentScopeName} (rename pages, file them into folders{notes})…", { and: agentReads ? t("read, search and ") : "", agentScopeName, notes: perm("block_edit") ? t(", edit notes") : "" })
-      : agentReads
-        ? t("Ask AI across {scope} — it can read, search and summarize them…", { scope: organizeFolder ? t("this folder's pages") : t("your library") })
-        : null;
+    : agentWrites && agentReads ? t("Ask AI to search, read or organize {scope}.", { scope: agentScopeName })
+      : agentWrites ? t("Ask AI to organize {scope}.", { scope: agentScopeName })
+        : agentReads ? t("Ask AI to search or summarize {scope}.", { scope: agentScopeName }) : null;
   const agentAsk = agentIntro ? (agentWrites ? t("Ask, or organize {scope}…", { scope: agentScopeName }) : t("Ask across {scope}…", { scope: agentScopeName })) : null;
   const chatKeyRef = useRef(chatKey);
   chatKeyRef.current = chatKey;
@@ -2632,7 +2630,7 @@ export default function ChatDock({
           : setupCard && !loadError ? setupCard : (
             <div className="chatEmpty">
               {loadError || (readOnly ? t("No saved conversation for this page.")
-                : focusedBlockId ? t("Ask AI about this page…") : (!noTools && agentIntro) || t("Ask AI anything, or generate a report from your pages…"))}
+                : focusedBlockId ? t("Ask AI about this page.") : (!noTools && agentIntro) || t("Ask AI a question, or for a report on your pages."))}
             </div>
           )}
         <PathLinkContext.Provider value={onComputer ? side.links : outerLinks}>
@@ -2902,6 +2900,8 @@ export default function ChatDock({
               type="button"
               className={`chatAttachToggle chatPlusBtn ${(chatDocs.length || chatIncludeNotes) ? "on" : ""}`}
               data-guide="chat.context"
+              aria-haspopup="menu"
+              aria-expanded={openPopover === "chatdocs"}
               disabled={aiOff}
               onClick={() => setOpenPopover((p) => (p === "chatdocs" ? null : "chatdocs"))}
               title={t("Add photos & files, or pages from your library")}
@@ -2910,37 +2910,20 @@ export default function ChatDock({
               <PlusIcon size={16} />{chatDocs.length ? <span className="chatPlusCount">{chatDocs.length}</span> : null}
             </button>
             {openPopover === "chatdocs" ? (
-              <Popover className="popUp chatPlusMenu">
-                <button type="button" className="chatPlusMenuItem"
+              <Popover as={MenuScope} className="popUp" aria-label={t("Add attachments or chat context")}>
+                <MenuItem icon={PaperclipIcon} title={t("Images or PDFs from your computer")}
                   onClick={() => {
                     setOpenPopover(null);
                     pickFiles({ accept: modelInfo?.images === false ? "application/pdf" : "image/*,application/pdf", multiple: true },
                       (files) => addChatFiles([...files]));
-                  }}>
-                  <span className="chatPlusMenuIcon">
-                    <PaperclipIcon size={16} />
-                  </span>
-                  <span className="chatPlusMenuLabel">{t("Add photos & files")}</span>
-                  <span className="chatPlusMenuHint">{t("Images or PDFs from your computer")}</span>
-                </button>
+                  }}>{t("Add photos & files")}</MenuItem>
                 {onAttachView ? (
-                  <button type="button" className="chatPlusMenuItem"
-                    onClick={() => { setOpenPopover(null); onAttachView(); }}>
-                    <span className="chatPlusMenuIcon">
-                      <EyeIcon size={16} />
-                    </span>
-                    <span className="chatPlusMenuLabel">{t("Attach what I see")}</span>
-                    <span className="chatPlusMenuHint">{t("The visible part of the page, with your handwriting")}</span>
-                  </button>
+                  <MenuItem icon={EyeIcon} title={t("The visible part of the page, with your handwriting")}
+                    onClick={() => { setOpenPopover(null); onAttachView(); }}>{t("Attach what I see")}</MenuItem>
                 ) : null}
-                <button type="button" className="chatPlusMenuItem"
-                  onClick={() => { setOpenPopover(null); setDocPickerQuery(""); setDocPicker(true); }}>
-                  <span className="chatPlusMenuIcon">
-                    <BookIcon size={16} />
-                  </span>
-                  <span className="chatPlusMenuLabel">{t("Add pages from library")}</span>
-                  <span className="chatPlusMenuHint">{chatDocs.length ? t("{n} selected", { n: chatDocs.length }) : t("Search your pages")}</span>
-                </button>
+                <MenuItem icon={BookIcon}
+                  trailing={chatDocs.length ? <span className="ctxMenuHint">{t("{n} selected", { n: chatDocs.length })}</span> : null}
+                  onClick={() => { setOpenPopover(null); setDocPickerQuery(""); setDocPicker(true); }}>{t("Add pages from library")}</MenuItem>
               </Popover>
             ) : null}
           </span> : null}

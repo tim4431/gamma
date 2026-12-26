@@ -270,8 +270,9 @@ export async function githubScenarios(env) {
         await button("Refresh the list").click();
         await button("Repository").click();
         await page.getByRole("combobox", { name: "Search repositories…" }).fill("paper");
-        await page.getByRole("option", { name: /lab\/paper/ }).waitFor();
-        assertEq(await page.getByRole("option").count(), 1, "the search narrows the list");
+        const repositories = page.getByRole("listbox", { name: "Repository", exact: true }).getByRole("option");
+        await repositories.filter({ hasText: "lab/paper" }).waitFor();
+        assertEq(await repositories.count(), 1, "the search narrows the list");
         await page.keyboard.press("Enter");
         await button("Branch").getByText("main", { exact: true }).waitFor();
         await dialog.getByLabel("Directory", { exact: true }).fill("sections");

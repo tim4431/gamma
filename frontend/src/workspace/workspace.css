@@ -8,21 +8,23 @@
 .tabGroupsTree > [data-panel-group], .tabSplitPanel > [data-panel-group] { flex: 1; }
 .tabSplitPanel { display: flex; min-width: 0; min-height: 0; }
 .tabGroup { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
-/* The live pane, while there are two: a ring round its strip and its page,
-   drawn over the host the page is in (which lies over the body, outside
-   the frame) and the viewer's controls, under a drag's drop layers. */
+/* The live pane, while there are two: an accent line along the top of its
+   strip, under a drag's drop layers. */
 .tabGroup.framed.live::after {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: 0 0 auto;
   z-index: calc(var(--z-dock) + 1);
-  border: 2px solid var(--focus-ring);
-  border-radius: var(--radius-sm);
+  border-top: 2px solid var(--accent-fill);
   pointer-events: none;
 }
 /* The strip over a group: the topbar's chrome and geometry, so the active
-   tab's band joins the page under it as it does in the topbar. */
+   tab's band joins the page under it as it does in the topbar. It has no
+   padding of its own: the room over and under the tabs is the strip's. */
 .tabGroupHead {
+  --tab-top: var(--space-2);
+  --tab-band: calc(var(--tab-top) + var(--tab-over));
+  --tab-over: 1px;
   display: flex;
   align-items: center;
   gap: var(--topbar-gap, 6px);
@@ -31,9 +33,6 @@
   background: var(--bg-page);
   flex-shrink: 0;
 }
-/* Its tabs stand on the head's border, the band the active tab fills to the
-   page (app.css .tabStrip): a strip group's line runs along that border. */
-.tabGroupHead .tabStrip { padding-top: 3px; --tab-band: 1px; }
 /* The topbar items placed in the panes, at the strip's end: the topbar's
    own buttons (.topbar, as the phone's bottom bar keeps it), without the
    bar's frame. A pane that is not live holds buttons standing in for them,
@@ -55,10 +54,9 @@
    chip. */
 :is(.tab, .stripGroupChip).dropBefore { box-shadow: inset 2px 0 0 var(--accent-fill); }
 .tab.dropAfter { box-shadow: inset -2px 0 0 var(--accent-fill); }
-/* A group that is not live: its active tab reads quieter, as the page in
-   it is a view and not the one being worked on. */
-.tabGroup:not(.live) .tabGroupHead .tab.active { color: var(--text-muted); }
-.tabGroup:not(.live) .tabGroupHead .tab.active .tabTitle { opacity: 0.75; }
+/* A group that is not live: its active tab reads as quiet as the others, as
+   the page in it is a view and not the one being worked on. */
+.tabGroup:not(.live) .tabGroupHead .tab.active { color: var(--text-tertiary); }
 .tabGroupBody { display: flex; flex: 1; min-width: 0; min-height: 0; position: relative; overflow: hidden; }
 /* The live group's body is the slot the host is laid over. The host
    is placed on it by TabGroups (left, top, width, height), clips what

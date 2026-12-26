@@ -98,7 +98,7 @@ await page.waitForSelector('.searchPopover .searchInput', { timeout: 5000 });
 await page.keyboard.press('Control+a');
 await page.keyboard.type(QUERY, { delay: 30 });
 await page.waitForSelector('.searchPopover .searchSection:has-text("Library PDFs")', { timeout: 10000 });
-await page.waitForFunction(() => ![...document.querySelectorAll('.searchPopover .searchHint')].some(h => h.textContent.startsWith('Searching')), null, { timeout: 15000 }).catch(() => {});
+await page.waitForSelector('.searchPopover .searchResults[aria-busy="false"]', { timeout: 15000 }).catch(() => {});
 await beat(1000);
 await page.screenshot({ path: OUT + '/03-library-search.png' });
 console.log('SCRIPT: 03 shot,', await page.evaluate(() => [...document.querySelectorAll('.searchSection')].map(e => e.textContent).join(' | ')));

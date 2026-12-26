@@ -63,7 +63,7 @@ function NewCards({ entries, go }) {
         const came = part == null ? null : topic.parts[part];
         const clip = topicClip(topic, part);
         return (
-          <button key={`${topic.id}:${part ?? ""}`} type="button" className="helpNewCard" data-topic={topic.id}
+          <button key={`${topic.id}:${part ?? ""}`} type="button" className="uiTile helpNewCard" data-topic={topic.id}
             data-part={part ?? undefined} data-index={i} onClick={() => go(topic.id, null, part)}>
             {clip ? (
               <span className="helpStage clipStage">
@@ -76,7 +76,7 @@ function NewCards({ entries, go }) {
                 <span className="helpRowTitle">{t(came ? came.title : topic.title)}</span>
                 <span className="helpNewSummary">{t(topic.summary)}</span>
               </span>
-              <ChevronRightIcon size={16} className="helpNewGo" aria-hidden="true" />
+              <ChevronRightIcon size={16} className="uiTileGo" aria-hidden="true" />
             </span>
           </button>
         );

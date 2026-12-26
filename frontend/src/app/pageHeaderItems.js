@@ -52,14 +52,20 @@ export const isUnset = (value) => !!value && typeof value === "object" && !Array
 export const pageHeaderLayout = (stored, exportButton = true) => (stored && !isUnset(stored) ? PAGE_HEADER.read(stored)
   : exportButton === false ? PAGE_HEADER.setMode(undefined, "export", "hidden") : PAGE_HEADER.DEFAULT);
 
+// What a header too narrow for all its buttons keeps in the ⋯ instead
+// (app.css .pageFold says how narrow).
+const FOLDS = ["export", "delete"];
+
 // The buttons on a page, from the layout and what applies there
 // (`applies`: {id: bool}): `all`, the ids that apply in the layout's order
 // (a hidden popover's anchor keeps its place among them), `shown`, those
-// beside the title, and `more`, those the ⋯ menu lists; `opts` the bars'
+// beside the title, `folds`, those of them that a narrow header keeps in
+// the ⋯, and `more`, those the ⋯ menu lists at any width; `opts` the bars'
 // place options (`guide`: a tour or a hint on screen shows every button,
 // since its steps point at them).
 export function pageHeaderPlaces(layout, applies, opts = {}) {
   const placed = PAGE_HEADER.place(layout, opts).filter((x) => applies[x.id]);
   const ids = (at) => placed.filter((x) => !at || x.at === at).map((x) => x.id);
-  return { all: ids(), shown: ids("bar"), more: ids("menu") };
+  const shown = ids("bar");
+  return { all: ids(), shown, folds: shown.filter((id) => FOLDS.includes(id)), more: ids("menu") };
 }

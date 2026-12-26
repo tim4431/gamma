@@ -114,7 +114,6 @@
   <!-- the composer: +, the field with its placeholder, Send (neutral, so
        the accent is only the ask) -->
   <path class="m-rule" d="M148 163H308" />
-  <circle class="m-chip" cx="164" cy="176" r="8" />
   <path class="m-glyph" d="M160.5 176h7M164 172.5v7" />
   <rect class="m-well" x="176" y="167" width="104" height="18" rx="6" />
   <rect class="m-line-dim" x="184" y="174" width="32" height="4" rx="2" />

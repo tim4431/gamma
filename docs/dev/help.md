@@ -582,12 +582,13 @@ The Settings kits and the dock window take a `help` prop: a topic id, or
 | Where | What it draws |
 |---|---|
 | `Section help` | The (?) as a sibling right after the h3, never inside it. The header gets `hasHelp`. Only a named section shows it. |
-| `PaneHead help` | Learn more at the end of the description line (`.settingsPaneHint`). |
+| `PaneHead help` | Learn more on the title's line, at its end, before the pane's action. |
 | `SubDialog help` | The (?) in the title row, before the ×. |
 | `DockWindow` / `DockHeader help` | The (?) before the header's buttons. |
 
 Elsewhere, put `<HelpButton topic="…"/>` where it belongs, as the library's
-view toggle, the chat settings popover and the sync pill popover do. Never in a
+view toggle, the share popover, the chat settings popover and the sync
+pill popover do. Never in a
 `role="menu"` surface (the vault chip's popover): a (?) is no `menuitem`, so
 a screen reader in menu mode cannot reach it ([ui-design.md](ui-design.md)).
 

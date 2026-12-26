@@ -34,8 +34,9 @@ function useInMenu() {
   return !!useContext(MenuCtx)?.menu;
 }
 
-// How far a flyout rides above its trigger row so their first items line up.
-const SUB_TOP_NUDGE = -4;
+// How far a flyout rides above its trigger row so their first items line up:
+// the menu's own 4 px of padding and its edge (app.css .ctxMenu).
+const SUB_TOP_NUDGE = -5;
 
 // A menu's field focused, its text selected, in the frame after the menu
 // opens: ContextMenu is laid out hidden until it is placed (placement.js),

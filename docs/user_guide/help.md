@@ -575,8 +575,8 @@ Dock windows, put pages side by side and group your tabs.
 **Two pages side by side**
 
 1. Right-click a tab, then **Split right**
-2. Its page opens in a pane of its own; pages open in the ringed pane
-3. Click in the other pane to work there: the ring moves with you
+2. Its page opens in a pane of its own; pages open in the marked pane
+3. Click in the other pane to work there: the mark moves with you
 4. Drag a tab onto the other pane's tabs to move it across
 
 **Group your tabs**

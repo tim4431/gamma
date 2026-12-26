@@ -13,7 +13,7 @@ import { CHAT_KIND_TEXT, PERMISSION_TEXT } from "../chat/toolCatalog.js";
 // AI pages. Each entry: the pane, the setting's label (the `data-setting` the
 // jump focuses — a Row's label, a Section's or PaneHead's title), the
 // section it sits in and its one-line hint (the row's own words, same t()
-// key), English synonyms, and — for a setting one level down, inside a
+// key; one of its own where the row's label needs none), English synonyms, and — for a setting one level down, inside a
 // workspace's Manage page or a row's menu — the `target` that is on the pane
 // itself. tests/settingsSearch.test.mjs checks every target against its
 // pane's source. An admin-only section of a pane everyone has (Backups ›
@@ -100,7 +100,7 @@ const entries = [
     t("Your pens")),
   e("handwriting", t("Back to last tool"), t("Your pens"), t("On the tool strip, click the armed eraser again for its options"), "handwriting eraser returns last tool auto deselect back previous pen ink",
     t("Your pens")),
-  e("handwriting", t("Draw and hold"), t("Gestures"), t("Hold the pen still to straighten a line or clean up a shape"), "handwriting straight line shape circle rectangle snap recognise hold pen ink gesture"),
+  e("handwriting", t("Draw and hold"), t("Gestures"), t("Straightens a line or cleans up a shape"), "handwriting straight line shape circle rectangle snap recognise hold pen ink gesture"),
   e("handwriting", t("Scribble to erase"), t("Gestures"), t("A dense back-and-forth with the pen erases the ink under it"), "handwriting scratch out scribble erase gesture pen ink"),
   touchOnly(e("handwriting", t("Draws with"), t("This device"), t("What draws while the handwriting tools are open"), "handwriting pen only finger touch stylus ink")),
   e("handwriting", t("Stylus draws on PDFs right away"), t("This device"), t("Without opening the tools first"), "handwriting pen ink stylus select text"),

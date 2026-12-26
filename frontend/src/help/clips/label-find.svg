@@ -8,8 +8,8 @@
        listing's own filter box, ListFindBox, which the scene leaves out;
        Ctrl+Shift+F, app.searchAll, opens this popover too), drawn as
        search-filter draws it: Search lit while it is open (activeIcon), the
-       details toggle on (open on Home: App's detailsDefault) at the box's
-       left, the box, then the Match case and Match whole word toggles (Aa,
+       details chevron, turned down (open on Home: App's detailsDefault), at
+       the box's left, the box, then the Match case and Match whole word toggles (Aa,
        ab). todo is typed;
        the dropdown under the box offers the label todo with its Tab hint
        (categorySuggestions, searchSuggestHint); Tab takes it (applyRow): the
@@ -40,56 +40,55 @@
   <path class="m-glyph" d="M26 50h5l3 3v8h-8Z" />
   <rect class="m-line" x="38" y="52" width="36" height="4" rx="2" />
   <rect class="m-line-dim" x="38" y="60" width="22" height="4" rx="2" />
-  <rect class="m-chip" x="26" y="68" width="54" height="16" rx="8" />
-  <rect class="m-chip-on m-light" style="--m-at: 3.75" x="26" y="68" width="54" height="16" rx="8" />
+  <rect class="m-chip" x="26" y="68" width="54" height="16" rx="4" />
+  <rect class="m-chip-on m-light" style="--m-at: 3.75" x="26" y="68" width="54" height="16" rx="4" />
   <g transform="translate(31 72.5) scale(0.75)"><path class="m-glyph" d="M0 0v4.5l5 5 4.5-4.5-5-5Z" /></g>
   <text class="m-label-dim" x="43" y="80">todo</text>
   <rect class="m-card" x="92" y="44" width="64" height="44" rx="3" />
   <path class="m-glyph" d="M98 50h5l3 3v8h-8Z" />
   <rect class="m-line" x="110" y="52" width="40" height="4" rx="2" />
   <rect class="m-line-dim" x="110" y="60" width="26" height="4" rx="2" />
-  <rect class="m-chip" x="98" y="68" width="42" height="16" rx="8" />
+  <rect class="m-chip" x="98" y="68" width="42" height="16" rx="4" />
   <g transform="translate(103 72.5) scale(0.75)"><path class="m-glyph" d="M0 0v4.5l5 5 4.5-4.5-5-5Z" /></g>
   <rect class="m-line-dim" x="115" y="74" width="14" height="4" rx="2" />
   <rect class="m-card" x="20" y="92" width="64" height="44" rx="3" />
   <path class="m-glyph" d="M26 98h5l3 3v8h-8Z" />
   <rect class="m-line" x="38" y="100" width="30" height="4" rx="2" />
   <rect class="m-line-dim" x="38" y="108" width="16" height="4" rx="2" />
-  <rect class="m-chip" x="26" y="116" width="42" height="16" rx="8" />
+  <rect class="m-chip" x="26" y="116" width="42" height="16" rx="4" />
   <g transform="translate(31 120.5) scale(0.75)"><path class="m-glyph" d="M0 0v4.5l5 5 4.5-4.5-5-5Z" /></g>
   <rect class="m-line-dim" x="43" y="122" width="14" height="4" rx="2" />
   <rect class="m-card" x="92" y="92" width="64" height="44" rx="3" />
   <path class="m-glyph" d="M98 98h5l3 3v8h-8Z" />
   <rect class="m-line" x="110" y="100" width="24" height="4" rx="2" />
   <rect class="m-line-dim" x="110" y="108" width="16" height="4" rx="2" />
-  <rect class="m-chip" x="98" y="116" width="54" height="16" rx="8" />
-  <rect class="m-chip-on m-light" style="--m-at: 3.95" x="98" y="116" width="54" height="16" rx="8" />
+  <rect class="m-chip" x="98" y="116" width="54" height="16" rx="4" />
+  <rect class="m-chip-on m-light" style="--m-at: 3.95" x="98" y="116" width="54" height="16" rx="4" />
   <g transform="translate(103 120.5) scale(0.75)"><path class="m-glyph" d="M0 0v4.5l5 5 4.5-4.5-5-5Z" /></g>
   <text class="m-label-dim" x="115" y="128">todo</text>
   <rect class="m-card" x="20" y="140" width="64" height="44" rx="3" />
   <path class="m-glyph" d="M26 146h5l3 3v8h-8Z" />
   <rect class="m-line" x="38" y="148" width="44" height="4" rx="2" />
   <rect class="m-line-dim" x="38" y="156" width="30" height="4" rx="2" />
-  <rect class="m-chip" x="26" y="164" width="54" height="16" rx="8" />
-  <rect class="m-chip-on m-light" style="--m-at: 4.15" x="26" y="164" width="54" height="16" rx="8" />
+  <rect class="m-chip" x="26" y="164" width="54" height="16" rx="4" />
+  <rect class="m-chip-on m-light" style="--m-at: 4.15" x="26" y="164" width="54" height="16" rx="4" />
   <g transform="translate(31 168.5) scale(0.75)"><path class="m-glyph" d="M0 0v4.5l5 5 4.5-4.5-5-5Z" /></g>
   <text class="m-label-dim" x="43" y="176">todo</text>
   <rect class="m-card" x="92" y="140" width="64" height="44" rx="3" />
   <path class="m-glyph" d="M98 146h5l3 3v8h-8Z" />
   <rect class="m-line" x="110" y="148" width="34" height="4" rx="2" />
   <rect class="m-line-dim" x="110" y="156" width="20" height="4" rx="2" />
-  <rect class="m-chip" x="98" y="164" width="42" height="16" rx="8" />
+  <rect class="m-chip" x="98" y="164" width="42" height="16" rx="4" />
   <g transform="translate(103 168.5) scale(0.75)"><path class="m-glyph" d="M0 0v4.5l5 5 4.5-4.5-5-5Z" /></g>
   <rect class="m-line-dim" x="115" y="170" width="14" height="4" rx="2" />
 
-  <!-- the search popover: the details toggle on (.searchToggle.on, a
-       neutral tray) with its chevron, the box, then Aa and ab -->
+  <!-- the search popover: one bare row over a rule (.searchRow): the
+       details chevron, the box, then Aa and ab -->
   <g class="m-pop" style="--m-at: 1.1">
-    <rect class="m-shadow" x="172" y="39" width="136" height="104" rx="6" />
-    <rect class="m-card" x="172" y="36" width="136" height="104" rx="6" />
-    <rect class="m-well" x="176" y="44" width="16" height="16" rx="2" />
+    <rect class="m-shadow" x="172" y="39" width="136" height="108" rx="6" />
+    <rect class="m-card" x="172" y="36" width="136" height="108" rx="6" />
     <path class="m-glyph" d="M180.5 50.5l3.5 3.5 3.5-3.5" />
-    <rect class="m-well" x="194" y="42" width="70" height="20" rx="4" />
+    <path class="m-rule" d="M172 66H308" />
     <path class="m-glyph" d="M270.5 56l2.75-8 2.75 8M271.5 53.5h3.5M281.3 52.2v3.8" />
     <circle class="m-glyph" cx="279.5" cy="54.2" r="1.8" />
     <path class="m-glyph" d="M296.3 51.7v3.8M298.5 48v7.5M292.5 58.5h10" />
@@ -103,31 +102,31 @@
   <!-- the chip, then the papers it keeps under Filters -->
   <g transform="translate(198 45)">
     <g class="m-pop" style="--m-at: 3.2">
-      <rect class="m-chip-on" x="0" y="0" width="60" height="14" rx="2" />
+      <rect class="m-chip-on" x="0" y="0" width="60" height="14" rx="3" />
       <g transform="translate(5 2.5) scale(0.75)"><path class="m-glyph-on" d="M0 0v4.5l5 5 4.5-4.5-5-5Z" /></g>
       <text class="m-label-on" x="18" y="11">todo</text>
       <path class="m-glyph-on" d="M48 5l4 4M52 5l-4 4" />
     </g>
   </g>
-  <rect class="m-line-dim m-appear" style="--m-at: 3.35" x="180" y="70" width="48" height="4" rx="2" />
+  <rect class="m-line-dim m-appear" style="--m-at: 3.35" x="180" y="75" width="48" height="4" rx="2" />
   <g class="m-appear" style="--m-at: 3.75">
-    <path class="m-glyph" d="M182 80h5l3 3v8h-8Z" />
-    <rect class="m-line" x="196" y="82" width="36" height="4" rx="2" />
-    <rect class="m-line-dim" x="196" y="90" width="16" height="4" rx="2" />
+    <path class="m-glyph" d="M182 85h5l3 3v8h-8Z" />
+    <rect class="m-line" x="196" y="87" width="36" height="4" rx="2" />
+    <rect class="m-line-dim" x="196" y="95" width="16" height="4" rx="2" />
   </g>
   <g class="m-appear" style="--m-at: 3.95">
-    <path class="m-glyph" d="M182 100h5l3 3v8h-8Z" />
-    <rect class="m-line" x="196" y="102" width="24" height="4" rx="2" />
-    <rect class="m-line-dim" x="196" y="110" width="16" height="4" rx="2" />
+    <path class="m-glyph" d="M182 105h5l3 3v8h-8Z" />
+    <rect class="m-line" x="196" y="107" width="24" height="4" rx="2" />
+    <rect class="m-line-dim" x="196" y="115" width="16" height="4" rx="2" />
   </g>
   <g class="m-appear" style="--m-at: 4.15">
-    <path class="m-glyph" d="M182 120h5l3 3v8h-8Z" />
-    <rect class="m-line" x="196" y="122" width="44" height="4" rx="2" />
-    <rect class="m-line-dim" x="196" y="130" width="16" height="4" rx="2" />
+    <path class="m-glyph" d="M182 125h5l3 3v8h-8Z" />
+    <rect class="m-line" x="196" y="127" width="44" height="4" rx="2" />
+    <rect class="m-line-dim" x="196" y="135" width="16" height="4" rx="2" />
   </g>
   <!-- the dropdown: the label todo and its Tab hint -->
   <g class="m-leave" style="--m-at: 3.1">
-    <g transform="translate(186 64)">
+    <g transform="translate(186 66)">
       <g class="m-pop" style="--m-at: 1.75">
         <rect class="m-shadow" x="0" y="2" width="116" height="26" rx="5" />
         <rect class="m-card" x="0" y="0" width="116" height="26" rx="5" />
@@ -146,8 +145,8 @@
 
   <!-- the key: Tab -->
   <g class="m-pop" style="--m-at: 3">
-    <rect class="m-key" x="180" y="152" width="34" height="20" rx="4" />
-    <text class="m-code" x="187" y="166">Tab</text>
+    <rect class="m-key" x="180" y="156" width="34" height="20" rx="4" />
+    <text class="m-code" x="187" y="170">Tab</text>
   </g>
 
   <!-- the hand: Search in the top bar, then aside -->

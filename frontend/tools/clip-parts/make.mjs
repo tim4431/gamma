@@ -25,32 +25,36 @@ const parts = {
     <text class="m-label" x="16" y="14">Files</text>
     <path class="m-glyph" d="${X(114, 7)}" />
     <path class="m-rule" d="M0 20H128" />`],
-  "tab-strip": [296, 24, `The tab strip (workspace/OpenTabs.jsx): three tabs, 68 × 20, 2 apart;
-       the open one is a card, the others bare; a tab's title is a label at
-       its x + 8 and its × at x + 56, so a title has the tab's free width
-       after it. The strip's rule at y 24. 296 × 24. With two panes each pane
-       has a strip of its own over its page (TabGroups.jsx). Place it with a
-       parent g transform="translate(x y)"; a tab that moves is its own g,
-       inside an m-move. A dragged tab: its card (and an m-shadow under it)
-       lights at the press, so it lifts as the drag image; its title stays
-       behind as m-label-dim (.tab.dragging) and an m-slot marks where it
+  "tab-strip": [296, 24, `The tab strip (workspace/OpenTabs.jsx): three tabs, 68 wide, 2 apart.
+       The open one is cut out of the strip: an m-card path open at its foot,
+       over the strip's rule at y 24, so it joins the page under it; it alone
+       has the ×, at its x + 56. The others are their titles alone: a tab's
+       title is a label at its x + 8, with the tab's free width after it, and
+       under the pointer it has a rounded fill (m-well, rx 5) and its ×.
+       296 × 24. Home is the first tab (its glyph alone,
+       cut out the same way while the library is open), then Back, a plain
+       glyph. With two panes each pane has a strip of its own over its page
+       (TabGroups.jsx). Place it with a parent g transform="translate(x y)";
+       a tab that moves is its own g, inside an m-move. A dragged tab: a
+       card 68 × 20 (and an m-shadow under it) lights at the press, so it
+       lifts as the drag image; its title stays behind as m-label-dim
+       (.tab.dragging) and an m-slot marks where it
        will land (.tab.dropAfter), both leaving on the drop. A pane that is
-       not live keeps its open tab's card; the ring says which pane is
-       live, and the other pane's open tab reads quieter (m-label-dim;
-       workspace.css .tabGroup:not(.live) .tab.active).`, `
+       not live keeps its open tab cut out; an m-link line along the top of
+       its strip says which pane is live, and the other pane's open tab
+       reads quieter (m-label-dim; workspace.css
+       .tabGroup:not(.live) .tab.active).`, `
     <path class="m-rule" d="M0 24H296" />
     <g transform="translate(4 3)">
-      <rect class="m-card" x="0" y="0" width="68" height="20" rx="4" />
+      <path class="m-card" d="M0 21.5V4a4 4 0 0 1 4-4H64a4 4 0 0 1 4 4V21.5" />
       <text class="m-label" x="8" y="14">Paper</text>
       <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
     </g>
     <g transform="translate(74 3)">
       <text class="m-label" x="8" y="14">Draft</text>
-      <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
     </g>
     <g transform="translate(144 3)">
       <text class="m-label" x="8" y="14">Report</text>
-      <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
     </g>`],
   "pdf-viewer": [192, 176, `The PDF viewer (pdf/PdfViewer.jsx): the well behind its sheets, the tool
        column (the outline button at the top, zoom and fit lower down) and a
@@ -166,7 +170,6 @@ const parts = {
     <rect class="m-line-dim" x="16" y="78" width="96" height="4" rx="2" />
     <rect class="m-line-dim" x="16" y="86" width="56" height="4" rx="2" />
     <path class="m-rule" d="M0 144H128" />
-    <circle class="m-chip" cx="16" cy="160" r="8" />
     <path class="m-glyph" d="M12.5 160h7M16 156.5v7" />
     <rect class="m-well" x="28" y="150" width="72" height="20" rx="6" />
     <rect class="m-line-dim" x="36" y="158" width="32" height="4" rx="2" />
@@ -262,16 +265,16 @@ const parts = {
     <text class="m-label-on" x="82" y="16">Sync</text>`],
   chip: [196, 20, `Chips (library/): a label chip (the tag glyph), a folder chip (the folder
        glyph) and the chip the clip is about (m-chip-on, m-label-on). 20 tall,
-       rx 10; the text at x + 20 after the glyph, a third free after it. Place
+       rx 5; the text at x + 20 after the glyph, a third free after it. Place
        one with a parent g transform="translate(x y)"; a new one comes in with
        m-pop.`, `
-    <rect class="m-chip" x="0" y="0" width="60" height="20" rx="10" />
+    <rect class="m-chip" x="0" y="0" width="60" height="20" rx="5" />
     <path class="m-glyph" d="M7 7v4.5l5 5 4.5-4.5-5-5Z" />
     <text class="m-label-dim" x="20" y="14">lukin</text>
-    <rect class="m-chip" x="66" y="0" width="64" height="20" rx="10" />
+    <rect class="m-chip" x="66" y="0" width="64" height="20" rx="5" />
     <path class="m-glyph" d="M73 7.5a1 1 0 0 1 1-1h3l1.5 1.5H83a1 1 0 0 1 1 1V13a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1Z" />
     <text class="m-label-dim" x="88" y="14">Topic</text>
-    <rect class="m-chip-on" x="136" y="0" width="60" height="20" rx="10" />
+    <rect class="m-chip-on" x="136" y="0" width="60" height="20" rx="5" />
     <path class="m-glyph-on" d="M143 7v4.5l5 5 4.5-4.5-5-5Z" />
     <text class="m-label-on" x="160" y="14">ML</text>`],
   "tick-box": [36, 14, `Tick boxes: off (m-chip) and on (m-chip-on, the tick in the accent),

@@ -206,7 +206,7 @@ function FinishContent({ finish, onAction, onDone }) {
           <div className="guideNextLabel">{t("Next")}</div>
           <div className="guideNext">
             {finish.next.map((tile) => (
-              <button key={tile.id} type="button" data-finish={tile.id} onClick={() => onAction(tile.id)}>
+              <button key={tile.id} type="button" className="uiTile" data-finish={tile.id} onClick={() => onAction(tile.id)}>
                 <b>{t(tile.title)}</b>
                 <small>{t(tile.sub)}</small>
               </button>

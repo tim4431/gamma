@@ -39,6 +39,19 @@ if (typeof window !== "undefined") {
   markHover();
 }
 
+// html[data-scrollbar="room"]: scroll bars take room in their scroller
+// (Windows, Linux, a Mac with a mouse) rather than lie over it, asked of a
+// scroller out of sight before the app's first render. app.css draws the bar
+// itself there; no query in CSS can say it.
+function markScrollbars() {
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:fixed;width:50px;height:50px;overflow:scroll;visibility:hidden";
+  document.body.append(probe);
+  if (probe.offsetWidth > probe.clientWidth) document.documentElement.dataset.scrollbar = "room";
+  probe.remove();
+}
+if (typeof document !== "undefined" && document.body?.append) markScrollbars();
+
 // The pointer of the last press: "mouse", "touch" or "pen". A `click` does
 // not say which everywhere, so a click handler asks here.
 export const lastPointer = () => last;

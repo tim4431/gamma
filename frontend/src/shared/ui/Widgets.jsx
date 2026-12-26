@@ -7,7 +7,6 @@ import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import { remarkGfmParse, remarkMathParse } from "../lib/markdown.js";
 import { FORMULA_TAG, rehypeFormulas } from "../lib/mathRender.js";
 import { MarkdownFormula } from "./Formula.js";
-import "katex/dist/katex.min.css";
 import { CheckIcon, CopyIcon, ExternalLinkIcon, FileTextIcon, MoreIcon, XIcon } from "./Icons";
 import { ContextMenu, MenuItem, MenuLabel, SubMenuItem, useMenuTrigger } from "./Menus";
 import { LinkHover, describeLink } from "./LinkCard.jsx";

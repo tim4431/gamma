@@ -23,6 +23,9 @@ from .policy import access, install_switch, online
 
 
 def catalog(registry, admin):
+    # Before the list: a refresh that ends in between must not make the
+    # list from before it look current.
+    stale = directory.stale(registry)
     state = directory.current(registry)
     policy = access()
     manages = admin and policy == "manage"
@@ -30,7 +33,7 @@ def catalog(registry, admin):
     problem = registry.problem if online() and (manages or registry.problem == "offline") else ""
     return {"access": policy if admin else "member", "installs": policy == "manage", "apiVersion": API_VERSION,
             "installSwitch": install_switch() if admin else "",
-            "online": online(), "checkedAt": state.checked, "stale": directory.stale(registry),
+            "online": online(), "checkedAt": state.checked, "stale": stale,
             "problem": problem,
             # Released clients call everything in "listings" official.
             "listings": [entry.listing for entry in state.official.values()],

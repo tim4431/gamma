@@ -66,6 +66,7 @@
 import React from "react";
 import { Empty, PersonRow, Row, Section, Segmented } from "../settings/SettingsKit";
 import { IconChoices } from "../settings/DialogKit";
+import { HelpButton } from "../help/HelpButton.jsx";
 import { AccountPicker } from "../settings/AccountPicker";
 import { EmailInviteButtons, looksLikeEmail, useAccounts } from "../settings/SettingsWorkspace";
 import { mirrorState } from "../collaboration/MirrorPopover";
@@ -237,7 +238,7 @@ function StartSharing({ kind, onCreate }) {
     <Row icon={LinkIcon} label={t("Share link")} className="shareNoLink"
       hint={kind === "folder"
         ? t("Not shared yet. Share makes a link to every page in this folder.")
-        : t("Not shared yet. Share makes a link you can send.")}
+        : t("Not shared yet")}
       title={kind === "folder"
         ? t("A link lets people open every page filed in this folder, including pages you file here later — read-only or editable, for anyone or only for accounts you name.")
         : t("A link lets people open this page — read-only or editable, for anyone or only for accounts you name.")}>
@@ -554,12 +555,13 @@ export function SharePopover({
     <Popover className="sharePopover" role="dialog" aria-label={title} data-guide="share.popover">
       <div className="sharePopoverHead">
         <span className="popoverTitle" title={title}>{title}</span>
+        <HelpButton topic="sharing" />
         <button type="button" className="uiClose" onClick={onClose} aria-label={t("Close")} title={t("Close")}><XIcon size={14} /></button>
       </div>
       <div className="settingsForm">
         <Reveal ready={settings !== null} k={`share:${kind}:${target?.id || ""}`}
           fallback={<Empty icon={LinkIcon}>{t("Loading…")}</Empty>}>
-          <Section title={t("Link")} guide={shared ? "share.link" : undefined} help="sharing">
+          <Section guide={shared ? "share.link" : undefined}>
             {shared ? (
               <ShareLinkRow url={shareUrl} copied={copied} onCopy={onCopy} invited={users.length + pending.length}
                 onStop={onStop} />
@@ -604,7 +606,7 @@ export function SharePopover({
                 <PersonRow name={me} tag={t("you")} sub={t("Owner")} icon={meIsGuest ? UserIcon : ShieldIcon} active />
                 {members ? (
                   <PersonRow
-                    name={t("{name} members", { name: workspace.name })} tag={t("workspace")} icon={UsersIcon}
+                    name={t("{name} members", { name: workspace.name })} icon={UsersIcon}
                     sub={workspace.access === "public"
                       ? tn("{n} member · anyone signed in here can read it too", "{n} members · anyone signed in here can read it too", members)
                       : tn("{n} person · opens it with their workspace role", "{n} people · open it with their workspace role", members)}

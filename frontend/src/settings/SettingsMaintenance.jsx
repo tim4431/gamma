@@ -28,7 +28,7 @@ import { queryWords } from "./listFilter.js";
 import { useSettingsRead } from "./settingsReads.js";
 import { PAPER_COLUMNS, SORT_START, fetchable, fetchedAt, needsIndex, paperCounts, shownPapers, textOk } from "./paperHealth.js";
 import {
-  AlertCircleIcon, ArrowDownIcon, ArrowUpIcon, FileTextIcon, HardDriveIcon, ListIcon, MoreIcon, PaperIcon, RefreshIcon, SearchIcon, SparklesIcon,
+  AlertCircleIcon, ArrowDownIcon, ArrowUpIcon, FileTextIcon, ListIcon, MoreIcon, PaperIcon, RefreshIcon, SearchIcon, SparklesIcon,
 } from "../shared/ui/Icons";
 import "./maintenance.css";
 
@@ -50,7 +50,7 @@ async function requestReindex(setStatus, scheduledSuffix, wakeTasks) {
 export function MaintenancePane({ value, admin = false }) {
   const name = value.workspace?.name;
   return <>
-    <PaneHead icon={HardDriveIcon} title={t("Maintenance")}>
+    <PaneHead title={t("Maintenance")}>
       {name ? t("The papers of “{name}”, the workspace open in this tab", { name }) : null}
     </PaneHead>
     <PapersSection value={value} />

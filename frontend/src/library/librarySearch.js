@@ -195,10 +195,10 @@ export function nearBonus({ recentViews = [], openTabs = [] } = {}) {
 // page picker's suggestions (PagePicker.jsx).
 // `exclude` (a Set of ids) are pages it does not list, which still name the
 // pages inside them in a row's path (a move picker leaves out the open page).
-// Rows are {page, section, time, path}: `section` is "pages" under a
-// query, else "first" / "recent" / "tabs" / "rest"; `time` is when a
-// recent page was viewed, else its last edit; `path` is the sub-page's
-// path ("" for a library page).
+// Rows are {page, section, time, path}: `section` is "pages" under a query,
+// and where no page is a suggestion, recent or open, else "first" / "recent"
+// / "tabs" / "rest"; `time` is when a recent page was viewed, else its last
+// edit; `path` is the sub-page's path ("" for a library page).
 export function rankLibraryPages(pages, tree, query, { recentViews = [], openTabs = [], first = [], exclude = null, limit = 40 } = {}) {
   const viewedAt = new Map(recentViews.map((r) => [r.id, r.at]));
   const firstRank = new Map(first.map((id, i) => [id, i - first.length]));
@@ -226,13 +226,13 @@ export function rankLibraryPages(pages, tree, query, { recentViews = [], openTab
       rank: firstRank.get(page.id) ?? near(page.id),
     });
   }
-  return rows
-    .sort((a, b) => (b.score - a.score) || (a.rank - b.rank)
-      || (b.page.updated_at || "").localeCompare(a.page.updated_at || ""))
-    .slice(0, limit)
+  rows.sort((a, b) => (b.score - a.score) || (a.rank - b.rank)
+    || (b.page.updated_at || "").localeCompare(a.page.updated_at || ""));
+  const ungrouped = match || rows[0]?.rank > tabRank;
+  return rows.slice(0, limit)
     .map(({ page, path, rank }) => ({
       page, path,
-      section: match ? "pages" : rank < 0 ? "first" : rank < tabRank ? "recent" : rank === tabRank ? "tabs" : "rest",
+      section: ungrouped ? "pages" : rank < 0 ? "first" : rank < tabRank ? "recent" : rank === tabRank ? "tabs" : "rest",
       time: viewedAt.get(page.id) || page.updated_at,
     }));
 }

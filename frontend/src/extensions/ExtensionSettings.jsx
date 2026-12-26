@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Empty, FormNotice, Row, Section, Toggle } from "../settings/SettingsKit";
 import { PaneHead } from "../settings/SettingsPaneKit";
 import { FilterField, ScrollBox } from "../settings/ScrollBox";
-import { ExternalLinkIcon, GridIcon, InfoIcon, PinIcon, PlusIcon, SettingsIcon, TrashIcon } from "../shared/ui/Icons";
+import { ExternalLinkIcon, InfoIcon, PinIcon, PlusIcon, SettingsIcon, TrashIcon } from "../shared/ui/Icons";
 import { t, tn } from "../shared/i18n/i18n.js";
 import { extensionIcon } from "./ExtensionButton";
 import { InstallSwitch } from "./InstallAccess";
@@ -72,7 +72,7 @@ export default function ExtensionSettings({ host, leave }) {
     finally { setBusy(false); }
   }
   return <>
-    <PaneHead icon={GridIcon} title={t("Extensions")} index={false}
+    <PaneHead title={t("Extensions")} index={false}
       action={<>
         {canAdd && <button type="button" className="uiBtn" onClick={() => setSheet({})}><PlusIcon size={16} />{t("Add from GitHub…")}</button>}
         <button type="button" className="uiBtn primary" onClick={() => leave(() => host.browse())}>{t("Browse extensions")}</button>

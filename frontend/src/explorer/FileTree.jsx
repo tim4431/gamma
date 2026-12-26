@@ -24,7 +24,7 @@ import { useTree } from "./useTree.js";
 // `files` the window's state (useFilesWindow.js), `tree` its reads
 // ({dirs, reveal}, useFilesTree.js); `libTree`, `workTree`, `folderMeta`,
 // `libraryPages` and `lib` App's listing (fileTree.js treeRows). onOpen(id,
-// row) opens a file's page; pageMenu(id, name) and folderMenu(id) are App's
+// row) opens a file's page; pageMenu(id) and folderMenu(id) are App's
 // menu openers, `menuPress` its gesture helper (shared/ui/press.js);
 // onDragStart(e, id) starts a page's drag, onDrop(e, folderId) takes one on
 // a library folder (a directory takes none), `dragOver` / setDragOver(key)
@@ -64,7 +64,7 @@ export default function FileTree({ files, tree, libTree, workTree, folderMeta, l
     }
   }
   const menuOf = (row) => {
-    if (row.kind === "file") return (e) => { select(row); pageMenu(row.id, row.name)(e); };
+    if (row.kind === "file") return (e) => { select(row); pageMenu(row.id)(e); };
     if (row.kind === "folder") return (e) => { select(row); folderMenu(row.id)(e); };
     return null;
   };

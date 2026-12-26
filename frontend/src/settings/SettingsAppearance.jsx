@@ -9,7 +9,7 @@ import { MenuSelect } from "../shared/ui/Menus";
 import { SECTION_PREFS } from "./sectionPrefs.js";
 import { LibraryDisplaySettings } from "./SettingsLibraryDisplay";
 import {
-  BellIcon, ContrastIcon, DuplicateIcon, HighlightIcon, LayoutIcon, MaximizeIcon, PaletteIcon, PenIcon, PlusIcon, TextCursorIcon,
+  BellIcon, DuplicateIcon, HighlightIcon, LayoutIcon, MaximizeIcon, PaletteIcon, PenIcon, PlusIcon, TextCursorIcon,
   TrashIcon, TypeIcon, XIcon,
 } from "../shared/ui/Icons";
 import { ThemePreview, PdfPreview } from "../shared/illustrations";
@@ -183,12 +183,12 @@ export function AppearanceSettings({ value }) {
   };
   return (
     <div className="appearanceSettings">
-      <PaneHead icon={ContrastIcon} title={t("Appearance")} />
+      <PaneHead title={t("Appearance")} />
 
       <Section title={t("Theme")} scope="account" prefs={SECTION_PREFS.appearance["Theme"]}>
         <div className="themeGallery setMedia">
           <PictureChoices label={t("Theme")} value={value.theme} onChange={value.setTheme} columns={4}
-            options={THEME_CHOICES.map(([id, label, hint]) => ({ value: id, label, hint, preview: <ThemePreview theme={id} scheme={themeScheme(id)} /> }))} />
+            options={THEME_CHOICES.map(([id, label, title]) => ({ value: id, label, title, preview: <ThemePreview theme={id} scheme={themeScheme(id)} /> }))} />
         </div>
         <Row icon={darkPages ? DarkPage : LightPage} label={t("Dark PDF pages")}
           hint={gammaDark ? t("Always dark in Gamma Dark")
@@ -228,11 +228,11 @@ export function AppearanceSettings({ value }) {
           title={t("The colors a highlighter pen's options row offers on the handwriting tool strip.")}>
           <GroupSelect label={t("Ink highlights")} value={palette.pickers.highlighter} palette={palette} onPick={setPicker("highlighter")} />
         </Row>
-        <Row icon={PenIcon} label={t("Ink pens")} hint={t("Pens on the handwriting strip")}
+        <Row icon={PenIcon} label={t("Ink pens")}
           title={t("The colors a pen's options row offers on the handwriting tool strip.")}>
           <GroupSelect label={t("Ink pens")} value={palette.pickers.pen} palette={palette} onPick={setPicker("pen")} />
         </Row>
-        <Row icon={TypeIcon} label={t("Text boxes")} hint={t("Typed text boxes on a page")}
+        <Row icon={TypeIcon} label={t("Text boxes")}
           title={t("The colors a text box's menu offers; boxes are opaque.")}>
           <GroupSelect label={t("Text boxes")} value={palette.pickers.text} palette={palette} onPick={setPicker("text")} />
         </Row>
@@ -249,7 +249,7 @@ export function AppearanceSettings({ value }) {
       </Section>
 
       <Section title={t("Interface")} scope="browser">
-        <Row icon={MaximizeIcon} label={t("Interface size")} hint={t("Text, buttons, icons and switches")}
+        <Row icon={MaximizeIcon} label={t("Interface size")}
           title={t("PDF zoom stays separate. To further resize notes or chat text, hold Ctrl (⌘ on Mac) and scroll over that panel.")}>
           <Stepper label={t("Interface size")} value={value.uiScale} onChange={value.setUiScale}
             min={UI_SCALE.min} max={UI_SCALE.max} step={UI_SCALE.step} reset={UI_SCALE.default}

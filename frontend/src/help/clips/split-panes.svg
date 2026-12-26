@@ -7,16 +7,18 @@
        The page's place splits: Paper glides into the left half, and as it
        clears the divider the right pane opens from it with its own strip, Report moves into it
        and opens there. The live pane stays where the open page is
-       (splitGroup), so the left pane is ringed (workspace.css, the focus
-       ring). A click on Report's page makes the right pane live: the ring
+       (splitGroup), so the accent line runs along the top of the left pane's
+       strip (workspace.css .tabGroup.framed.live). A click on Report's page makes the right pane live: the line
        moves, and the left pane's open tab, Paper, reads quieter
        (.tabGroup:not(.live) .tab.active). The Draft tab is pressed and dragged across: it lifts as the
        drag image, the right strip shows where it will go (.tab.dropAfter),
        and on the drop it opens there (moveTab); the live pane, already the
-       right one, keeps the ring. The pointer comes to rest in the left
+       right one, keeps the line. The pointer comes to rest in the left
        pane's free margin, off both pages, the right pane and its strip.
        Beats: 1 right-click, 2.15 Split right, 3.15 the split, 4.45 the click
-       on the right pane, 6.1 the drag. The accent is the live pane's ring. -->
+       on the right pane, 6.1 the drag. The accent is the live pane's line.
+       Each pane's open tab is joined to its page and has the ×; the others
+       are their titles alone (.tab, .tab.active). -->
 
   <!-- the window: the strip over the page's place -->
   <rect class="m-card" x="12" y="12" width="296" height="176" rx="6" />
@@ -82,7 +84,7 @@
   <!-- the tabs: Paper and Draft stay in the left strip, Report moves into the
        right pane's; then Draft is dragged across to it -->
   <g transform="translate(16 15)">
-    <rect class="m-card" x="0" y="0" width="68" height="20" rx="4" />
+    <path class="m-card" d="M0 21.5V4a4 4 0 0 1 4-4H64a4 4 0 0 1 4 4V21.5" />
     <g class="m-leave" style="--m-at: 4.5">
       <text class="m-label" x="8" y="14">Paper</text>
     </g>
@@ -92,10 +94,12 @@
   <g class="m-move" style="--m-at: 2.65; --m-dx: -8; --m-dy: 0">
     <g transform="translate(164 15)">
       <g class="m-leave" style="--m-at: 7.35">
-        <rect class="m-card m-light" style="--m-at: 2.95" x="0" y="0" width="68" height="20" rx="4" />
+        <g class="m-light" style="--m-at: 2.95">
+          <path class="m-card" d="M0 21.5V4a4 4 0 0 1 4-4H64a4 4 0 0 1 4 4V21.5" />
+          <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
+        </g>
       </g>
       <text class="m-label" x="8" y="14">Report</text>
-      <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
     </g>
   </g>
   <!-- the drag: the tab left faded where it was (.tab.dragging), and the place
@@ -109,20 +113,25 @@
   <g class="m-move" style="--m-at: 6.6; --m-dx: -148; --m-dy: 0">
     <g transform="translate(234 15)">
       <g class="m-leave" style="--m-at: 7.35">
-        <rect class="m-shadow m-light" style="--m-at: 6.1" x="0" y="2" width="68" height="20" rx="4" />
+        <g class="m-light" style="--m-at: 6.1">
+          <rect class="m-shadow" x="0" y="2" width="68" height="20" rx="4" />
+          <rect class="m-card" x="0" y="0" width="68" height="20" rx="4" />
+        </g>
       </g>
-      <rect class="m-card m-light" style="--m-at: 6.1" x="0" y="0" width="68" height="20" rx="4" />
+      <g class="m-light" style="--m-at: 7.35">
+        <path class="m-card" d="M0 21.5V4a4 4 0 0 1 4-4H64a4 4 0 0 1 4 4V21.5" />
+        <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
+      </g>
       <text class="m-label" x="8" y="14">Draft</text>
-      <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
     </g>
   </g>
 
-  <!-- the live pane's ring: left, where the open page stays, then right on
-       the click there -->
+  <!-- the live pane's line along the top of its strip: left, where the open
+       page stays, then right on the click there -->
   <g class="m-leave" style="--m-at: 4.5">
-    <rect class="m-link m-light" style="--m-at: 3.15" x="13" y="13" width="146" height="174" rx="5" />
+    <path class="m-link m-light" style="--m-at: 3.15" d="M17 13H159" />
   </g>
-  <rect class="m-link m-light" style="--m-at: 4.5" x="161" y="13" width="146" height="174" rx="5" />
+  <path class="m-link m-light" style="--m-at: 4.5" d="M161 13H303" />
 
   <!-- the tab's menu at the click, Split right at its foot -->
   <g class="m-leave" style="--m-at: 2.3">

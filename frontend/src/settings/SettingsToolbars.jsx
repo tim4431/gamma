@@ -17,7 +17,7 @@ import { SECTION_PREFS } from "./sectionPrefs.js";
 import { BAR_ITEM_WORDS } from "./barItemWords.js";
 import { useSettingsNav } from "./settingsNav.js";
 import {
-  ExportIcon, FileTextIcon, FitWidthIcon, HighlightIcon, InfoIcon, LanguagesIcon, MessageSquareIcon, MicIcon, PanelTopIcon,
+  ExportIcon, FileTextIcon, FitWidthIcon, HighlightIcon, InfoIcon, LanguagesIcon, MessageSquareIcon, MicIcon,
   PaperclipIcon, PenIcon, SettingsIcon, SheetIcon, SlidersIcon, TextCursorIcon, TrashIcon, ZoomInIcon, ZoomOutIcon,
 } from "../shared/ui/Icons";
 import { MenuItem } from "../shared/ui/Menus";
@@ -79,7 +79,7 @@ export function ToolbarSettings({ value }) {
   }];
   return (
     <div className="toolbarSettings">
-      <PaneHead icon={PanelTopIcon} title={t("Toolbars")} action={nav?.has("extensions") && (
+      <PaneHead title={t("Toolbars")} action={nav?.has("extensions") && (
         <button type="button" className="uiBtn sm" onClick={() => nav.go("extensions")}>
           {t("Manage extension buttons…")}
         </button>

@@ -1,5 +1,5 @@
-// Where the open page is, on one line above the title, which follows the
-// last separator. First the folders of its place (`folders`, [{id, name}]):
+// Where the open page is, on one line above the title: a chevron between
+// one step and the next, none after the last. First the folders of its place (`folders`, [{id, name}]):
 // a work folder's file's from the work folder down to its directory
 // (explorer/workPaths.js fileCrumbs), any other filed page's (a sub-page's
 // by its top) the path of one folder it is filed in (App's openCrumbs),
@@ -12,30 +12,33 @@
 // target.
 import React from "react";
 import { t } from "../shared/i18n/i18n.js";
+import { ChevronRightIcon } from "../shared/ui/Icons";
+
+const SEP = <span className="crumbSep" aria-hidden="true"><ChevronRightIcon size={14} /></span>;
 
 export function PageCrumbs({ ancestors, onOpen, targetProps, folders = [], onOpenFolder }) {
   if (!ancestors?.length && !folders.length) return null;
   return (
     <nav className="pageCrumbs" aria-label={t("Where this page is")} data-guide={ancestors?.length ? "page.crumbs" : undefined}>
-      {folders.map((folder) => (
+      {folders.map((folder, i) => (
         <React.Fragment key={folder.id}>
+          {i ? SEP : null}
           <button type="button" className="crumbBtn crumbFolder" title={t("Open the folder “{name}”", { name: folder.name })}
             onClick={() => onOpenFolder?.(folder.id)}>
             {folder.name}
           </button>
-          <span className="crumbSep" aria-hidden="true">/</span>
         </React.Fragment>
       ))}
-      {(ancestors || []).map((page) => {
+      {(ancestors || []).map((page, i) => {
         const title = page.title || t("Untitled");
         const { className = "", ...props } = targetProps?.(page) || {};
         return (
           <React.Fragment key={page.id}>
+            {i || folders.length ? SEP : null}
             <button type="button" className={`crumbBtn ${className}`} title={t("Open the page \"{name}\"", { name: title })}
               onClick={() => onOpen(page.id)} {...props}>
               {title}
             </button>
-            <span className="crumbSep" aria-hidden="true">/</span>
           </React.Fragment>
         );
       })}
