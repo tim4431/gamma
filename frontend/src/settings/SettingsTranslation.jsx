@@ -78,7 +78,7 @@ export function TranslationSettings({ value, keybindings }) {
     {/* The two languages side by side, each saying what it is the
         language of: the interface's, and the one translations are made in. */}
     <Section title={t("Languages")} scope="account" prefs={SECTION_PREFS.translation["Languages"]}>
-      <Row icon={GlobeIcon} label={t("Interface language")} hint={t("Menus and messages, not your notes or PDFs")}
+      <Row icon={GlobeIcon} label={t("Interface language")}
         title={t("Menus, settings and messages. Your notes, PDFs and the AI's replies are not affected; System follows the browser's language.")}>
         <MenuSelect label={t("Interface language")} value={value.language} onChange={value.setLanguage}
           options={LANGUAGES.map(([code, name]) => [code, code === "system" ? t("System") : name])} />
@@ -101,7 +101,7 @@ export function TranslationSettings({ value, keybindings }) {
         {value.models ? <TaskModelMenu role="translate" ai={value.models} label={t("Translate with")} /> : null}
       </Row>
       <ModelKnobs value={value} />
-      <Row icon={SplitColumnsIcon} label={t("Parallel requests")} hint={t("How many chunks translate at once")}
+      <Row icon={SplitColumnsIcon} label={t("Parallel requests")}
         title={t("A page is translated in small chunks, this many at a time; a whole-document job streams chunks across pages and never exceeds it. Higher is faster until your provider's rate limit pushes back.")}>
         <Stepper label={t("Parallel requests")} value={value.translateParallel} onChange={value.setTranslateParallel} min={1} max={TRANSLATE_PARALLEL_MAX} step={1} />
       </Row>

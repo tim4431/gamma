@@ -417,7 +417,7 @@ function NotesView({ pageId, block, children_, flat, title, dock, doc, hasSheets
   const chips = shared?.libTree ? filingChips(shared.libTree, { folders: props.folders || [], labels: props.labels || [] }) : { folders: [], labels: [] };
   const flags = shared?.libTree ? pageFlags(shared.libTree, props.labels) : [];
   const sidebar = (
-    <div className="sidebar">
+    <div className={`sidebar${canWrite ? "" : " readOnly"}`}>
       <div className="pageTitleRow">
         <div className="pageTitleMain">
           <PageTitle collapsed={folds[pageId]} onCollapsedChange={(folded) => setFolds((f) => ({ ...f, [pageId]: folded }))}
@@ -456,9 +456,9 @@ function NotesView({ pageId, block, children_, flat, title, dock, doc, hasSheets
             {/* the live page's buttons in the account's order (pageHeaderPlaces), then its ⋯ */}
             {header.shown.map((id) => (
               <button key={id} type="button" tabIndex={-1} disabled={id === "delete" && !canWrite} onClick={() => press()}
-                className={`pageActionBtn${{ comment: " pageCommentBtn", attach: doc ? " active" : "", delete: " pageDeleteBtn" }[id] || ""}`}>{HEADER_ICONS[id]}</button>
+                className={`pageActionBtn${{ comment: " pageCommentBtn", delete: " pageDeleteBtn" }[id] || ""}${header.folds.includes(id) ? " pageFold" : ""}`}>{HEADER_ICONS[id]}</button>
             ))}
-            {header.more.length ? <button type="button" className="pageActionBtn" tabIndex={-1} onClick={() => press()}><MoreIcon size={16} /></button> : null}
+            {header.more.length || header.folds.length ? <button type="button" className={`pageActionBtn${header.more.length ? "" : " pageFoldMore"}`} tabIndex={-1} onClick={() => press()}><MoreIcon size={16} /></button> : null}
           </div>
           </InWindowHeader>
         </div>

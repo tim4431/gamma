@@ -6,9 +6,9 @@
    round), everything else is a card row. */
 
 /* Theme: the themes four to a row, 8 apart, each a small window of the
-   app in that theme (ThemePreview) over its name and a one-line hint, the
-   name and hint clear of the check in the caption's corner (its 14 and a
-   gap of 8). */
+   app in that theme (ThemePreview) over its name, what it is like the
+   tile's title, the name clear of the check in the caption's corner (its 14
+   and a gap of 8). */
 .themeGallery .setPictureChoices { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4); }
 .themeGallery .setPictureChoice.uiBtn {
   position: relative; flex-direction: column; align-items: stretch; justify-content: flex-start;
@@ -22,16 +22,13 @@
   flex: none; width: auto; gap: 1px;
   padding-block: 0; padding-inline: var(--space-1) calc(var(--space-6) + var(--space-3));
 }
-.themeGallery .setPictureHint { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A narrow pane keeps the four to a row, smaller: each preview over its
-   name alone (the hint goes to the tile's title), centred, the check on the
-   preview's corner, so the eight take two short rows and the Dark PDF
+   name, centred, the check on the preview's corner, so the eight take two short rows and the Dark PDF
    pages row stays on the first screen of a phone. */
 @container settings-pane (max-width: 36rem) {
   .themeGallery .setPictureChoice.uiBtn { gap: var(--space-2); }
   .themeGallery .setPictureCaption { position: static; padding: 0; align-items: center; text-align: center; }
   .themeGallery .setPictureName { overflow-wrap: anywhere; }
-  .themeGallery .setPictureHint { display: none; }
   .themeGallery .setPictureCheck { top: var(--space-3); inset-inline-end: var(--space-3); }
 }
 /* The row under the gallery (Dark PDF pages): a hairline from its text, as
@@ -43,6 +40,7 @@
   height: 1px; background: var(--border-subtle); pointer-events: none;
 }
 .setGroup .setRow > .setIcon > .appearancePdfPreview { width: var(--glyph-md); height: var(--lh-label); }
+.setIcon > .appearancePdfPreview .appearancePdfPaper { stroke: var(--text-dim); stroke-width: 4; } /* a glyph's line at this size */
 
 /* Colors: a picker's choice shows its group's first swatches before the
    name, the name cut short before the trigger outgrows a narrow row (a

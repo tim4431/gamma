@@ -9,7 +9,7 @@ import { BlockMarkdown } from "./BlockTree";
 import { REF_RE, refLabelOf } from "./refLabels.js";
 import { handleMarkdownCopy } from "../shared/lib/markdownCopy.js";
 import FileIcon from "../shared/ui/FileIcon.jsx";
-import { Collapse } from "../shared/ui/MotionWidgets";
+import { Chevron, Collapse } from "../shared/ui/MotionWidgets";
 import { t, tn } from "../shared/i18n/i18n.js";
 
 export function BacklinksPanel({ backlinks, pageId, pageTitle, pages, refCache, onFetchRefs, collapsed, onCollapsedChange, onOpen }) {
@@ -53,7 +53,7 @@ export function BacklinksPanel({ backlinks, pageId, pageTitle, pages, refCache, 
     <section className="backlinksPanel" data-motion-key="backlinks">
       <button type="button" className="backlinksHead" aria-expanded={!collapsed}
         onClick={() => onCollapsedChange(!collapsed)}>
-        <span className={`backlinksCaret turnCaret${collapsed ? "" : " open"}`} aria-hidden="true">▸</span>
+        <Chevron open={!collapsed} dir="right" size={12} />
         {tn("Linked from {n} page", "Linked from {n} pages", groups.length)}
       </button>
       <Collapse open={!collapsed}>{groups.map((g) => {

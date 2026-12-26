@@ -455,7 +455,7 @@ export async function fileScenarios({ server, browser, alice, makePdf, step, unt
   // uploaded as any file and made a page by its stored name (POST /pages/
   // by-file), which opens, its document shown in its format's pane.
   const dropOnLibrary = async (page, file) => {
-    await page.goto(`${server.base}/?ws=${account.ws}`);
+    await page.getByRole("button", { name: "Home", exact: true }).click();
     await page.waitForSelector(".folderNewBtn", { timeout: 15000 });
     await dropFiles(page, ".app", [file]);
     await until(() => !!new URL(page.url()).searchParams.get("block"), { timeout: 20000, what: `${file.name}'s page opens` });

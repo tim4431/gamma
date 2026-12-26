@@ -377,8 +377,9 @@ export async function mcpScenarios(env) {
       const pageId = await newPageViaUi(page, "Page open before authorization");
       assert(pageId, "saved session names a real page");
       const key = `gamma-session:alice@${alice.ws}`;
-      await page.evaluate(({ key, pageId }) => localStorage.setItem(key, JSON.stringify({ focusedBlockId: pageId })), { key, pageId });
-      const saved = await page.evaluate((key) => localStorage.getItem(key), key);
+      const session = () => page.evaluate((key) => localStorage.getItem(key), key);
+      await until(async () => (await session())?.includes(pageId), { what: "the page saved as the last one open" });
+      const saved = await session();
       const before = (await alice.api("/api/integrations/tokens")).tokens.length;
       await page.goto((await request()).url);
       await page.getByRole("button", { name: "Allow read-only access" }).waitFor();
@@ -387,7 +388,7 @@ export async function mcpScenarios(env) {
       await sleep(1500);
       assert(new URL(page.url()).searchParams.has("gamma_oauth"), "authorization URL is preserved");
       assert(await page.getByRole("button", { name: "Allow read-only access" }).isVisible());
-      assertEq(await page.evaluate((key) => localStorage.getItem(key), key), saved, "saved library session is untouched");
+      assertEq(await session(), saved, "saved library session is untouched");
       await page.reload();
       await page.getByRole("button", { name: "Allow read-only access" }).waitFor();
       assertEq((await alice.api("/api/integrations/tokens")).tokens.length, before);

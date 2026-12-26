@@ -221,8 +221,8 @@ export function Toggle({ checked, onChange, disabled, label, "aria-label": name,
   );
 }
 
-// Joined pill buttons for a single mutually-exclusive choice; the chosen
-// one's frame slides to the next one chosen (useSlidingPill).
+// A tray of buttons for a single mutually-exclusive choice; the chosen
+// one's plate slides to the next one chosen (useSlidingPill).
 // `options` are [value, label, Icon, tooltip]. An option with an icon has
 // a compact form, the icon alone with its word kept as the button's name
 // (and tooltip, without one of its own): a narrow dock window's header

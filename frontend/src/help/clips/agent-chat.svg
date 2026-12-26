@@ -88,7 +88,6 @@
 
   <!-- the composer: the + button, the field, the send button -->
   <path class="m-rule" d="M12 144H156" />
-  <circle class="m-chip" cx="28" cy="166" r="8" />
   <path class="m-glyph" d="M24.5 166h7M28 162.5v7" />
   <rect class="m-well" x="40" y="156" width="84" height="20" rx="6" />
   <rect class="m-line-dim m-leave" style="--m-at: 3.4" x="48" y="164" width="32" height="4" rx="2" />

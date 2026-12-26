@@ -8,20 +8,23 @@
 // search: typo-tolerant, on the title or the folder/label chips (a sub-page
 // on its top's folders, and also on the pages it is in, its row's second
 // line), title hits first — in sections of their own with the matched
-// characters marked, and ends with two actions: search notes, PDFs and files
-// for the query (Ctrl+Enter; the workspace search opens with it) and create
-// a page titled with it (Shift+Enter). ↑↓ moves, Enter opens, Esc closes.
+// characters marked. Two actions stay in view under the list: search notes,
+// PDFs and files for the query (Ctrl+Enter; the workspace search opens with
+// it) and create a page titled with it (Shift+Enter). ↑↓ moves, Enter opens,
+// Esc closes.
 //
 // For a member (`files`), the work folders' files the query names by name or
-// path follow the pages, under Files: the server's rows and marks
-// (explorer/useFileSearch.js, GET /api/files), each a FileOption as a page
-// row that is a file is (its name over its place, "W / a / b"); a file a
-// page row already lists is left out.
+// path end the list, under Files, so their answer moves no row listed
+// before it: the server's rows and marks (explorer/useFileSearch.js, GET
+// /api/files), each a FileOption as a page row that is a file is (its name
+// over its place, "W / a / b"); a file a page row already lists is left out.
 //
 // A query starting with ">" is the command palette (Ctrl+Shift+P opens it
 // with the prefix typed): `commands()` — App's list of what applies right
-// now, each {id, label, group, keyLabel, run} (docs/dev/hotkeys.md) —
-// filtered by the same matcher on the label and group, Enter runs the pick.
+// now, each {id, label, group, keyLabel, run} (docs/dev/hotkeys.md) — under
+// its groups' headings until something is typed, then filtered by the same
+// matcher on the label and group, best first, each row naming its group.
+// Enter runs the pick.
 
 import React, { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { FolderIcon, LabelIcon, PlusIcon, SearchIcon, TerminalIcon } from "../shared/ui/Icons";
@@ -78,12 +81,16 @@ export default function QuickOpen({
     if (!open) return [];
     if (commandMode) {
       const match = createLibraryMatcher(query.slice(1));
+      if (!match) {
+        // under their groups, a group's commands together whatever listed them
+        const groups = [...new Set(commandList.map((cmd) => cmd.group))];
+        return groups.flatMap((group) => commandList.filter((cmd) => cmd.group === group)
+          .map((cmd) => ({ key: cmd.id, cmd, section: group })));
+      }
       return commandList
-        .map((cmd) => ({ cmd, score: match ? match(cmd.label, [cmd.group]) : 1 }))
+        .map((cmd) => ({ key: cmd.id, cmd, score: match(cmd.label, [cmd.group]) }))
         .filter((r) => r.score > 0)
-        .sort((a, b) => b.score - a.score)
-        .slice(0, MAX_ROWS)
-        .map((r) => ({ key: r.cmd.id, cmd: r.cmd }));
+        .sort((a, b) => b.score - a.score);
     }
     const pageRows = rankLibraryPages(pages, tree, query, { recentViews, openTabs, limit: MAX_ROWS })
       .map((r) => ({ key: r.page.id, ...r }));
@@ -104,9 +111,9 @@ export default function QuickOpen({
       .slice(0, MAX_CONTAINERS)
       .map((r) => ({ key: `label:${r.label.id}`, label: r.label, section: "labels" }));
     const actions = [];
-    if (canSearch) actions.push({ key: "action:search", action: "search", section: "actions" });
-    if (canCreate) actions.push({ key: "action:create", action: "create", section: "actions" });
-    return [...pageRows, ...found, ...folderRows, ...labelRows, ...actions];
+    if (canSearch) actions.push({ key: "action:search", action: "search", foot: true });
+    if (canCreate) actions.push({ key: "action:create", action: "create", foot: true });
+    return [...pageRows, ...folderRows, ...labelRows, ...found, ...actions];
   }, [open, commandMode, commandList, pages, tree, recentViews, openTabs, query, canSearch, canCreate, search.rows]);
 
   if (!open) return null;
@@ -128,29 +135,30 @@ export default function QuickOpen({
     else if (r.label) onOpenLabel(r.label.id);
     else onOpen(r.page.id);
   };
-  const sectionTitle = {
-    ...recencySections(), pages: t("Pages"), files: t("Files"), folders: t("Folders"), labels: t("Labels"), actions: t("Actions"),
-  };
+  // a command's group is its section and its heading
+  const sectionTitle = commandMode ? Object.fromEntries(commandList.map((cmd) => [cmd.group, cmd.group]))
+    : { ...recencySections(), pages: t("Pages"), files: t("Files"), folders: t("Folders"), labels: t("Labels") };
   const placeholder = commandMode ? t("Type a command") : t("Search pages, files, folders and labels");
-  // The line under the list while files are asked for, or when nothing but
-  // the actions answered (they are rows then, so the list's `empty` is not).
-  const note = commandMode || !q || !files ? null
-    : search.failed ? t("Files could not be searched.")
-    : search.loading ? (results.some((r) => r.file) ? null : t("Searching files…"))
-    : results.some((r) => !r.action) ? null : t("No matching pages or files.");
+  const note = search.failed ? t("Files could not be searched.") : null;
   const hint = commandMode
     ? t("↑↓ choose · Enter run · Esc close")
     : onCreate
       ? t("↑↓ choose · Enter open · {search} search everywhere · {create} new page · > commands", { search: chordLabel(SEARCH_CHORD), create: chordLabel(CREATE_CHORD) })
       : t("↑↓ choose · Enter open · {search} search everywhere · > commands", { search: chordLabel(SEARCH_CHORD) });
+  // "Nothing matches" waits for the files' answer.
+  const empty = commandMode ? t("No matching commands.")
+    : search.loading ? null
+    : !q && !pages.length ? t("No pages yet.")
+    : files && !search.failed ? t("No matching pages or files.") : t("No matching pages.");
   const rowOf = (r, props) => {
     if (r.cmd) {
       const CmdIcon = commandIcon(r.cmd);
       return (
-        <button {...props} title={r.cmd.label}>
+        <button {...props}>
           <CmdIcon size={16} />
-          <span><strong>{r.cmd.label}</strong><small>{r.cmd.group}</small></span>
-          {r.cmd.keyLabel && <em className="quickOpenTag quickOpenKey">{r.cmd.keyLabel}</em>}
+          <span><strong>{r.cmd.label}</strong></span>
+          {r.section ? null : <em className="quickOpenTag">{r.cmd.group}</em>}
+          {r.cmd.keyLabel ? <em className="quickOpenKey">{r.cmd.keyLabel}</em> : null}
         </button>
       );
     }
@@ -159,10 +167,8 @@ export default function QuickOpen({
       return (
         <button {...props} data-action={r.action}>
           {search ? <SearchIcon size={16} /> : <PlusIcon size={16} />}
-          <span className="quickOpenAction">
-            {search ? t("Search notes, PDFs and files for “{q}”", { q }) : t("Create page “{q}”", { q })}
-          </span>
-          <em className="quickOpenTag quickOpenKey">{chordLabel(search ? SEARCH_CHORD : CREATE_CHORD)}</em>
+          <span><strong>{search ? t("Search notes, PDFs and files for “{q}”", { q }) : t("Create page “{q}”", { q })}</strong></span>
+          <em className="quickOpenKey">{chordLabel(search ? SEARCH_CHORD : CREATE_CHORD)}</em>
         </button>
       );
     }
@@ -218,7 +224,8 @@ export default function QuickOpen({
         return true;
       }}
       onClose={onClose}
-      empty={commandMode ? t("No matching commands.") : pages.length ? t("No matching pages.") : t("No pages yet.")}
+      busy={search.loading ? q : ""}
+      empty={empty}
       note={note}
       hint={hint}
     />

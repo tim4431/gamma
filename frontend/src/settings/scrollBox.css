@@ -46,7 +46,6 @@
   position: relative;
   max-height: calc(var(--scroll-max, min(calc(420px * var(--ui-scale, 1)), 55dvh)) + var(--scroll-extra, 0px));
   overflow-y: auto;
-  scrollbar-width: thin;
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-start));
   mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-start));
 }

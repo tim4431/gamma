@@ -228,7 +228,7 @@ export function WorkspaceBackups({ value }) {
   const owned = (mine || []).filter((w) => w.role === "owner");
   return (
     <>
-      <PaneHead icon={DatabaseIcon} title={t("Backups")} help="backups">{t("Server-kept snapshots and the tasks that take them")}</PaneHead>
+      <PaneHead title={t("Backups")} help="backups" />
       {!mine && !error ? <Empty icon={DatabaseIcon} loading>{t("Loading…")}</Empty> : null}
       {error ? <Empty icon={DatabaseIcon}>{t("Backups unavailable — {error}", { error: error })}</Empty> : null}
       {mine ? (

@@ -36,8 +36,9 @@ and language from the start ([i18n.md](i18n.md)); a theme or language this
 app does not know (one a newer server synced through Gamma Cloud) is not
 applied, as the profile's codecs drop it. The first load then reads the
 profile with the other synced keys (open tabs, recents, reading positions,
-the AI key) in one request, `GET /api/prefs?keys=`, sent right behind the
-library listing (`preloadPrefs`); later reads ask for one key. An account
+the AI key) in one request, `GET /api/prefs?keys=`, sent just ahead of the
+library listing, whose rows are drawn under the recents (`preloadPrefs`);
+later reads ask for one key. An account
 whose profile syncs through Gamma Cloud gets its profile from a read of its
 own, after that answer: reading it may wait on the sync, which would hold
 the open tabs and the reading positions back with it.
@@ -380,10 +381,9 @@ Local agents, in the AI group, shows only where it has something to list
 `HELP_NAV`, Help & diagnostics, is pinned to the rail's bottom. Every pane
 is one click from any other; the one page below a pane is a workspace's
 Manage page, whose breadcrumb leads back. Every pane's head
-(`PaneHead`) says its rail label (a line of context under it is a
-fragment without a closing period, as a hint is), the same icon and the
-same words
-(Keyboard, Maintenance, Tools & permissions; the e2e harness's
+(`PaneHead`) says its rail label in the same words (a line of context
+under it is a fragment without a closing period, as a hint is), without
+its icon, which the rail shows beside it (Keyboard, Maintenance, Tools & permissions; the e2e harness's
 `settingsPane(name)` opens a pane by it). The dialog draws the head of the
 panes that live in it (Citations, Language & translation, Local agents,
 Models, Usage); the others draw their own. Pane ids never change with a
@@ -493,20 +493,26 @@ at 820 px, its padding narrower) and never narrower than its longest
 label, which never wraps (`min-width: min-content`: "Language &
 translation" is one line with a scrollbar beside it, and in any
 language); the account card's name gives way instead (`contain:
-inline-size`). Its rows are 25.5 px. The groups' rows touch
+inline-size`). Its rows are 26 px, the control sizes' sum
+(`--ctl-icon-btn-xs` and 2), and the selected one takes one quiet fill
+(`--bg-active`), its words a step heavier. The account over them is a tile
+([ui-design.md](ui-design.md#what-can-be-pressed)), with the same fill while
+its pane is open. The groups' rows touch
 and their captions sit 4 px apart, so an admin's twenty panes fit the
 dialog's full height. On a shorter window
 anyone's may not fit: then the groups scroll between the
 account card and Help, which stay where they are (`.settingsNavList`, a
 thin scrollbar).
-Panes carry no explanatory subtitle, but for two whose name says little
-of what they hold: Integrations and Backups
-([research/settings-layout.md](../research/settings-layout.md) "Weighed and
-left"). Elsewhere a section's tag at its label line's right end
+Panes carry no explanatory subtitle, but for Integrations, whose name says
+little of what it holds, and Maintenance, which names the workspace it is
+about. Elsewhere a section's tag at its label line's right end
 (`Section`'s `scope` prop, matching the settings' scope in `PREFS`: the
 monitor and "browser" for this device's, a person or a cloud and
-"account" for the account's, above) says where a setting lives, a row's short hint what it does, and the
-hover `title` the rest.
+"account" for the account's, above) says where a setting lives, a row's
+short hint what it does, and the hover `title` the rest. A row whose label says it all
+(Interface size, Smooth wheel scrolling, Ink pens) has no hint: a line that
+repeats the label is left out, and `settingsSearch.js` gives its entry a
+line of its own.
 
 The account card:
 
@@ -569,14 +575,13 @@ Preferences:
   its layout in `appearance.css`): how things look, in four sections.
   **Theme** (account scope, `theme`, `pdfDarkPage` and `pdfFollowTheme`): the eight themes
   as a gallery, four to a row (on a narrow pane still four, smaller, each
-  preview over its name alone, the hint left to the tile's title, so the
-  gallery takes two short rows and the next row shows on a phone's first
-  screen), each a small window
+  preview over its name, centred, so the gallery takes two short rows and
+  the next row shows on a phone's first screen), each a small window
   of the app in that theme (`ThemePreview` in `shared/illustrations/`: the
   chrome with its tab, a sidebar whose open item is lit, a page with a
   title, text, a highlight, a figure and a button), drawn under its
   theme's `data-theme` / `data-scheme` so it paints from that theme's own
-  tokens, with its name and a one-line hint under it (`PictureChoices`
+  tokens, over its name, what it is like the tile's title (`PictureChoices`
   with `columns={4}`, restyled inside `.themeGallery`, a media block of
   the card, 8 between its tiles). Under the gallery
   the **Dark PDF pages** row, a `Segmented` choice of Off, With theme and
@@ -781,10 +786,9 @@ Preferences:
   the user sees"), and the Shapes tool's `inkShapeKind` and
   `inkShapeFill`; the search's entries for the two eraser choices land on
   the section and say where they are. **Gestures** (account scope):
-  **Draw and hold** (`Toggle`, `inkDrawHold`, flag, default on; hint "Hold
-  the pen still to straighten a line or clean up a shape") and **Scribble
-  to erase** (`Toggle`, `inkScribbleErase`, flag, default off; hint "A
-  dense back-and-forth with the pen erases the ink under it"; the first
+  **Draw and hold** (`Toggle`, `inkDrawHold`, flag, default on; hint
+  "Straightens a line or cleans up a shape") and **Scribble
+  to erase** (`Toggle`, `inkScribbleErase`, flag, default off; the first
   switch on shows a status pill explaining the gesture). The presets
   themselves, **`inkTools`**:
 
@@ -2467,7 +2471,8 @@ keeps what linking gives.
 
 Search is backed by [settingsSearch.js](../../frontend/src/settings/settingsSearch.js).
 Each entry names its pane, the setting's label, its section, its one-line
-hint (the row's own words) and English synonyms. A setting one level down
+hint (the row's own words, or its own where the row has none) and English
+synonyms. A setting one level down
 (in a workspace's Manage page, a row's menu) also names the `target` on the
 pane itself that the jump focuses. Every query word must appear in the
 label, synonyms, hint or section. Entries whose label holds them all come
@@ -2779,8 +2784,11 @@ say what the page is and stand before the buttons whenever they apply. A
 hidden button that applies is a row of the ⋯ at the buttons' end ("More
 page actions": *Comment on this page*, *Document* or *Attach document*,
 *Paper metadata*, *Export…*, *Delete this page*, then *Customize…*), the
-same `BarMore` the strip ends with; comment on the page, the Document
-menu and Delete have no other way in, so the ⋯ is what keeps a hidden
+same `BarMore` the strip ends with. A header with no room for them all
+beside the title keeps Export and Delete there too (`FOLDS`; the buttons
+wear `.pageFold`, and one container rule in app.css says how narrow, 21.5rem,
+for the title's row and the Notes window's bar). Comment on the
+page, the Document menu and Delete have no other way in, so the ⋯ is what keeps a hidden
 one in reach. The Document and metadata popovers keep their anchor where
 the button would be, zero wide (`.popoverAnchor.offBar`), so a row opens
 them in their place (the metadata popover measures it as it opens); a thread from the comment row hangs from the ⋯.

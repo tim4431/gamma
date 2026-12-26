@@ -2,8 +2,7 @@
 // page/folder card, the folder+label chip strip, the List/Grid view switch and
 // the folders/files kind filter. The large iPadOS-style tile glyphs
 // (FolderGlyph, FileGlyph) live in shared/ui/Icons.jsx with the rest of the shared
-// icons. All interaction (selection, drag, rename, context menus) stays wired
-// in App.jsx alongside the shared handlers.
+// icons. What a press on a card or a row does comes from LibraryItems.jsx.
 import React from "react";
 import { CheckIcon, FileIcon, FolderFilesIcon, FolderIcon, GridIcon, ListIcon, LabelIcon, PagesIcon, SearchIcon, XIcon } from "../shared/ui/Icons";
 import { MenuButton } from "../shared/ui/Menus";
@@ -16,7 +15,8 @@ import { HelpButton } from "../help/HelpButton.jsx";
 // Folder + label chips for a page, filtered by the Settings → Appearance →
 // Library "File labels" preference ("off" | "labels" | "folders" | "both"). `folders` and
 // `labels` are {id, name} — a folder's name its path — as App's page rows
-// carry them (`_folderChips` / `_labelChips`). Purely informational — chips
+// carry them (`_folderChips` / `_labelChips`); `here` is the folder or label
+// being looked at, whose own chip every page would repeat. Purely informational — chips
 // don't navigate; `onLabelMenu(id)` optionally wires the label rename/delete
 // context menu where the caller offers one. With the chips enabled the span
 // always renders, empty or not: on a card it is the reserved chip line that
@@ -26,13 +26,14 @@ import { HelpButton } from "../help/HelpButton.jsx";
 // `inside`, a sub-page's path, the pages it is in ("Top › Mid"), in place
 // of folder chips — a page inside another is filed with its top, and the
 // path is where it is.
-function CardLabels({ folders, labels, inside = "", pages = 0, mode = "both", onLabelMenu, className = "cardLabels" }) {
+function CardLabels({ folders = [], labels = [], here = "", inside = "", pages = 0, mode = "both", onLabelMenu, className = "cardLabels" }) {
   if (mode === "off" && !inside && !pages) return null;
-  const showFolders = (mode === "both" || mode === "folders") && folders?.length > 0 && !inside;
-  const showLabels = (mode === "both" || mode === "labels") && labels?.length > 0;
+  const shownOf = (chips) => (here ? chips.filter((chip) => chip.id !== here) : chips);
+  const inFolders = (mode === "both" || mode === "folders") && !inside ? shownOf(folders) : [];
+  const withLabels = mode === "both" || mode === "labels" ? shownOf(labels) : [];
   const holds = pages ? tn("{n} page inside", "{n} pages inside", pages) : "";
   return (
-    <span className={className} data-guide={showFolders || showLabels ? "home.cardLabels" : undefined}>
+    <span className={className} data-guide={inFolders.length || withLabels.length ? "home.cardLabels" : undefined}>
       {pages ? (
         <span className="pagesTagBadge" title={holds} aria-label={holds}>
           <PagesIcon size={10} />
@@ -45,13 +46,13 @@ function CardLabels({ folders, labels, inside = "", pages = 0, mode = "both", on
           {inside}
         </span>
       ) : null}
-      {showFolders ? folders.map((f) => (
+      {inFolders.map((f) => (
         <span key={`f:${f.id}`} className="folderTagBadge" title={t("In folder {f}", { f: f.name })}>
           <FolderIcon size={10} />
           {f.name}
         </span>
-      )) : null}
-      {showLabels ? labels.map((l) => (
+      ))}
+      {withLabels.map((l) => (
         <span
           key={`l:${l.id}`}
           className="labelTagBadge"
@@ -61,7 +62,7 @@ function CardLabels({ folders, labels, inside = "", pages = 0, mode = "both", on
           <LabelIcon size={10} />
           {l.name}
         </span>
-      )) : null}
+      ))}
     </span>
   );
 }
@@ -80,7 +81,7 @@ function CardLabels({ folders, labels, inside = "", pages = 0, mode = "both", on
 // (Flags.jsx FlagSlot), first in the corner, before its buttons.
 function PageCard({
   glyph, snap, preview, title, tip, renameNode, kind, count, time,
-  folders, labels, inside, pages, labelMode, onLabelMenu, onMenu, checked = false, flags = null,
+  folders, labels, here, inside, pages, labelMode, onLabelMenu, onMenu, checked = false, flags = null,
   className = "", children, ...rootProps
 }) {
   return (
@@ -92,7 +93,7 @@ function PageCard({
       </div>
       <div className="pageCardBody">
         {renameNode || <div className="pageCardTitle">{title || t("Untitled")}</div>}
-        <CardLabels folders={folders} labels={labels} inside={inside} pages={pages} mode={labelMode} onLabelMenu={onLabelMenu} />
+        <CardLabels folders={folders} labels={labels} here={here} inside={inside} pages={pages} mode={labelMode} onLabelMenu={onLabelMenu} />
         {kind || count != null || time ? (
           <div className="pageCardMeta">
             {kind ? <span className="pageCardKind">{kind}</span> : null}
@@ -101,7 +102,7 @@ function PageCard({
           </div>
         ) : null}
       </div>
-      {checked ? <SelectCheck /> : onMenu ? <MenuButton className="pageCardMenu" open={onMenu} /> : null}
+      {checked ? <SelectCheck /> : onMenu ? <MenuButton className="pageCardMenu" tabIndex={-1} open={onMenu} /> : null}
       {children || flags ? <div className="pageCardCorner">{flags}{children}</div> : null}
     </div>
   );
@@ -142,8 +143,7 @@ function ViewToggle({ view, onChange }) {
 }
 
 // What the listing shows: folders + files, folders only, files only, or the
-// labels in scope (labels browse exactly like folders — see LabelRow/openLabel
-// in App.jsx). `kinds` names the buttons a view offers, all four by default;
+// labels in scope (labels browse exactly like folders). `kinds` names the buttons a view offers, all four by default;
 // an empty list draws nothing (a work folder's list shows its files only).
 // Beside a toggle that offers Labels, the (?) of Help's Folders and labels:
 // how a label and a folder differ.
@@ -184,8 +184,9 @@ function KindToggle({ value, onChange, scopeLabel, kinds: offered = KINDS }) {
 // label chips only, and says so; `onEnter` (Enter with nothing matched)
 // hands the query to the full search. `keyLabel` is its shortcut, shown in
 // the hover title. `byName`: a work folder's list, whose box filters the
-// files it has loaded by name.
-function ListFindBox({ value, onChange, onEnter, keyLabel, byName = false }) {
+// files it has loaded by name. `status`: what a screen reader is told of
+// the matches as they change.
+function ListFindBox({ value, onChange, onEnter, keyLabel, byName = false, status = "" }) {
   const label = byName ? t("Filter by name") : t("Filter by title or label");
   return (
     <div className={`homeFindBox ${value ? "active" : ""}`} data-guide="home.filter">
@@ -206,36 +207,30 @@ function ListFindBox({ value, onChange, onEnter, keyLabel, byName = false }) {
       {value ? (
         <button className="uiClose uiCloseSm homeFindClear" title={t("Clear search")} aria-label={t("Clear search")} onClick={() => onChange("")}><XIcon size={14} /></button>
       ) : null}
+      <span className="srOnly" role="status">{status}</span>
     </div>
   );
 }
 
+const noMatch = (query) => t("No title or label matches “{q}”.", { q: query });
+
 // Where the filter box points past itself, to the workspace search over
-// notes, PDF and file text: a banner when nothing in the listing matched (the
-// query is filled into the search), else a quiet row under the matches.
-// Neither is a .fileRow / .folderRow, which callers count.
-function ListSearchElsewhere({ query, none, keyLabel, onSearch }) {
-  if (none) {
-    return (
-      <div className="homeSearchBanner" role="status">
-        <span className="homeSearchBannerText">
-          {t("No title or label matches “{q}”.", { q: <strong key="q">{query}</strong> })}
-        </span>
-        <button type="button" className="uiBtn primary sm homeSearchBannerBtn" onClick={onSearch}>
-          <SearchIcon size={14} />
-          {t("Search inside notes, PDFs and files")}
-          {keyLabel ? <kbd className="homeSearchKey">{keyLabel}</kbd> : null}
-        </button>
-      </div>
-    );
-  }
+// notes, PDF and file text: one row of the listing, after the matches, or
+// first of all when nothing matched, which it says. It is one of the
+// listing's items for the keys (itemKeys.js), but no .fileRow / .folderRow,
+// which callers count.
+function ListSearchElsewhere({ query, matches, keyLabel, onSearch, tabbable = false }) {
   return (
-    <button type="button" className="homeSearchMore" onClick={onSearch}
-      title={keyLabel ? t("Search inside notes, PDFs and files") + ` (${keyLabel})` : undefined}>
-      <SearchIcon size={14} />
-      <span>{t("Also search inside notes, PDFs and files for “{q}”", { q: query })}</span>
-    </button>
+    <div role="option" aria-selected={false} data-item="search" tabIndex={tabbable ? 0 : -1}
+      className={`homeSearchMore ${matches ? "" : "homeSearchBanner"}`} onClick={onSearch}>
+      <span className="fileRowIcon"><SearchIcon size={16} /></span>
+      <span className="homeSearchText">
+        {matches ? t("Also search inside notes, PDFs and files for “{q}”", { q: query })
+          : <>{noMatch(query)} <strong>{t("Search inside notes, PDFs and files")}</strong></>}
+      </span>
+      {keyLabel ? <kbd className="homeSearchKey">{keyLabel}</kbd> : null}
+    </div>
   );
 }
 
-export { ViewToggle, KindToggle, ListFindBox, ListSearchElsewhere, CardLabels, PageCard, SelectCheck };
+export { ViewToggle, KindToggle, ListFindBox, ListSearchElsewhere, noMatch, CardLabels, PageCard, SelectCheck };

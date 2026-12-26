@@ -99,7 +99,9 @@ A4 and Letter pages merged into one file, differ by a few points. The viewer's l
    answers `stale`, which the panel ignores.
 2. **Otherwise the manifest and the bytes are fetched in parallel.** On a
    cold open (nothing on screen yet) the manifest alone commits a
-   **skeleton**: page boxes of exact size, no document. The host's `"layout"`
+   **skeleton**: page boxes of exact size, no document, at the zoom the
+   document is read at from its first frame (`commitSkeleton` sets the fit in
+   the commit that brings the boxes). The host's `"layout"`
    phase applies the pending exact tab position on it, and the last-read-page
    restore (the `read-pos` pref, what a reload or a cold reopen uses) accepts
    the skeleton as "pages in the DOM", so the reader is on their page before

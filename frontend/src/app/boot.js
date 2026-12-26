@@ -1,9 +1,11 @@
-// The reads a page load starts with, sent as main.jsx begins, before the
-// app's modules have loaded: the server's config (PageHostGate's) and the
-// session (LibraryApp's first checkSession). Each is taken once by the code
-// that would otherwise ask for it, so neither waits on the other or on the
-// app's code. A share link opens without them (its view reads no session),
-// and so does the assistant's consent page, which reads what it needs.
+// The reads a page load starts with, and what it opens. main.jsx sends the
+// reads as it begins, before the app's modules have loaded: the server's
+// config (PageHostGate's) and the session (LibraryApp's first checkSession).
+// Each is taken once by the code that would otherwise ask for it, so neither
+// waits on the other or on the app's code. A share link opens without them
+// (its view reads no session), and so does the assistant's consent page,
+// which reads what it needs. With the session in, checkSession asks here
+// which workspace and page to open (chooseWorkspace, pageToOpen).
 //
 // The session also carries the account's theme and language (`profile`,
 // docs/dev/settings.md): adoptAccountLook keeps them where the app reads
@@ -11,12 +13,18 @@
 // account draws its first screen in them instead of switching after the
 // profile's pull, and a language other than the browser's needs no reload.
 // A small module with plain fetch: it runs in the page's first script.
+import { isExtensionTab } from "../extensions/model.js";
 import { LANGUAGES } from "../shared/i18n/locales.js";
+import { loadSession } from "./sessionState.js";
 import { THEMES, applyTheme, resolveTheme } from "./theme.js";
 
 // The profile as this browser last took it from an account or sent it
 // there ({name: JSON}; prefs.js keeps it).
 export const PROFILE_SEEN_KEY = "gamma-profile-seen";
+
+// The share link a share view's "Add to my library" hands the visitor's own
+// library to import as it boots (App's addShareToLibrary).
+export const IMPORT_SHARE = "gamma-import-share";
 
 const reads = {};
 
@@ -33,6 +41,46 @@ export function takeBootRead(name) {
   const read = reads[name] || null;
   delete reads[name];
   return read;
+}
+
+// ---- what the load opens ----------------------------------------------------
+
+// The page or block an address names (an extension's tab is neither).
+function namedPage(params) {
+  const id = params.get("block") || params.get("page") || "";
+  return isExtensionTab(id) ? "" : id;
+}
+
+// The workspace a load opens, out of `list`, the session's: the one the
+// address names, or null when the account cannot open it; for a page's
+// address without one, the workspace that holds the page; else the last one
+// this account used here; else its default, `dflt`.
+export async function chooseWorkspace(params, user, list, dflt) {
+  const of = (id) => list.find((w) => w.id === id);
+  const named = params.get("ws");
+  if (named) return of(named) ? named : null;
+  const page = namedPage(params);
+  if (page) {
+    const holder = await getJson(`/api/workspaces/find-page/${encodeURIComponent(page)}`).then((d) => d.workspace_id, () => "");
+    if (of(holder)) return holder;
+  }
+  // a share waiting to be imported goes where this account may write
+  const last = of(stored(`gamma-last-ws:${user}`));
+  if (last && (last.role !== "viewer" || !stored(IMPORT_SHARE, "sessionStorage"))) return last.id;
+  return of(dflt) ? dflt : list[0]?.id || null;
+}
+
+// The page a load opens in that workspace, by its id: the one the address
+// names (a block's own link names the block), else, on an address that asks
+// for nothing, the one last open here. "" for the library's own views, an
+// extension's tab, a document's address or a share to import.
+const ASKS = ["src", "url", "label", "unlabelled", "folder"];
+export function pageToOpen(params) {
+  const named = namedPage(params);
+  if (named) return named;
+  if (ASKS.some((name) => params.get(name)) || stored(IMPORT_SHARE, "sessionStorage")) return "";
+  const { focusedBlockId, extensionTab } = loadSession();
+  return (!extensionTab && focusedBlockId) || "";
 }
 
 // The error a server that cannot open its data directory answers the
@@ -77,13 +125,16 @@ export function adoptAccountLook(profile) {
 
 // Whether the stored language is the one this browser last took from an
 // account (PROFILE_SEEN_KEY), so the account most likely still has it.
-export function languageSeen(stored) {
+export function languageSeen(language) {
   try {
     const seen = JSON.parse(localStorage.getItem(PROFILE_SEEN_KEY) || "null");
-    return !!seen && seen.language === JSON.stringify(stored);
+    return !!seen && seen.language === JSON.stringify(language);
   } catch { return false; }
 }
 
 function store(key, value) {
   try { localStorage.setItem(key, value); } catch { /* the app keeps the value for this load */ }
+}
+function stored(key, area = "localStorage") {
+  try { return window[area].getItem(key) || ""; } catch { return ""; }
 }

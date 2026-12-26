@@ -92,6 +92,7 @@
   border: none;
   border-radius: var(--radius-sm);
   font-family: inherit;
+  font-size: var(--fs-xs); /* the section label's, which the control reset would take from it */
   text-align: left;
   cursor: pointer;
 }

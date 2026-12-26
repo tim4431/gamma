@@ -7,8 +7,9 @@
        in the clip's accent); pressed, the viewer jumps to the reference list,
        at entry [12] (an internal destination, onBeforeLinkJump pushing where
        you were), and Back appears in the top bar after Home (.navBackBtn: a
-       round, bordered, raised button, its arrow in the accent), the tabs
-       making room. The entry's DOI link is pressed: the paper is not in the
+       plain icon, with the number of steps at its corner from two on), the
+       tabs making room. The open page's tab is joined to the viewer under it
+       and has the ×; the other is its title alone (.tab, .tab.active). The entry's DOI link is pressed: the paper is not in the
        library, so the External link dialog asks (Cancel, Fetch into Gamma,
        Open in browser, the primary, wrapping to a row of its own as
        .reportModalBtns wraps when they do not fit); Fetch into Gamma opens
@@ -18,7 +19,7 @@
        rest in the viewer's margin, left of the page. Beats: 1 the
        citation, 2.55 the DOI link, 3.9 Fetch into Gamma, 5.85 Back.
        The accent is the way through links: the links' hover boxes, the
-       DOI's underline, Back's arrow (and the dialog's primary button, which
+       DOI's underline (and the dialog's primary button, which
        follows a link out). -->
 
   <!-- the window: the top bar (Home, Back once there is a jump, the tabs) -->
@@ -27,25 +28,32 @@
   <path class="m-glyph" d="M20 25l6-5.5 6 5.5M22 23.5V30h8v-6.5" />
   <g transform="translate(46 24)">
     <g class="m-pop" style="--m-at: 1.45">
-      <circle class="m-shadow" cx="0" cy="1.5" r="8" />
-      <circle class="m-card" cx="0" cy="0" r="8" />
-      <path class="m-glyph-on" d="M4 0H-4M-0.5 -3.5L-4 0l3.5 3.5" />
+      <path class="m-glyph" d="M4 0H-4M-0.5 -3.5L-4 0l3.5 3.5" />
+    </g>
+  </g>
+  <!-- how many steps back there are, from two on (.navBackBadge) -->
+  <g class="m-leave" style="--m-at: 5.95">
+    <g transform="translate(51 33) scale(0.8)">
+      <text class="m-code m-light" style="--m-at: 4.15" x="0" y="0">2</text>
     </g>
   </g>
   <g class="m-move" style="--m-at: 1.2; --m-dx: -20; --m-dy: 0">
     <g transform="translate(60 15)">
       <g class="m-leave" style="--m-at: 4.15">
-        <rect class="m-card" x="0" y="0" width="68" height="20" rx="4" />
+        <path class="m-card" d="M0 21.5V4a4 4 0 0 1 4-4H64a4 4 0 0 1 4 4V21.5" />
+        <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
       </g>
-      <rect class="m-card m-light" style="--m-at: 5.95" x="0" y="0" width="68" height="20" rx="4" />
+      <g class="m-light" style="--m-at: 5.95">
+        <path class="m-card" d="M0 21.5V4a4 4 0 0 1 4-4H64a4 4 0 0 1 4 4V21.5" />
+        <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
+      </g>
       <text class="m-label" x="8" y="14">Paper</text>
-      <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
-      <g class="m-leave" style="--m-at: 5.95">
-        <rect class="m-card m-light" style="--m-at: 4.15" x="70" y="0" width="68" height="20" rx="4" />
-      </g>
       <g class="m-light" style="--m-at: 4.15">
+        <g class="m-leave" style="--m-at: 5.95">
+          <path class="m-card" d="M70 21.5V4a4 4 0 0 1 4-4H134a4 4 0 0 1 4 4V21.5" />
+          <path class="m-glyph" d="M126 8l4 4M130 8l-4 4" />
+        </g>
         <text class="m-label" x="78" y="14">Cited</text>
-        <path class="m-glyph" d="M126 8l4 4M130 8l-4 4" />
       </g>
     </g>
   </g>

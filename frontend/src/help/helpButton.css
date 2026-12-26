@@ -53,8 +53,8 @@
 .helpBtn:focus-visible { outline: none; }
 .helpBtn:focus-visible .helpBtnDisc { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
-/* "Learn more" at the end of a pane head's description, a space after its
-   words (PaneHead): a link's voice in the line's own size. */
+/* "Learn more" at the end of a pane head's title line (PaneHead) or in a
+   sentence: a link's voice in the size of where it stands. */
 .helpLink {
   display: inline;
   padding: 0;

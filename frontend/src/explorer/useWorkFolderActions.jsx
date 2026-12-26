@@ -33,7 +33,7 @@ import { markOf, refusalText, treeOf } from "./workFolders.js";
 // read again once `ids` changed; `menuFolder`, the folder whose menu is
 // open ("" for none), a synced folder's root of which is asked whether it
 // may be detached here; `listing` App's listing tree, with which the
-// computers that keep the synced folders are read again while `signedIn`
+// computers that keep the synced folders it names are read while `signedIn`
 // (an account's own session).
 export function useWorkFolderActions({ tree, pages, focusedId, focusedBlock, vault, setStatus, confirm, openPage, tasks, reload,
   menuFolder = "", listing, signedIn = false, canEdit = false }) {
@@ -120,7 +120,7 @@ export function useWorkFolderActions({ tree, pages, focusedId, focusedBlock, vau
   // own vault of it first.
   const [kept, setKept] = useState({});
   useEffect(() => {
-    if (!signedIn) { setKept({}); return undefined; }
+    if (!signedIn || !treeOf(listing).marks.size) { setKept({}); return undefined; }
     let on = true;
     apiJson(`${API}/folders/computers`).then((d) => { if (on) setKept(d?.folders || {}); }, () => { if (on) setKept({}); });
     return () => { on = false; };

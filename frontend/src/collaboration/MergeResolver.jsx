@@ -422,7 +422,7 @@ export function MergeChip({ conflict, onResolve, open: openProp, onOpenChange, n
     try { await onResolve(c, choice); } finally { setBusy(false); }
   }
   return (
-    <span className="mergeChipWrap" ref={ref} onMouseDown={(e) => e.stopPropagation()}>
+    <span className={`mergeChipWrap${open ? " open" : ""}`} ref={ref} onMouseDown={(e) => e.stopPropagation()}>
       <button ref={chipRef} type="button" className={`mergeChip ${open ? "on" : ""}`} title={t("{short} — click to resolve", { short: t(kind.short) })}
         aria-label={t("Conflict to resolve")} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>
         <kind.Icon size={14} />

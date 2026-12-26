@@ -631,7 +631,7 @@ export function IntegrationSettings({ workspaceId, setStatus, closeSettings }) {
     </Section>
   );
   return <>
-    <PaneHead icon={LinkIcon} title={t("Integrations")} help="assistants">{t("Let Claude Code, Codex or any MCP assistant work in your library")}</PaneHead>
+    <PaneHead title={t("Integrations")} help="assistants">{t("Let Claude Code, Codex or any MCP assistant work in your library")}</PaneHead>
     {loadError ? <FormNotice>{t("Could not load your connections. {loadError}", { loadError: loadError })}{" "}
       <button type="button" className="uiBtn sm" onClick={() => refresh()}>{t("Try again")}</button>
     </FormNotice> : null}

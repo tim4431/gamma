@@ -16,6 +16,14 @@ export function useHeldFocus(ref, on = true) {
   });
 }
 
+// body.dialogOpen while any DialogOverlay is on screen (app.css's status
+// pill goes over it).
+let dialogs = 0;
+function countDialog(n) {
+  dialogs += n;
+  document.body.classList.toggle("dialogOpen", dialogs > 0);
+}
+
 // The backdrop of the one dialog surface ("Dialogs"): `.reportOverlay`,
 // with its `.reportModal` (or the settings modal) inside. It fades in as
 // the dialog grows from its middle, and they leave together. A class goes
@@ -34,6 +42,7 @@ export const DialogOverlay = React.forwardRef(function DialogOverlay({ className
     else if (ref) ref.current = node;
   }, [ref]);
   const leave = useLeave("dialog", setRef);
+  useLayoutEffect(() => { countDialog(1); return () => countDialog(-1); }, []);
   useLayoutEffect(() => {
     const el = own.current;
     const around = el?.parentElement ? arriving(el.parentElement) : [];

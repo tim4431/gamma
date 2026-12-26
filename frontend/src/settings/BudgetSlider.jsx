@@ -18,7 +18,8 @@ export function BudgetSlider({ label, value, onChange }) {
   const pages = tn("≈ {n} page", "≈ {n} pages", pageCount(value));
   return (
     <span className="budgetSlider">
-      <input type="range" className="budgetRange" min="0" max={SLIDER_STEPS} step="1" value={toSlider(value)}
+      <input type="range" className="setRange budgetRange" min="0" max={SLIDER_STEPS} step="1" value={toSlider(value)}
+        style={{ "--at": toSlider(value) / SLIDER_STEPS }}
         aria-label={label} aria-valuetext={t("{pages}, {chars} characters", { pages, chars: value.toLocaleString() })}
         onChange={(event) => onChange(fromSlider(Number(event.target.value)))} />
       <span className="budgetPages" aria-hidden="true">{pages}</span>

@@ -39,7 +39,7 @@ import { SubDialog, Field, DialogButtons, IconChoices } from "./DialogKit";
 import { PaneHead } from "./SettingsPaneKit";
 import { ActionMenu, MenuSelect } from "../shared/ui/Menus";
 import {
-  AlertCircleIcon, ArrowDownIcon, ArrowUpDownIcon, BookIcon, CheckIcon, CloudDownloadIcon, CloudIcon, CloudOffIcon, FoldersIcon,
+  AlertCircleIcon, ArrowDownIcon, ArrowUpDownIcon, BookIcon, CheckIcon, CloudDownloadIcon, CloudIcon, CloudOffIcon,
   HardDriveIcon, HistoryIcon, KeyIcon, LinkIcon, MoreIcon, RefreshIcon, SettingsIcon, TrashIcon, UnlinkIcon, UploadIcon,
 } from "../shared/ui/Icons";
 import { MorphText } from "../shared/ui/MotionWidgets";
@@ -329,7 +329,7 @@ export function MirrorConflicts({ mirror, onClose, setStatus, closeSettings, pag
   );
   if (!page) return section;
   return <>
-    <PaneHead icon={FoldersIcon} title={mirror.name}
+    <PaneHead title={mirror.name}
       crumbs={[{ label: t("Workspaces"), ariaLabel: t("Back to workspaces"), onClick: onClose }]}>
       {kind === "zotero" ? t("Changes both sides made: Gamma's was kept; Zotero's waits here for you to take it or keep Gamma's")
         : t("Blocks both sides changed: the sync merged them or took one side; they wait here for you to resolve")}

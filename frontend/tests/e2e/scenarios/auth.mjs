@@ -54,6 +54,35 @@ export async function authScenarios({ server, browser, alice, step, until, asser
     await ctx.close();
   });
 
+  await step("auth: the next account to sign in sees none of the last one's pages while its own are read", async () => {
+    for (const name of ["leaving", "arriving"]) await server.manage("create-user", name, `${name}-pw`);
+    const leaving = await new Account(server, "leaving", "leaving-pw").login();
+    await leaving.api("/api/pages", { method: "POST", body: { title: "Only for leaving" } });
+    const ctx = await leaving.context(browser);
+    let answer;
+    const held = new Promise((r) => { answer = r; });
+    try {
+      const page = await openPage(ctx, `${server.base}/`);
+      const theirs = page.locator(".pageCard, .fileRow", { hasText: "Only for leaving" });
+      await theirs.first().waitFor({ timeout: 15000 });
+      await page.getByRole("button", { name: "Account & settings", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Log out", exact: true }).click();
+      await page.waitForSelector(".loginInput");
+      await page.route("**/api/blocks/root/children*", async (route) => { await held; await route.continue(); });
+      const asked = page.waitForRequest("**/api/blocks/root/children*");
+      await page.getByLabel("Username", { exact: true }).fill("arriving");
+      await page.getByLabel("Password", { exact: true }).fill("arriving-pw");
+      await page.keyboard.press("Enter");
+      await asked;
+      await page.waitForSelector(".homeEmpty.loadingHint, .folderNewBtn", { timeout: 15000 }); // the library is up, its listing still on the way
+      assertEq(await theirs.count(), 0, "the last account's page is not drawn");
+      answer();
+      await page.locator(".pageCard, .fileRow", { hasText: "Welcome" }).first().waitFor({ timeout: 15000 });
+      assertEq(await theirs.count(), 0, "nor once the listing is in");
+      assertNoProblems(page, [/401/]);
+    } finally { answer(); await ctx.close(); }
+  });
+
   await step("auth: guest login lands on the welcome page, the card says when it goes, each guest is new", async () => {
     const ctx = await browser.newContext();
     try {
@@ -236,7 +265,7 @@ export async function authScenarios({ server, browser, alice, step, until, asser
     } finally { await ctx.close(); }
   });
 
-  await step("auth: a first load asks for the session beside the server's config, then for the library listing first and the preferences in one request", async () => {
+  await step("auth: a first load asks for the session beside the server's config, then for the preferences in one request and the library listing", async () => {
     const ctx = await alice.context(browser);
     try {
       const page = await openPage(ctx);
@@ -249,12 +278,56 @@ export async function authScenarios({ server, browser, alice, step, until, asser
       await page.locator(".fileRow").first().waitFor({ timeout: 15000 });
       const first = asked.slice(0, 4);
       assertEq([...first.slice(0, 2)].sort().join(" "), "/api/server-config /api/session", `the session and the config go first, together: ${first}`);
-      assertEq(first[2], "/api/blocks/root/children", `then the listing: ${first}`);
-      assert(/^\/api\/prefs\?keys=profile,open-tabs,recent-views,read-pos$/.test(first[3]), `then the preferences, as one request: ${first}`);
+      assertEq(first[2], "/api/prefs?keys=profile,open-tabs,recent-views,read-pos", `then the preferences, as one request, which hold the recent pages over the listing: ${first}`);
+      assertEq(first[3], "/api/blocks/root/children", `then the listing: ${first}`);
       const alone = asked.filter((u) => /^\/api\/prefs\//.test(u));
       assertEq(alone.join(" "), "", "no preference is read on its own");
       assertEq(asked.filter((u) => u === "/api/session").length, 1, "the session is read once");
       assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  await step("auth: a reload on a page never draws the library, at the page's address or at a bare one", async () => {
+    const made = await alice.api("/api/blocks", { method: "POST", body: { parent_id: "root", content: "Opened straight" } });
+    await alice.api("/api/blocks", { method: "POST", body: { parent_id: made.id, content: "The page's own row" } });
+    const tree = `/api/blocks/${made.id}/subtree`;
+    const ctx = await alice.context(browser);
+    try {
+      const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${made.id}`);
+      const row = page.getByText("The page's own row");
+      await row.waitFor({ timeout: 15000 });
+      // this browser now remembers the account, the workspace and the page
+      await until(() => page.evaluate(([key, id]) => (localStorage.getItem(key) || "").includes(id), [`gamma-session:alice@${alice.ws}`, made.id]),
+        { what: "the page to be remembered as the last one open" });
+      // The tree comes last, so whatever the app draws meanwhile stays a while.
+      await ctx.route(`**${tree}*`, async (route) => { await new Promise((r) => setTimeout(r, 700)); await route.continue(); });
+      await ctx.addInitScript(() => {
+        window.__library = 0;
+        new MutationObserver(() => { if (document.querySelector(".folderNewBtn, .fileRow")) window.__library++; })
+          .observe(document, { childList: true, subtree: true });
+      });
+      const asked = [];
+      page.on("request", (r) => asked.push(new URL(r.url()).pathname));
+      for (const [what, load] of [["the page's address", () => page.reload()], ["a bare address", () => page.goto(`${server.base}/`)]]) {
+        asked.length = 0;
+        await load();
+        await row.waitFor({ timeout: 15000 });
+        assertEq(await page.evaluate(() => window.__library), 0, `${what}: the library showed before the page`);
+        assertEq(new URL(page.url()).searchParams.get("block"), made.id, `${what}: the address names the page`);
+        assertEq(asked.filter((path) => path === tree).length, 1, `${what}: the tree is read once`);
+      }
+      assertNoProblems(page);
+      // deleted while the app is closed, the page last open says so once; then the library opens as itself
+      await page.goto("about:blank");
+      await alice.api(`/api/blocks/${made.id}`, { method: "DELETE" });
+      const gone = page.locator(".missingPageNotice", { hasText: "is in Recently deleted" });
+      await page.goto(`${server.base}/`);
+      await gone.waitFor();
+      await page.locator(".fileRow").first().waitFor();
+      await page.goto(`${server.base}/`);
+      await page.locator(".fileRow").first().waitFor();
+      assertEq(await gone.count(), 0, "the next load asks for it no more");
+      assertNoProblems(page, [`${tree} -> 404`]);
     } finally { await ctx.close(); }
   });
 

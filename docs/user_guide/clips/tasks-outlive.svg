@@ -185,7 +185,7 @@ svg { --accent: #92620e; --accent-bg: #f4e8cf; --accent-fill: #80530a; --accent-
   <rect class="m-card" x="12" y="12" width="296" height="176" rx="6" />
   <path class="m-rule" d="M12 36H308" />
   <g transform="translate(16 15)">
-    <rect class="m-card" x="0" y="0" width="68" height="20" rx="4" />
+    <path class="m-card" d="M0 21.5V4a4 4 0 0 1 4-4H64a4 4 0 0 1 4 4V21.5" />
     <rect class="m-line" x="8" y="8" width="36" height="4" rx="2" />
     <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
   </g>

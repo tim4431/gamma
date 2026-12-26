@@ -888,7 +888,7 @@ export async function workFolderScenarios(env) {
         await review();
         await file("main.tex").getByRole("button", { name: "main.tex" }).click();
         await page.locator(".docTextView .docDiffHunk").first().waitFor({ timeout: 20000 });
-        await page.goto(home);
+        await page.getByRole("button", { name: "Home", exact: true }).click();
         await review();
         await file("main.tex").getByRole("button", { name: "Accept this file's suggestions" }).click();
         await confirm("Accept");

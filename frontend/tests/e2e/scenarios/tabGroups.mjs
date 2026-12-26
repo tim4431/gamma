@@ -8,7 +8,7 @@
 // into the other pane, a group gone with its last tab, an empty group with
 // the library in it, the arrangement kept across a reload in this browser,
 // a right-click or a scrollbar press on a view leaving its group as it is,
-// and the two panes' own chrome: the live one ringed, the page's topbar
+// and the two panes' own chrome: the live one marked, the page's topbar
 // buttons at each pane's strip acting on that pane, their place changed
 // from a right-click, and the split's rows in the tab and bar menus.
 import { Account, MAC, launchBrowser, live } from "../harness.mjs";
@@ -429,7 +429,7 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
     } finally { await ctx.close(); }
   });
 
-  await step("tab groups: two panes, the live one ringed, the page's buttons at each pane's strip acting on that pane", async () => {
+  await step("tab groups: two panes, the live one marked, the page's buttons at each pane's strip acting on that pane", async () => {
     await freshWorkspace();
     const ctx = await user.context(browser);
     const page = await openBoth(ctx);
@@ -443,10 +443,10 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
       const [paperSide, notesSide] = await Promise.all([readGroup(page).boundingBox(), liveGroup(page).boundingBox()]);
       assert(paperSide.x + paperSide.width <= notesSide.x + 1, "the notes in a pane of their own on the right");
       await readGroup(page).locator('.pagePane [data-page="1"] .textLayer span').first().waitFor({ timeout: 30000 });
-      // the ring is the live pane's alone
-      const ring = (loc) => loc.evaluate((el) => getComputedStyle(el, "::after").borderTopWidth);
-      assertEq(await ring(liveGroup(page)), "2px", "the live pane is ringed");
-      assertEq(await ring(readGroup(page)), "0px", "the other is not");
+      // the line on the strip is the live pane's alone
+      const mark = (loc) => loc.evaluate((el) => getComputedStyle(el, "::after").borderTopWidth);
+      assertEq(await mark(liveGroup(page)), "2px", "the live pane is marked");
+      assertEq(await mark(readGroup(page)), "0px", "the other is not");
       // Search, Share and the View menu stand at each pane's strip; Add stays on the top bar
       const top = page.locator(".topbar:not(.paneBar)");
       assertEq(await top.locator('[data-guide="header.search"]').count(), 0, "no Search on the top bar while split");
@@ -467,7 +467,7 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
       await page.locator(".tabLiveBar .searchPopover").waitFor();
       const [left, right] = await Promise.all([liveGroup(page).boundingBox(), readGroup(page).boundingBox()]);
       assert(left.x + left.width <= right.x + 1, "the live pane is now the paper's, on the left");
-      assertEq(await ring(liveGroup(page)), "2px", "the ring went with it");
+      assertEq(await mark(liveGroup(page)), "2px", "the mark went with it");
       await until(barOnLive, { what: "the bar went with it" });
       // the search is the same one whichever pane is live: a query typed stays across a switch
       await page.locator('[data-guide="search.input"]').fill("Second line");
@@ -604,6 +604,40 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
   // the helper's drag sends one dragover where a hand sends many
   const shows = (strip, want) => until(async () => (await drawn(strip)) === want
     && (await strip.locator("[data-moving], [data-entering]").count()) === 0, { what: `the strip shows ${want}, at rest` });
+
+  await step("tab groups: the strip is one Tab stop: the arrows, Home and End walk the tabs, Enter opens one, Ctrl+→ moves it, Delete closes it", async () => {
+    await freshWorkspace();
+    const ctx = await user.context(browser);
+    const page = await openBoth(ctx);
+    try {
+      const strip = page.locator(".topbar .tabStrip");
+      const focused = () => page.evaluate(() => document.activeElement.closest('[role="tab"]')?.querySelector(".tabTitle").textContent ?? document.activeElement.tagName);
+      const key = async (name, want, what) => { await page.keyboard.press(name); assertEq(await focused(), want, what); };
+      await shows(strip, "Split paper Lecture notes");
+      assertEq(await strip.locator('button:not([tabindex="-1"]), [tabindex="0"]').count(), 1, "one Tab stop, the close buttons none");
+      await page.locator(".homeBtn").focus();
+      await key("Tab", "Lecture notes", "Tab reaches the open tab");
+      await key("ArrowLeft", "Split paper", "← goes to the tab before it");
+      await key("End", "Lecture notes", "End goes to the last");
+      await key("Home", "Split paper", "Home goes to the first");
+      assertEq(blockOf(page), notes.id, "walking the strip opens nothing");
+      await page.keyboard.press("Enter");
+      await until(() => blockOf(page) === paper.id, { what: "Enter opens the tab" });
+      await waitForPdf(page, 1);
+      await page.keyboard.press("ControlOrMeta+ArrowRight");
+      await shows(strip, "Lecture notes Split paper");
+      assertEq(await focused(), "Split paper", "the tab moved keeps the focus");
+      await page.keyboard.press("Delete");
+      await until(() => blockOf(page) === notes.id, { what: "Delete closes the tab, and its neighbour opens" });
+      await shows(strip, "Lecture notes");
+      assertEq(await focused(), "Lecture notes", "the focus went to the neighbour");
+      // a press leaves the keys to the page
+      await page.locator(".homeBtn").focus();
+      await tabIn(page.locator(".topbar"), "Lecture notes").click();
+      assertEq(await focused(), "BODY", "a pressed tab takes no focus");
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
 
   await step("strip groups: a tab put in a new group gets a named chip, tabs join and leave it by dragging, collapsing it opens a tab outside it, and the group reaches another browser", async () => {
     await freshWorkspace();

@@ -237,7 +237,6 @@ svg { --accent: #92620e; --accent-bg: #f4e8cf; --accent-fill: #80530a; --accent-
   <text class="m-label-on" x="200" y="126">p. 4</text>
   <rect class="m-line-dim" x="258" y="120" width="32" height="4" rx="2" />
   <path class="m-rule" d="M184 136H308" />
-  <circle class="m-chip" cx="200" cy="174" r="8" />
   <path class="m-glyph" d="M196.5 174h7M200 170.5v7" />
   <rect class="m-well" x="212" y="164" width="64" height="20" rx="6" />
   <rect class="m-line-dim" x="220" y="172" width="32" height="4" rx="2" />

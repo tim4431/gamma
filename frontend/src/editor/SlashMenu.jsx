@@ -29,12 +29,13 @@ const MENU_ICONS = {
   blocks: OutlineIcon, indent: IndentIcon, copy: CopyIcon,
 };
 
-// Caret-anchored command popup. A row: the item's icon, its label over a
-// one-line description, and for a command the name to type ("/note"), with
-// the letters the query matched marked where they matched — in the name or
-// in the label (slashCommands.js `match`). Also serves the Notion-style
-// "Paste as" chooser after a URL paste (same look, plus a quiet `title`
-// line) — blockTree owns both triggers and passes the item lists.
+// Caret-anchored command popup. A command is one line: the item's icon, its
+// label and the name to type ("/note"), with the letters the query matched
+// marked where they matched — in the name or in the label (slashCommands.js
+// `match`) — and what it makes in its tooltip. Also serves the Notion-style
+// "Paste as" chooser after a URL paste (same look, a quiet `title` line, and
+// each row's description under its label, since that is what tells the
+// choices apart) — blockTree owns both triggers and passes the item lists.
 // `commands` is the "/" menu: names and the key-hint footer; `grouped`
 // puts the SLASH_GROUPS titles over the bare "/" list. `guide` is the
 // guide's anchor on the popup and `event` what it hears when it comes up
@@ -59,6 +60,7 @@ export function SlashMenuPopup({ items, selected, anchor, onPick, title, grouped
             <button
               type="button"
               className={`slashMenuItem${i === selected ? " selected" : ""}`}
+              title={commands && c.hint ? t(c.hint) : undefined}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onPick(c)}
             >
@@ -68,7 +70,7 @@ export function SlashMenuPopup({ items, selected, anchor, onPick, title, grouped
                   <span className="slashMenuLabel"><Matched text={t(c.label)} at={c.match?.label} /></span>
                   {commands ? <span className="slashMenuName">/<Matched text={c.name} at={c.match?.name} /></span> : null}
                 </span>
-                {c.hint ? <span className="slashMenuHint">{t(c.hint)}</span> : null}
+                {c.hint && !commands ? <span className="slashMenuHint">{t(c.hint)}</span> : null}
               </span>
             </button>
           </React.Fragment>

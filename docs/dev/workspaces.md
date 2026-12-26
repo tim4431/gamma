@@ -350,8 +350,8 @@ a boolean `personal`.
 
 ## Browser startup and switching
 
-`app/App.jsx` waits for the session and selects the workspace before loading
-library data:
+`app/App.jsx` waits for the session and selects the workspace (`chooseWorkspace`
+in `app/boot.js`) before it loads library data:
 
 1. Use an explicit `?ws=` if accessible. Otherwise show an unavailable
    workspace screen and keep the requested URL intact.
@@ -364,10 +364,23 @@ viewer role, then releases the `wsReady` startup gate. It never invents an
 owner role for an unknown workspace. Viewer layout restoration also waits
 for this scope.
 
+**The page a load opens** (`pageToOpen`) is the one its link names or, at an
+address that asks for nothing (`/` or `/?ws=`, which the desktop, iPad and
+Android apps open), the one last open in that workspace in this browser
+(`app/sessionState.js`, saved per account and workspace). It is known with the
+session (App's `firstPage`), so the library is not drawn before it: the pane
+stays empty under the topbar, which keeps Share's place, and the page's tab,
+with "Opening…" when the tree takes a while. Home, another tab and closing
+the page's tab each give the page up (`dropTabPick`), and a tree that cannot be read ends in the library, with
+the notice below or the reason in the status pill. A link to a block opens the
+page the block is on.
+
 A page or block link that finds nothing (the page was deleted, or lives in a
 workspace this account can't reach) lands on the library with a notice under
 the topbar, "That page isn't here", offering Search the library (quick open)
-and Dismiss. The dead id is dropped from the address bar. A link clicked
+and Dismiss. The dead id is dropped from the address bar. The page last open
+that is gone gets the same notice, once: the next load opens the library. A
+link clicked
 inside the app that answers 404 shows the same notice and leaves the open page
 as it was. Other failures (a 500, the network) stay in the status pill.
 

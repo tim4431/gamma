@@ -71,7 +71,9 @@ test("page pickers: recents, open tabs, then the rest; a query ranks titles and 
   assert.equal(all[0].time, "2026-02-02", "a recent page shows when it was viewed");
   assert.equal(all[2].time, "2026-01-02", "any other page its last edit");
   assert.equal(ids(rankLibraryPages(pages, tree, "", { ...opts, limit: 2 })), "da");
-  assert.equal(ids(rankLibraryPages(pages, tree, " ")), "bdcea", "nothing viewed or open: by last edit");
+  const plain = rankLibraryPages(pages, tree, " ");
+  assert.equal(ids(plain), "bdcea", "nothing viewed or open: by last edit");
+  assert.equal(sections(plain), "pages pages pages pages pages", "no group stands before them to be the rest of");
 
   const hits = rankLibraryPages(pages, tree, "cavity", opts);
   assert.equal(ids(hits), "abc", "title hits (the open one first), then the page in the matching folder");

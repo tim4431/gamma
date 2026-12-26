@@ -39,8 +39,9 @@ function InboxRow({ item, inbox, workspaceId, now, onOpen }) {
   return (
     <div className={`inboxRow${unread ? " unread" : ""}`} data-motion-key={item.id} data-inbox-id={item.id} data-kind={item.kind}>
       {/* an agent's item by its kind's avatar, never as a person named after it */}
-      <ActorAvatar name={actor} kind={item.agent?.kind || ""} title={inboxActorTitle(item) || undefined} />
-      <button type="button" className="inboxMain" onClick={() => onOpen(item)} title={sentence}>
+      <ActorAvatar name={actor} kind={item.agent?.kind || ""} />
+      <button type="button" className="inboxMain" onClick={() => onOpen(item)}
+        title={[sentence, inboxActorTitle(item)].filter(Boolean).join("\n")}>
         <span className="inboxSentence">{sentence}</span>
         {snippet ? <span className="inboxSnippet">{snippet}</span> : null}
         <span className="inboxMeta">

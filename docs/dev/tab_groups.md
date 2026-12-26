@@ -43,9 +43,9 @@ the page fills the work area as it always did.
   moves: the groups, the windows, the paper's place and zoom and the
   notes' rows stay where they were, and only the tools of the page being
   edited come and go. A press on a note opens that note's editor with the
-  caret where the press was, on the title the title's. The live pane is
-  ringed in the focus colour, round its strip and its page, and the active
-  tab of the other reads quieter. The library and a page opened from it,
+  caret where the press was, on the title the title's. The live pane has
+  an accent line along the top of its strip, and the active
+  tab of the other reads as quiet as the tabs beside it. The library and a page opened from it,
   from a link or from the palette land in the live group; a page already
   open in another group brings that group forward.
 - **A pane's buttons.** While split, the topbar's page buttons stand at
@@ -162,9 +162,9 @@ bar's width, and a strip too narrow for it hides the bar.
 `strip.headPress()` is a strip's right-click, on the bar too. The tab
 split's panels do not clip (their own style does): the strip's *All open
 tabs* menu may reach over the other pane, and each body clips its page
-instead. The live frame draws its ring as a pseudo-element
-over the whole frame, above the host and the viewer's controls and under
-a drag's drop layers (`.tabGroup.framed.live::after`, `--focus-ring`).
+instead. The live frame draws its line as a pseudo-element along its top
+edge, above the host and under a drag's drop layers
+(`.tabGroup.framed.live::after`, 2 px of `--accent-fill`).
 Another group's body holds `renderPane(group)`. The live group's body
 is the slot for `live`, App's page view (`div.main`). For a document it is
 empty. An [extension tab](#extension-tabs) keeps its view in the slot.
@@ -243,7 +243,7 @@ notes. Unlike the live page, a closed PDF is not mounted here.
 - **Notes.** The notes window's markup (`div.main pdfHidden > .sidebar`
   with the title row, its labels and its buttons at rest, and the list)
   around `BlockTree` in its `preview`: the editable tree's look (the
-  handle column, the delete button in the flow, task boxes, sheets with
+  handle column, the room of the row's buttons, task boxes, sheets with
   their buttons) with nothing that edits; for an account that may not
   edit, or a page the account set to Reading (`PagePane`'s `canWrite` is
   `shared.canWrite && !useReading(pageId)`, its tree's `reading` known to
@@ -364,7 +364,7 @@ over: the group of the page App holds, else (the library) the live one.
 A press on another group's view makes that group live at once, but its
 view and the page on screen stay where they are until the pressed page's
 tree lands, and the two change places in that commit, so neither shows
-the other's page meanwhile. The ring follows `shownGroupId`, so it moves
+the other's page meanwhile. The live line follows `shownGroupId`, so it moves
 with the page and not with the press. With pages side by side `openBlock` brings
 back only what belongs to the page (its PDF closed or shown, its zoom),
 never the page's saved window arrangement and sizes: the windows are the
@@ -432,7 +432,7 @@ editor open where it was pressed, keeps the arrangement across a reload,
 finds a drag's drop layer over the live group's page, drags a tab over
 the other pane's lower edge and finds the whole pane lit and the tab
 moved into it, closes a group with its last tab, splits from the topbar's
-right-click and finds the live pane alone ringed, Search, Share and the
+right-click and finds the live pane alone marked, Search, Share and the
 View menu at each strip and not on the top bar, opens the other pane's
 Search and finds that pane live with the search under it and the bar
 moved over its strip, finds a query typed there kept when the other pane

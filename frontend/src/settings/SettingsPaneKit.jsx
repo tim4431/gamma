@@ -58,15 +58,15 @@ export function PaneOverview({ title, className = "", status = null, children, .
 // Under the head, the pane's section index (PaneIndex.jsx), drawn from the
 // pane's own sections once it has INDEX_MIN of them; `index={false}` for a
 // head over what is no pane's sections (the search results). `help`: the
-// pane's Help topic (HelpButton.jsx helpOf), an inline "Learn more" at the
-// end of the line of context.
-export function PaneHead({ icon: Icon, title, crumbs, action, index = true, help, children }) {
+// pane's Help topic (HelpButton.jsx helpOf), a "Learn more" at the end of
+// the title's line, before the pane's `action`.
+export function PaneHead({ title, crumbs, action, index = true, help, children }) {
   const headRef = React.useRef(null);
   const sections = usePaneSections(headRef, index);
+  const indexed = index && sections.length >= INDEX_MIN;
   return (
     <>
-      <div ref={headRef} className="setHead" data-setting={title}>
-        <span className="setHeadIcon"><Icon size={16} /></span>
+      <div ref={headRef} className={`setHead${indexed ? " indexed" : ""}`} data-setting={title}>
         <div className="settingText">
           <h2 className="settingsPaneTitle">
             {(crumbs || []).map(({ label, onClick, ariaLabel }) => (
@@ -77,15 +77,13 @@ export function PaneHead({ icon: Icon, title, crumbs, action, index = true, help
             ))}
             {title}
           </h2>
-          {children || help ? (
-            <span className="settingsPaneHint">
-              {children}{children && help ? " " : null}{help ? <HelpLink help={help} /> : null}
-            </span>
-          ) : null}
+          {children ? <span className="settingsPaneHint">{children}</span> : null}
         </div>
-        {action ? <span className="setHeadAction">{action}</span> : null}
+        {action || help ? (
+          <span className="setHeadAction">{help ? <HelpLink help={help} /> : null}{action}</span>
+        ) : null}
       </div>
-      {index && sections.length >= INDEX_MIN ? <PaneIndex sections={sections} /> : null}
+      {indexed ? <PaneIndex sections={sections} /> : null}
     </>
   );
 }
@@ -268,10 +266,10 @@ function StatFrame({ className, title, onClick, pressed, name, setting, children
   if (!onClick) return <div className={className} title={title} data-setting={setting}>{children}</div>;
   const filter = pressed != null;
   return (
-    <button type="button" className={`${className} setStatBtn${filter && pressed ? " on" : ""}`} title={title} data-setting={setting}
+    <button type="button" className={`uiTile ${className} setStatBtn${filter && pressed ? " on" : ""}`} title={title} data-setting={setting}
       aria-label={name} aria-pressed={filter ? !!pressed : undefined} onClick={onClick}>
       {children}
-      {!filter ? <span className="setStatGo" aria-hidden="true"><ChevronRightIcon size={14} /></span>
+      {!filter ? <span className="setStatGo uiTileGo" aria-hidden="true"><ChevronRightIcon size={14} /></span>
         : <span className={`setStatGo mark${pressed ? " check" : ""}`} aria-hidden="true">{pressed ? <CheckIcon size={10} /> : null}</span>}
     </button>
   );
@@ -376,7 +374,7 @@ export function QuotaMeter({ usedBytes, quotaMb, barOnly }) {
 // name; `dot` is that pane's notice dot.
 export function NavAccountCard({ name, usedBytes, quotaMb, label, active, dot, onClick, onIntent }) {
   return (
-    <button type="button" className={`setNavAccount${active ? " active" : ""}`} aria-label={label}
+    <button type="button" className={`uiTile setNavAccount${active ? " active" : ""}`} aria-label={label}
       aria-current={active ? "page" : undefined} onClick={onClick} onPointerEnter={onIntent} onFocus={onIntent}>
       <span className="setNavAvatar" aria-hidden="true">{(name || "?").slice(0, 1).toUpperCase()}</span>
       <span className="setNavAccountText">
@@ -384,6 +382,7 @@ export function NavAccountCard({ name, usedBytes, quotaMb, label, active, dot, o
         <span className="settingDesc">{usedBytes != null ? t("Account · {used} used", { used: fmtBytes(usedBytes) }) : t("Account")}</span>
         <QuotaMeter usedBytes={usedBytes} quotaMb={quotaMb} barOnly />
       </span>
+      <ChevronRightIcon size={16} className="uiTileGo settingsNavGo" aria-hidden="true" />
     </button>
   );
 }

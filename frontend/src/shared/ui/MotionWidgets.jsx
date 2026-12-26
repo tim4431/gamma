@@ -203,6 +203,19 @@ export const FADE_IN = {
   onError: (e) => showImage(e.currentTarget),
 };
 
+// The one sign, in a field that lists as it is typed into, that an answer
+// is on its way (the palette's, the search popover's): a spinner at its
+// end (motion.css .fieldBusy), in a place kept for it, that comes in only
+// when the wait is long. `busy` is falsy at rest, else what is asked for:
+// each new ask starts the wait again, so typing on never shows it.
+export function FieldBusy({ busy }) {
+  return (
+    <span className="fieldBusy" aria-hidden="true">
+      {busy ? <span key={busy} className="loadingHint"><span className="pillSpin" /></span> : null}
+    </span>
+  );
+}
+
 // A first load's place (motion.css .reveal): while `ready` is false it
 // draws `fallback` ("Loading…"), which comes in only after a moment, so a
 // load that answers fast never shows it, and it keeps the height its

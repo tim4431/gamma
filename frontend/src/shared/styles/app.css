@@ -25,30 +25,33 @@
 
 /* Scrollbars are part of the theme, not OS chrome: a thin bar on a transparent
    track (so it reads as whatever surface it sits on) with a muted thumb.
-   Firefox and Chromium 121+ take the standard properties; the @supports
-   fallback covers older WebKit/Blink, where the pseudo-elements additionally
-   drop the stepper buttons and give the thumb a hover state. Scrollers that
-   hide their bar entirely (.tabStrip, .carouselTrack) override this from
-   their own class rule. */
+   Where the bars take room in their scroller (html[data-scrollbar="room"],
+   shared/lib/pointer.js) the thin native bar has an arrow at each end, so
+   there the pseudo-elements draw it: they need the standard properties at
+   auto, and would make a bar that lies over the content take room, so no
+   other browser gets them. Scrollers that hide their bar entirely
+   (.tabStrip, .carouselTrack) override this from their own class rule. */
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
-@supports not (scrollbar-width: thin) {
-  ::-webkit-scrollbar { width: 10px; height: 10px; }
-  ::-webkit-scrollbar-track,
-  ::-webkit-scrollbar-corner { background: transparent; }
-  ::-webkit-scrollbar-button { display: none; }
-  /* The transparent border + content-box clip is the padding that keeps the
+@supports selector(::-webkit-scrollbar) {
+  :where([data-scrollbar="room"], [data-scrollbar="room"] *) { scrollbar-width: auto; scrollbar-color: auto; }
+  :where([data-scrollbar="room"]) ::-webkit-scrollbar { width: 10px; height: 10px; }
+  :where([data-scrollbar="room"]) ::-webkit-scrollbar-track,
+  :where([data-scrollbar="room"]) ::-webkit-scrollbar-corner { background: transparent; }
+  :where([data-scrollbar="room"]) ::-webkit-scrollbar-button { display: none; }
+  /* The transparent border + padding-box clip is the padding that keeps the
      thumb off the edges; background alone would fill the full track width. */
-  ::-webkit-scrollbar-thumb {
-    background: var(--scrollbar-thumb);
-    background-clip: content-box;
+  :where([data-scrollbar="room"]) ::-webkit-scrollbar-thumb {
+    min-width: 32px;
+    min-height: 32px;
+    background: var(--scrollbar-thumb) padding-box;
     border: 2px solid transparent;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-full);
   }
-  ::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); background-clip: content-box; }
+  :where([data-scrollbar="room"]) ::-webkit-scrollbar-thumb:hover { background-color: var(--scrollbar-thumb-hover); }
 }
 
 /* Shared visual primitives. Components keep their layout and sizing rules,
@@ -88,7 +91,7 @@
 }
 
 :is(
-  .topbar .iconBtn,
+  :is(.topbar, .tabGroupHead) .iconBtn,
   .searchToggle,
   .pageActionBtn,
   .uiBtn,
@@ -110,8 +113,9 @@
 /* Keyboard focus (docs/dev/ui-design.md): one ring on every interactive
    element, shown only for keyboard focus. It carries only :focus-visible's
    own specificity, so a widget that draws its own focus (switch track, key
-   chip, highlighted list rows) overrides it. A container focused by script
-   (tabindex="-1") keeps the browser's default. */
+   chip, highlighted list rows) overrides it. A surface focused by script
+   as it opens (a dialog) draws no ring: the focus is inside it, on no
+   control yet. */
 :where(
   button, a[href], summary, [role="button"],
   input:is([type="checkbox"], [type="radio"], [type="range"]),
@@ -120,14 +124,16 @@
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
+:where([role="dialog"], [role="alertdialog"], .reportModal):focus-visible { outline: none; }
 /* Rows that fill their list draw the ring inside, where the list can't
    clip it and it doesn't overlap the next row. */
 :is(.ctxMenuItem, .popoverItem, .searchResult, .chatMentionOption, .settingsNavBtn, .backlinkPage, .backlinkItem, .commentsPanelRow):focus-visible {
   outline-offset: -2px;
 }
 /* Fields: the accent as border plus a soft halo, on click and keyboard
-   alike. A field inside a box that frames it (search chips, the home
-   filter, the PDF page widget) leaves the ring to the box. */
+   alike. A field inside a box that frames it (the home filter, the PDF
+   page widget) leaves the ring to the box; one at the head of its popup
+   (the palette, the search popover) has none, the caret is its sign. */
 :is(
   .searchInput,
   .promptTextarea,
@@ -145,12 +151,12 @@
   .mdImgCaptionInput,
   .hlMenuName
 ):focus-visible,
-:is(.homeFindBox, .searchInputWrap, .pdfPageWidget, .chatComposer, .commentBox):focus-within {
+:is(.homeFindBox, .pdfPageWidget, .chatComposer, .commentBox):focus-within {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-bg);
 }
-:is(.searchInputWrap .searchInput, .chatComposer .chatInput):focus-visible { box-shadow: none; }
+.chatComposer .chatInput:focus-visible { box-shadow: none; }
 
 /* Reduced motion (the OS setting): every transition and animation ends at
    once, so nothing slides, fades, pulses or blinks. Spinners keep turning,
@@ -182,7 +188,7 @@
    not reach it; style the label itself. A Settings section's label (an
    h3; the search results' pane names are sections too) and the rail's
    group captions are ones too. */
-:where(.dockGrip, .homeListLabel, .pinnedLabel, .carouselLabel, .popoverLabel, .popoverSection,
+:where(.dockGrip, .homeListLabel, .carouselLabel, .popoverLabel, .popoverSection,
   .searchSection, .ctxMenuLabel, .slashMenuTitle, .refPopupHead, .quickOpenSection, .inkOptCaption, .tlHead,
   .setSectionLabel, .settingsNavGroup) {
   font-size: var(--fs-xs);
@@ -207,10 +213,7 @@
 
 :is(.chatFileChipName, .attachName) { min-width: 0; }
 
-.categoryFrontmatterValue.empty {
-  color: var(--text-dim);
-  font-style: italic;
-}
+.categoryFrontmatterValue.empty { color: var(--text-hint); }
 
 .citeSectionRow {
   display: flex;
@@ -277,11 +280,17 @@ html, body { overscroll-behavior: none; }
 html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 
 .topbar {
-  --topbar-gap: 6px;
+  --topbar-gap: var(--space-3);
+  /* A tab is centred in the bar beside the icons: the room over it; the band
+     under it, which the open page's tab fills to join the page; and how much
+     of that band lies over the bar's own padding and bottom border. */
+  --tab-top: var(--space-1);
+  --tab-band: calc(var(--tab-top) + var(--tab-over));
+  --tab-over: calc(var(--space-3) + 1px);
   display: flex;
   align-items: center;
   gap: var(--topbar-gap);
-  padding: 6px 10px;
+  padding: var(--space-3) 10px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-page);
   position: relative;
@@ -308,8 +317,9 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   font-size: var(--fs-md);
 }
 
-/* The topbar's icon buttons (a button with text in the topbar is a uiBtn). */
-.topbar .iconBtn {
+/* The icon buttons of the topbar and of a split pane's strip (a button with
+   text in the topbar is a uiBtn). */
+:is(.topbar, .tabGroupHead) .iconBtn {
   padding: 0;
   width: var(--ctl-btn);
   height: var(--ctl-btn);
@@ -324,7 +334,7 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   flex-shrink: 0;
   transition: background var(--dur-fast), color var(--dur-fast);
 }
-.topbar .iconBtn:disabled { opacity: 0.4; cursor: default; }
+:is(.topbar, .tabGroupHead) .iconBtn:disabled { opacity: 0.4; cursor: default; }
 
 /* --- unified close / dismiss control -------------------------------------
    One look for every × in the app (an XIcon, 14; 16 in Lg), modeled on the
@@ -369,8 +379,8 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
     min-width: 80px;
   }
   .topbar {
-    --topbar-gap: 4px;
-    padding: 6px 8px;
+    --topbar-gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
   }
 
 }
@@ -394,32 +404,50 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   background: var(--bg-input);
 }
 
-/* The Library and Notes share this pane. Keep horizontal spacing inside
-   the title and list so the scrollbar sits at the pane edge, as in PDFs. */
+/* The Library and Notes share this pane. Its spacing is inside the title and
+   the list, so the scrollbar sits at the pane's edge, as in PDFs, and a row
+   scrolls on to the bar above and below. */
 .sidebar {
   min-width: 0;
   display: flex !important;
   flex-direction: column !important;
   overflow: hidden !important;
   background: var(--bg-surface);
-  padding: var(--space-5) 0 !important;
   position: relative !important;
+  /* The notes' column. A row's text starts --notes-gutter in, after the
+     handles, the fold caret and the dot, and is --notes-measure wide at
+     most: in a wider pane the column stands in the middle, --notes-margin
+     from the edge, and the scroller stays at the pane's. The title, the
+     labels and the panels under the notes start where the text does. */
+  --notes-measure: 60rem;
+  --notes-gutter: calc(2 * var(--space-8) - 2px);
+  --notes-margin: max(var(--space-5), calc((100% - var(--notes-measure)) / 2 - var(--notes-gutter)));
 }
+/* Rows without handles. */
+.sidebar.readOnly { --notes-gutter: var(--space-8); }
 
 .pageTitleRow {
   display: flex;
   align-items: flex-start;
   flex-wrap: wrap;
   gap: var(--space-2) calc(var(--space-4) + var(--space-1));
-  margin: 0 var(--space-5) var(--space-5);
+  /* the list's own margins, so it stands over the rows */
+  margin: var(--space-5) var(--notes-margin) var(--space-2);
   /* A narrow row keeps the review switch's icon alone (.reviewModeLabel). */
   container: pageTitleRow / inline-size;
 }
 
-.pageTitleRow h3 {
+/* The page's title outranks every heading in its notes: larger where the
+   notes have the center to themselves. */
+.pageTitleRow :is(h3, .titleEdit) {
   margin: 0;
   font-size: var(--fs-xl);
   font-weight: 600;
+  line-height: var(--lh-tight);
+  letter-spacing: -0.01em;
+}
+.app:not(.phoneUI) .main.pdfHidden .pageTitleRow :is(h3, .titleEdit) { font-size: var(--fs-2xl); }
+.pageTitleRow h3 {
   flex: 1;
   min-width: 0;
 }
@@ -433,23 +461,42 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
      the scrollbar appears. */
   scrollbar-gutter: stable;
   min-height: 0;
-  padding: 0 var(--space-5) var(--space-7);
+  padding: var(--space-5) var(--space-5) calc(var(--space-7) + var(--space-5));
+  /* a row scrolled into view keeps the list's own margin over it */
+  scroll-padding-block: var(--space-5);
+  /* The height of a row's first line, which everything beside the text
+     (the handles, the fold caret, the dot, the row's buttons) is centred on
+     at any text size. */
+  --row-line: calc(var(--fs-body) * var(--text-scale, 1) * 1.45);
 }
+.pageTitleRow ~ .blockList { padding-inline: var(--notes-margin); }
 
 .blockRowWrap {
   position: relative; /* the peer chips anchor to the row's corner */
   margin-bottom: 1px;
 }
+/* A first line that is a heading, or the small line naming a placed note's
+   page (editor/BlockTree.jsx firstLine), on the row's wrapper or, where the
+   rows have no handles, the row itself. */
+:is(.sortableBlockWrap, .blockRowWrap)[data-line="1"] { --row-line: calc(var(--fs-body) * var(--text-scale, 1) * 1.3 * 1.3); }
+:is(.sortableBlockWrap, .blockRowWrap)[data-line="2"] { --row-line: calc(var(--fs-body) * var(--text-scale, 1) * 1.15 * 1.3); }
+:is(.sortableBlockWrap, .blockRowWrap)[data-line="3"] { --row-line: calc(var(--fs-body) * var(--text-scale, 1) * 1.05 * 1.45); }
+:is(.sortableBlockWrap, .blockRowWrap)[data-line="meta"] { --row-line: var(--lh-caption); }
+/* A heading stands closer to what it heads than to what came before. */
+:is(.sortableBlockWrap, .blockRowWrap)[data-line="1"]:not(:first-child) { margin-top: calc(var(--space-6) + var(--space-2)); }
+:is(.sortableBlockWrap, .blockRowWrap)[data-line="2"]:not(:first-child) { margin-top: var(--space-6); }
+:is(.sortableBlockWrap, .blockRowWrap)[data-line="3"]:not(:first-child) { margin-top: var(--space-4); }
+/* A row without handles among rows with them (notes written in a file): its
+   text on theirs. */
+.sidebar:not(.readOnly) :is(.blockList, .listMotion, .blockChildren) > .blockRowWrap { margin-inline-start: calc(var(--notes-gutter) - var(--space-8)); }
 
-/* Tight left gutter: the card's inner columns (collapse arrow + marker slot)
-   are what put whitespace before the text — keep them minimal. */
 .blockRow {
   display: flex;
   align-items: flex-start;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 2px;
-  padding: 2px 6px 2px 2px;
+  padding: calc(var(--space-1) + 1px) var(--space-3) calc(var(--space-1) + 1px) var(--space-1);
   border-radius: var(--radius-md);
 }
 
@@ -519,35 +566,49 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   transition: display var(--dur-fast) allow-discrete;
 }
 
-/* Look comes from .uiClose; this only handles layout + hover-reveal. Out of
-   sight it takes no press, so a stray tap never deletes a row. */
-.blockDeleteBtn {
+/* A row's comment button and × (editor/BlockTree.jsx), in a place of their
+   own after its first line's end, so no press on text is theirs: they show
+   on the row under the pointer and on the focused one, never by the :hover a
+   finger leaves. Out of sight they take no press. */
+.rowTools {
+  display: flex;
+  align-items: center;
   align-self: flex-start;
-  margin-top: 2px;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--dur-fast), background var(--dur-fast), color var(--dur-fast), transform var(--dur-fast) var(--ease-out);
+  flex-shrink: 0;
+  gap: var(--space-1);
+  height: var(--row-line);
 }
-
-.blockRow:hover .blockDeleteBtn,
-.blockRow.focused .blockDeleteBtn,
-.blockDeleteBtn:focus-visible {
+.rowTools > * { opacity: 0; pointer-events: none; }
+:where([data-hover=hover]) .blockRow:hover > .rowTools > *,
+.blockRow.focused > .rowTools > *,
+.rowTools > :focus-visible {
   opacity: 1;
   pointer-events: auto;
   --row-icon-display: block;
 }
+/* Look comes from .uiClose. */
+.blockDeleteBtn {
+  transition: opacity var(--dur-fast), background var(--dur-fast), color var(--dur-fast), transform var(--dur-fast) var(--ease-out);
+}
 
 .collapseBtn {
-  margin-top: 2px;
+  margin-top: calc((var(--row-line) - 20px) / 2);
   width: 12px;
   height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
   border: none;
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   cursor: pointer;
   padding: 0;
-  font-size: var(--fs-md);
 }
+/* A folded note's caret says there is more under it; an open one's only
+   offers to fold. */
+.collapseBtn > .turnChev.open { color: var(--text-dim); }
+.collapseBtn:hover > .turnChev { color: var(--text-primary); }
 
 .blockBody {
   /* Give the trailing tools a line of their own before they squeeze
@@ -558,10 +619,9 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 }
 
 .blockMeta {
-  color: var(--text-dim);
+  color: var(--text-hint);
   font-size: var(--fs-2xs);
-  letter-spacing: 0.02em;
-  margin-bottom: 2px;
+  line-height: var(--lh-caption);
 }
 
 .blockEditor {
@@ -612,7 +672,7 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   caret-color: var(--text-primary);
 }
 .blockEditorCm .cm-line { padding: 0; }
-.blockEditorCm .cm-placeholder { color: var(--text-muted); font-style: italic; }
+.blockEditorCm .cm-placeholder { color: var(--text-hint); }
 
 /* In-place rendered math in the editor; clicking it expands the LaTeX. A
    selection over a formula keeps it drawn, washed as selected text is. */
@@ -656,10 +716,10 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
    draws in, the editor carrying .cmLive: a note's, and the code view's .tex
    or .md file (viewers.css adjusts it there). Its line and mark classes
    mirror the rendered view's typography. */
-.cmLive .cm-line.cmHeadLine { font-weight: 600; line-height: 1.3; }
-.cmLive .cm-line.cmH1 { font-size: 1.45em; }
-.cmLive .cm-line.cmH2 { font-size: 1.25em; }
-.cmLive .cm-line.cmH3 { font-size: 1.1em; }
+.cmLive .cm-line.cmHeadLine { font-weight: 600; }
+.cmLive .cm-line.cmH1 { font-size: 1.3em; line-height: 1.3; }
+.cmLive .cm-line.cmH2 { font-size: 1.15em; line-height: 1.3; }
+.cmLive .cm-line.cmH3 { font-size: 1.05em; }
 .cmLive .cm-line.cmQuoteLine {
   border-left: 3px solid var(--border);
   padding-left: 10px;
@@ -671,12 +731,15 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 /* <u>underline</u>: the same line live in the editor and rendered. */
 .cmLive .cmUnderline,
 .blockRendered u { text-decoration: underline; text-underline-offset: 0.15em; }
-.cmLive .cmInlineCode {
-  background: var(--bg-input);
+/* Inline code, the same read and edited. */
+.cmLive .cmInlineCode,
+.blockRendered code {
+  background: var(--bg-code);
   border-radius: var(--radius-xs);
-  padding: 1px 3px;
+  padding: 1px var(--space-2);
   font-family: var(--font-mono);
-  font-size: 0.9em;
+  font-size: 0.88em;
+  line-height: 1; /* the line keeps its text's height */
 }
 .cmLive .cmLinkText { color: var(--accent-bright); text-decoration: underline; }
 /* Live callouts in the editor: contiguous "> [!type]" quote lines get the
@@ -728,21 +791,29 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
    this box (BlockCmEditor TableWidget; cells are edited in the rendered
    view); a click puts the caret after it, right-click shows the source, and
    it drags like the picture, so its cells are no text to select. It sits
-   where the rendered table does: the object frame's 3px halo as padding, 6px
-   under the line above (3px here plus the padding; none on the first line)
-   and the 14px the rendered table keeps under it for its + row; the frame
-   and the wrap inside lose their own halo and margins. */
-.blockEditorCm .cmTableWidget { display: inline-block; box-sizing: border-box; max-width: 100%; overflow-x: auto; padding: 3px; margin: 3px 0 14px; border-radius: var(--radius-sm); cursor: grab; vertical-align: top; }
+   where the rendered table does: the object frame's 3px halo as padding
+   outside the text's edge, 6px under the line above (3px here plus the
+   padding; none on the first line) and the 14px the rendered table keeps
+   under it for its + row; the frame and the wrap inside lose their own halo
+   and margins. */
+.blockEditorCm .cmTableWidget { display: inline-block; box-sizing: border-box; max-width: 100%; overflow-x: auto; padding: 3px; margin: 3px 0 14px -3px; border-radius: var(--radius-sm); cursor: grab; vertical-align: top; }
 .blockEditorCm .cm-line:first-child .cmTableWidget { margin-top: 0; }
 .blockEditorCm .cmTableWidget :is(.mdObject, .mdTableWrap) { margin: 0; padding: 0; }
 .blockEditorCm .cmTableWidget :is(th, td) { cursor: auto; -webkit-user-select: none; user-select: none; }
 .blockEditorCm .cmTableWidget:hover { box-shadow: 0 0 0 2px var(--accent-bg-light); }
-.cmLive .cmHrLine {
-  display: block;
-  border-top: 1px solid var(--border);
-  margin: 8px 0;
-  cursor: text;
+/* A rule in the middle of the line its source takes, edited and read. */
+.cmLive .cmHrLine,
+.blockRendered hr {
+  display: inline-block;
+  width: 100%;
+  height: 1.45em;
+  margin: 0;
+  border: none;
+  background: linear-gradient(var(--border), var(--border)) center / 100% 1px no-repeat;
+  vertical-align: top;
 }
+.cmLive .cmHrLine { cursor: text; }
+.blockRendered hr { display: block; }
 
 /* Raw $math$ source under edit reads as code: monospace, slightly smaller. */
 .cmLive .cmMathRaw {
@@ -775,26 +846,25 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 .cmLive .cm-line.cmCodeLine {
   font-family: var(--font-mono);
   font-size: 0.88em;
-  background: var(--bg-input);
-  padding: 0 8px;
+  background: var(--bg-code);
+  padding: 0 var(--space-5);
 }
 .cmLive .cm-line.cmCodeFenceLine { color: var(--text-muted); }
-.cmLive .cm-line.cmCodeTop { border-top-left-radius: var(--radius-sm); border-top-right-radius: var(--radius-sm); }
-.cmLive .cm-line.cmCodeBot { border-bottom-left-radius: var(--radius-sm); border-bottom-right-radius: var(--radius-sm); }
+.cmLive .cm-line.cmCodeTop { border-top-left-radius: var(--radius-md); border-top-right-radius: var(--radius-md); }
+.cmLive .cm-line.cmCodeBot { border-bottom-left-radius: var(--radius-md); border-bottom-right-radius: var(--radius-md); }
 /* Closed fence rendered in place (same idiom as the math widget), with the
    rendered pre.codeBlock's metrics so opening the editor doesn't move the
    card (vertical-align: no baseline gap under it). */
 .cmCodeWidget { display: inline-block; width: 100%; vertical-align: top; position: relative; cursor: text; }
 .cmCodeWidget pre {
-  margin: 4px 0;
-  background: var(--bg-input);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
+  margin: var(--space-2) 0;
+  background: var(--bg-code);
+  border-radius: var(--radius-md);
   overflow-x: auto;
 }
 .cmCodeWidget code {
   display: block;
-  padding: 10px;
+  padding: var(--space-4) var(--space-5);
   font-family: var(--font-mono);
   font-size: 0.88em;
   line-height: 1.5;
@@ -955,7 +1025,7 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
    callout's title, a <p>, at its own 2px). */
 .blockRendered > :first-child { margin-top: 0; }
 .blockRendered > :nth-last-child(1 of :not(.mdGapLine, .peerCaret)) { margin-bottom: 0; }
-.blockRendered p:has(+ :where(ul, ol, pre, blockquote, details, .mdObject-table)) { margin-bottom: 0; }
+.blockRendered p:has(+ :where(ul, ol, pre, blockquote, details, hr, .mdObject-table)) { margin-bottom: 0; }
 .blockRendered p + blockquote { margin-top: 0; }
 
 .blockRendered ul,
@@ -971,48 +1041,36 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   border-radius: var(--radius-sm);
 }
 
-.blockRendered code {
-  background: var(--bg-input);
-  padding: 1px 4px;
-  border-radius: var(--radius-xs);
-}
-
 .blockRendered pre code {
   display: block;
-  padding: 10px;
+  padding: var(--space-4) var(--space-5);
   overflow: auto;
+  background: none;
+  line-height: 1.5;
 }
 
-/* Fenced code cards (CodePre): bordered, badge-labelled, hljs-colored. */
+/* Fenced code cards (CodePre): one quiet fill, badge-labelled, hljs-colored. */
 .blockRendered pre.codeBlock {
   position: relative;
-  margin: 4px 0;
-  background: var(--bg-input);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-}
-.blockRendered pre.codeBlock code {
-  background: none;
-  font-size: 0.88em;
-  line-height: 1.5;
+  margin: var(--space-2) 0;
+  background: var(--bg-code);
+  border-radius: var(--radius-md);
 }
 
 /* Notion-ish typography inside rendered notes: compact headings, quiet
    rules, quotes and tables — enough hierarchy without shouting. */
 .blockRendered :is(h1, h2, h3, h4, h5, h6) {
-  margin: 4px 0;
-  line-height: 1.3;
+  margin: var(--space-5) 0 var(--space-2);
   font-weight: 600;
 }
-.blockRendered h1 { font-size: 1.45em; }
-.blockRendered h2 { font-size: 1.25em; }
-.blockRendered h3 { font-size: 1.1em; }
+/* …and the same room around a heading's line in a note's editor. */
+.blockEditorCm .cm-line.cmHeadLine:not(:first-child) { padding-top: var(--space-5); }
+.blockEditorCm .cm-line.cmHeadLine:not(:last-child) { padding-bottom: var(--space-2); }
+.blockEditorCm .cm-line.cmHeadLine + .cmHeadLine { padding-top: var(--space-4); }
+.blockRendered h1 { font-size: 1.3em; line-height: 1.3; }
+.blockRendered h2 { font-size: 1.15em; line-height: 1.3; }
+.blockRendered h3 { font-size: 1.05em; }
 .blockRendered :is(h4, h5, h6) { font-size: 1em; }
-.blockRendered hr {
-  border: none;
-  border-top: 1px solid var(--border);
-  margin: 8px 0;
-}
 .blockRendered blockquote {
   margin: 6px 0;
   padding: 0 10px;
@@ -1067,19 +1125,26 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
    scrolling and, when editable, hosts the hover controls — "+" strips on the
    right/bottom edges and the column/row handle pills. */
 .blockRendered table {
-  border-collapse: collapse;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: 0.95em;
+  font-variant-numeric: tabular-nums;
 }
 .blockRendered :is(th, td) {
-  border: 1px solid var(--border);
-  padding: 3px 8px;
+  border: 0 solid var(--border);
+  border-width: 1px 0 0 1px;
+  padding: var(--space-2) var(--space-4);
   text-align: left;
   min-width: 36px;
 }
+.blockRendered :is(th, td):first-child { border-left-width: 0; }
+.blockRendered table > :first-child > tr:first-child > * { border-top-width: 0; }
 /* An empty cell has no line box and would collapse to padding-only height
    (freshly added rows/columns) — force one so it sits at text height. */
 .blockRendered :is(th, td):empty::after { content: "\00a0"; }
-.blockRendered th { background: var(--bg-block); font-weight: 600; }
+.blockRendered th { color: var(--text-secondary); font-weight: 600; }
 .mdTableWrap {
   position: relative;
   width: fit-content;
@@ -1162,7 +1227,8 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
    full-width diagram. */
 .mdObject { position: relative; display: block; box-sizing: border-box; max-width: 100%; padding: 3px; margin: -3px 0; border-radius: var(--radius-sm); }
 .mdObject-image { width: fit-content; margin-left: auto; margin-right: auto; }
-.mdObject-table { width: fit-content; }
+.mdObject-table { width: fit-content; margin-left: -3px; }
+.mdObject-diagram { margin-inline: -3px; max-width: none; } /* ds-allow: the frame's own 3px halo, taken back */
 .mdObject[draggable="true"] { cursor: grab; }
 /* Chromium's own stylesheet makes a draggable element unselectable: a
    table's cells stay text a mouse drag selects (the frame lets go of the
@@ -1195,7 +1261,7 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 .mdTableCellInput .blockEditorCm .cm-scroller { font-size: inherit; }
 /* The cell's padding and height are the text's own, so a press anywhere in
    the field places the caret. */
-.mdTableCellInput .blockEditorCm .cm-content { padding: 3px 8px; min-height: var(--cell-height); }
+.mdTableCellInput .blockEditorCm .cm-content { padding: var(--space-2) calc(var(--space-4) + var(--space-1)); min-height: var(--cell-height); }
 
 /* Images (MdImage): centred on their own row, Notion-style, with a hover
    toolbar pill, a resize grip on each side, alt text shown as a caption line,
@@ -1311,8 +1377,13 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   content-visibility: auto;
   contain-intrinsic-block-size: var(--math-h);
 }
-/* GFM task items: hide the list bullet, the checkbox is the marker. */
-.blockRendered li:has(> .mdTaskCheckbox) { list-style: none; margin-left: -18px; }
+/* GFM task items: the checkbox stands where the list's bullet would, so a
+   long item hangs from it and a nested one is further in. A checked item is
+   muted, what is under it is not. */
+.blockRendered li:has(> .mdTaskCheckbox) { list-style: none; margin-left: var(--space-1); }
+.blockRendered li > .mdTaskCheckbox { margin-inline: calc(-1 * var(--space-6) - var(--space-2)) var(--space-1); }
+.blockRendered li:has(> .mdTaskCheckbox:checked) { color: var(--text-muted); }
+.blockRendered li:has(> .mdTaskCheckbox:checked) > :is(ul, ol) { color: var(--text-primary); }
 .mdTaskCheckbox {
   width: 14px;
   height: 14px;
@@ -1330,10 +1401,7 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   padding: 0 1px;
 }
 
-.blockPlaceholder {
-  color: var(--text-muted);
-  font-style: italic;
-}
+.blockPlaceholder { color: var(--text-hint); }
 /* An empty plain note: its line stays, its word only comes with the row. */
 .blockPlaceholderQuiet { visibility: hidden; }
 .blockRow:is(:hover, .focused) .blockPlaceholderQuiet:not(.readOnly) { visibility: visible; }
@@ -1345,10 +1413,13 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   cursor: text;
 }
 
-.notesTail.isEmpty {
-  padding: 5px 10px;
-  color: var(--text-muted);
-  font-style: italic;
+/* Where the first note's text will stand. */
+.notesTail.isEmpty,
+.pageTitleRow ~ .blockList > .empty {
+  margin-inline-start: var(--notes-gutter);
+  padding-block: calc(var(--space-1) + 1px);
+  color: var(--text-hint);
+  line-height: 1.45;
 }
 
 /* A note's plain link (an address no chip draws: a path link outside a
@@ -1407,9 +1478,6 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   outline-offset: -1px;
   text-decoration: line-through;
 }
-/* An embed whose source is in Recently deleted or gone: the card, quiet. */
-.blockEmbedCard.gone { border-left-color: var(--border); }
-
 /* An @ mention (editor/mentions.js mentionChip): a date, a reminder, a
    person or the agent on this computer — the ref chip's shape in the quiet
    fill, a token rather than a link. A reminder is accent-coloured behind an
@@ -1454,18 +1522,19 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  max-width: 360px;
-  padding: 0 3px;
+  max-width: min(100%, 360px);
+  padding: 0 1px;
   border-radius: var(--radius-xs);
   color: var(--text-primary);
+  line-height: 1.3;
   text-decoration: none;
   border-bottom: 1px solid var(--border);
-  vertical-align: -2px;
 }
 .linkChip:hover { background: var(--bg-hover); }
 .linkChipIcon { width: 13px; height: 13px; border-radius: var(--radius-xs); flex: none; }
 .linkChip svg { flex: none; color: var(--text-muted); }
 .linkChipText {
+  align-self: baseline; /* the chip's baseline, whatever its icon's size */
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1476,19 +1545,17 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 /* ![[id]] transclusion card in the rendered view. */
 .blockEmbedCard {
   display: block;
-  margin: 4px 0;
-  padding: 6px 10px;
-  border-left: 3px solid var(--accent);
-  border-radius: var(--radius-sm);
-  background: var(--bg-block);
+  margin: var(--space-2) 0;
+  padding: var(--space-3) var(--space-5);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
   cursor: pointer;
 }
-.blockEmbedCard:hover { background: var(--bg-hover); }
+.blockEmbedCard:hover { border-color: var(--border-hover); }
 /* In-place editing of the synced source: card turns into a live editor. */
 .blockEmbedCard.editing {
   cursor: text;
-  background: var(--bg-elevated);
-  box-shadow: 0 0 0 1px var(--border-subtle);
+  border-color: var(--border-light);
 }
 .blockEmbedCard .blockEditorCm { width: 100%; }
 .blockEmbedCard .blockEmbedSrc { cursor: pointer; }
@@ -1499,7 +1566,7 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   display: block;
   margin-top: 2px;
   font-size: var(--fs-2xs);
-  color: var(--text-dim);
+  color: var(--text-hint);
 }
 
 .blockQuote {
@@ -1963,6 +2030,7 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
 /* In a note's row it gives way to the note: a part of the row at most,
    shortened with an ellipsis (its title says it whole), the text keeping
    the rest however narrow the pane. */
+.blockRow > .reviewBtns { margin-block: calc((var(--row-line) - var(--ctl-icon-btn-xs)) / 2); }
 .blockRow > .reviewBtns.reviewWho { flex-shrink: 1; min-width: 0; max-width: min(16rem, 30%); }
 .reviewRefusal {
   position: absolute;
@@ -2064,11 +2132,6 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
   }
 }
 
-.highlightDotBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
 /* A passage marked by a line: its style in its colour (MarkGlyph), the
    letter in the notes' own ink. */
 .highlightDotBtn .markGlyph { color: var(--text-secondary); }
@@ -2148,19 +2211,16 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
   margin-left: -6px;
 }
 .titleText.editable .titleMeasure { right: var(--space-3); }
-.titleText.editable:hover { background: var(--bg-hover); }
-.titleEdit {
-  font: inherit;
-  font-size: var(--fs-xl);
-  font-weight: 600;
+/* The title under the caret, in the type .pageTitleRow gives both: the text
+   sits and wraps exactly where the shown title's does. */
+.pageTitleRow .titleEdit {
+  font-family: inherit;
   color: var(--text-primary);
-  background: var(--bg-page);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-xs);
-  line-height: inherit;
-  /* .titleText.editable's box, its 2px 6px padding less this border, so the
-     text sits and wraps exactly where the shown title's does. */
-  padding: 1px 5px;
+  background: none;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  padding: 2px 6px;
   margin-left: -6px;
   width: calc(100% + 6px);
   display: block;
@@ -2176,8 +2236,23 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
 .homeBtn:disabled {
   cursor: default;
 }
+/* The library is the first tab while it is open: cut out of the bar and
+   joined to the page under it, as a page's tab is (.tab.active). The button
+   zooms with the Interface size and the bar's padding does not, hence the
+   division. */
+.topbar .homeBtn.homeTab:not(:disabled) {
+  align-self: stretch;
+  height: auto;
+  margin-block: var(--tab-top) calc(-1 * var(--tab-over) / var(--ui-scale, 1));
+  padding-bottom: calc(var(--tab-band) / var(--ui-scale, 1));
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  color: var(--text-primary);
+}
 /* a page dragged over it, which a drop moves to the library */
-.topbar .homeBtn.dragOver { color: var(--accent); background: var(--accent-bg); box-shadow: inset 0 0 0 1px var(--accent-fill); }
+.topbar .homeBtn.dragOver:not(:disabled) { color: var(--accent); background: var(--accent-bg); box-shadow: inset 0 0 0 1px var(--accent-fill); }
 
 /* --- drag-and-drop (Phase A: bigger, whiter, in-row, tight to dot column) --- */
 .dropIndicator {
@@ -2200,27 +2275,19 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
    left of the row's box, in the indent at depth and in .blockList's padding
    at the top level. Further left is the sash's 6px hit margin, where a
    press would resize the pane. The drop rule in
-   App's onBlockDragOver counts the 30px that stay inside the box.
-   --row-line is the height of the row's first line, so that they sit level
-   with it at any text size; a heading's is taller. */
-.sortableBlockWrap {
-  --row-line: calc(var(--fs-body) * var(--text-scale, 1) * 1.45);
-}
-.sortableBlockWrap:has(> .blockRowWrap > .blockRow > .blockBody :is(.blockRendered > h1:first-child, .cm-content > .cmH1:first-child)) {
-  --row-line: calc(var(--fs-body) * var(--text-scale, 1) * 1.45 * 1.3);
-}
-.sortableBlockWrap:has(> .blockRowWrap > .blockRow > .blockBody :is(.blockRendered > h2:first-child, .cm-content > .cmH2:first-child)) {
-  --row-line: calc(var(--fs-body) * var(--text-scale, 1) * 1.25 * 1.3);
-}
+   App's onBlockDragOver counts the 30px that stay inside the box. */
 .sortableBlockWrap > .rowHandles {
   flex: 0 0 auto;
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   width: 36px;
-  height: 22px;
+  height: calc(var(--row-line) + 6px); /* the first line and the row's padding around it */
   margin-left: -6px;
-  margin-top: calc((var(--row-line) - 18px) / 2); /* the row's 2px padding, then centred on the line */
 }
+/* Shown, they cover the guide of the notes they are among (.blockChildren),
+   which runs under them. */
+.sortableBlockWrap:hover > .rowHandles { background: var(--bg-surface); }
 /* Both handles: a flat 18px-wide hit box that appears on row hover, and
    takes no press while it is out of sight. */
 .rowHandles > .addHandle,
@@ -2272,8 +2339,7 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
 }
 
 /* equal-width dot slot for alignment between highlight and non-highlight blocks */
-.dotSlot { width: 14px; min-width: 14px; display: inline-flex; align-items: center; justify-content: center; }
-.dotSlotEmpty { height: 16px; margin-top: 2px; }
+.dotSlot { width: 14px; min-width: 14px; height: 20px; margin-top: calc((var(--row-line) - 20px) / 2); display: inline-flex; align-items: center; justify-content: center; }
 /* The quiet mark of a highlight, ink, box, picture or recording row while its
    editor stands in for its own; a plain note has none. */
 .noteBulletDot {
@@ -2284,28 +2350,14 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
   background: var(--text-dim);
   opacity: 0.6;
 }
-/* Logseq-style depth guide lines (one per depth level) */
 .sortableBlockWrap[data-depth] { position: relative; }
-.sortableBlockWrap[data-depth]::before {
-  content: '';
-  position: absolute;
-  top: 0; bottom: 0;
-  left: 0;
-  background-image:
-    linear-gradient(to right, #2e2e2e 1px, transparent 1px);
-  background-size: 14px 100%;
-  background-repeat: repeat-x;
-  pointer-events: none;
-  width: calc(14px * var(--depth, 0));
-  margin-left: -14px;  /* align with the start of this block's depth indent */
-  opacity: 0.6;
-}
 
-/* Logseq-style nested children container */
+/* The notes under a note: a level in, along a guide that hangs from the
+   middle of its fold caret. */
 .blockChildren {
-  border-left: 1px solid var(--border-subtle);
-  padding-left: 14px;
-  margin-left: 11px;  /* align line under the parent's fold caret */
+  --guide-x: calc(var(--notes-gutter) - var(--space-7) - 1px);
+  padding-left: calc(var(--space-7) + var(--space-1));
+  background: linear-gradient(var(--border-subtle), var(--border-subtle)) var(--guide-x) 0 / 1px 100% no-repeat;
 }
 
 /* Close-PDF feature */
@@ -2464,27 +2516,28 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
   transition: opacity var(--dur-slow);
 }
 .statusPill.fading { opacity: 0; }
-/* An error is read in full (a note too long to save, edits waiting): its
-   text wraps rather than ending in "…", on a phone too, and a pill of two
-   or three lines rounds like a card. */
-.statusPill.error { color: #e07a6a; border-color: rgba(224, 122, 106, 0.5); border-radius: var(--radius-lg); }
-.statusPill.error .pillText { white-space: normal; overflow-wrap: anywhere; text-align: center; }
+/* An error is read in full (a note too long to save, edits waiting): body
+   text beside a red mark, which wraps rather than ending in "…", on a phone
+   too, and a pill of two or three lines rounds like a card. */
+.statusPill.error { color: var(--text-primary); border-color: var(--danger-border); border-radius: var(--radius-lg); }
+.statusPill.error > svg { flex: none; color: var(--danger); }
+.statusPill.error .pillText { white-space: normal; overflow-wrap: anywhere; text-wrap: pretty; }
 .statusPill.interactive { pointer-events: auto; } /* has an action button: Retry, Undo… */
 /* A pill raised from inside a dialog (Settings' Remove, Reset…) shows over
    it, at the window's top, so its Undo can be pressed before it fades. */
-body:has(.reportOverlay) .statusPill {
+body.dialogOpen .statusPill {
   position: fixed;
   z-index: var(--z-modal-pill);
 }
 /* Keep feedback away from the handwriting strip, including expanded options,
    and clear of the control boxes on either side (each 14 px in, a control
    box wide, then 14 px of air), as the strip is. */
-.main:has(.pdfInkBar) > .statusPill {
+.statusPill.overInkBar {
   top: auto;
-  bottom: 12px;
+  bottom: var(--space-5);
   max-width: min(calc(100% - 2 * (var(--ctl-icon-btn) + 34px)), 520px);
 }
-.main:has(.pdfInkBar) > .statusPill .pillText { min-width: 0; overflow-wrap: anywhere; }
+.statusPill.overInkBar .pillText { min-width: 0; overflow-wrap: anywhere; }
 .pillSpin {
   flex: none;
   width: 12px;
@@ -2560,8 +2613,8 @@ body:has(.reportOverlay) .statusPill {
   color: var(--text-tertiary);
   cursor: pointer;
 }
-/* translucent gray so it stays visible on top of the row's own hover tint */
-button.pdfOutlineChevron:hover { background: rgba(128, 128, 128, 0.28); color: var(--text-primary); }
+/* a tint of the ink, so it shows on top of the row's own hover fill */
+button.pdfOutlineChevron:hover { background: color-mix(in srgb, var(--ink) 14%, transparent); color: var(--text-primary); }
 .pdfOutlineTitle {
   flex: 1 1 auto;
   min-width: 0;
@@ -2581,10 +2634,8 @@ button.pdfOutlineChevron:hover { background: rgba(128, 128, 128, 0.28); color: v
 
 .categoryFrontmatter {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 4px 10px 8px 10px;
-  margin: -10px 0 14px 0;
+  align-items: flex-start;
+  gap: var(--space-3);
   font-size: var(--fs-xs);
   line-height: 1.45;
 }
@@ -2597,9 +2648,6 @@ button.pdfOutlineChevron:hover { background: rgba(128, 128, 128, 0.28); color: v
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-}
-.categoryFrontmatterValue:hover {
-  color: var(--text-tertiary);
 }
 .categoryBadge {
   display: inline-block;
@@ -2665,13 +2713,14 @@ button.pdfOutlineChevron:hover { background: rgba(128, 128, 128, 0.28); color: v
   position: absolute;
   top: 100%;
   left: 0;
-  right: 0;
+  min-width: min(280px, 100%);
+  max-width: 100%;
   z-index: var(--z-dropdown);
+  padding: var(--space-2);
   background: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   margin-top: 4px;
-  overflow: hidden;
   box-shadow: var(--shadow-2);
 }
 .categorySuggestionItem {
@@ -2680,20 +2729,18 @@ button.pdfOutlineChevron:hover { background: rgba(128, 128, 128, 0.28); color: v
   gap: 5px;
   width: 100%;
   text-align: left;
-  padding: 6px 10px;
+  padding: var(--space-3) var(--space-4);
   background: none;
   border: none;
-  color: var(--text-tertiary);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
   font-size: var(--fs-xs);
   cursor: pointer;
 }
-.categorySuggestionItem:hover {
-  background: var(--bg-hover);
-  color: var(--text-secondary);
-}
+/* The pointer moves the selection, so the selected row is the one lit row. */
 .categorySuggestionItem.selected {
   background: var(--bg-hover);
-  color: var(--text-bright);
+  color: var(--text-primary);
 }
 
 /* Attach mode */
@@ -2755,27 +2802,28 @@ button.pdfOutlineChevron:hover { background: rgba(128, 128, 128, 0.28); color: v
 
 /* -- "Linked from N pages" (editor/BacklinksPanel.jsx), under the notes; "N pages inside" shares its box -- */
 .backlinksPanel, .subPagesPanel {
-  margin: 22px 6px 8px 26px;
-  padding-top: 8px;
+  margin: var(--space-7) var(--space-3) var(--space-4) var(--notes-gutter);
+  padding-top: var(--space-4);
   border-top: 1px solid var(--border);
 }
+/* The rows' words stand on the text's edge, their hover around them. */
+:is(.backlinksPanel, .subPagesPanel) > .collapse { margin-inline: calc(-1 * var(--space-4)); }
 .backlinksHead {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin: 0 0 4px;
-  padding: 2px 6px;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-1) calc(-1 * var(--space-2));
+  padding: 2px var(--space-3) 2px var(--space-2);
   border: none;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   background: none;
-  color: var(--text-muted);
+  color: var(--text-hint);
   font: inherit;
   font-size: var(--fs-xs);
   font-weight: 600;
   cursor: pointer;
 }
 .backlinksHead:hover { background: var(--bg-hover); color: var(--text-secondary); }
-.backlinksCaret { font-size: var(--fs-2xs); width: 10px; text-align: center; }
 .backlinkGroup { margin-bottom: 6px; }
 .backlinkGroup:last-child { margin-bottom: 0; }
 .backlinkPage,
@@ -2788,14 +2836,15 @@ button.pdfOutlineChevron:hover { background: rgba(128, 128, 128, 0.28); color: v
 .backlinkPage {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 8px 1px;
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--text-secondary);
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-label);
+  color: var(--text-primary);
 }
+.backlinkPage > svg { color: var(--text-muted); }
 .backlinkPageTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.backlinkItem { padding: 2px 8px 4px 26px; }
+.backlinkItem { padding: var(--space-1) var(--space-4) var(--space-2) calc(var(--space-7) + var(--space-2)); }
 
 /* -- "N pages inside" (editor/SubPagesPanel.jsx), under the notes beside
    "Linked from": its head and rows are that panel's (backlinksHead,
@@ -2816,15 +2865,13 @@ button.pdfOutlineChevron:hover { background: rgba(128, 128, 128, 0.28); color: v
   flex: 1;
   min-width: 0;
   width: 100%;
-  padding: 4px 8px;
   border: none;
   background: none;
   font-family: inherit;
   text-align: left;
 }
 .subPageMenu { margin-block: calc((20px - var(--ctl-icon-btn)) / 2); }
-.subPageNew { color: var(--text-muted); font-weight: 500; }
-.subPageNew:hover { color: var(--text-secondary); }
+.subPageNew { color: var(--text-hint); }
 /* The linking block as a short snippet: its rendered markdown, three lines. */
 .blockRendered.backlinkSnippet {
   font-size: calc(var(--fs-md) * var(--text-scale, 1));
@@ -2838,11 +2885,10 @@ button.pdfOutlineChevron:hover { background: rgba(128, 128, 128, 0.28); color: v
 
 /* --- chrome-style tabs --- */
 .tabStrip {
-  /* The gap between tabs; the band under them the active tab fills to join
-     the page (below); the flare of a strip group's active tab
-     (.stripGroupOutline), the radius of a tab's top corners. */
+  /* The gap between tabs; the flare of a strip group's active tab
+     (.stripGroupOutline), the radius of a tab's top corners. The room over
+     and under the tabs is the bar's (.topbar, .tabGroupHead). */
   --tab-gap: 2px;
-  --tab-band: 7px;
   --tab-foot: var(--radius-md);
   display: flex;
   align-items: center;
@@ -2852,15 +2898,14 @@ button.pdfOutlineChevron:hover { background: rgba(128, 128, 128, 0.28); color: v
   overflow-x: auto;
   scrollbar-width: none;
   align-self: stretch;
-  padding-top: 4px;
-  /* The strip's box reaches down over the topbar's padding and bottom
-     border (its content box, and so the tabs, stay where they were): the
-     active tab's ::after fills that band, joining the page below. */
+  padding-top: var(--tab-top);
+  /* The strip's box reaches down over the bar's padding and bottom border:
+     the active tab's ::after fills that band, joining the page below. */
   padding-bottom: var(--tab-band);
-  margin-bottom: calc(-1 * var(--tab-band));
+  margin-bottom: calc(-1 * var(--tab-over));
   /* As tall with no tab as with one (the tab and the padding around it), so
      the topbar keeps its height when the first tab opens. */
-  min-height: calc(4px + var(--ctl-tab) + var(--tab-band));
+  min-height: calc(var(--tab-top) + var(--ctl-tab) + var(--tab-band));
   /* The tabs' offset parent: scroll-into-view reads offsetLeft, and a closed
      tab's copy stands, clipped, in the strip's content (ListMotion). */
   position: relative;
@@ -2873,15 +2918,17 @@ button.pdfOutlineChevron:hover { background: rgba(128, 128, 128, 0.28); color: v
   mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
 }
 .tab {
+  /* How far from the tab's end its title fades out: at the × (.tabTitle). */
+  --title-end: var(--ctl-close);
   display: flex;
   align-items: center;
   gap: 6px;
   max-width: 200px;
   min-width: 128px;
-  padding: 0 6px 0 10px;
+  padding-inline-start: calc(var(--space-4) + var(--space-1));
   height: 100%;
-  border-radius: var(--radius-md) var(--radius-md) 0 0;
-  color: var(--text-muted);
+  border-radius: var(--radius-md);
+  color: var(--text-tertiary);
   font-size: var(--fs-xs);
   cursor: pointer;
   user-select: none;
@@ -2908,6 +2955,7 @@ button.pdfOutlineChevron:hover { background: rgba(128, 128, 128, 0.28); color: v
 .tab.active + .tab::before,
 .tab:hover + .tab::before { background: transparent; }
 .tab:hover { background: var(--bg-hover); }
+.tab:focus-visible { outline-offset: -2px; }
 .tab.dragging { opacity: 0.45; }
 /* The active tab is the page's own surface, cut out of the chrome: no
    shadow, and a band below it (over the topbar's padding and border) in the
@@ -2915,6 +2963,7 @@ button.pdfOutlineChevron:hover { background: rgba(128, 128, 128, 0.28); color: v
 .tab.active {
   background: var(--bg-surface);
   border-color: var(--border);
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
   color: var(--text-primary);
 }
 .tab.active::after {
@@ -2928,21 +2977,34 @@ button.pdfOutlineChevron:hover { background: rgba(128, 128, 128, 0.28); color: v
   border: 1px solid var(--border);
   border-block: 0;
 }
+/* The title keeps the ×'s room as its padding, so a tab is as wide with the
+   × as without, and fades out in that padding: a title that fits is never
+   touched, one too long runs on until --title-end from the tab's end. */
 .tabTitle {
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   flex: 1;
   min-width: 0;
+  padding-inline-end: calc(var(--ctl-close) + var(--space-6));
+  -webkit-mask-image: linear-gradient(to left, transparent var(--title-end), #000 calc(var(--title-end) + var(--space-6)));
+  mask-image: linear-gradient(to left, transparent var(--title-end), #000 calc(var(--title-end) + var(--space-6)));
 }
-.tabClose { flex-shrink: 0; cursor: pointer; line-height: 1; }
+.tabClose { position: absolute; inset-inline-end: var(--space-2); }
+/* Where a pointer hovers, a tab in the background shows its × under the
+   pointer or the keyboard's focus only, and its title has the room else. */
+:where([data-hover=hover]) .tab:not(.active, .pinned, :hover, :focus-visible) { --title-end: var(--space-2); }
+:where([data-hover=hover]) .tab:not(.active, .pinned, :hover, :focus-visible) .tabClose { opacity: 0; }
+/* A page's flags stand between the title and the ×, which keep to
+   themselves. */
+.tabStrip .tabFlags { margin-inline-end: calc(var(--ctl-close) + var(--space-3)); }
+.tabTitle:has(+ .tabFlags) { padding: 0; -webkit-mask: none; mask: none; text-overflow: ellipsis; }
 /* The page's kind before the title: a tinted PDF glyph or a plain page. */
 .tabKind { flex-shrink: 0; display: inline-flex; align-items: center; }
 /* Pinned tabs keep their width and title; a pin (click to unpin) takes the
    close button's place — close one from the right-click menu. */
 .tabPin { color: var(--text-dim); }
 /* The "⌄ n" button after an overflowing strip, and its list of every tab. */
-.topbar .iconBtn.tabsMenuBtn { width: auto; min-width: var(--ctl-btn); padding: 0 6px; gap: 2px; flex-shrink: 0; }
+:is(.topbar, .tabGroupHead) .iconBtn.tabsMenuBtn { width: auto; min-width: var(--ctl-btn); padding: 0 var(--space-3); gap: 2px; flex-shrink: 0; }
 .tabsMenuCount { font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .tabsPopover { width: 320px; max-width: calc(100vw - 24px); }
 .tabsMenuList { max-height: min(420px, 60vh); overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
@@ -3110,6 +3172,11 @@ button.pdfOutlineChevron:hover { background: rgba(128, 128, 128, 0.28); color: v
   gap: 4px;
 }
 .popoverTitle { font-size: var(--fs-sm); font-weight: 600; color: var(--text-primary); padding: 2px 4px; }
+/* A popover that is a menu (account, View, Document, the chat's +) has the
+   context menu's edges: its rows touch, and a label or a card starts where
+   the rows' glyphs do. */
+.popover[role="menu"] { padding: var(--space-2); gap: 0; }
+.popover[role="menu"] .popoverSection { padding: var(--space-3) var(--space-4) var(--space-1); }
 
 /* The offline copy's sync pill (collaboration/MirrorPopover.jsx): an icon
    whose state is drawn on it — a spin while a round runs, a count badge
@@ -3148,10 +3215,8 @@ button.pdfOutlineChevron:hover { background: rgba(128, 128, 128, 0.28); color: v
 .mirrorChange.add .mirrorChangeText { background: color-mix(in srgb, var(--ok) 12%, transparent); }
 .mirrorChange.del .mirrorChangeText { background: color-mix(in srgb, var(--danger) 10%, transparent); text-decoration: line-through; color: var(--text-muted); }
 .mirrorPopover { width: 380px; max-width: calc(100vw - 24px); max-height: min(80vh, calc(100dvh - 80px)); overflow-y: auto; }
-/* Settings-kit rows inside the popover (the sync settings view) sit tighter than in a pane; the buttons keep the shared look under the topbar's pill rule. */
+/* Settings-kit rows inside the popover (the sync settings view) sit tighter than in a pane. */
 .mirrorPopover .setRow { padding: 5px 4px; gap: 9px; }
-.topbar .mirrorPopover .uiBtn:where(:not(.on, .primary, .danger)) { background: var(--bg-elevated); border: 1px solid var(--border); color: var(--text-secondary); }
-.topbar .mirrorPopover .uiBtn:where(:not(.on, .primary, .danger)):hover:not(:disabled) { background: var(--bg-hover); }
 .popoverLabel { display: flex; align-items: center; gap: 5px; padding: 6px 4px 2px; }
 .mirrorPopHead { display: flex; align-items: center; gap: 8px; padding: 2px 4px 8px; }
 .mirrorPopHead .popoverTitle { padding: 0; }
@@ -3189,6 +3254,8 @@ button.pdfOutlineChevron:hover { background: rgba(128, 128, 128, 0.28); color: v
    kind line (with ‹ n / N › on a row chip), the versions (ours · theirs
    side by side, the merged text under them), each with its Use / Keep. */
 .mergeChipWrap { position: absolute; right: 4px; top: 2px; z-index: 4; }
+/* its popover stands in it, over the splitters and a PDF's controls */
+.mergeChipWrap.open { z-index: var(--z-float); }
 .mergeChip { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--warn); background: var(--bg-elevated); color: var(--warn); cursor: pointer; padding: 0; }
 .mergeChip:hover, .mergeChip.on { background: var(--warn); color: #fff; }
 .mergePopover { position: fixed; width: 480px; max-width: calc(100vw - 24px); z-index: var(--z-float); cursor: default; text-align: left; font-weight: normal; } /* placed by MergePopover */
@@ -3234,8 +3301,7 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
 .uiTag.failed { color: var(--danger); border-color: currentColor; }
 .uiTag.pending { color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .mirrorPopLog { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; }
-/* out-specifies the topbar's popoverItem rule, which centres its content */
-.mirrorPopover .mirrorPopLog .popoverItem.mirrorPopItem { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 1px; width: 100%; }
+.popoverItem.mirrorPopItem { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 1px; width: 100%; }
 .mirrorPopItemTitle { font-size: var(--fs-sm); color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .mirrorPopItemMeta { font-size: var(--fs-2xs); color: var(--text-dim); display: inline-flex; gap: 8px; align-items: baseline; }
 /* git-style block counts: +added −removed ~changed */
@@ -3248,8 +3314,7 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
   padding: 4px 4px 0;
 }
 .popoverDivider { border-top: 1px solid var(--border-subtle); margin: 4px 0; }
-.topbar .popover .popoverItem,
-.popover .popoverItem {
+.popoverItem {
   background: none;
   border: none;
   border-radius: var(--radius-sm);
@@ -3263,8 +3328,8 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
   align-items: center;
   gap: 6px;
 }
-.popover .popoverItem:hover { background: var(--bg-hover); }
-.topbar .iconBtn.activeIcon { background: var(--bg-hover); color: var(--text-primary); }
+.popoverItem:hover { background: var(--bg-hover); }
+:is(.topbar, .tabGroupHead) .iconBtn.activeIcon { background: var(--bg-hover); color: var(--text-primary); }
 /* Fixed width: the BibTeX pre would otherwise stretch the popover to its
    longest line — it scrolls inside instead. */
 /* The Share popover (sharing/SharePopover.jsx): hangs off the topbar's link
@@ -3273,9 +3338,13 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
    The title (the page's or folder's name) and the link row's long address
    ellipsize; one summary line replaces per-row hints. On phones the bottom
    bar's popover rule takes over. */
-.sharePopover { width: 440px; max-width: calc(100vw - 24px); max-height: min(80vh, calc(100dvh - 80px)); overflow-y: auto; padding: 10px 12px 12px; }
-.sharePopoverHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
-.sharePopover .popoverTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sharePopover { width: 440px; max-width: calc(100vw - 24px); max-height: min(80vh, calc(100dvh - 80px)); overflow-y: auto; padding: var(--space-5) var(--space-6) var(--space-6); }
+.sharePopoverHead { display: flex; align-items: center; gap: var(--space-2); }
+.sharePopoverHead > .uiClose { margin-inline: auto calc(-1 * var(--space-3)); }
+.sharePopover .popoverTitle { min-width: 0; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Everything starts on the title's edge: a row's glyph and avatar too, its
+   hover fill reaching past them by the row's own padding. */
+.sharePopover :is(.setRow, .aiProvRow) { margin-inline: calc(-1 * var(--space-4)); }
 .sharePopover .settingText { min-width: 0; }
 .sharePopover .setRow .settingDesc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sharePopover .shareNoLink .settingDesc { white-space: normal; } /* before a link: the sentence wraps */
@@ -3283,29 +3352,25 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
 /* Gamma Cloud (PublishSection): the not-published row's sentence or refusal
    wraps; the state line's Sync-now button sits at its end. */
 .sharePopover .publishRow .settingDesc { white-space: normal; }
-.sharePopover .publishState { padding: 0 8px 6px 16px; }
+.sharePopover .publishState { padding: 0 0 var(--space-3); }
 .publishState .mirrorStateLine { align-items: center; }
-.sharePopover .mirrorConfirm { padding: 4px 8px 6px 16px; }
-.sharePopover .publishAccount { padding: 2px 8px 6px; } /* the cap refusal's "Open account" */
+.sharePopover .mirrorConfirm { padding: var(--space-2) 0 var(--space-3); }
+.sharePopover .publishAccount { padding: var(--space-1) 0 var(--space-3); } /* the cap refusal's "Open account" */
 .sharePopover .mirrorConfirm > span:not(.mirrorConfirmBtns) { flex: 1 1 220px; min-width: 0; }
 .publishState .mirrorStateLine .iconBtn { margin-left: auto; }
 .uiBtn .mirrorSpin { display: inline-flex; }
-.settingsPaneHint.shareSummary { display: flex; align-items: flex-start; gap: 6px; padding: 0 8px 2px; }
+.settingsPaneHint.shareSummary { display: flex; align-items: flex-start; gap: var(--space-3); }
 .settingsPaneHint.shareWarn { color: var(--warn-text); }
 .shareWarn svg { flex-shrink: 0; margin-top: 2px; color: var(--warn); } /* the glyph keeps the tone, the words its text colour */
 .sharePopover .aiProvActions { display: inline-flex; align-items: center; gap: 6px; }
 /* The invite box on top of who has access: the picker (its matches open
    under the box) beside the Invite button. */
-.shareInvite { display: flex; align-items: flex-start; gap: 8px; padding: 4px 8px 6px; }
+.shareInvite { display: flex; align-items: flex-start; gap: var(--space-4); padding: var(--space-2) 0 var(--space-3); }
 .shareInvite .setPick { flex: 1; min-width: 0; }
 .shareInvite > .aiKeyInput { flex: 1; min-width: 0; margin-bottom: 0; } /* the e-mail field */
 .shareInvite > .uiBtn.sm { flex-shrink: 0; min-height: 32px; }
-/* ...its field and match rows keep the settings kit's look, not the
-   topbar's own input and pill button. */
+/* ...its field keeps the settings kit's look, not the topbar's own input. */
 .topbar .sharePopover .shareInvite .aiKeyInput { padding: 7px 10px; font-size: var(--fs-xs); }
-.topbar .sharePopover .setPickItem { padding: 5px 7px; border: 0; border-radius: var(--radius-sm); background: transparent; font-size: var(--fs-xs); }
-.topbar .sharePopover .setPickItem:is(.cursor, :hover) { background: var(--bg-hover); }
-.topbar .sharePopover .setPickItem.picked { background: var(--accent-bg); }
 .copyBox {
   position: relative;
   background: var(--bg-block);
@@ -3341,7 +3406,6 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
 .accountNotice > svg { flex-shrink: 0; margin-top: 2px; color: var(--notice-tone); }
 .accountNoticeBody { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .accountNoticeText { overflow-wrap: anywhere; }
-.topbar .popover .accountNoticeAction,
 .accountNoticeAction {
   padding: 0;
   border: none;
@@ -3356,7 +3420,6 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
 /* A workspace row is a menu row whose icon is the workspace's initial. The
    name keeps its width and the meta ("personal · default") takes what is
    left, ellipsized: a narrow menu never shows a row without its name. */
-.ctxMenuItem.wsItem .ctxMenuIcon { width: 20px; }
 .ctxMenuItem.wsItem .ctxMenuText { flex: 0 1 auto; }
 .ctxMenuItem.wsItem .wsItemMeta {
   flex: 1 1 0;
@@ -3368,9 +3431,10 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
   white-space: nowrap;
 }
 .wsItemBadge {
-  width: 20px;
-  height: 20px;
-  border-radius: var(--radius-sm);
+  width: 18px;
+  height: 18px;
+  margin-inline: calc(-1 * var(--space-1)); /* the rows' glyph column stays one width */
+  border-radius: var(--radius-xs);
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
@@ -3379,7 +3443,6 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
   font-weight: 600;
   background: var(--accent-bg);
   color: var(--accent-bright);
-  border: 1px solid var(--border);
 }
 .wsItemMeta { font-size: var(--fs-2xs); color: var(--text-muted); }
 .wsItemCheck { color: var(--accent-bright); flex-shrink: 0; }
@@ -3390,7 +3453,7 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
   align-items: center;
   gap: 11px;
   width: 100%;
-  padding: 4px 6px 6px;
+  padding: var(--space-3) var(--space-4);
   background: none;
   border: none;
   border-radius: var(--radius-sm);
@@ -3436,14 +3499,6 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
 .settingRow:hover { background: var(--bg-hover); }
 .settingLabel { font-size: var(--fs-sm); color: var(--text-primary); }
 .settingDesc { font-size: var(--fs-2xs); color: var(--text-hint); line-height: 1.35; } /* 4.5:1 on a card: tokens.css --text-hint */
-
-/* A settingRow that isn't itself a control (a label + <select>), and one whose
-   switch the current choice can't honour — shown disabled, not hidden, so the
-   dialog keeps its shape. */
-.settingRowStatic { cursor: default; }
-.settingRowStatic:hover { background: none; }
-.settingRowOff { opacity: 0.45; cursor: default; }
-.settingRowOff:hover { background: none; }
 
 .switch {
   position: relative;
@@ -3491,42 +3546,71 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
 }
 
 /* search */
-.searchPopover { min-width: 380px; max-width: 70vw; }
+/* Two edges: the disclosure, the glyphs and the headings, then the field
+   and the words. */
+.searchPopover {
+  min-width: 380px;
+  max-width: 70vw;
+  padding: 0;
+  gap: 0;
+}
 .searchInput {
   width: 100%;
   padding: 8px 10px;
   font-size: var(--fs-sm);
 }
-.searchResults { max-height: 50vh; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
-.searchHint { font-size: var(--fs-xs); color: var(--text-dim); padding: 8px 4px; }
+/* A field at the head of its popup (the palette's, the search popover's):
+   the popup and the hairline under the field frame it. */
+:is(.quickOpenInput, .searchInputWrap) .searchInput,
+:is(.quickOpenInput, .searchInputWrap) .searchInput:focus-visible {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2) 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  font-size: var(--fs-md);
+  line-height: var(--lh-label);
+}
+.searchResults {
+  max-height: 50vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--space-3) var(--space-3);
+}
+.searchHint { font-size: var(--fs-xs); color: var(--text-hint); padding: var(--space-3) calc(var(--space-4) + 14px + var(--space-4)); }
 /* A qualifier searched as text, and why (search/searchFilters.js problems). */
-.searchHint.warn { color: var(--warn); padding: 4px 4px; }
+.searchHint.warn { color: var(--warn); }
 /* A group's "Show more" (library.css's load-more pill), tight to its rows. */
 .searchResults .loadMoreBtn { margin: 4px auto 6px; }
 .topbar .searchResult,
 .searchResult {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 100%;
+  padding: var(--space-2) var(--space-4);
   background: none;
   border: none;
   border-radius: var(--radius-sm);
-  padding: 6px 8px;
   text-align: left;
   cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: 100%;
 }
 .searchResult:hover { background: var(--bg-hover); }
-/* A row's head: kind glyph, title (the query marked), then its badges and
-   page tag. */
+.searchResult.active { background: color-mix(in srgb, var(--accent-fill) 14%, transparent); }
+/* Under a finger a page's further hits are one line each, so each is as tall
+   as a control. */
+:where([data-hover=none]) .searchResult { min-height: var(--ctl-btn); justify-content: center; }
+/* A row's head: kind glyph, the pages above it, title. */
 .searchResultPage {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-4);
   min-width: 0;
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   color: var(--text-primary);
-  font-weight: 600;
 }
 .searchResultTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The pages a sub-page's hit is in, before its title; cut short first. */
@@ -3536,40 +3620,52 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 500;
   color: var(--text-muted);
 }
 .searchResultPage .kindGlyph { flex-shrink: 0; }
-.searchPageTag {
-  flex-shrink: 0;
-  padding: 0 5px;
-  font-size: var(--fs-2xs);
-  font-weight: 500;
-  color: var(--text-muted);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
+/* Under it, on the title's edge: the text found, then where it is. */
+.searchResultLine {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  min-width: 0;
+  padding-left: calc(14px + var(--space-4));
+  font-size: var(--fs-xs);
 }
-/* The query inside result text (search/snippets.js). */
+.searchResultText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-hint);
+}
+:is(.searchPageTag, .searchKindBadge) {
+  flex-shrink: 0;
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-hint);
+}
+/* The query inside a result (search/snippets.js). */
 mark.searchMark {
   background: color-mix(in srgb, #f5c542 45%, transparent);
   color: inherit;
   border-radius: 2px;
   padding: 0 1px;
 }
-.searchSectionCount { margin-left: 6px; font-weight: 500; letter-spacing: 0; color: var(--text-dim); opacity: 0.8; }
-.searchKindBadge {
-  flex-shrink: 0;
-  padding: 0 5px;
-  font-size: var(--fs-2xs);
-  font-weight: 500;
-  color: var(--text-dim);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  vertical-align: 1px;
+.searchResultText mark.searchMark { color: var(--text-primary); }
+.searchSection { padding: var(--space-4) var(--space-4) var(--space-1); }
+.searchSectionCount { margin-left: var(--space-3); font-weight: 400; color: var(--text-hint); }
+/* The field's line: the disclosure of the results, the chips and the
+   field, the open PDF's count and steps, the match toggles. */
+.searchRow {
+  display: flex;
+  align-items: center;
+  padding: var(--space-3);
 }
-.searchRow { display: flex; gap: 4px; align-items: center; }
-.searchRow .searchInput { flex: 1; min-width: 0; }
-/* chips + input share one box; label suggestions drop down from it */
+.searchRow + .searchResults:not(:empty) { padding-top: var(--space-3); border-top: 1px solid var(--border); }
+.searchResults:empty { display: none; }
+/* the filters' suggestions drop down from it */
 .searchInputWrap {
   position: relative;
   flex: 1;
@@ -3577,51 +3673,33 @@ mark.searchMark {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
-  padding: 3px 6px;
-  background: var(--bg-input);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  gap: var(--space-2);
+  padding-left: 1px;
 }
-.searchInputWrap .searchInput {
-  flex: 1;
-  min-width: 90px;
-  border: none;
-  background: none;
-  padding: 5px 2px;
-}
+.searchInputWrap .searchInput { min-width: 90px; }
 .searchChip { display: inline-flex; align-items: center; gap: 3px; }
 /* .searchChipX look comes from .uiClose.uiCloseSm */
-.searchPopover .categorySuggestionItem {
-  padding: 6px 10px;
-  background: none;
-  border: none;
-  border-radius: 0;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.searchPopover .categorySuggestionItem:hover,
-.searchPopover .categorySuggestionItem.selected { background: var(--bg-hover); }
+.searchLabelSuggest { right: 0; }
+.searchLabelSuggest .categorySuggestionItem { justify-content: space-between; }
 .searchSuggestHint {
+  flex: none;
   font-size: var(--fs-2xs);
   color: var(--text-dim);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-xs);
-  padding: 0 4px;
+  padding: 0 var(--space-2);
 }
-.searchSuggestName { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.searchSuggestName { display: inline-flex; align-items: center; gap: var(--space-3); min-width: 0; }
 /* A qualifier row: its key before a value, and its line after it, muted. */
 .searchSuggestKey { color: var(--text-dim); }
 .searchSuggestDesc {
-  margin-left: 4px;
+  margin-left: var(--space-2);
   color: var(--text-dim);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.searchPopover .searchSuggestInert { cursor: default; }
-.searchPopover .searchSuggestInert:hover { background: none; }
+.searchLabelSuggest .searchSuggestInert { cursor: default; }
 .searchSuggestName svg, .searchChip svg { flex-shrink: 0; opacity: 0.8; }
 .topbar .searchToggle,
 .searchToggle {
@@ -3645,12 +3723,10 @@ mark.searchMark {
   border-color: var(--accent-fill);
   color: var(--text-primary);
 }
-.searchSection {
-  padding: 6px 4px 2px;
-}
 /* Match counter + prev/next for the open PDF, inline in the search bar
-   (browser-find style). Flat chevron buttons, tight pair, breathing room
-   around the group. */
+   (browser-find style): there while a PDF is, so the first match moves
+   nothing. Flat chevron buttons, tight pair, breathing room around the
+   group. */
 .searchNavGroup {
   display: inline-flex;
   align-items: center;
@@ -3659,9 +3735,11 @@ mark.searchMark {
   flex-shrink: 0;
 }
 .searchFindCount {
+  min-width: 5ch;
   font-size: var(--fs-2xs);
-  color: var(--text-dim);
+  color: var(--text-hint);
   white-space: nowrap;
+  text-align: end;
   margin-right: 4px;
 }
 .searchToggle.searchNavBtn {
@@ -3671,14 +3749,6 @@ mark.searchMark {
   border-radius: var(--radius-xs);
 }
 .searchToggle.searchNavBtn:disabled { opacity: 0.4; cursor: default; background: none; }
-.searchResultText {
-  font-size: var(--fs-xs);
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 100%;
-}
 
 /* --- dockable windows (notes + chat share the same slot system) --- */
 .workArea { display: flex; flex: 1; min-height: 0; min-width: 0; position: relative; }
@@ -3712,7 +3782,7 @@ mark.searchMark {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   padding: 3px 8px 3px 0;
   border-bottom: 1px solid var(--border-subtle);
   flex-shrink: 0;
@@ -3737,8 +3807,8 @@ mark.searchMark {
   align-self: stretch;
   display: flex;
   align-items: center;
-  margin: -3px 6px -3px 0;
-  padding: 0 8px;
+  margin: -3px var(--space-3) -3px 0;
+  padding: 0 var(--space-4);
   cursor: grab;
   touch-action: none;
   user-select: none;
@@ -4044,40 +4114,6 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 /* chat attach picker + zoom input */
 .popover.popUp { top: auto; bottom: calc(100% + 6px); left: 0; right: auto; }
 
-/* GPT-style "+" menu: icon + label + dim hint per row */
-.chatPlusMenu { min-width: 260px; max-width: 340px; padding: 4px; }
-.chatPlusMenuItem {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  background: none;
-  border: none;
-  border-radius: var(--radius-sm);
-  padding: 7px 8px;
-  cursor: pointer;
-  color: var(--text-primary);
-  font-size: var(--fs-xs);
-  text-align: left;
-}
-.chatPlusMenuItem:hover { background: var(--bg-hover); }
-.chatPlusMenuIcon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  color: var(--text-secondary);
-}
-.chatPlusMenuLabel { white-space: nowrap; }
-.chatPlusMenuHint {
-  color: var(--text-dim);
-  font-size: var(--fs-2xs);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  margin-left: auto;
-  padding-left: 10px;
-}
 /* Uploaded-PDF chips pending in the composer */
 .chatFileChip {
   display: inline-flex;
@@ -4155,11 +4191,6 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 .revertDialogAsk { margin: 0 0 4px 50px; font-size: var(--fs-xs); }
 .revertDialogDone { margin-right: auto; align-self: center; color: var(--text-muted); font-size: var(--fs-xs); }
 
-.chatAttachToggle.on {
-  color: #8ab4f8;
-  border-color: #8ab4f8;
-  background: color-mix(in srgb, #8ab4f8 12%, transparent);
-}
 /* --- sidebar docking --- */
 /* The right of the page header: the action buttons, and the presence stack
    under them. */
@@ -4207,9 +4238,17 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
    only its popover's anchor, zero wide, as tall as the row, its gap given
    back, so the popover hangs where the button would be. */
 .pageActionCol > .popoverAnchor.offBar { width: 0; align-self: stretch; margin-inline-start: -2px; }
-.pageActionBtn.active { color: var(--text-primary); }
 .attachFileName { display: flex; align-items: center; gap: 6px; padding: 4px 10px 8px; word-break: break-all; }
-.pageActionBtn.pageDeleteBtn:hover { color: #d05050; }
+.pageActionBtn.pageDeleteBtn:hover { color: var(--danger); }
+/* Where the title and its buttons have no room side by side, Export and
+   Delete are rows of the ⋯, which shows for them alone only there
+   (app/pageHeaderItems.js FOLDS). The width is that of the title's row or
+   of the Notes window's bar, which breaks in two just under it. */
+.pageFoldMore { display: none; }
+@container (max-width: 21.5rem) {
+  .pageFold { display: none; }
+  .pageFoldMore { display: inline-flex; }
+}
 /* Unverified (AI-extracted) metadata: red "!" pinned to the metadata button */
 .metaWarnDot {
   position: absolute;
@@ -4246,8 +4285,6 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 .citeWarnHint { color: var(--danger); padding: 0 0 6px; }
 .sourcePopover { min-width: 300px; right: 0; }
 
-.searchResult.active { background: color-mix(in srgb, var(--accent-fill) 14%, transparent); }
-
 .dockPreview {
   position: fixed;
   z-index: var(--z-refpopup);
@@ -4267,8 +4304,11 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
    hairlines. Like every dock header action's popover it hangs from the
    whole header (.dockHeaderPop), so a narrow chat dock cannot clip it. */
 .chatSettingsPop { width: min(360px, calc(100% - 16px)); min-width: 0; max-height: min(640px, var(--dock-pop-room, calc(100dvh - 100px))); overflow-y: auto; overscroll-behavior: contain; padding: 0; gap: 0; }
-.chatSetHead { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5); }
+.chatSetHead { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-3) var(--space-2) var(--space-3) var(--space-5); }
 .chatSetHead > .popoverTitle { padding: 0; }
+/* The words of a frameless button at a head's end, not its padding, end on the content's edge. */
+:is(.inboxHead, .chatSetHead, .chatSetSectionHead) > .uiBtn.ghost { padding-inline: calc(var(--space-4) - 1px); }
+.chatSetSectionHead > .uiBtn.ghost { margin-inline-end: calc(-1 * var(--space-4)); }
 .chatSetSection { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-5); border-top: 1px solid var(--border-subtle); }
 .chatSetSectionHead { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); }
 .chatSetSection .popoverSection, .chatSetSection .popoverHint { padding: 0; }
@@ -4378,15 +4418,17 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
   min-height: 0;
   padding: 4px 2px 0;
 }
+/* An empty transcript's one line, on the messages' left edge. */
 .chatEmpty {
-  font-size: var(--fs-xs);
-  color: var(--text-dim);
-  padding: 8px 4px;
-  font-style: italic;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-hint);
+  padding: var(--space-4) var(--space-2);
+  text-wrap: pretty;
 }
 /* A computer agent's conversation that could not be read: Try again under
    the reason. */
-.chatEmpty .chatEmptyAgain { margin-top: 6px; font-style: normal; }
+.chatEmpty .chatEmptyAgain { margin-top: 6px; }
 /* No AI connected: the setup card, centred in the empty transcript (below an
    earlier conversation when there is one). Tiles are plain two-line buttons. */
 .chatMessages:has(> .chatSetup) { display: flex; flex-direction: column; }
@@ -4423,15 +4465,7 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
   align-items: flex-start;
   gap: 2px;
   padding: 9px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  font-family: inherit; font-weight: inherit; line-height: inherit;
-  text-align: left;
-  cursor: pointer;
 }
-.chatSetupTile:hover { border-color: var(--border-hover); background: var(--bg-hover); }
 /* An agent's tile leads its name with the agent's icon, as the composer's chip lists it. */
 .chatSetupTileName { display: flex; align-items: center; gap: var(--space-2); font-weight: 600; font-size: var(--fs-sm); }
 .chatSetupTileName > svg { flex: none; color: var(--text-muted); }
@@ -4440,11 +4474,11 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 /* --- chat bubbles --- */
 .chatBubbleRow {
   display: flex;
-  margin-bottom: 8px;
+  margin-bottom: var(--space-4);
   padding: 0 2px;
 }
 .chatBubbleRow.user { justify-content: flex-end; }
-.chatBubbleRow.ai { justify-content: flex-start; margin-bottom: 12px; }
+.chatBubbleRow.ai { justify-content: flex-start; margin-bottom: var(--space-5); }
 .chatBubble {
   max-width: 88%;
   border-radius: calc(16px * var(--text-scale, 1)); /* ds-allow: grows with the chat's text size */
@@ -4672,13 +4706,12 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 /* Chips in the composer's toolbar that a press acts on: "Allowed in this
    chat" (chat/GrantChip.jsx) and "No tools". In a narrow chat a label gives
    way first, so the send button keeps its place. */
-.chatGrantChip { padding: 2px 6px; cursor: pointer; min-width: 0; overflow: hidden; }
+.chatAttachToggle.chatGrantChip { padding: 2px 6px; border-color: var(--border-subtle); min-width: 0; overflow: hidden; }
 .chatGrantChip svg { flex: none; }
 .chatGrantLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.chatGrantChip:hover { color: var(--text-primary); border-color: var(--border-light); }
 /* "Allowed in this chat": the shield alone, the × under the pointer or the
    focus (a press asks again). */
-.chatGrantShield { padding: 2px 4px; }
+.chatAttachToggle.chatGrantShield { padding: 2px 4px; }
 .chatGrantShield svg:last-child,
 .chatGrantShield:is(:hover, :focus-visible) svg:first-child { display: none; }
 .chatGrantShield:is(:hover, :focus-visible) svg:last-child { display: block; }
@@ -4737,13 +4770,13 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 .chatBubble.ai li { margin: 3px 0; }
 .chatBubble.ai li > p { margin-bottom: 3px; }
 .chatBubble.ai code {
-  background: var(--bg-raised);
+  background: var(--bg-code);
   border-radius: var(--radius-xs);
   padding: 1px 4px;
   font-size: calc(var(--fs-sm) * var(--text-scale, 1));
 }
 .chatBubble.ai pre {
-  background: var(--bg-input);
+  background: var(--bg-code);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   padding: 8px 10px;
@@ -4823,7 +4856,7 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 .pwField > .pwToggle { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); }
 .pwField:has(> .aiKeyInput) { margin-bottom: 6px; }
 .setField .pwField { margin-bottom: 0; }
-.loginCard .pwField { margin-bottom: 12px; }
+.loginCard .pwField { margin-bottom: var(--space-5); }
 /* Settings → Skills: a skill's name field with its fixed "/" before what
    is typed, and a row's description kept to two lines (the rest is its
    hover title). */
@@ -4887,7 +4920,7 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
    text button with no frame until hover; .danger the outlined destructive
    button, red at rest, and .primary.danger the solid one. Heights:
    --ctl-btn, .sm --ctl-btn-sm (tokens.css); .iconSq is square at the same
-   heights. .on is a chosen option (segmented groups). */
+   heights. .on is a chosen option. */
 .uiBtn {
   display: inline-flex;
   align-items: center;
@@ -4928,8 +4961,9 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 .uiSelectBtn .uiSelectChev { color: var(--text-dim); flex-shrink: 0; }
 .uiSelectBtn.block { width: 100%; justify-content: space-between; }
 .uiSelectBtn.block .uiSelectLabel { flex: 1 1 auto; min-width: 0; max-width: none; text-align: start; }
-/* Selected state for a button that is a choice rather than an action —
-   segmented groups (Settings) light the active option this way. */
+/* Selected state for a button that is a choice rather than an action (a
+   format chip, a tool's set); a segmented group's chosen option takes the
+   group's plate instead (settings.css .segGroup). */
 .uiBtn.on {
   background: var(--bg-selected);
   border-color: var(--accent);
@@ -4951,6 +4985,26 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
    button fades as a whole. */
 .uiBtn:disabled { color: var(--text-dim); cursor: default; box-shadow: none; }
 .uiBtn.primary:disabled { color: var(--on-accent); opacity: 0.45; }
+/* A tile: a button that holds more than a label (an account, a number, a
+   choice with its line), so the framed button's ground, edge and lift at a
+   card's size (docs/dev/ui-design.md, "What can be pressed"). Its ›,
+   where it has one (.uiTileGo), steps forward under the pointer. Each kind
+   adds its layout and its states. */
+.uiTile {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-1);
+  color: var(--text-primary);
+  font-family: inherit; font-weight: inherit; line-height: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--dur-fast), border-color var(--dur-fast), box-shadow var(--dur-fast);
+}
+@media (hover: hover) { .uiTile:hover { border-color: var(--border-hover); background: var(--bg-hover); } }
+.uiTile:active { background: var(--bg-active); box-shadow: none; }
+.uiTileGo { flex: none; color: var(--text-dim); transition: color var(--dur-fast), translate var(--dur-fast) var(--ease-out); }
+.uiTile:is(:hover, :focus-visible) .uiTileGo { color: var(--text-secondary); translate: var(--space-1) 0; }
 /* A link-style button inside a sentence: the chat setup card's Settings
    link, a provider row's "update the key". */
 .chatEmptyLink {
@@ -5137,7 +5191,8 @@ a.shareBrand:hover { background: var(--bg-hover); }
 /* Selected note text a user attached, and a quote of the transcript, read
    in the muted label colour. */
 .chatSelChip:is(.isNote, .isQuote) .chatSelChipLabel { color: var(--text-muted); }
-/* attach-PDF toggle */
+/* The composer's small buttons (+, the PDF switch): no frame inside the
+   composer's own, a grey fill under the pointer, the accent's tint while on. */
 .chatAttachToggle {
   display: inline-flex;
   align-items: center;
@@ -5146,14 +5201,16 @@ a.shareBrand:hover { background: var(--bg-hover); }
   font-family: inherit;
   color: var(--text-muted);
   background: transparent;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid transparent;
   border-radius: var(--radius-xs);
   padding: 4px 7px;
   cursor: pointer;
   user-select: none;
   white-space: nowrap;
 }
-.chatAttachToggle input { display: none; }
+.chatAttachToggle:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
+.chatAttachToggle.on,
+.chatAttachToggle.on:hover:not(:disabled) { background: var(--accent-bg); color: var(--accent-text); }
 /* report modal */
 .reportOverlay {
   position: fixed;
@@ -5558,11 +5615,14 @@ a.shareBrand:hover { background: var(--bg-hover); }
   width: 100%;
   max-width: 380px;
 }
+/* a hairline round the mark: its dark tile would melt into a dark card */
 .loginMark {
   display: block;
   width: 48px;
   height: 48px;
   margin: 0 auto 12px;
+  border-radius: 22%;
+  box-shadow: 0 0 0 1px var(--border);
 }
 .loginTitle {
   font-size: var(--fs-2xl);
@@ -5577,18 +5637,21 @@ a.shareBrand:hover { background: var(--bg-hover); }
   margin-bottom: 12px;
 }
 .loginSubtitle {
-  color: var(--text-secondary);
+  color: var(--text-hint);
   text-align: center;
+  text-wrap: balance;
   line-height: 1.45;
-  margin-bottom: 22px;
-  font-size: var(--fs-md);
+  margin: 0 0 var(--space-7);
+  font-size: var(--fs-sm);
 }
 
+/* the fields as tall as the buttons, one gap through the whole stack */
 .loginInput {
   display: block;
   width: 100%;
-  padding: 10px 12px;
-  margin-bottom: 12px;
+  min-height: calc(var(--ctl-btn) * var(--ui-scale, 1));
+  padding: var(--space-3) var(--space-5);
+  margin-bottom: var(--space-5);
   font-size: var(--fs-md);
 }
 .loginInput.invalid { border-color: var(--danger); }
@@ -5613,39 +5676,46 @@ a.shareBrand:hover { background: var(--bg-hover); }
    the demo, Allow) and `uiBtn` (Continue as guest, Cancel); these classes
    only lay them out: full width, one under the other, a label that wraps. */
 .loginBtn, .loginGuestBtn, .loginCloudBtn { display: flex; width: 100%; white-space: normal; }
-.loginBtn { margin-bottom: 8px; }
+.loginBtn { margin-bottom: var(--space-5); }
 /* Continue as guest: how long the workspace lasts, under its label */
 .loginGuestBtn { flex-direction: column; gap: 0; }
 /* Gamma Cloud: a secondary, so Log in stays the one primary; on a Gamma
    Cloud server's login page it is the one way in, so the primary */
-.loginCloudBtn { margin-bottom: 14px; text-decoration: none; }
+.loginCloudBtn { margin-bottom: var(--space-5); text-decoration: none; }
 .loginCloudBtn > img { flex: none; }
 .loginOr {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 0 14px;
-  color: var(--text-muted);
+  margin: 0 0 var(--space-5);
+  color: var(--text-hint);
   font-size: var(--fs-xs);
 }
 .loginOr::before, .loginOr::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 .loginGuestNote {
   display: block;
-  margin-top: 2px;
-  color: var(--text-muted);
+  color: var(--text-hint);
   font-size: var(--fs-xs);
+  font-weight: 400;
 }
 .loginFoot {
-  margin: 16px 0 0;
-  color: var(--text-muted);
+  margin: var(--space-6) 0 0;
+  color: var(--text-hint);
   text-align: center;
+  text-wrap: balance;
   font-size: var(--fs-xs);
   line-height: 1.5;
+}
+/* a phone: the form is the page, not a card floating on it */
+@media (max-width: 480px) {
+  .loginPage { background: var(--bg-surface); }
+  .loginCard:not(.loginLanding) { padding-inline: 0; border: 0; }
 }
 /* a demo server's login: Try the demo first, the password form folded */
 .loginDemoNote {
   color: var(--text-muted);
   text-align: center;
+  text-wrap: balance;
   font-size: var(--fs-xs);
   line-height: 1.5;
   margin: 4px 0 18px;
@@ -5771,11 +5841,21 @@ a.shareBrand:hover { background: var(--bg-hover); }
   flex-direction: column;
   gap: 4px;
 }
-.pageTitleMain .categoryFrontmatter {
-  padding: 0;
-  margin: 0;
-  align-items: flex-start;
+/* The title on the text's edge, but in a pane as narrow as a dock. */
+@container pageTitleRow (min-width: 36rem) {
+  .pageTitleMain { padding-inline-start: var(--notes-gutter); }
 }
+/* On a phone the title has the row to itself: the labels and the page's
+   buttons share the line under it. */
+.phoneUI .pageTitleRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.phoneUI .pageTitleMain { display: contents; }
+.phoneUI .pageTitleMain > :not(.categoryFrontmatter:not(.editing)) { grid-column: 1 / -1; }
+/* (who is on the page before the buttons, so nobody coming adds a line) */
+.phoneUI .pageHeadSide { grid-column: 2; flex-direction: row-reverse; align-items: center; }
 /* The icon is one chip row tall, so it lines up with the first row when the
    chips wrap: a badge row (18px) when shown, a chip-with-close row (24px)
    while editing. */
@@ -5783,7 +5863,7 @@ a.shareBrand:hover { background: var(--bg-hover); }
   display: inline-flex;
   align-items: center;
   height: 18px;
-  color: var(--text-dim);
+  color: var(--text-hint);
   flex-shrink: 0;
 }
 .categoryFrontmatter.editing .categoryIcon { height: calc(var(--ctl-close-sm) + 2px); }
@@ -5890,9 +5970,6 @@ a.shareBrand:hover { background: var(--bg-hover); }
   gap: 4px;
   margin-top: 4px;
 }
-.chatEditBubble .chatClearBtn { color: rgba(255,255,255,0.85); border-color: rgba(255,255,255,0.35); }
-.chatEditBubble .chatClearBtn:hover { color: #fff; border-color: rgba(255,255,255,0.7); }
-.chatEditBubble .chatClearBtn:disabled { opacity: 0.5; cursor: default; }
 /* Login connection-check warning: the active AI provider's credential is
    broken (expired sign-in / rejected key) or unreachable. */
 .chatHealthStrip {
@@ -5946,7 +6023,6 @@ a.shareBrand:hover { background: var(--bg-hover); }
   flex-shrink: 0;
 }
 .chatFindRow .searchToggle:disabled { opacity: 0.35; cursor: default; }
-.chatClearBtn.on { color: var(--text-primary); border-color: var(--accent-fill); background: color-mix(in srgb, var(--accent-fill) 15%, transparent); }
 /* pasted figures: pending previews + in-bubble display */
 .chatImgPreviewRow {
   display: flex;
@@ -6413,8 +6489,9 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
   height: var(--ctl-icon-btn);
   padding: 0 8px;
 }
-/* Info pill next to the PDF toggle when the provider refuses PDF files */
-.chatPdfToggle.chatPdfWarn { padding: 0 6px; color: var(--danger); }
+/* Info pill next to the PDF toggle when the provider refuses PDF files: a
+   message, so it keeps a hairline, as the grant chips do. */
+.chatPdfToggle.chatPdfWarn { padding: 0 6px; border-color: var(--border-subtle); color: var(--danger); }
 
 /* "+" context button and round send/stop */
 .chatAttachToggle.chatPlusBtn {
@@ -6531,37 +6608,16 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
 
 /* --- global Back button (topbar) --- */
 @keyframes navBackIn { from { opacity: 0; translate: -6px 0; scale: 0.85; } }
-.topbar .navBackBtn {
-  position: relative;
-  border-radius: 50%;
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
-  color: var(--accent);
-  box-shadow: var(--shadow-1);
-  animation: navBackIn var(--dur-base) var(--ease-out);
-  transition: background var(--dur-fast), border-color var(--dur-fast), translate var(--dur-fast) var(--ease-out), scale var(--dur-fast) var(--ease-out);
-}
-.topbar .navBackBtn:hover {
-  background: var(--accent-bg);
-  border-color: var(--accent-fill);
-  color: var(--accent-bright);
-  translate: -1px 0;
-}
-.topbar .navBackBtn:active { translate: -2px 0; scale: 0.95; }
+.topbar .navBackBtn { position: relative; animation: navBackIn var(--dur-base) var(--ease-out); }
+/* How many steps back there are, from two on, at the arrow's corner. */
 .navBackBadge {
   position: absolute;
-  top: -3px;
-  right: -3px;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 3px;
-  border-radius: var(--radius-full);
-  background: var(--accent-fill);
-  color: var(--on-accent);
+  right: var(--space-2);
+  bottom: var(--space-2);
+  color: var(--text-muted);
   font-size: var(--fs-2xs);
   font-weight: 600;
-  line-height: 15px;
-  text-align: center;
+  line-height: 1;
   pointer-events: none;
 }
 
@@ -7494,35 +7550,22 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
   justify-content: center;
 }
 .linkTipBtn:hover { background: var(--bg-hover); }
+/* A link block's address under its note: a button in the link chip's look
+   (.linkChip). */
 .blockLinkChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 6px;
-  padding: 1px 8px;
-  background: #1e3a5a;
-  color: #7ec8f0;
-  border: 1px solid #2a5a8a;
-  border-radius: var(--radius-full);
-  font-size: var(--fs-2xs);
+  margin-top: var(--space-2);
+  background: none;
+  border-width: 0 0 1px;
+  font-family: inherit;
+  font-size: var(--fs-xs);
   cursor: pointer;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.blockLinkChip:hover { background: var(--accent-fill); border-color: #4a8abf; color: var(--on-accent); }
-[data-scheme="light"] .blockLinkChip { background: #e3effa; color: #2b6bcb; border-color: #b5d2ee; }
-[data-scheme="light"] .blockLinkChip:hover { background: #cfe3f7; color: #1d5ab3; }
-:is([data-theme="gamma-light"], [data-theme="gamma-dark"]) .blockLinkChip { background: var(--accent-bg); color: var(--accent); border-color: var(--border-light); }
-:is([data-theme="gamma-light"], [data-theme="gamma-dark"]) .blockLinkChip:hover { background: var(--bg-active); color: var(--accent-bright); border-color: var(--accent); }
-
 
 /* --- cursor-positioned context menu (shared surface recipe) --- */
 .ctxMenu {
   position: fixed;
   z-index: var(--z-ctxmenu);
-  padding: 4px 0;
+  padding: var(--space-2);
   min-width: 160px;
 }
 /* A menu is as wide as its widest row, inside the window, wherever it is
@@ -7534,12 +7577,17 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
   width: max-content;
   max-width: calc(100vw - 16px);
 }
+/* A menu's row, the one recipe for a context menu, a flyout and a popover
+   menu under a button: set in from the menu's edge with a radius of its
+   own, 32 px a row, the rows touching. */
 .ctxMenuItem {
   display: block;
   width: 100%;
-  padding: 8px 12px;
+  min-height: 32px;
+  padding: var(--space-2) var(--space-4);
   background: none;
   border: none;
+  border-radius: var(--radius-sm);
   text-align: left;
   cursor: pointer;
   font: inherit;
@@ -7575,18 +7623,19 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Destructive rows (Delete) — same red language as .uiBtn.danger. A
-   disabled row never lights up on hover, in a popover menu either. */
-.ctxMenuItem.danger:hover:not(:disabled) { background: var(--danger-bg); color: var(--danger); }
-.ctxMenuItem.danger:hover:not(:disabled) .ctxMenuIcon { color: var(--danger); }
+/* Destructive rows (Delete), red at rest and on a red wash under the
+   pointer, as .uiBtn.danger is. */
+.ctxMenuItem.danger,
+.ctxMenuItem.danger .ctxMenuIcon { color: var(--danger); }
+.ctxMenuItem.danger:hover:not(:disabled) { background: var(--danger-bg); }
 .ctxMenuItem:disabled { opacity: 0.45; cursor: default; }
 
-/* Section label row inside a menu (MenuLabel); the first one heads the
-   menu, with no rule above it. */
+/* Section label row inside a menu (MenuLabel), its words where the rows'
+   glyphs start; the first one heads the menu, with no rule above it. */
 .ctxMenuLabel {
-  padding: 6px 10px 2px;
+  margin: var(--space-2) var(--space-4) 0;
+  padding: var(--space-3) 0 var(--space-1);
   border-top: 1px solid var(--border-subtle);
-  margin-top: 4px;
 }
 .ctxMenu > .ctxMenuLabel:first-child { border-top: none; margin-top: 0; }
 
@@ -7611,33 +7660,15 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
   white-space: nowrap;
 }
 .ctxMenuHint.agentProblem { color: var(--warn-text); }
-.ctxMenuDivider { height: 1px; margin: 4px 0; background: var(--border-subtle); }
+.ctxMenuDivider { height: 1px; margin: var(--space-2) var(--space-4); background: var(--border-subtle); }
 /* A name typed inside a menu (the page menu's "New label…"). */
 .ctxMenuInput {
   display: block;
-  width: calc(100% - 16px);
-  margin: 4px 8px;
+  width: calc(100% - 2 * var(--space-2));
+  margin: var(--space-2);
   padding: 5px 8px;
   font-size: var(--fs-sm);
 }
-/* The same rows in a popover menu under a topbar button (account, View,
-   Add). */
-.topbar .popover .ctxMenuItem,
-.popover .ctxMenuItem {
-  background: none;
-  border: none;
-  border-radius: var(--radius-sm);
-  padding: 8px 10px;
-  font-size: var(--fs-sm);
-  color: var(--text-primary);
-}
-.topbar .popover .ctxMenuItem:hover:not(:disabled),
-.popover .ctxMenuItem:hover:not(:disabled) { background: var(--bg-hover); }
-.popover .ctxMenuItem.danger { color: var(--danger); }
-.popover .ctxMenuItem.danger .ctxMenuIcon { color: var(--danger); }
-.popover .ctxMenuItem.danger:hover:not(:disabled) { background: var(--danger-bg); }
-.popover .ctxMenuDivider { margin: 2px 0; }
-.popover .ctxSubMenu { padding: 4px; }
 
 /* --- nested flyout (SubMenuItem) --- */
 .ctxSubWrap { position: relative; }
@@ -7749,7 +7780,7 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
   border-radius: 0 0 var(--radius-md) var(--radius-md);
   background: var(--bg-elevated);
   font-size: var(--fs-2xs);
-  color: var(--text-dim);
+  color: var(--text-hint);
   user-select: none;
 }
 .refPopupFooter { bottom: -4px; margin: 4px -4px -4px; padding: 7px 14px 6px; }
@@ -7824,7 +7855,7 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
   z-index: var(--z-refpopup);
   box-sizing: border-box;
   width: min(320px, var(--caret-max-width, calc(100vw - 16px)));
-  max-height: min(400px, var(--caret-max-height, calc(100vh - 16px)));
+  max-height: min(440px, var(--caret-max-height, calc(100vh - 16px)));
   overflow-y: auto;
   padding: 3px;
 }
@@ -7840,12 +7871,12 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
 .slashMenuItem {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-4);
   width: 100%;
-  padding: 5px 8px;
+  padding: var(--space-2) var(--space-4);
   background: transparent;
   border: none;
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-sm);
   text-align: left;
   cursor: pointer;
   color: var(--text-primary);
@@ -7853,22 +7884,18 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
 }
 .slashMenuItem:hover { background: var(--bg-hover); }
 .slashMenuItem.selected { background: var(--accent-bg); }
-/* A row: an icon tile, then the label (and a command's "/name" at the
-   right) over a one-line description. */
+/* A row: an icon, then the label and a command's "/name" at the right; a
+   "Paste as" choice has its description under its label instead. */
 .slashMenuIcon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-sizing: border-box;
-  width: 30px;
-  height: 30px;
+  width: 20px;
+  height: 20px;
   font-size: var(--fs-md);
   font-weight: 600;
   color: var(--text-secondary);
-  background: var(--bg-input);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
 }
 .slashMenuText { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 1px; }
 .slashMenuHead { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
@@ -7883,7 +7910,7 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
   flex-shrink: 0;
   font-family: var(--font-mono);
   font-size: var(--fs-2xs);
-  color: var(--text-dim);
+  color: var(--text-hint);
   white-space: nowrap;
 }
 .slashMenuHint {
@@ -7891,7 +7918,7 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--fs-2xs);
-  color: var(--text-dim);
+  color: var(--text-hint);
 }
 
 /* --- confirm / link dialogs --- */
@@ -8103,7 +8130,7 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
    fade while the row is hovered, when the handle appears, and never take
    the pointer. Several chips stack leftwards from that anchor. */
 .peerChips {
-  position: absolute; right: calc(100% + 1px); top: 3px; display: flex; z-index: 3;
+  position: absolute; right: calc(100% + 1px); top: calc((var(--row-line) - 16px) / 2 + 3px); display: flex; z-index: 3;
   pointer-events: none; transition: opacity var(--dur-fast);
 }
 .sortableBlockWrap:is(:hover, :focus-within) > .blockRowWrap > .peerChips { opacity: 0.25; }

@@ -494,15 +494,7 @@
   align-items: flex-start;
   gap: 2px;
   padding: 9px 11px;
-  text-align: left;
-  font-family: inherit; font-weight: inherit; line-height: inherit;
-  color: var(--text-primary);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  cursor: pointer;
 }
-.guideNext button:hover { border-color: var(--border-hover); background: var(--bg-hover); }
 .guideNext b { font-size: var(--fs-sm); font-weight: 600; }
 .guideNext small { font-size: var(--fs-xs); color: var(--text-muted); }
 
