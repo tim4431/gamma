@@ -132,11 +132,10 @@ function Options({ host, item, launcher, busy }) {
   if (launcher) {
     const { show, views, view, iconOnly, closeOnRepeat } = launcher;
     const change = (patch) => host.changeButton(item.id, patch);
-    const index = host.buttons.indexOf(launcher);
     return <Section title={t("For you")}>
       <Toggle label={t("Show on the top bar")} aria-label={t("Show {name} on the top bar", { name: item.name })}
         checked={show} onChange={(value) => change({ show: value })}
-        hint={t("On wider screens. You can always open it from the account menu or More.")} />
+        hint={t("On wider screens. It also opens from the Extensions menu, the account menu or More.")} />
       {show && <Row label={t("Button shows")}>
         <MenuSelect names label={t("Button shows")} value={iconOnly} onChange={(value) => change({ iconOnly: value })}
           options={[[false, t("Icon and label")], [true, t("Icon only")]]} />
@@ -147,11 +146,8 @@ function Options({ host, item, launcher, busy }) {
       </Row>}
       {show && view.location !== "dialog" && <Toggle label={t("Click again to close")} checked={closeOnRepeat}
         onChange={(value) => change({ closeOnRepeat: value })} />}
-      {show && host.buttons.length > 1 && <Row label={t("Button order")}>
-        <span className="setRowControls">
-          <button type="button" className="uiBtn sm" disabled={index === 0} onClick={() => host.moveButton(item.id, -1)}>{t("Move earlier")}</button>
-          <button type="button" className="uiBtn sm" disabled={index === host.buttons.length - 1} onClick={() => host.moveButton(item.id, 1)}>{t("Move later")}</button>
-        </span>
+      {show && <Row label={t("Button position")}>
+        <button type="button" className="uiBtn sm" onClick={() => host.arrange(item.id)}>{t("Arrange the top bar…")}</button>
       </Row>}
     </Section>;
   }

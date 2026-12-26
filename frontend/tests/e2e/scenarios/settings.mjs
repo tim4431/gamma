@@ -1617,11 +1617,20 @@ export async function settingsScenarios(env) {
       await page.getByRole("dialog", { name: "Settings", exact: true }).waitFor();
       await until(() => page.evaluate(() => document.activeElement?.dataset.setting === "Top bar"), { what: "the Top bar section focused" });
       assertEq(await nav(page, "Toolbars").getAttribute("aria-current"), "page");
-      // a right-click on a button that is not one of the bar's items is that button's, not the bar's
+      // Home always stands there, so its menu is the bar's: a tick for each button shown, which leaves the menu open
       await page.getByRole("button", { name: "Close settings", exact: true }).click();
       await page.locator('[data-guide="header.home"]').click({ button: "right" });
-      await sleep(300);
-      assertEq(await page.getByRole("menuitem", { name: "Customize top bar…", exact: true }).count(), 0, "no Customize… on Home");
+      const list = page.getByRole("menu", { name: "Buttons on the top bar", exact: true });
+      const search = list.getByRole("menuitemcheckbox", { name: "Search", exact: true });
+      const searchButton = page.locator('.topbar [data-guide="header.search"]');
+      assertEq(await search.getAttribute("aria-checked"), "true");
+      await search.click();
+      await searchButton.waitFor({ state: "detached" });
+      assertEq(await search.getAttribute("aria-checked"), "false", "the menu stays open");
+      await search.click();
+      await searchButton.waitFor();
+      await page.keyboard.press("Escape");
+      await list.waitFor({ state: "hidden" });
       // on one of its items, the bar's menu, first with where the item stands while pages are side by side
       await page.locator('[data-guide="header.add"]').click({ button: "right" });
       await page.getByRole("menuitem", { name: "Customize top bar…", exact: true }).waitFor();
@@ -1636,17 +1645,75 @@ export async function settingsScenarios(env) {
     } finally { await ctx.close(); }
   });
 
+  await step("settings: a button's own menu moves and hides it on the top bar, beside the title and on the viewer's strip, and Undo brings it back as it was", async () => {
+    const up = await user.upload("/api/uploads", makePdf([["Three bars", "a page to read"]]), "bars.pdf", "application/pdf");
+    const doc = await user.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Three bars", source_url: up.source_url } });
+    const ctx = await user.context(browser);
+    const stored = (key) => user.api("/api/prefs/profile").then((r) => r.value?.[key]);
+    try {
+      const page = await openPage(ctx, `${server.base}/?page=${doc.id}&ws=${user.ws}`);
+      await page.waitForSelector('[data-page="1"] .textLayer span', { timeout: 30000 });
+      const menu = page.getByRole("menu", { name: /^Actions for / });
+      const row = (name) => menu.getByRole("menuitem", { name, exact: true });
+      const items = (bar) => page.locator(`${bar} [data-bar-item]:has(button)`).evaluateAll((els) => els.map((el) => el.dataset.barItem));
+      const undo = async (label) => {
+        const pill = page.locator(".statusPill", { hasText: `${label} is hidden.` });
+        await pill.getByRole("button", { name: "Undo", exact: true }).click();
+      };
+      // each bar: its selector, a button on it, its item and label, where Hide says it goes, its preference
+      for (const [bar, button, id, label, hide, key] of [
+        [".topbar", '[data-guide="header.search"]', "search", "Search", "Hide in the account menu", "topbar"],
+        [".pageActionCol", ".pageExportBtn", "export", "Export", "Hide in the page's ⋯ menu", "pageHeader"],
+        ['[data-guide="viewer.tools"]', '[data-guide="viewer.record"]', "record", "Record audio", "Hide in the ⋯ menu", "viewerTools"],
+      ]) {
+        const at = page.locator(`${bar} ${button}`);
+        const before = await items(bar);
+        const i = before.indexOf(id);
+        assert(i > 0 && i < before.length - 1, `${label} has a neighbour on each side: ${before}`);
+        await at.click({ button: "right" });
+        await row("Move earlier").click();
+        const moved = before.toSpliced(i, 1).toSpliced(i - 1, 0, id).join();
+        await until(async () => (await items(bar)).join() === moved, { what: `${label} one place earlier` });
+        await row("Move later").click(); // the menu stayed open
+        await until(async () => (await items(bar)).join() === before.join(), { what: `${label} back` });
+        await page.keyboard.press("Escape");
+        await menu.waitFor({ state: "detached" });
+        // the keyboard's way to the same menu
+        await at.focus();
+        await page.keyboard.press("Shift+F10");
+        await row(hide).click();
+        await at.waitFor({ state: "detached" });
+        await until(async () => (await stored(key))?.modes?.[id] === "hidden", { what: `${label} hidden, stored` });
+        await undo(label);
+        await at.waitFor();
+        assertEq((await items(bar)).join(), before.join(), `${label} back where it stood`);
+      }
+      // a control whose right-click has a menu of its own ends it with the same rows
+      await page.locator('[data-guide="viewer.translate"]').click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Arrange", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Hide in the ⋯ menu", exact: true }).click();
+      await page.locator('[data-guide="viewer.translate"]').waitFor({ state: "detached" });
+      await undo("Translate");
+      await page.locator('[data-guide="viewer.translate"]').waitFor();
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      await user.api("/api/prefs/profile", { method: "PATCH", body: { set: { topbar: TOPBAR.DEFAULT, pageHeader: {}, viewerTools: VIEWER_TOOLS.DEFAULT } } });
+    }
+  });
+
   await step("settings: the page header's buttons follow Toolbars › Page header: Export before the trash can exports the open page, a narrow header keeps the two in its ⋯, a button dragged or moved off the header is a row of its ⋯ and still works, and an account that had the Export button off starts with Export hidden", async () => {
     const made = await user.api("/api/pages", { method: "POST", body: { title: "Header export" } });
     await user.api("/api/blocks", { method: "POST", body: { parent_id: made.id, content: "a note to export" } });
     const ctx = await user.context(browser);
     const stored = () => user.api("/api/prefs/profile").then((r) => r.value?.pageHeader);
+    const headerItems = (page) => page.locator(".pageActionCol [data-bar-item]:has(button)").evaluateAll((els) => els.map((el) => el.dataset.barItem).join());
     try {
       const page = await openPage(ctx, `${server.base}/?page=${made.id}&ws=${user.ws}`);
       const button = page.locator(".pageActionCol .pageExportBtn");
       const more = page.locator(".pageActionCol").getByRole("button", { name: "More page actions", exact: true });
       await button.waitFor();
-      assert(await button.evaluate((el) => el.nextElementSibling?.classList.contains("pageDeleteBtn")), "Export stands right before the trash can");
+      assertEq(await headerItems(page), "comment,attach,export,delete", "Export stands right before the trash can");
       assertEq(await more.isVisible(), false, "no ⋯ while every button is on the header");
       // a phone has room for both, under the title; where the header has none
       // they are rows of the ⋯
@@ -1694,7 +1761,7 @@ export async function settingsScenarios(env) {
       // the header: neither button, a ⋯ listing both, each still working
       await page.locator(".pageActionCol .pageDeleteBtn").waitFor({ state: "detached" });
       assertEq(await page.locator(".pageActionCol .pageCommentBtn").count(), 0);
-      assert(await button.evaluate((el) => el.nextElementSibling?.getAttribute("aria-label") === "More page actions"), "the ⋯ after the buttons");
+      assertEq(await headerItems(page), "attach,export");
       await more.click();
       const menu = page.getByRole("menu", { name: "More page actions" });
       const rows = await menu.getByRole("menuitem").evaluateAll((els) => els.map((el) => el.textContent.trim()));
@@ -1749,7 +1816,8 @@ export async function settingsScenarios(env) {
       const tools = () => user.api("/api/prefs/profile").then((r) => r.value?.viewerTools);
       // the strip's children in order: each tool by its anchor, the ⋯ by its name
       const strip = (page) => page.locator('[data-guide="viewer.tools"] > *').evaluateAll((els) => els
-        .map((el) => el.dataset.guide || el.getAttribute("aria-label")).filter(Boolean).join());
+        .map((el) => el.dataset.barItem ? el.firstElementChild : el)
+        .map((el) => el?.dataset.guide || el?.getAttribute("aria-label")).filter(Boolean).join());
       const page = await openPage(ctx, `${server.base}/?page=${doc.id}&ws=${user.ws}`);
       await page.waitForSelector('[data-page="1"] .textLayer span', { timeout: 30000 });
       assertEq(await strip(page), "viewer.zoom,pdf.inkButton,viewer.record,viewer.highlighter,viewer.translate", "the default strip, no ⋯");

@@ -100,7 +100,7 @@ import { BLOCK_TOOLS } from "../chat/agentActions.js";
 import { agentShows, landing } from "../chat/agentShows.js";
 import SearchPanel from "../search/SearchPanel";
 import LibraryEmpty from "../library/LibraryEmpty";
-import { ContextMenu, MenuButton, MenuDivider, MenuItem, MenuLabel, MenuScope, MenuSelect, SubMenuItem, menuGroups } from "../shared/ui/Menus";
+import { ContextMenu, MenuButton, MenuDivider, MenuItem, MenuLabel, MenuScope, MenuSelect, SubMenuItem, checked, menuGroups } from "../shared/ui/Menus";
 import { backdropPress, menuPress, triggerPress } from "../shared/ui/press.js";
 import { lastPointer, touchScreen, touchTyping } from "../shared/lib/pointer.js";
 import { appShell, nativeHost, postToHost } from "../shared/lib/host.js";
@@ -199,12 +199,15 @@ import { ROLE_LABEL, actingRole, workspaceMeta } from "../settings/workspaceRole
 import { LoginPage, SessionConflictPage, ShareBlockedPage, WorkspaceUnavailablePage, cloudOutcomeInUrl } from "../auth/LoginPage";
 import { guestExpiryLabel } from "../auth/guestExpiry";
 import { TRANSLATE_LANGS, preloadPrefs, readPref, useAppPrefs, useProfileSync } from "./prefs";
-import { TOPBAR, TOPBAR_ITEMS } from "./topbarItems.js";
-import { pageHeaderLayout, pageHeaderPlaces } from "./pageHeaderItems.js";
+import { TOPBAR } from "./topbarItems.js";
+import { crowdOut, extensionItemId } from "./topbarLayout.js";
+import { useToolbars } from "./useToolbars.js";
+import { BarItem, barPress } from "./barPress.js";
+import { ArrangeRows, BarMenu } from "./BarMenu.jsx";
+import { BAR_WORDS } from "./barWords.js";
+import { pageHeaderPlaces } from "./pageHeaderItems.js";
 import { BarMore } from "./BarMore.jsx";
-import { barItemRows } from "./barItemMenu.jsx";
-import { TOPBAR_ICONS } from "./topbarIcons.js";
-import { VIEWER_TOOLS } from "./viewerToolItems.js";
+import { barIcon } from "./barIcons.js";
 import { IMPORT_SHARE, STANDBY_ERROR, adoptAccountLook, chooseWorkspace, pageToOpen, takeBootRead } from "./boot.js";
 import { applyTheme, onSystemScheme, resolveTheme, themeScheme } from "./theme.js";
 import { useNotices } from "./useNotices";
@@ -362,7 +365,8 @@ import { useInkThreads } from "../comments/useInkThreads.js";
 import { useInbox } from "../inbox/useInbox";
 import { useExtensions } from "../extensions/useExtensions";
 import { applyPreset, isExtensionTab, pageTabs, withLocalTabs } from "../extensions/model";
-import { ExtensionButton, ExtensionButtons, ExtensionButtonList, ExtensionButtonMenu, extensionIcon, extensionViewItems } from "../extensions/ExtensionButton";
+import { ExtensionButton, ExtensionRow, extensionChoices, extensionDetails, extensionIcon, extensionViewItems } from "../extensions/ExtensionButton";
+import { ExtensionsMenu } from "../extensions/ExtensionsMenu";
 import { InboxBadge, InboxButton } from "../inbox/InboxButton";
 import { inboxJump, isUnread } from "../inbox/inboxText.js";
 import { trapDialogTab } from "../shared/ui/listKeys.js";
@@ -2541,7 +2545,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const profileOwner = !shareMode && !authUser?.is_guest ? authUser?.user || "" : "";
   const appPrefs = useAppPrefs(profileOwner);
   const extensions = useExtensions(profileOwner, {
-    buttons: appPrefs.extensionButtons, setButtons: appPrefs.setExtensionButtons, sayUndoable,
+    buttons: appPrefs.extensionButtons, setButtons: appPrefs.setExtensionButtons,
+    onArrange: (id) => openSettingsPane(settingsItem("topbar", extensionItemId(id))),
     workspaceId: wsId, pageId: focusedBlockId, canEdit: lib.organize, tabs: openTabs, layout,
     onJob: (job) => tasks.adopt(job),
     onActivateTab: (id) => {
@@ -2563,6 +2568,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     onLayout: (slots) => setLayout((cur) => applyPreset(cur, slots)), onRestoreLayout: setLayout,
     placeDock: (id) => moveWindow(id, "right", 99),
   });
+  // The bars this account arranges and the menu a right-click on one opens,
+  // which closes any popover there (BarMenu below).
+  const toolbars = useToolbars(appPrefs, extensions.launchers);
+  const { openMenu } = toolbars;
+  const openBarMenu = useCallback((menu) => { setOpenPopover(null); openMenu(menu); }, [openMenu]);
   const shownTabId = extensions.tab || focusedBlockId;
   const extensionSlot = (id) => extensions.error && !extensions.byKey.has(id)
     ? <div className="extensionMessage" role="alert">{extensions.error} <button className="uiBtn" onClick={extensions.reload}>{t("Reload")}</button></div>
@@ -3117,7 +3127,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     setSnapsState(next);
   }, [recentViews, pageSnaps]);
   const [tabMenu, setTabMenu] = useState(null); // {id, pinned, x, y} — tab right-click menu
-  const [barMenu, setBarMenu] = useState(null); // {pane, x, y} — a bar's right-click Customize… menu
   // The tab a press picked while its page opens (selectTab): the strip shows
   // it selected from the press's own commit, while the page it leaves stays
   // on screen until the new one's tree lands (openBlock). "" when none is.
@@ -3539,7 +3548,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     statusBarVisible, setStatusBarVisible, suggestTours, setSuggestTours, tourProgress, setTourProgress,
     helpSeenVersion, setHelpSeenVersion,
     inboxSystemNotifications, setInboxSystemNotifications, commentSendTo, setCommentSendTo,
-    topbar, setTopbar, viewerTools, setViewerTools, pageHeader, setPageHeader, pageExportButton, highlighterColor, highlightPresets, setHighlightPresets,
+    highlighterColor, highlightPresets, setHighlightPresets,
     chatEffort, setChatEffort, chatSpeed, setChatSpeed, chatFollowUpMode, setChatFollowUpMode, aiLoginCheck, setAiLoginCheck,
     dictationModel, setDictationModel, dictationLang, setDictationLang,
     chatSystem, setChatSystem, agentSystem, setAgentSystem,
@@ -11159,14 +11168,15 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // the live page's are; none for a viewer or through a share link).
   // Stable while none of these change, so a view's rows render again only
   // for its own page.
+  const pageHeaderBar = toolbars.bars["page-header"];
   const paneFnsRef = useRef(null);
   paneFnsRef.current = { onFetchRefs, onCacheRef };
   const paneShared = useMemo(() => ({
     refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pages: pageBlocks,
     textScaleStyle: notesTextScale.style, darkPage: pdfDarkShown, hideEmbeddedAnnots: embAnnots === "hide", pageFlow: pdfFlow,
-    canWrite: !viewOnly, labels: !shareMode, review: viewOnly || shareMode ? null : "decide", pageHeader: pageHeaderLayout(pageHeader, pageExportButton),
+    canWrite: !viewOnly, labels: !shareMode, review: viewOnly || shareMode ? null : "decide", pageHeader: pageHeaderBar.value, openBarMenu,
     onFetchRefs: (...a) => paneFnsRef.current.onFetchRefs(...a), onCacheRef: (...a) => paneFnsRef.current.onCacheRef(...a),
-  }), [refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pageBlocks, notesTextScale.style, pdfDarkShown, embAnnots, pdfFlow, viewOnly, shareMode, pageHeader, pageExportButton]);
+  }), [refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pageBlocks, notesTextScale.style, pdfDarkShown, embAnnots, pdfFlow, viewOnly, shareMode, pageHeaderBar.value, openBarMenu]);
 
   // A share link that can't open yet: sign in (signed-in / specific-people
   // shares), or explain why not. "signin" is the blocked page's own sign-in,
@@ -11405,7 +11415,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // popovers keeping their anchor in its place, zero wide (`.offBar`). In a
   // narrow header Export and Delete are rows of the ⋯ too: the style sheet
   // hides the buttons there (`.pageFold`) and shows the ⋯.
-  const headerPlaces = pageHeaderPlaces(pageHeaderLayout(pageHeader, pageExportButton), {
+  const headerPlaces = pageHeaderPlaces(pageHeaderBar.value, {
     comment: commentsOn, export: true, delete: !shareMode && openRules.trash,
     attach: !shareMode && !!(doc || zoteroPdf || (!readOnly && !notebook && !focusedFile)),
     info: !shareMode && !!(isPdf(doc) || pageMeta) && (!focusedFile || openInLibrary),
@@ -11853,7 +11863,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             <div className="pageHeadSide">
             {focusedBlockId ? (
               <InWindowHeader>
-              <div className="pageActionCol" {...customizePress("page-header", (el) => !!el.closest(".pageActionBtn") && !el.closest(".popover, [aria-haspopup]"))}>
+              <div className="pageActionCol" {...barPress("page-header", openBarMenu)}>
                 {/* the page's flags, set and taken off as a row's are (library/useFlags.jsx) */}
                 {!shareMode ? flags.slot({ id: focusedBlockId }, "pageFlags", 16) : null}
                 {!shareMode ? (<>
@@ -11891,7 +11901,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   onReveal={() => askShell("reveal-on-disk", { page: focusedBlockId })}
                   onEdit={() => vault.setEditing(focusedBlockId)} {...work.chip} />
                 </>) : null}
-                {headerPlaces.all.map((id) => <React.Fragment key={id}>{pageButton[id](headerPlaces.shown.includes(id))}</React.Fragment>)}
+                {headerPlaces.all.map((id) => <BarItem key={id} id={id}>{pageButton[id](headerPlaces.shown.includes(id))}</BarItem>)}
                 {headerPlaces.more.length || headerPlaces.folds.length ? (
                   <BarMore label={t("More page actions")} className={`pageActionBtn${headerPlaces.more.length ? "" : " pageFoldMore"}`} onCustomize={() => openSettingsPane("page-header")}
                     rows={(close, el) => {
@@ -12733,7 +12743,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const viewMenuItems = (menuReadOnly) => {
     const pdfRow = !homeMode && (!!doc || docView.notebookAvailable);
     // A window's row: a toggle, checked while the window shows.
-    const shown = (on) => ({ role: "menuitemcheckbox", "aria-checked": on, trailing: on ? <CheckIcon size={14} className="ctxMenuCheck" /> : null });
     const exportable = (focusedBlock && !homeMode) || (homeMode && libTree.folders.has(folderFilter));
     // Bringing a closed window back retires the guide's window-closed hint.
     const toggleWindow = (id, isShown, toggle) => () => {
@@ -12747,29 +12756,29 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       [
         (!isPhone || pdfRow || shellBar || filesRow) && <div key="windows" className="popoverSection">{t("Windows")}</div>,
         pdfRow && (doc ? (
-          <MenuItem key="pdf" icon={FileIcon} {...shown(!pdfHidden)} onClick={toggleWindow("pdf", !pdfHidden, () => setPdfHidden((v) => !v))}>{paneWord}</MenuItem>
+          <MenuItem key="pdf" icon={FileIcon} {...checked(!pdfHidden)} onClick={toggleWindow("pdf", !pdfHidden, () => setPdfHidden((v) => !v))}>{paneWord}</MenuItem>
         ) : (
-          <MenuItem key="pdf" icon={NotebookIcon} {...shown(notebook)} onClick={() => setNotebookView(focusedBlockId, !notebook)}>{t("Notebook view")}</MenuItem>
+          <MenuItem key="pdf" icon={NotebookIcon} {...checked(notebook)} onClick={() => setNotebookView(focusedBlockId, !notebook)}>{t("Notebook view")}</MenuItem>
         )),
         !homeMode && !isPhone && (
-          <MenuItem key="notes" icon={FileTextIcon} {...shown(notesVisible)} onClick={toggleWindow("notes", notesVisible, () => setNotesVisible((v) => !v))}>{t("Notes")}</MenuItem>
+          <MenuItem key="notes" icon={FileTextIcon} {...checked(notesVisible)} onClick={toggleWindow("notes", notesVisible, () => setNotesVisible((v) => !v))}>{t("Notes")}</MenuItem>
         ),
         (!menuReadOnly || focusedBlockId) && !isPhone && (
-          <MenuItem key="chat" icon={SparklesIcon} {...shown(!chatHidden)} onClick={toggleWindow("chat", !chatHidden, () => setChatHidden((v) => !v))}>{t("AI Chat")}</MenuItem>
+          <MenuItem key="chat" icon={SparklesIcon} {...checked(!chatHidden)} onClick={toggleWindow("chat", !chatHidden, () => setChatHidden((v) => !v))}>{t("AI Chat")}</MenuItem>
         ),
         !homeMode && focusedBlockId && commentsOn && !isPhone && (
-          <MenuItem key="comments" icon={MessageSquareIcon} {...shown(!commentsHidden)}
+          <MenuItem key="comments" icon={MessageSquareIcon} {...checked(!commentsHidden)}
             onPointerEnter={CommentsPanel.preload}
             onClick={toggleWindow("comments", !commentsHidden, () => setCommentsHidden((v) => !v))}>{t("Comments")}</MenuItem>
         ),
         filesRow && (
-          <MenuItem key="files" icon={FolderIcon} {...shown(filesShown)} onPointerEnter={FilesWindow.preload}
+          <MenuItem key="files" icon={FolderIcon} {...checked(filesShown)} onPointerEnter={FilesWindow.preload}
             onClick={isPhone ? () => { setOpenPopover(null); setPhonePanel((p) => (p === "files" ? null : "files")); }
               : toggleWindow("files", !files.hidden, files.toggle)}>{t("Files")}</MenuItem>
         ),
-        ...extensionViewItems(extensions, shown, isPhone),
+        ...extensionViewItems(extensions, isPhone),
         shellBar && (
-          <MenuItem key="shellBar" icon={PanelTopIcon} {...shown(shellBar.shown)}
+          <MenuItem key="shellBar" icon={PanelTopIcon} {...checked(shellBar.shown)}
             onClick={() => shellBar.set(!shellBar.shown)}>{t("Server bar")}</MenuItem>
         ),
       ],
@@ -12850,16 +12859,17 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // its shortcut or App opens the popover in the same place. A tour or a
   // hint on screen shows them all. While pages stand side by side, an item
   // shown whose place is the panes stands at the end of each pane's strip
-  // instead (paneLiveBar and paneStandIns, below).
-  const topbarLayout = TOPBAR.read(topbar);
+  // instead (paneLiveBar and paneStandIns, below). An extension's button is
+  // an item too, by its own id (topbarLayout.js), as many as there is room for.
+  const topBar = toolbars.bars.topbar;
   const paneSplit = !isPhone && !isSingle(tabLayout);
-  const barPlaces = TOPBAR.place(topbarLayout, {
+  const barPlaces = crowdOut(topBar.bar.place(topBar.value, {
     phone: isPhone,
     split: paneSplit,
     guide: guide.running || !!guide.offer,
     open: openPopover,
-    active: { tasks: !!tasks.badge, inbox: inbox.unread > 0, sync: true },
-  });
+    active: { tasks: !!tasks.badge, inbox: inbox.unread > 0, sync: true, extensions: extensions.launchers.length > 0 },
+  }), toolbars.room);
   const barAt = Object.fromEntries(barPlaces.map((x) => [x.id, x.at]));
   // An item has a button, on the bar or on the panes' strips; else it is a
   // row of the account menu.
@@ -12870,6 +12880,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const sharesPage = !!(focusedBlockId || firstPage); // in its place while the load's page is on its way
   const shareHasButton = hasButton("share") && (sharesPage || !isPhone);
   const syncs = !!authUser?.user && !!syncKind;
+  // The extensions in the bar's order, and whether its Extensions button is
+  // there to list them: a tour shows it only where there is one to open.
+  const launchers = barPlaces.map(({ item }) => item.launcher).filter(Boolean);
+  const extensionsButton = !!profileOwner && !extensions.off && hasButton("extensions")
+    && (launchers.length > 0 || topBar.value.modes.extensions === "always");
   const phoneMainActive = phonePanel === null || (phonePanel === "notes" && centerNotes);
   const phoneExtension = extensions.byKey.get(extensions.tab);
   const phoneMainTitle = phoneExtension?.title || (homeMode ? t("Library") : centerNotes ? t("Notes") : paneWord);
@@ -12906,10 +12921,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       </MenuItem>
     ),
   };
-  const extensionMenu = (menu) => {
-    setOpenPopover(null);
-    setBarMenu(menu);
-  };
   const barMenuRows = () => {
     const rows = [
       ...barPlaces.map(({ id }) => barMenuRow[id]?.()),
@@ -12925,11 +12936,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     return (
       <>
         {rows.length ? <><MenuDivider />{rows}</> : null}
-        {extensions.launchers.length ? <>
+        {launchers.length && !extensionsButton ? <>
           <MenuLabel>{t("Extensions")}</MenuLabel>
-          {extensions.launchers.map((launcher) => (
-            <ExtensionButton key={launcher.item.id} host={extensions} launcher={launcher} onMenu={extensionMenu} row />
-          ))}
+          {launchers.map((launcher) => <ExtensionRow key={launcher.item.id} host={extensions} launcher={launcher} openMenu={openMenu} />)}
         </> : null}
         {hasButton("view") ? null : <><MenuDivider />{viewMenuItems(false)}</>}
       </>
@@ -13094,7 +13103,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         mirrorOf={syncKind === "zotero" ? zoteroLibraryLabel({ name: workspace.zotero_of }) : workspace.mirror_of}
         publication={syncKind === "mirror" && !workspace.mirror_of && !!workspace.publishing}
         pageId={focusedBlockId}
-        everyPage={topbarLayout.modes.sync === "always"}
+        everyPage={topBar.value.modes.sync === "always"}
         button={hasButton("sync")}
         open={openPopover === "mirror"}
         onToggle={() => setOpenPopover(openPopover === "mirror" ? null : "mirror")}
@@ -13126,7 +13135,18 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       </span>
     ) : null),
     view: () => (hasButton("view") ? renderOverflowMenu(false) : null),
+    extensions: () => (extensionsButton ? (
+      <ExtensionsMenu host={extensions} launchers={launchers} top={topBar} open={openPopover === "extensions"}
+        onToggle={() => setOpenPopover((p) => (p === "extensions" ? null : "extensions"))}
+        openMenu={openMenu} onSettings={() => openSettingsPane("extensions")} />
+    ) : null),
   };
+  // One item where it stands: a built-in one also off the bar, for its popover's anchor.
+  const barItem = ({ id, item, at }) => (
+    <BarItem key={id} id={id}>
+      {!item.launcher ? topbarItem[id]() : at === "bar" ? <ExtensionButton host={extensions} launcher={item.launcher} /> : null}
+    </BarItem>
+  );
 
   // Account & settings is no item: it stays last, the menu the items off
   // the bar go to and the way back to their setting.
@@ -13272,8 +13292,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // There each carries its word under the icon (.barLabel, hidden elsewhere).
   const topbarActions = (
     <>
-      {barPlaces.filter((x) => x.at !== "pane").map(({ id }) => <React.Fragment key={id}>{topbarItem[id]()}</React.Fragment>)}
-      {!isPhone && extensions.buttons.length > 0 && <ExtensionButtons host={extensions} onMenu={extensionMenu} />}
+      {barPlaces.filter((x) => x.at !== "pane").map(barItem)}
       {accountButton}
     </>
   );
@@ -13291,18 +13310,19 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   };
   const paneLiveBar = paneItems.length ? (
     <div className="topbar paneBar">
-      {paneItems.map(({ id }) => <React.Fragment key={id}>{topbarItem[id]()}</React.Fragment>)}
+      {paneItems.map(barItem)}
     </div>
   ) : null;
   const paneStandIns = (group) => (paneItems.length ? (
     <div className="topbar paneBar">
       {paneItems.filter(({ id }) => (id !== "share" || (group.active && !isExtensionTab(group.active))) && (id !== "inbox" || inbox.enabled)).map(({ id, item }) => {
-        const Icon = TOPBAR_ICONS[id];
+        const Icon = barIcon("topbar", item);
         return (
-          <button key={id} type="button" className="iconBtn" data-bar-item={id} title={t(item.label)} aria-label={t(item.label)}
-            onClick={() => wakePaneItem(group, id)}>
-            <Icon size={16} />
-          </button>
+          <BarItem key={id} id={id}>
+            <button type="button" className="iconBtn" title={t(item.label)} aria-label={t(item.label)} onClick={() => wakePaneItem(group, id)}>
+              <Icon size={16} />
+            </button>
+          </BarItem>
         );
       })}
     </div>
@@ -13517,7 +13537,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     notesView: paneTool("notesView") && notebook,
     selectMode: paneTool("selectMode") && touchScreen() && !shareMode && (!!pdfUrl || !!docView.spec?.regions),
   };
-  const stripPlaces = VIEWER_TOOLS.place(viewerTools, {
+  const toolsBar = toolbars.bars["viewer-tools"];
+  const stripPlaces = toolsBar.bar.place(toolsBar.value, {
     guide: guide.running || !!guide.offer,
     pinned: { ink: inkUi.open, record: !!recordingNow, highlighter: textHighlighter.on, translate: transLit, paper: paperMenu, selectMode: areaSelectMode },
   }).filter((x) => stripApplies[x.id]);
@@ -13571,7 +13592,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     // armed one alone while the item is hidden and pinned.
     highlighter: () => (
       <HighlighterStrip hl={textHighlighter} menuAt={stripMenuAt}
-        only={VIEWER_TOOLS.read(viewerTools).modes.highlighter === "hidden" && !guide.running && !guide.offer} />
+        only={toolsBar.value.modes.highlighter === "hidden" && !guide.running && !guide.offer} />
     ),
     // While a job runs, the bar under the glyph fills with its progress, in
     // the place the highlighter's colour takes, so the strip never moves; the
@@ -13677,51 +13698,43 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     ),
   };
   };
-  // A right-click or a held finger on a bar's own background offers its
-  // Customize… row (Settings → Toolbars at the bar's section). `pane` is
-  // the Settings target; `space(el)` says whether the press landed on the
-  // bar itself. A control's own menu answers first, and what a portal of
-  // the bar's shows (a popover's menu) is not the bar. The bar is no
-  // [data-press]: that would keep the text of the popovers it holds from
-  // being selected by a finger.
-  // On the top bar (and a pane's strip) the press may be on an item's
-  // button, whose place the menu then offers to change (barItemAt; a held
-  // finger's press names the bar, so the item is the one at its point); on
-  // the viewer's strip on a tool's (stripItemAt). Customize… then opens
-  // Settings at that item's chip.
-  // (A declaration, so the page header drawn earlier in the render reaches it.)
-  function customizePress(pane, space = () => true) {
-    const { "data-press": _, ...press } = menuPress((e) => {
-      e.preventDefault();
-      const at = document.elementFromPoint(e.clientX, e.clientY) || e.target;
-      setBarMenu({ pane, x: e.clientX, y: e.clientY, item: pane === "topbar" ? barItemAt(at) : stripItemAt(at) });
-    });
-    const mine = (e) => !e.defaultPrevented && e.currentTarget.contains(e.target) && space(e.target);
-    return {
-      onContextMenu: (e) => { if (mine(e)) press.onContextMenu(e); },
-      onPointerDown: (e) => { if (mine(e)) press.onPointerDown(e); },
-    };
-  }
-  // The topbar item a press is on: a pane's stand-in button, or the button
-  // of an item's anchor (named by its popover), never its open popover.
-  const barItemAt = (el) => {
-    if (el.closest(".popover")) return null;
-    const standIn = el.closest("[data-bar-item]");
-    if (standIn) return standIn.dataset.barItem;
-    const anchor = el.closest("[data-popover]");
-    return (anchor && TOPBAR_ITEMS.find((x) => x.popover === anchor.dataset.popover)?.id) || null;
+  // The bars' menu (BarMenu.jsx), asked for on a bar or one of its buttons
+  // (barPress.js): the bar it is on as it stands, what applies here and
+  // what the menu offers beside moving and hiding.
+  const barTarget = {
+    topbar: () => ({
+      ...topBar, phone: isPhone, words: BAR_WORDS[isPhone ? "phone" : "topbar"],
+      offered: topBar.value.order.filter((id) => (id === "sync" ? syncs : !topBar.bar.item(id).account || inbox.enabled)),
+      // the extensions are rows of the account menu while their own is off the bar
+      ...(extensionsButton ? null : { hideWords: { extensions: BAR_WORDS[isPhone ? "phone" : "topbar"].zones.menu[1] } }),
+      own: ({ launcher }, close) => launcher && [
+        extensionChoices({ host: extensions, launcher, face: !isPhone, close }), [extensionDetails({ host: extensions, launcher, close })],
+      ],
+      space: isPhone ? [] : [paneSplit ? (close) => (
+        <MenuItem key="join" icon={OnePaneIcon} title={t("Every tab back in one pane")}
+          onClick={() => { close(); joinTabGroups(); }}>{t("Join panes")}</MenuItem>
+      ) : shownTabId && ((close) => (
+        <MenuItem key="split" icon={SplitColumnsIcon} title={t("Show this page in a pane of its own, to the right")}
+          onClick={() => { close(); splitTab(shownTabId, "right"); }}>{t("Split right")}</MenuItem>
+      ))],
+    }),
+    "page-header": () => ({
+      ...pageHeaderBar, words: BAR_WORDS["page-header"],
+      offered: toolbars.menu?.offered || headerPlaces.all, // a view's own, from its pane
+    }),
+    "viewer-tools": () => ({
+      ...toolsBar, words: BAR_WORDS["viewer-tools"], offered: stripPlaces.map(({ id }) => id), vertical: true,
+    }),
   };
-  // The strip tool a press is on, by its anchor: Zoom's group, the pen's
-  // button, the others' `viewer.<id>`.
-  const stripItemAt = (el) => {
-    const guide = el.closest("[data-guide]")?.dataset.guide || "";
-    const id = guide === "pdf.inkButton" ? "ink" : guide.startsWith("viewer.") ? guide.slice(7) : "";
-    return VIEWER_TOOLS.item(id) ? id : null;
-  };
-  const topbarSpace = (el) => !!barItemAt(el) || !el.closest("button, a, input, [role='tab'], [data-popover]");
-  // The strip's ⋯ opens its menu on the press, so the strip leaves that
-  // press alone: a held finger there would open both menus. (The translate
-  // button's own menuPress answers before the strip's.)
+  const targetOf = (name) => ({
+    name, ...barTarget[name](), say: sayUndoable, customize: (id) => openSettingsPane(id ? settingsItem(name, id) : name),
+  });
+  // Home and Account are no items, so a press on them is the bar's own; a
+  // tab, Back and a field answer for themselves.
+  const topbarSpace = (el) => !!el.closest('[data-guide="header.home"], [data-guide="header.account"]')
+    || !el.closest("button, a, input, [role='tab'], [data-popover]");
+  // The ⋯ opens its menu on the press, so the strip leaves that press
+  // alone: a held finger there would open both.
   const stripSpace = (el) => !el.closest("[aria-haspopup]");
 
   return (
@@ -13798,7 +13811,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         <>
           {/* On a phone the bottom bar's Library tab is home, and the bar
               shows only while it has tabs (or Back) to hold. */}
-          <div className={`topbar ${phoneBareTop ? "phoneBare" : ""}`} {...customizePress("topbar", topbarSpace)}>
+          <div className={`topbar ${phoneBareTop ? "phoneBare" : ""}`} ref={toolbars.barRef} {...barPress("topbar", openBarMenu, topbarSpace)}>
             {isPhone ? null : (
               <button
                 // While the library is open Home is the first tab, joined to it; split, the panes' strips stand between.
@@ -13994,37 +14007,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       {transMenu && (
         <ContextMenu x={transMenu.x} y={transMenu.y} onClose={() => setTransMenu(null)} aria-label={t("Translate")}>
           {translateRows(() => setTransMenu(null))}
+          <MenuDivider />
+          <ArrangeRows target={targetOf("viewer-tools")} id="translate" close={() => setTransMenu(null)} />
         </ContextMenu>
       )}
       {/* A strip highlighter's menu: its look, name and place in the list. */}
-      <HighlighterMenu hl={textHighlighter} />
-      {barMenu?.pane === "extension" ? (
-        <ExtensionButtonMenu host={extensions} menu={barMenu} close={() => setBarMenu(null)}
-          compact={isPhone} customize={() => openSettingsPane("topbar")} />
-      ) : barMenu ? (
-        // The bar's menu: on a top bar item, its own choices (where it
-        // stands while pages are side by side, how it shows: barItemRows,
-        // Settings' tile menu's too); on the top bar or a pane's strip, the
-        // split itself; then Customize….
-        <ContextMenu x={barMenu.x} y={barMenu.y} onClose={() => setBarMenu(null)}>
-          {menuGroups(
-            barMenu.pane === "topbar" && barMenu.item ? barItemRows({ bar: TOPBAR, value: topbar, id: barMenu.item, onChange: setTopbar, close: () => setBarMenu(null) }) : [],
-            [barMenu.pane === "topbar" && !isPhone && !shareMode && (paneSplit ? (
-              <MenuItem key="join" icon={OnePaneIcon} title={t("Every tab back in one pane")}
-                onClick={() => { setBarMenu(null); joinTabGroups(); }}>{t("Join panes")}</MenuItem>
-            ) : shownTabId && (
-              <MenuItem key="split" icon={SplitColumnsIcon} title={t("Show this page in a pane of its own, to the right")}
-                onClick={() => { setBarMenu(null); splitTab(shownTabId, "right"); }}>{t("Split right")}</MenuItem>
-            ))],
-            [barMenu.pane === "topbar" && !isPhone && !barMenu.item && extensions.launchers.length > 0 &&
-              <ExtensionButtonList key="extensions" host={extensions} close={() => setBarMenu(null)} />,
-            <MenuItem key="customize" icon={SettingsIcon}
-              onClick={() => { setBarMenu(null); openSettingsPane(barMenu.item ? settingsItem(barMenu.pane, barMenu.item) : barMenu.pane); }}>
-              {{ topbar: t("Customize top bar…"), "viewer-tools": t("Customize viewer tools…") }[barMenu.pane] || t("Customize page header…")}
-            </MenuItem>],
-          )}
-        </ContextMenu>
-      ) : null}
+      <HighlighterMenu hl={textHighlighter} arrange={(close) => <ArrangeRows target={targetOf("viewer-tools")} id="highlighter" close={close} />} />
+      {toolbars.menu ? <BarMenu menu={toolbars.menu} target={targetOf(toolbars.menu.bar)} onClose={toolbars.closeMenu} /> : null}
 
       <div className="workArea">
       <PanelGroup direction="horizontal" autoSaveId="gamma-work-h" ref={(h) => { panelGroupRefs.current["work-h"] = h; }}>
@@ -14050,7 +14039,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           onMenuOpenChange: (groupId) => setOpenPopover(groupId ? `tabs:${groupId}` : null),
           onReorder: reorderGroupTabs, onClose: closeTab, onTogglePin: toggleTabPinned,
           onContext: (tab, x, y) => { setTabMenu({ id: tab.id, pinned: !!tab.pinned, x, y }); guideEvents.emit("tab.menu"); },
-          actions: paneStandIns, headPress: () => customizePress("topbar", topbarSpace), ...stripGroups.strip,
+          actions: paneStandIns, headPress: () => barPress("topbar", openBarMenu, topbarSpace), ...stripGroups.strip,
         }}
         renderPane={(group) => (isExtensionTab(group.active) ? extensionSlot(group.active) : group.active ? (
           <PagePane key={group.active} {...paneProps(group.active)}
@@ -14081,10 +14070,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             ><XIcon size={16} /></button>
           ) : null}
           {docView.shown && (stripPlaces.some((x) => x.at === "bar") || toolsMore) ? (
-            <div className="pdfCtlBox pdfZoomOverlay" data-guide="viewer.tools" {...customizePress("viewer-tools", stripSpace)}>
+            <div className="pdfCtlBox pdfZoomOverlay" data-guide="viewer.tools" {...barPress("viewer-tools", openBarMenu, stripSpace)}>
               {/* The tools on the strip in their order (viewerTool), then
                   the ⋯ while some that apply here are off it. */}
-              {stripPlaces.map(({ id, at }) => (at === "bar" ? <React.Fragment key={id}>{viewerTool[id]()}</React.Fragment> : null))}
+              {stripPlaces.map(({ id, at }) => (at === "bar" ? <BarItem key={id} id={id}>{viewerTool[id]()}</BarItem> : null))}
               {toolsMore ? (
                 <BarMore label={t("More tools")} side="end" onCustomize={() => openSettingsPane("viewer-tools")}
                   rows={(close) => { const rows = viewerToolRows(close); return stripMenuTools.map(({ id }) => rows[id]()); }} />
@@ -14288,7 +14277,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             ) : null}
           </div>
           {/* keeps the .topbar class so every ".topbar X" style still applies */}
-          {!shareMode ? <div className="topbar phoneActions">{topbarActions}</div> : null}
+          {!shareMode ? <div className="topbar phoneActions" {...barPress("topbar", openBarMenu, topbarSpace)}>{topbarActions}</div> : null}
         </div>
       ) : null}
       {dockPreview ? (
@@ -14724,13 +14713,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           setRecentThumbs,
           fileLabels,
           setFileLabels,
-          topbar,
-          setTopbar,
-          viewerTools,
-          setViewerTools,
-          pageHeader,
-          setPageHeader,
-          pageExportButton,
+          bars: toolbars.bars, // Toolbars: the bars the menus on them arrange
           enterNewBlock, // Reading & editing › Notes › Enter makes
           setEnterNewBlock,
           doubleClickEdits, // › Open a note with

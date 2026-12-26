@@ -67,7 +67,7 @@ export function panesFor(app) {
   const guest = !!app.meets?.({ guest: true });
   const agents = !guest && showsLocalAgents(app.localAgents, { computers: app.pageComputers });
   return Object.keys(PANE_LABELS).filter((id) => !ADMIN_PANES.has(id)
-    && (id !== "agents" || agents) && !((id === "integrations" || id === "account") && guest));
+    && (id !== "agents" || agents) && !(guest && ["integrations", "account", "extensions"].includes(id)));
 }
 
 // The seeded pages Help opens (Start here's Practise on, a topic's Try it):

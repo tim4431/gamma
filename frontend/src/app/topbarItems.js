@@ -29,6 +29,13 @@
 // place: the panes hold the tabs and what acts on their pages, and the pill
 // reports the workspace's sync as much as the page's.
 //
+// Extensions is the menu of what the enabled extensions open
+// (extensions/ExtensionsMenu.jsx). Its auto is "when one is enabled", so an
+// account with none has no button for them; off the bar, what it lists is
+// rows of the account menu. An extension may also have a button of its own,
+// an item of this bar as the ones here are: app/topbarLayout.js adds those
+// the account has, whose choices and places are a preference of their own.
+//
 // Home, Back, the tabs and Account & settings are not items and keep their
 // places (Account last): the account menu is where the others go, and the
 // way back to this setting.
@@ -44,7 +51,8 @@ import { defineBar } from "../shared/model/barLayout.js";
 // is not the first, and per mode its own word (`labels`, where the generic
 // Shown / Hidden would read wrong; every item offering auto names it) and
 // tooltip (`tips`); `places`, where it stands while split, with `place`
-// its default where that is not the top bar.
+// its default where that is not the top bar; `account` on one a guest does
+// not have.
 export const TOPBAR_ITEMS = Object.freeze([
   {
     id: "add", popover: "add", label: T("Add"),
@@ -74,7 +82,7 @@ export const TOPBAR_ITEMS = Object.freeze([
     },
   },
   {
-    id: "inbox", popover: "inbox", label: T("Inbox"),
+    id: "inbox", popover: "inbox", label: T("Inbox"), account: true,
     modes: ["always", "auto", "hidden"], phone: false, places: ["top", "pane"],
     labels: { always: T("Always"), auto: T("When unread") },
     tips: { auto: T("Only while something is unread") },
@@ -82,6 +90,12 @@ export const TOPBAR_ITEMS = Object.freeze([
   {
     id: "view", popover: "menu", label: T("View menu"),
     modes: ["always", "hidden"], phone: false, places: ["top", "pane"], place: "pane",
+  },
+  {
+    id: "extensions", popover: "extensions", label: T("Extensions menu"), account: true,
+    modes: ["always", "auto", "hidden"], mode: "auto", phone: false,
+    labels: { always: T("Always"), auto: T("When one is enabled") },
+    tips: { auto: T("While an extension that opens something is enabled") },
   },
 ]);
 

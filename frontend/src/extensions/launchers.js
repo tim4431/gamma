@@ -1,20 +1,29 @@
 import { viewsOf } from "./model.js";
 
-// This ordered profile preference can include packages that are disabled
-// or installed on another server. Keep their choices independent of the
-// built-in bar items and of each package's own data.
+const isExtensionId = (id) => typeof id === "string" && /^[a-z][a-z0-9.-]{0,62}[a-z0-9]$/.test(id) && !id.includes("..");
+
+// `after` for a button before every built-in one.
+export const FIRST = "first";
+
+// What the account chose for each extension's button on the top bar
+// (`extensionButtons`), in the order they stand: whether it has one, what it
+// shows and opens, and `after`, the built-in item it stands after (none: not
+// placed yet). app/topbarLayout.js puts them among the bar's own. Rows may
+// be of packages that are off, or installed on another server: they keep
+// their choices and their place in the list.
 export function readExtensionButtons(value) {
   if (!Array.isArray(value)) return [];
   const seen = new Set();
   const buttons = [];
   for (const row of value) {
     const id = row?.id;
-    if (typeof id !== "string" || !/^[a-z][a-z0-9.-]{0,62}[a-z0-9]$/.test(id) || id.includes("..") || seen.has(id)) continue;
+    if (!isExtensionId(id) || seen.has(id)) continue;
     seen.add(id);
     buttons.push({
       id, show: row.show === true, iconOnly: row.iconOnly === true,
       view: typeof row.view === "string" && /^[a-zA-Z][a-zA-Z0-9._-]{0,63}$/.test(row.view) ? row.view : "",
       closeOnRepeat: row.closeOnRepeat === true,
+      ...(typeof row.after === "string" && /^[a-zA-Z]{1,32}$/.test(row.after) ? { after: row.after } : {}),
     });
   }
   return buttons;
@@ -26,14 +35,14 @@ export function changeButton(buttons, id, patch) {
   return readExtensionButtons(previous ? buttons.map((row) => row === previous ? next : row) : [...buttons, next]);
 }
 
-// Move past the adjacent visible button without moving hidden preferences.
-export function swapButtons(buttons, id, neighbor) {
-  const a = buttons.findIndex((row) => row.id === id && row.show);
-  const b = buttons.findIndex((row) => row.id === neighbor && row.show);
-  if (a < 0 || b < 0) return buttons;
-  const next = [...buttons];
-  [next[a], next[b]] = [next[b], next[a]];
-  return next;
+// The list with `placed` ([{id, show, after}]) in the order given, each
+// keeping its other choices. A package that is away keeps its spot between
+// them; one without a row yet gets it at the end.
+export function placeButtons(buttons, placed) {
+  const rows = placed.map((row) => ({ ...buttons.find(({ id }) => id === row.id), ...row }));
+  const here = new Set(placed.map(({ id }) => id));
+  const kept = buttons.map((row) => here.has(row.id) ? rows.shift() : row);
+  return readExtensionButtons([...kept, ...rows]);
 }
 
 export function extensionLaunchers(enabled, buttons) {
@@ -43,7 +52,7 @@ export function extensionLaunchers(enabled, buttons) {
     const views = viewsOf(item);
     if (!views.length) return;
     const view = views.find((v) => v.id === prefs?.view) || views[0];
-    result.push({ item, views, view, show: !!prefs?.show, iconOnly: !!prefs?.iconOnly,
+    result.push({ item, views, view, show: !!prefs?.show, iconOnly: !!prefs?.iconOnly, after: prefs?.after,
       closeOnRepeat: view.location !== "dialog" && !!prefs?.closeOnRepeat });
   };
   for (const row of buttons) {

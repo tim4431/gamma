@@ -62,8 +62,9 @@ export function HighlighterStrip({ hl, only = false, menuAt }) {
 // A strip highlighter's menu: its name, style and colour (each edit keeps
 // the menu open, as an editor's), the colour group, then turning it on or
 // off, moving it, Duplicate (the menu goes on to the copy), Hide or Show,
-// the hidden ones, Remove, and Edit highlighters….
-export function HighlighterMenu({ hl }) {
+// the hidden ones, Remove, Edit highlighters…, and `arrange(close)`, the
+// rows that move or hide the highlighters' buttons as one (App's).
+export function HighlighterMenu({ hl, arrange }) {
   const palette = usePalette();
   const p = hl.menu ? hl.list.find((x) => x.id === hl.menu.id) : null;
   if (!hl.menu || !p) return null;
@@ -135,6 +136,7 @@ export function HighlighterMenu({ hl }) {
         onClick={then(() => hl.remove(p.id))}>{t("Remove")}</MenuItem>
       <MenuDivider />
       <MenuItem icon={SettingsIcon} onClick={then(hl.openHighlighters)}>{t("Edit highlighters…")}</MenuItem>
+      {arrange?.(close)}
     </ContextMenu>
   );
 }

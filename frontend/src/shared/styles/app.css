@@ -294,12 +294,18 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   background: var(--bg-page);
   position: relative;
 }
+/* An item of a configurable bar (app/barPress.js BarItem): a name for what
+   is in it, no box, so the bar lays out the button itself. */
+.barItem { display: contents; }
+/* The list of a bar's buttons in the bar's menu, and of the extensions in
+   theirs: it scrolls, so the rows after it stay in reach on a short window. */
+.barMenuList { max-height: min(420px, calc(100dvh - 200px * var(--ui-scale, 1))); overflow-y: auto; overscroll-behavior: contain; }
 /* An item off the bar (Settings → Toolbars › Top bar; on a phone, a row
    of More): only its popover lives here, opened from its row, its shortcut
    or App, in the place its button would be. No slot: zero wide, the gap
    before it given back, and as tall as a button so the popover hangs from
    the bar's foot like the others. */
-.topbar > .popoverAnchor.offBar {
+.topbar > .barItem > .popoverAnchor.offBar {
   width: 0;
   align-self: stretch;
   margin-inline-start: calc(-1 * var(--topbar-gap));
@@ -3896,14 +3902,15 @@ mark.searchMark {
    the action slots (spans around them) scale theirs to match. */
 .phoneTab { flex: 0 1 auto; width: var(--bar-item); }
 .phoneTabBar:not(.hasActions) .phoneTab { flex: 1 1 0; width: auto; }
-.phoneBottomBar .phoneActions > * {
+.phoneBottomBar .phoneActions > :not(.barItem),
+.phoneBottomBar .phoneActions > .barItem > * {
   flex: 0 1 auto;
   width: calc(var(--bar-item) * var(--ui-scale, 1));
   min-width: 0;
   display: flex;
 }
 /* Only a popover lives here (the More sheet opens it): no slot. */
-.phoneBottomBar .phoneActions > .offBar { width: 0; }
+.phoneBottomBar .phoneActions > .barItem > .offBar { width: 0; }
 .phoneTab,
 .phoneBottomBar .topbar.phoneActions .iconBtn {
   position: relative;
@@ -4200,7 +4207,7 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 /* A hidden Document or metadata button (Settings → Toolbars › Page header):
    only its popover's anchor, zero wide, as tall as the row, its gap given
    back, so the popover hangs where the button would be. */
-.pageActionCol > .popoverAnchor.offBar { width: 0; align-self: stretch; margin-inline-start: -2px; }
+.pageActionCol > .barItem > .popoverAnchor.offBar { width: 0; align-self: stretch; margin-inline-start: -2px; }
 .attachFileName { display: flex; align-items: center; gap: 6px; padding: 4px 10px 8px; word-break: break-all; }
 .pageActionBtn.pageDeleteBtn:hover { color: var(--danger); }
 /* Where the title and its buttons have no room side by side, Export and
@@ -7557,7 +7564,7 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
   font-size: var(--fs-sm);
   color: var(--text-primary);
 }
-.ctxMenuItem:hover:not(:disabled) { background: var(--bg-hover); }
+.ctxMenuItem:hover:not(:disabled, [aria-disabled="true"]) { background: var(--bg-hover); }
 /* Menu rows with a leading glyph (e.g. the tab menu's pin/close). */
 .ctxMenuItemIconed {
   display: flex;
@@ -7591,7 +7598,7 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
 .ctxMenuItem.danger,
 .ctxMenuItem.danger .ctxMenuIcon { color: var(--danger); }
 .ctxMenuItem.danger:hover:not(:disabled) { background: var(--danger-bg); }
-.ctxMenuItem:disabled { opacity: 0.45; cursor: default; }
+.ctxMenuItem:is(:disabled, [aria-disabled="true"]) { opacity: 0.45; cursor: default; }
 
 /* Section label row inside a menu (MenuLabel), its words where the rows'
    glyphs start; the first one heads the menu, with no rule above it. */

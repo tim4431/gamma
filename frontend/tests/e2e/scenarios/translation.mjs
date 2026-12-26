@@ -1058,7 +1058,7 @@ export async function translationScenarios({ server, browser, alice, makePdf, st
     try {
       let menu = await openMenu();
       assertEq((await assertMenuRoles(menu, "the translate menu")).map((item) => item.text).join(","),
-        "Translate this page,Translate whole document,Show original,Translate into,Translation settings…,Forget this paper's translations…");
+        "Translate this page,Translate whole document,Show original,Translate into,Translation settings…,Forget this paper's translations…,Arrange");
       // The one page is translated: both rows that would start a job say so.
       const whole = menu.getByRole("menuitem", { name: "Translate whole document" });
       assert(await whole.isDisabled(), "nothing left to translate");
@@ -1149,7 +1149,7 @@ export async function translationScenarios({ server, browser, alice, makePdf, st
       await more.waitFor({ state: "detached" });
       const menu = page.getByRole("menu", { name: "Translate", exact: true });
       assertEq((await assertMenuRoles(menu, "the translate menu from the ⋯ row")).map((item) => item.text).join(","),
-        "Translate this page,Translate whole document,Show translation,Translate into,Translation settings…,Forget this paper's translations…");
+        "Translate this page,Translate whole document,Show translation,Translate into,Translation settings…,Forget this paper's translations…,Arrange");
       await menu.getByRole("menuitem", { name: /^Show translation/ }).click();
       await until(async () => (await boxes.count()) > 0, { what: "the translation shown from the menu" });
       // Shown, the button is on the strip again, whatever its mode.

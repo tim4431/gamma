@@ -159,6 +159,9 @@ export function useDragOrder({ containerRef, axis = "x", start = "hold", onMove,
       end();
     };
   }, [end]);
+  // An item that went while it was dragged (its extension turned off from
+  // another tab) takes its pointer events along: the drag ends with it.
+  useEffect(() => { if (press.current && !press.current.el.isConnected) end(); });
   // A finger dragging an item does not pan the page under it: a
   // non-passive touchmove on the container (moved with it when the caller
   // draws another), cancelled while a touch drag is live.

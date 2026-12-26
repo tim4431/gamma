@@ -45,7 +45,7 @@ import { CitationSettings } from "./SettingsCitations";
 import {
   ActivityIcon, BookIcon, BotIcon, ChevronLeftIcon, ChevronRightIcon, ContrastIcon, DatabaseIcon, FoldersIcon, HardDriveIcon,
   HelpCircleIcon, KeyboardIcon, LanguagesIcon, LinkIcon, MessageSquareIcon, PanelTopIcon, PenIcon, QuoteMarkIcon, SearchIcon,
-  GridIcon, ServerIcon, SlidersIcon, SparklesIcon, UserIcon, UsersIcon, XIcon,
+  PuzzleIcon, ServerIcon, SlidersIcon, SparklesIcon, UserIcon, UsersIcon, XIcon,
 } from "../shared/ui/Icons";
 import { DialogOverlay } from "../shared/ui/Surfaces";
 import { helpBus } from "../help/helpBus.js";
@@ -73,7 +73,7 @@ const PREFERENCE_NAV = [
   railItem("citations", QuoteMarkIcon),
   railItem("translation", LanguagesIcon),
   railItem("keyboard", KeyboardIcon),
-  railItem("extensions", GridIcon),
+  railItem("extensions", PuzzleIcon),
 ];
 const AI_NAV = [
   railItem("agents", BotIcon),
@@ -294,6 +294,8 @@ export default function SettingsDialog({
     if (drafts.current.size) setPending(() => action);
     else action();
   };
+  // A pane's way out of Settings to what it opens in the app.
+  const leave = (go) => guard(() => { onClose(); go(); });
   // A pane asked for from the sidebar, a search result or a pane's own link
   // (useSettingsNav's go) takes the place of the one shown once its reads are
   // in (they all go out now, if the pointer or the focus on its button has
@@ -513,8 +515,8 @@ export default function SettingsDialog({
                 inert={searching} aria-hidden={searching || undefined}>
                 <SectionLookContext.Provider value="card">
                   {pane === "appearance" ? <AppearanceSettings value={papers} /> : null}
-                  {pane === "extensions" ? <ExtensionSettings host={extensions} leave={(go) => guard(() => { onClose(); go(); })} /> : null}
-                  {pane === "toolbars" ? <ToolbarSettings value={papers} /> : null}
+                  {pane === "extensions" ? <ExtensionSettings host={extensions} leave={leave} /> : null}
+                  {pane === "toolbars" ? <ToolbarSettings value={papers} extensions={extensions} leave={leave} /> : null}
                   {pane === "reading" ? <ReadingPane value={papers} /> : null}
                   {pane === "handwriting" ? <HandwritingPane value={papers} /> : null}
                   {pane === "citations" ? <>

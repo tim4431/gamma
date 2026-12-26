@@ -577,7 +577,7 @@ already exists. Bespoke CSS classes are for **layout only**.
 | `Timeline` / `TimelineDetail` ([settings/Timeline.jsx](../../frontend/src/settings/Timeline.jsx)) | a history, drawn as a git log draws one: one vertical `--border` rail through a column of dots, a dot per item toned by what it is (`accent` filled, `hollow` an accent ring, `warn` an amber diamond, `danger` a red ring, `muted` a dashed ring, `pending` a turning ring; a shape for each, not a colour alone), newest first under sticky month or day heads (the shared section label), one ~30 px line per item with a day column said only where the day changes, in a `ScrollBox`. It is a listbox: one line in the tab order, ↑↓ Home End PageUp PageDown move the selection, which is `--bg-selected` and enlarges its dot and scrolls into the box's view; lines rise in and leave as a row (`ListMotion`). `TimelineDetail` puts the selected item's `TimelinePanel` beside the list on a wide pane and unfolds it under its line (`Collapse`, a tinted well without a frame) on a narrow one, measured by its own width; with no item there is only its `empty` line, no count, legend or panel. Saved snapshots, server backups, a connection's changes |
 | `SearchSelect` ([settings/SearchSelect.jsx](../../frontend/src/settings/SearchSelect.jsx)) | a choice of one among many (workspaces, accounts, connections): a `MenuSelect` trigger (block by default) showing the choice's name, its muted detail and its status, whose `listbox(at)` menu lists the options under group headings, each with its glyph, a trailing detail ("31 · Nov 26") and a status (a spinner, an amber or a red dot), and past 8 options a `FilterField` at its top that narrows them as one types, the matches marked. The keys are the model menu's: ↑↓ go round, Enter picks, Escape closes, the focus in the search box |
 | `PaneIndex` ([settings/PaneIndex.jsx](../../frontend/src/settings/PaneIndex.jsx)) | a long Settings pane's sections as a slim bar of chips under its head, drawn by `PaneHead` for every pane with at least `INDEX_MIN` (3) card sections, read from the pane's own section headers (`usePaneSections`, on the pane's first paint; `PaneHead index={false}` opts out: the search results' head, and Keyboard, whose own bar already sticks under its head), sticky at the pane's top by the shared `setStickyTop` rule (settingsDialog.css, which Keyboard's bar takes too; a hairline once stuck), publishing `--set-stuck` on the scroller so the pane's other sticky things (a tool table's head, a timeline's detail panel) stand under it: the chip of the section in view lit, in the fill the rail's selected row has (`--bg-active`), by a pill that slides from chip to chip, a click scrolls the section up under the bar and focuses and marks its header, as a jump does; on a narrow pane the chips scroll sideways, never wrapping. One tab stop, ← → between the chips |
-| `TileEditor` ([settings/TileEditor.jsx](../../frontend/src/settings/TileEditor.jsx)) | things a person arranges as tiles dragged between zones, as a phone's quick settings are edited (Settings › Toolbars' three bars and its text highlighters, [settings.md](settings.md#settings-primitives)): one card with an optional head, a read-only picture beside or over the zones, the zones (a box each, the hidden one a dashed tray) of wrapping tile grids, a caption and an editor of the selected tile (`.tileForm`, an inspector form). A tile is a glyph in a round over its label, the same in every zone, dashed for an auto item, faded for what does not apply, a badge at its corner; a zone's fixed tiles are muted and out of the drag. A hold drags a tile (`useDragOrder` `zones`, the tiles `touch-action: pan-y` so a swipe scrolls), a refusing zone dims and says why; a tap opens the tile's menu (the caller's rows, a move to each other zone, Move earlier / later) or selects it. Each zone a listbox, one tab stop: arrows walk, Alt+arrows move (↑ ↓ to the zone before or after), Shift+F10 the menu, each move said in a live region. `BarConfigurator` ([settings/BarConfigurator.jsx](../../frontend/src/settings/BarConfigurator.jsx)) is its adapter for a `defineBar` bar: the Preview `Segmented` that decides the zones (one pane, side by side, phone; per viewer), the bar's miniature, `bar.drop` as the one edit and `barItemRows` (app/barItemMenu.jsx, App's right-click menu's rows too) in the tile's menu. The frame is `data-frame`, never an app class name |
+| `TileEditor` ([settings/TileEditor.jsx](../../frontend/src/settings/TileEditor.jsx)) | things a person arranges as tiles dragged between zones, as a phone's quick settings are edited (Settings › Toolbars' three bars and its text highlighters, [settings.md](settings.md#settings-primitives)): one card with an optional head, a read-only picture beside or over the zones, the zones (a box each, the hidden ones dashed trays) of wrapping tile grids, a caption and an editor of the selected tile (`.tileForm`, an inspector form). A tile is a glyph in a round over its label, the same in every zone, dashed for an auto item, faded for what does not apply, a badge at its corner and, on hover or for a finger, a − or + at the other that hides or shows it in one press; a zone's fixed tiles are muted and out of the drag. A hold drags a tile (`useDragOrder` `zones`, the tiles `touch-action: pan-y` so a swipe scrolls), a refusing zone dims and says why; a tap opens the tile's menu (the caller's rows, a move to each other zone, Move earlier / later) or selects it. Each zone a listbox, one tab stop: arrows walk, Alt+arrows move (↑ ↓ to the zone before or after), Shift+F10 the menu, each move said in a live region. `BarConfigurator` ([settings/BarConfigurator.jsx](../../frontend/src/settings/BarConfigurator.jsx)) is its adapter for a `defineBar` bar: the Preview `Segmented` that decides the zones (one pane, side by side, phone; per viewer), the bar's miniature, `bar.drop` as the one edit and `barItemRows` (app/barItemMenu.jsx, the bars' own menu's rows too) in the tile's menu. The frame is `data-frame`, never an app class name |
 | `BudgetSlider` ([settings/BudgetSlider.jsx](../../frontend/src/settings/BudgetSlider.jsx)) | a text budget read in pages (Settings › Chat › What a message reads): a log-scaled native range over 100 … 1,000,000 characters that snaps to round numbers, "≈ 33 pages" beside it in a readout of one width (so the tracks of a card line up), and the exact characters in the kit's `UnitInput`, which commits on blur or Enter; no marks on the track (a preset is the row that sets it); the range says the pages and the characters, both controls named by `label`. It and the `CharSlider` are `.setRange`, the look of every native range with many values: a 4 px track without an edge, filled in `--accent-fill` up to a 14 px thumb of the same (the caller sets `--at`, 0 to 1, since WebKit paints no progress). The scale is `settings/charBudget.js`'s, which the chat popover's compact `CharSlider` (SettingsKit) shares |
 | `KeyCaps` / `KeyBinding` ([shared/ui/KeyCaps.jsx](../../frontend/src/shared/ui/KeyCaps.jsx), shared with the guide; `KeyBinding`, `KeyFinder` and `ShortcutGroup` in [ShortcutBrowser.jsx](../../frontend/src/settings/ShortcutBrowser.jsx), the Keyboard pane's lazy module) | a keyboard chord as `.keyCap` key caps; `KeyBinding` is the rebindable version (click, press the new keys; reset button when changed), `KeyFinder` records a chord to find what answers to it, `ShortcutGroup` a heading that folds its card of rows — [hotkeys.md](hotkeys.md) |
 | `ColorPicker` ([shared/ui/ColorPicker.jsx](../../frontend/src/shared/ui/ColorPicker.jsx)) | a colour with alpha, where the native `<input type="color">` (no alpha, a different dialog per browser) will not do: a saturation / value square, a hue bar and an alpha bar (any pointer drags, arrow keys step; `role="slider"`), a preview over a checkerboard, a hex field that takes `#rrggbbaa`, an opacity field in percent, and the eyedropper where `window.EyeDropper` exists. Controlled, `{hex, alpha}`; its gradients are inline, so the stylesheet keeps no raw colours. Appearance › Colors' swatch editor ([settings.md](settings.md)); the tool strip's custom-colour swatch keeps the native input |
@@ -943,8 +943,8 @@ Every cursor-anchored menu is a `ContextMenu`. It measures itself and is
 clamped inside the viewport; `anchorRight` / `anchorBottom` take the point
 as its right or bottom edge, `flipY` is the other side of what it opens
 from, taken when its own side has no room, and `bounds` a band it stays in
-([below](#menus-and-popups-open-in-place)). Every row inside one
-is a `MenuItem` (icon column, ellipsizing label, optional `trailing` node or
+([below](#menus-and-popups-open-in-place)). Every row inside one is a
+`MenuItem` (icon column, ellipsizing label, optional `trailing` node or
 `keys` — the row's shortcut, e.g. the page menu's Enter / F2 / Del —
 `danger` for destructive actions). A row is the same in every menu, a
 context menu, a flyout or a popover with `role="menu"`: 32 px tall, 8 in
@@ -956,31 +956,31 @@ between groups. Groups of rows are separated by
 `MenuDivider`; `menuGroups(...groups)` drops empty groups and puts one
 divider between the rest, so a menu a viewer sees half of has no doubled
 rule. A menu or flyout none of whose rows has a glyph keeps no empty icon
-column (one rule in app.css): its labels start at the rows' own padding.
-A flyout drawn inline in the phone's sheet keeps the column the sheet's
-rows have, so its rows stay indented under their row's label. A `MenuSelect` longer than it can show opens
-scrolled to its checked row, in its middle (a style far down its class). Popover menus use the same rows: the topbar's account, View and Add
-menus, the page header's Document popover and the chat's +. The account,
-View, Document and + menus render their panel as a `MenuScope` (the flyout state and
-the menu role a `ContextMenu` carries, which brings the menu's edges), so a
-flyout among their rows is a
+column (one rule in app.css): its labels start at the rows' own padding. A
+flyout drawn inline in the phone's sheet keeps the column the sheet's rows
+have, so its rows stay indented under their row's label. A `MenuSelect` longer
+than it can show opens scrolled to its checked row, in its middle (a style far
+down its class). Popover menus use the same rows: the topbar's account, View
+and Add menus, the Extensions menu, the page header's Document popover and the
+chat's +. The account, View, Extensions, Document and + menus render their
+panel as a `MenuScope` (the flyout state and the menu role a `ContextMenu`
+carries, which brings the menu's edges), so a flyout among their rows is a
 `SubMenuItem` like any other; the Add popover, whose rows sit under its URL
-field, keeps a plain panel. A
-click on a flyout's trigger opens it and never toggles it shut. A row that opens a nested list is a
-`SubMenuItem` — it renders its panel *inside* the parent menu's DOM (a
-portalled panel would sit outside the parent's outside-pointerdown test, and
-the parent would dismiss itself before a click on a flyout row could land),
-flips to the other side and clamps vertically when the viewport is tight,
-and with room on neither side (a phone's width) opens over its own menu,
-under its row and inside the window (`flyoutPlace` in placement.js).
-In the compact shell's More sheet a flyout opens inline under its row
-instead (`.phoneBottomBar .popover .ctxSubMenu`): beside it, the sheet's
-own scroll box would clip it. An open menu takes Escape first, on the
-capture phase. So Escape in a dropdown inside a dialog or a popover closes
-only the dropdown. A `ContextMenu` rendered inside another one's rows
-(the handwriting selection menu's Style picker and its Convert button
-each open one) is a part of that menu: a press in it never dismisses the
-menu it came from, and Escape closes it first (`NestCtx` in Menus.jsx).
+field, keeps a plain panel. A click on a flyout's trigger opens it and never
+toggles it shut. A row that opens a nested list is a `SubMenuItem` — it
+renders its panel *inside* the parent menu's DOM (a portalled panel would sit
+outside the parent's outside-pointerdown test, and the parent would dismiss
+itself before a click on a flyout row could land), flips to the other side and
+clamps vertically when the viewport is tight, and with room on neither side (a
+phone's width) opens over its own menu, under its row and inside the window
+(`flyoutPlace` in placement.js). In the compact shell's More sheet a flyout
+opens inline under its row instead (`.phoneBottomBar .popover .ctxSubMenu`):
+beside it, the sheet's own scroll box would clip it. An open menu takes Escape
+first, on the capture phase. So Escape in a dropdown inside a dialog or a
+popover closes only the dropdown. A `ContextMenu` rendered inside another
+one's rows (the handwriting selection menu's Style picker and its Convert
+button each open one) is a part of that menu: a press in it never dismisses
+the menu it came from, and Escape closes it first (`NestCtx` in Menus.jsx).
 
 A page's citation rows are one group of the page menu (`menuGroups`),
 shown only where an acted-on page has a record, after Copy to workspace
@@ -1034,23 +1034,24 @@ menu ([below](#menubutton)).
 
 To assistive technology a menu is WAI-ARIA's
 [menu](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/). The element
-around its rows, the `MenuScope`, has `role="menu"`: every `ContextMenu`
-and the account, View and Document menus. A menu is vertical, the role's
-default, so nothing sets `aria-orientation`. Inside a menu a `MenuItem` is
-a `menuitem` and a `MenuDivider` a `separator`. A row whose check the
-row itself sets passes its own role with `aria-checked`. A toggle is a
-`menuitemcheckbox` (the View menu's windows, a page's labels, the strip
-More's Ruler, Shapes and Zoom window). One of a set is a `menuitemradio`
-(`MenuSelect`'s choices, the account menu's workspaces, the player's mode
-and speed, the Style menu's brushes, a strip highlighter's colour groups,
-a `Segmented` inside a menu). A
-`MenuSelect` with headings puts each set of radios in a `group` named by
-its heading, and a heading over action rows heads a `group` of them as
-well. Both are a `MenuGroup`: a `MenuSelect`'s heading and sections, an
-`ActionMenu`'s `{heading}` items, the Copy as ▸ flyout's Formats, Cite
-keys and styles. In Move to folder (a page's) and Move to (a folder's) a check
-marks the folder it is in. That is no state the row sets, so the row stays
-a `menuitem`, and its title says so.
+around its rows, the `MenuScope`, has `role="menu"`: every `ContextMenu` and
+the account, View, Extensions and Document menus. A menu is vertical, the
+role's default, so nothing sets `aria-orientation`. Inside a menu a
+`MenuItem` is a `menuitem` and a `MenuDivider` a `separator`. A row whose
+check the row itself sets passes its own role with `aria-checked` (a tick is
+`checked(on)`, Menus.jsx). A toggle
+is a `menuitemcheckbox` (the View menu's windows, a page's labels, the bars'
+lists of buttons, the Extensions menu's pins, the strip More's Ruler, Shapes
+and Zoom window). One of a set is a `menuitemradio` (`MenuSelect`'s choices,
+the account menu's workspaces, the player's mode and speed, the Style menu's
+brushes, a strip highlighter's colour groups, a `Segmented` inside a menu).
+A `MenuSelect` with headings puts each set of radios in a `group` named by
+its heading, and a heading over action rows heads a `group` of them as well.
+Both are a `MenuGroup`: a `MenuSelect`'s heading and sections, an
+`ActionMenu`'s `{heading}` items, the Copy as ▸ flyout's Formats, Cite keys
+and styles. In Move to folder (a page's) and Move to (a folder's) a check
+marks the folder it is in. That is no state the row sets, so the row stays a
+`menuitem`, and its title says so.
 
 Every other control in a menu is a `menuitem` too: the account card, a
 notice's link and the highlight menu's colours. No other role stands
@@ -1071,25 +1072,28 @@ box menu are toolbars, and the model picker's list is a listbox. The
 selection menu's Style picker and its Convert button each open a menu of
 their own, portalled outside that toolbar.
 
-A menu is named by what opens it. `MenuSelect`, `ActionMenu`, a flyout
-and every `useMenuTrigger` menu (the player's mode and speed, the strip's
-More and Tool, the selection menu's Convert, a dock window header's
-action menus and its "⋯") point `aria-labelledby` at their button or
-row. Another menu with a button of its own takes that button's name as
-its `aria-label` (Account & settings, View, Document, Translate, Comment
-actions, Recording actions, Table options). The Style menu is named Pen style, not by its picker, whose
-name is the brush it shows. A context menu opens at the pointer, on a
-right-click, a held finger or a row's "⋯" standing in for them. No
-control of its own names it, so it goes without a name, as a native
-context menu does. The dropdowns' buttons, every `useMenuTrigger`
-button (the chat's Export among them), a flyout's row and the account,
-View and Document buttons say `aria-haspopup="menu"` and `aria-expanded`. A `MenuButton` says
-`aria-haspopup` alone. The roles change neither the keyboard nor the
-focus. The rows are Tab stops, and the pattern's arrow keys and its focus
-moving into an opening menu are not built. The browser suite's
-`assertMenuRoles` (harness.mjs) reads an open menu this way. The last
-step of `touch.mjs` calls it, and so do the handwriting and replay steps
-that open the strip's, the selection's and the player's menus.
+A menu is named by what opens it. `MenuSelect`, `ActionMenu`, a flyout and
+every `useMenuTrigger` menu (the player's mode and speed, the strip's More
+and Tool, the selection menu's Convert, a dock window header's action menus
+and its "⋯") point `aria-labelledby` at their button or row. Another menu
+with a button of its own takes that button's name as its `aria-label`
+(Account & settings, View, Extensions, Document, Translate, Comment actions,
+Recording actions, Table options). The Style menu is named Pen style, not by
+its picker, whose name is the brush it shows. A context menu opens at the
+pointer, on a right-click, a held finger or a row's "⋯" standing in for
+them. No control of its own names it, so it goes without a name, as a native
+context menu does; a configurable bar's menu and a Settings tile's are named
+by their button ("Actions for Search"). The dropdowns' buttons, every
+`useMenuTrigger` button (the chat's Export among them), a flyout's row and
+the account, View, Extensions and Document buttons say
+`aria-haspopup="menu"` and `aria-expanded`. A `MenuButton` says
+`aria-haspopup` alone. The roles change neither the keyboard nor the focus.
+The rows are Tab stops, and the pattern's arrow keys and its focus moving
+into an opening menu are built for the bars' menu alone (`app/BarMenu.jsx`),
+which gives the focus back to its button. The browser suite's
+`assertMenuRoles` (harness.mjs) reads an open menu this way. The last step
+of `touch.mjs` calls it, and so do the handwriting and replay steps that
+open the strip's, the selection's and the player's menus.
 
 A menu that lists commands lists their ids: `CommandMenuItem`
 (`app/CommandMenuItem.jsx`) draws a catalog command ([hotkeys.md](hotkeys.md))
@@ -1671,11 +1675,11 @@ order seen.
   The caller draws the 2 px `.dropBar` at `bar`, in the container's
   coordinates (so the container is `position: relative`), and a `.dragGhost`
   at `x, y`, and dims the source. "Drop to reorder." goes to `onStatus`.
-- **Where it lands.** A release inside `bounds()` (the container by
-  default) calls `onMove(id, to)`, `to` a visible slot, and eats the click
-  that follows. A release outside, Escape, a window blur or a
-  pointercancel leaves the order. Outside `bounds()` `bar` is null, so the
-  drop bar shows only where a release lands. A list gives a looser
+- **Where it lands.** A release inside `bounds()` (the container by default)
+  calls `onMove(id, to)`, `to` a visible slot, and eats the click that
+  follows. A release outside, Escape, a window blur, a pointercancel or the
+  item leaving the page leaves the order. Outside `bounds()` `bar` is null,
+  so the drop bar shows only where a release lands. A list gives a looser
   `bounds` than its own rect: the handwriting strip's is the whole bar.
 - **Zones.** `zones: [{id, ref, axis, wrap, accepts(id), bounds()}]` in
   place of the one container: several containers an item moves among (a
@@ -2275,7 +2279,11 @@ page of a PDF viewer in all but rendering.
    `.rowMenuHost` row or a button of its own.
 2. A menu from a toolbar button: `useMenuTrigger`, the button spreading
    its `trigger(kind)` and the menu rendered outside the `InkTooltips`
-   host ([Menus and submenus](#menus-and-submenus)).
+   host ([Menus and submenus](#menus-and-submenus)). A button on the top
+   bar, the page header or the viewer's strip is an item of that bar's
+   registry, with its glyph, its words and a renderer drawn in a `BarItem`;
+   its right-click menu and its Settings tile come from the bar
+   ([Bars: order and modes](settings.md#bars-order-and-modes)).
 3. A second action on an item: spread `doublePress(run)`, never
    `onDoubleClick` alone.
 4. No `pointerType`, `(pointer: coarse)` or `maxTouchPoints` in feature
@@ -2288,10 +2296,8 @@ page of a PDF viewer in all but rendering.
 7. Drag alone is not enough: what a drag files or orders has a menu row
    too (the folder menu's Move to, Move up, Move down; a tab's menu and a
    strip group's editor's Move left, Move right), keys on its
-   grip (the chat's queue, `useDragOrder`'s `keyProps`), or a card with
-   the same edits (Settings › Toolbars' selected chip: Show, its place,
-   its Position with a button a place each way; a text highlighter's
-   editor: its Position, and its menu's actions as buttons).
+   grip (the chat's queue, `useDragOrder`'s `keyProps`), or both (a tile
+   in Settings › Toolbars: its menu's moves and Alt with the arrow keys).
 8. A text field's Enter handler returns early while an input method
    composes (`if (composing(e)) return;`, `composing` in
    `shared/lib/hotkeys.js`), and an `autoFocus` that would raise an
@@ -3209,7 +3215,7 @@ whole paste back as they were" drives it.
 | `collaboration/MirrorPopover.jsx`, `collaboration/MergeResolver.jsx`, `collaboration/conflictKinds.js`, `settings/SettingsMirrors.jsx` | a clone's sync pill with its settings and conflicts views, the conflict card + the row chip, what each kind of conflict row says (pure), Settings → Workspaces' synced rows (`SyncLinkRow`, a clone's, a Zotero link's, a publication's) and its Zotero section ([mirror.md](mirror.md)) |
 | `app/boot.js`, `app/theme.js` | the first load's reads, sent as `main.jsx` starts and taken once by the code that would ask for them (`startBootReads`, `takeBootRead`: the server's config, the session), which workspace and page it opens (`chooseWorkspace`, `pageToOpen`; [workspaces.md](workspaces.md#browser-startup-and-switching)), and the account's theme and language put on from the session's `profile` (`adoptAccountLook`, `languageSeen`; [settings.md](settings.md), [i18n.md](i18n.md)); the theme list (`THEMES`, `DARK_THEMES`, `themeScheme`) and `applyTheme`, which changes every colour in one frame ([Motion](#motion)) |
 | `app/prefDefs.js`, `app/prefs.js` | every preference's key, default, codec and scope (`PREFS`); the hooks that make them state (`useAppPrefs`) and sync the account-scoped ones (`useProfileSync`) |
-| `shared/model/barLayout.js`, `app/topbarItems.js`, `app/pageHeaderItems.js`, `app/viewerToolItems.js`, `app/barItemMenu.jsx`, `app/BarMore.jsx`, `settings/BarConfigurator.jsx` | a bar's order and modes (`defineBar`: the preference's codec, the edits, where each item goes, the Settings zones and drops) and the three bars on it: the topbar's configurable buttons, each on the bar or a row of the account menu with its popover anchored where the button would be (`.offBar`), the page header's buttons, each beside the title or a row of the ⋯ at their end, and the viewer strip's tools, each on the strip or a row of its ⋯ menu; an item's own choices as menu rows (`barItemRows`), the ⋯ a bar with hidden items ends with (`BarMore`), and the Settings tiles that arrange them ([settings.md](settings.md#bars-order-and-modes)) |
+| `shared/model/barLayout.js`, `app/topbarItems.js`, `app/pageHeaderItems.js`, `app/viewerToolItems.js`, `app/topbarLayout.js`, `app/useToolbars.js`, `app/barPress.js`, `app/BarMenu.jsx`, `app/barItemMenu.jsx`, `app/barIcons.js`, `app/barWords.js`, `app/BarMore.jsx`, `settings/BarConfigurator.jsx` | a bar's order and modes (`defineBar`: the preference's codec, the edits, where each item goes, the Settings zones and drops) and the three bars on it: the topbar's configurable buttons, each on the bar or a row of the account menu with its popover anchored where the button would be (`.offBar`), and the extensions' own buttons among them (`joinTopbar`, `splitTopbar`), the page header's buttons, each beside the title or a row of the ⋯ at their end, and the viewer strip's tools, each on the strip or a row of its ⋯ menu; the one owner of the three layouts and their edits (`useToolbars`), the menu a right-click on a bar opens (`barPress`, `BarItem`, `BarMenu`), an item's own choices as menu rows (`barItemRows`), the ⋯ a bar with hidden items ends with (`BarMore`), and the Settings tiles that arrange them ([settings.md](settings.md#bars-order-and-modes)) |
 | `shared/ui/useDragOrder.js` | the one drag-to-reorder, by a hold on a button or by a grip, with its keys, within one container or across zones ([above](#reorder-by-dragging-shareduiusedragorderjs)) |
 | `settings/SettingsDialog.jsx` + the `settings/Settings*.jsx` panes | the Settings dialog (`SettingsKit.jsx` holds the rows and the small controls a row holds, incl. `PersonRow` (one person in a list of who has access or who is invited: the share popover, a workspace's members, Settings → Users' invitations), in the startup chunk; `DialogKit.jsx` the editor dialogs and the forms in them (`SubDialog`, `Step`, `Field`, `CopyField`, `DialogButtons`, the unsaved-edits guard, `PictureChoices`/`IconChoices`, `CharSlider`), which only lazy surfaces draw; `SettingsPaneKit.jsx` those only the panes use (`PaneHead`, `PaneOverview`, `Stat`/`StatText`, `Stepper`, …); the bigger widgets are modules of their own in the lazy Settings chunk: `ScrollBox.jsx` (and `FilterField`), `AccountPicker.jsx` (the search-box-over-account-rows people picker, the share popover's too), `Timeline.jsx`, `SearchSelect.jsx`, `LogBox.jsx`, `PaneIndex.jsx`, Workspaces' `WorkspaceList.jsx`, the Keyboard pane's `ShortcutBrowser.jsx` and Toolbars' `TileEditor.jsx`, with `BarConfigurator.jsx` and `TextHighlighters.jsx` on it, each with its stylesheet, their pure parts in `timelineGroups.js`, `listFilter.js`, `workspaceList.js` and `shortcutViews.js`; the Server pane's log, what it keeps and where its Log tile lands, in `serverLog.js`) |
 | `settings/settingsReads.js` | what the panes read through one store while the dialog is open: `PANE_READS` (each pane's paths, in order), `useSettingsRead(path, {poll})` for a section, `useSettingsReads` for one whose paths it learns as it goes ([settings.md](settings.md) "What a pane reads") |
