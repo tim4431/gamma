@@ -6,33 +6,57 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { MAX_CHAT_MODELS, chatModelList, importLegacyPicks, removalNotice, resolveRoles, roleStatus, tasksAffectedBy, toggledChatModel, withPick,
+import { MAX_CHAT_MODELS, ROLES, chatModelList, connectionsInUse, followed, importLegacyPicks, modelName, probeModel, removalNotice,
+  resolveRoles, roleStatus, taskRow, tasksAffectedBy, toggledChatModel, withPick,
 } from "../src/ai/aiModels.js";
 import { createModelsSync } from "../src/ai/modelsSync.js";
 
 const SHARED = JSON.parse(readFileSync(new URL("../../tests/shared/ai_models.json", import.meta.url), "utf8"));
-const ROLES = ["chat", "metadata", "translate", "ink"];
 
 test("each task's model resolves as the server resolves it", () => {
   for (const c of SHARED.roles.cases) {
-    assert.deepEqual(resolveRoles(c.models, c.picks, c.engines), c.roles, c.note);
+    assert.deepEqual(resolveRoles(c.models, c.picks, c.engines, c.decision_models), c.roles, c.note);
   }
 });
 
 test("removing a connection names the tasks whose model changes and what each falls to", () => {
   for (const c of SHARED.roles.cases.filter((c) => c.without)) {
     const left = c.models.filter((m) => m.provider !== c.without.provider);
-    assert.deepEqual(resolveRoles(left, c.picks, c.engines), c.without.roles, c.note);
-    const info = { models: c.models, roles: c.roles, translate_engines: c.engines.map((id) => ({ id, label: id })) };
+    const decisions = (c.decision_models || []).filter((m) => m.provider !== c.without.provider);
+    assert.deepEqual(resolveRoles(left, c.picks, c.engines, decisions), c.without.roles, c.note);
+    const info = { models: c.models, decision_models: c.decision_models, roles: c.roles, translate_engines: c.engines.map((id) => ({ id, label: id })) };
     const { affected, noneLeft } = tasksAffectedBy(c.without.provider, info);
     assert.deepEqual(affected, ROLES.filter((role) => c.roles[role].model !== c.without.roles[role].model)
       .map((role) => ({ role, from: c.roles[role].model, to: c.without.roles[role].model })), c.note);
-    assert.equal(noneLeft, !left.length, c.note);
+    assert.equal(noneLeft, !left.length && !decisions.length, c.note);
   }
 });
 
 const model = (provider, name, extra = {}) => ({ id: `${provider}:${name}`, provider, provider_name: `${provider} key`, model: name, ...extra });
 const A1 = model("work", "gpt-6", { billing: "api" }), A2 = model("work", "gpt-mini"), B1 = model("home", "qwen");
+
+test("Decisions shows its method, checks a dedicated connection, and stops when its pick goes missing", () => {
+  const chat = { ...A1, decisions: "chat" };
+  const rank = model("lab", "rank", { decisions: "native", billing: "shared" });
+  const info = { models: [chat], decision_models: [rank], roles: resolveRoles([chat], {}, [], [rank]) };
+  assert.match(taskRow(info, "decision").hint, /Via chat/);
+  const picked = withPick(info, "decision", rank.id);
+  assert.equal(modelName(picked, picked.roles.decision.model), "rank");
+  assert.match(taskRow(picked, "decision").hint, /Decisions API/);
+  assert.deepEqual(connectionsInUse(picked), ["work", "lab"]);
+  assert.equal(probeModel(picked, "lab"), "rank");
+  assert.deepEqual(picked.favorites, [A1.id]);
+  assert.match(removalNotice("lab", picked).join(" "), /Decisions/);
+  assert.match(removalNotice("work", picked).join(" "), /Chat/);
+  const missing = withPick({ ...picked, decision_models: [] }, "chat", A1.id);
+  assert.equal(missing.roles.decision.model, "");
+  assert.equal(taskRow(missing, "decision").className, "aiTaskMissing");
+  assert.equal(followed(missing, "decision"), A1.id);
+  const only = withPick({ ...info, models: [] }, "decision", "");
+  assert.equal(only.roles.chat.model, "");
+  assert.equal(followed(only, "decision"), rank.id);
+  assert.match(taskRow(only, "decision").hint, /lab key/);
+});
 
 test("a pick shows at once as the server will resolve it: the tasks that follow the chat follow a new chat pick", () => {
   const info = { models: [A1, A2, B1], roles: resolveRoles([A1, A2, B1], { metadata: B1.id }), translate_engines: [], chat_migrated: true };

@@ -126,9 +126,13 @@ class ResponsesWire(Protocol):
     def usage(self, raw):
         if not isinstance(raw, dict):
             return None
+        # Responses and Decisions include both parts of the cache in input_tokens.
+        details = raw.get("input_tokens_details")
+        if not isinstance(details, dict):
+            details = {}
         usage = {"input": as_int(raw.get("input_tokens")), "output": as_int(raw.get("output_tokens")),
-                 "cache_read": as_int((raw.get("input_tokens_details") or {}).get("cached_tokens")),
-                 "cache_write": 0}
+                 "cache_read": as_int(details.get("cached_tokens")),
+                 "cache_write": as_int(details.get("cache_write_tokens"))}
         return usage if (usage["input"] or usage["output"]) else None
 
     def stream_event(self, event, state):

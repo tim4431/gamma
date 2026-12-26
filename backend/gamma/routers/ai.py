@@ -59,10 +59,11 @@ from ..ai_context import (
     render_selection_crop,
     request_note_selections,
 )
+from ..ai_decisions import DecisionRequest, InvalidAnswers, decide
 from ..ai_permissions import permission_state
 from ..ai_protocols import DEFAULT_MAX_TOKENS
 from ..ai_protocols.base import reasoning_text, truncated_stop
-from ..ai_roles import ModelUnavailable, import_roles, resolve_model as _resolve_model, set_roles
+from ..ai_roles import ROLES, ModelUnavailable, import_roles, resolve_model as _resolve_model, routed, set_roles
 from ..ai_settings import (
     MAX_MODELS_LEN,
     MAX_NAME_LEN,
@@ -590,6 +591,8 @@ def ai_models(request: Request):
         # [{id: "<pid>:<model>", provider, provider_name, model, native_pdf, shared, billing,
         #   tools, tools_reason?, context, images, price}, ...]
         "models": _with_facts(rt),
+        # Dedicated models never reach an older client's chat picker.
+        "decision_models": rt["decision_models"],
         "default": rt["default"]["id"] if rt["default"] else "",
         # The model each task uses ({role: {pick, model, state}}), the chat
         # header's favorites, and whether chat still holds step 71's pick.
@@ -630,6 +633,7 @@ class ModelRolesRequest(BaseModel):
     metadata: str | None = None
     translate: str | None = None
     ink: str | None = None
+    decision: str | None = None
     favorites_add: list[str] = Field(default_factory=list, max_length=50)
     favorites_remove: list[str] = Field(default_factory=list, max_length=200)
 
@@ -642,7 +646,7 @@ def ai_model_roles(payload: ModelRolesRequest, request: Request):
     ``chat_migrated``. Any account, a guest's too (among the models it may
     use); never a link visitor or an integration token."""
     user_id = require_user_id(request)
-    picks = {role: getattr(payload, role) for role in ("chat", "metadata", "translate", "ink")
+    picks = {role: getattr(payload, role) for role in ROLES
              if getattr(payload, role) is not None}
     return set_roles(user_id, ai_runtime(user_id), {k: v.strip() for k, v in picks.items()},
                      payload.favorites_add, payload.favorites_remove)
@@ -714,6 +718,7 @@ class AIProviderRequest(BaseModel):
     api_key: str | None = None   # required on add; omitted/empty on edit = keep
     base_url: str | None = None  # "" = protocol default
     models: str | None = None    # comma-separated model names; "" = none offered
+    decision_models: str | None = None  # comma-separated dedicated Decisions models
     test_model: str | None = None  # model probes use (Test button / login check); "" = first model
     # How its calls are paid for, overriding the connection's own
     # (ai_settings.billing_of): "api", "subscription", "local"; "" = none.
@@ -840,9 +845,11 @@ def _probe_model(entry: dict, fallback: str = "") -> str:
     """The model probes go through: the entry's configured test model, else
     the caller's fallback (the client sends its effective metadata model — the
     cheap utility model), else the entry's first model."""
+    picked = entry_models(entry) + entry_models(entry, "decision_models")
+    preferred = str(fallback or "").strip()
     return ((entry.get("test_model") or "").strip()
-            or str(fallback or "").strip()[:100]
-            or next(iter(entry_models(entry)), ""))
+            or (preferred if preferred in picked else preferred[:100])
+            or next(iter(picked), ""))
 
 
 def _probe_entry(user_id: str, entry: dict, fallback_model: str = "", retry: bool = True,
@@ -880,6 +887,11 @@ def _probe_entry(user_id: str, entry: dict, fallback_model: str = "", retry: boo
         if tools_model:
             verdict = _renewing(user_id, provider_id, rt["providers"][provider_id], lambda conf: _check_tools(
                 rt, row, ai_usage.recorder("test", probe_entry, rt), TOOL_CHECK_TEST_DEADLINE))
+        elif model in entry_models(entry, "decision_models"):
+            probe = DecisionRequest(input="Hello", questions=[
+                {"type": "predicate", "instructions": "Is this a greeting?"}])
+            selected = _resolve_model(rt, row["id"], "decision")
+            decide(probe, selected, rt, timeout=45, on_usage=ai_usage.recorder("test", selected, rt, decision=True))
         else:
             _renewing(user_id, provider_id, rt["providers"][provider_id], lambda conf: _call_ai(
                 [{"role": "user", "content": 'Reply with the single word "ok".'}],
@@ -1984,6 +1996,39 @@ def ai_chat_context(payload: AIChatContextRequest, request: Request):
 
 # Sync endpoint on purpose: the AI call can take minutes; FastAPI's threadpool
 # keeps the event loop free for other requests meanwhile.
+@router.post("/ai/decisions")
+def ai_decisions(payload: DecisionRequest, request: Request):
+    """Answer typed questions about supplied evidence. Like chat, available
+    to a workspace token without giving it access to provider settings."""
+    require_ws(request)
+    try:
+        rt = require_ai_runtime(request.state.user_id, role="decision")
+        entry = _resolve_model(rt, payload.model, "decision")
+    except HTTPException as e:
+        return _failure_response(e.status_code, e.detail, _failure_info(e))
+
+    usage = {}
+    record = ai_usage.recorder("decision", entry, rt, decision=True)
+
+    def count(report):
+        record(report)
+        usage.update(report)
+
+    try:
+        answers = decide(payload, entry, rt, on_usage=count)
+    except CallRefused as e:
+        return _failure_response(e.status_code, e.detail, _failure_info(e, rt, entry))
+    except InvalidAnswers as e:
+        return _failure_response(502, str(e), {**_failure_info(e, rt, entry), "kind": "unreadable"})
+    except Exception as e:
+        # Integration callers get the failure category, never a provider
+        # response body that might echo evidence or credentials.
+        log.warning("[ai_decisions] API error: %s", e)
+        return _failure_response(502, "Decision request failed.", _failure_info(e, rt, entry))
+    return {"model": entry["id"], "mode": entry["decisions"], "answers": answers,
+            "routed": routed(rt, "decision", payload.model, entry), **({"usage": usage} if usage else {})}
+
+
 @router.post("/ai/chat")
 def ai_chat(payload: AIChatRequest, request: Request):
     # The chat reads (and its tools edit) the request's workspace; the AI

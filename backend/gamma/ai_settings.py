@@ -5,7 +5,8 @@ Users manage a LIST of provider entries (Settings → AI → Models), each:
   {"id", "name", "protocol": a key of ai_protocols.PROTOCOLS, "api_key" (or
    "oauth" tokens for a sign-in protocol; "" for a keyless local server,
    key_optional), "base_url": "" = protocol default, "models": "a, b" =
-   comma list ("" = none offered yet), "test_model", "created_at",
+   comma list ("" = none offered yet), "decision_models": dedicated names,
+   "test_model", "created_at",
    "billing": an override of how its calls are paid for (billing_of),
    "tool_checks": whether each model calls tools on it}
 
@@ -49,7 +50,7 @@ from fastapi import HTTPException
 
 from . import ai_protocols, ai_usage, translate_engines
 from .chatgpt_oauth import RefreshUnavailable
-from .ai_roles import load_model_prefs, pick_label, resolve_roles
+from .ai_roles import MAX_PICK_LEN, load_model_prefs, pick_label, resolve_roles
 from .db import connect_users_db, get_pref, page_now, set_pref, update_pref
 from .logbuf import log
 from .publisher_sessions import cipher
@@ -108,7 +109,7 @@ def is_oauth_protocol(protocol) -> bool:
 
 def apply_provider_fields(entry: dict, fields) -> None:
     """Validate + copy the editable fields of a provider entry in place.
-    ``fields`` has ``name``, ``api_key``, ``base_url``, ``models`` and
+    ``fields`` has ``name``, ``api_key``, ``base_url``, ``models``, ``decision_models`` and
     ``test_model`` attributes (the request model); None leaves a field."""
     oauth_entry = is_oauth_protocol(entry.get("protocol"))
     if fields.name is not None:
@@ -136,9 +137,22 @@ def apply_provider_fields(entry: dict, fields) -> None:
             raise HTTPException(status_code=400, detail="model list too long")
         entry["models"] = models
         _prune_tool_checks(entry)
+    decisions = getattr(fields, "decision_models", None)
+    if decisions is not None:
+        if len(decisions.strip()) > MAX_MODELS_LEN:
+            raise HTTPException(status_code=400, detail="decision model list too long")
+        entry["decision_models"] = decisions.strip()
+    if entry.get("decision_models"):
+        if entry["protocol"] != "openai":
+            raise HTTPException(status_code=400, detail="dedicated models require an OpenAI-compatible Decisions API")
+        names = entry_models(entry, "decision_models")
+        if any(len(entry["id"]) + 1 + len(name) > MAX_PICK_LEN for name in names):
+            raise HTTPException(status_code=400, detail="decision model name too long")
+        if set(entry_models(entry)).intersection(names):
+            raise HTTPException(status_code=400, detail="a model cannot be both chat and decisions only")
     if fields.test_model is not None:
         test_model = str(fields.test_model).strip()
-        if len(test_model) > 100:
+        if len(test_model) > 100 and test_model not in entry_models(entry, "decision_models"):
             raise HTTPException(status_code=400, detail="test model name too long")
         entry["test_model"] = test_model
     billing = getattr(fields, "billing", None)
@@ -217,6 +231,7 @@ def mask_entry(entry: dict, hint: bool = True) -> dict:
         "key_hint": (f"…{key[-4:]}" if len(key) >= 12 else ("set" if key else "")) if hint else "",
         "base_url": (entry.get("base_url") or "").strip(),
         "models": (entry.get("models") or "").strip(),
+        "decision_models": (entry.get("decision_models") or "").strip(),
         "test_model": (entry.get("test_model") or "").strip(),
         "created_at": entry.get("created_at") or "",
         # Sign-in entries: connection status + account label only, never
@@ -564,11 +579,11 @@ def entry_base_url(entry: dict) -> str:
     return ((entry.get("base_url") or "").strip() or (proto.base_url if proto else "")).rstrip("/")
 
 
-def entry_models(entry: dict) -> list:
+def entry_models(entry: dict, field: str = "models") -> list:
     """The entry's model names. None picked = none offered: there is no
     built-in default (it would go stale); the settings form lists the
     provider's live models to pick from."""
-    return [m.strip() for m in (entry.get("models") or "").split(",") if m.strip()]
+    return [m.strip() for m in (entry.get(field) or "").split(",") if m.strip()]
 
 
 # --- whether a model calls tools on its connection ----------------------------
@@ -782,8 +797,8 @@ def _refreshed_server_oauth(provider_id: str, flow, rejected: str = "") -> dict 
                            lambda: _entry_oauth(load_server_ai()["providers"], provider_id), write, flow, rejected)
 
 
-def _registry(user_id: str, refresh: bool = True) -> tuple[dict, list, int]:
-    """``(providers, models, limit)``: the connections the account
+def _registry(user_id: str, refresh: bool = True) -> tuple[dict, list, list, int]:
+    """``(providers, models, decision_models, limit)``: the connections the account
     ``user_id`` (an id) may use — its own entries followed by the server's
     shared ones (``shared_access``) — as runtime confs by entry id, the
     model registry they offer, and the shared allowance's limit. A sign-in
@@ -791,7 +806,7 @@ def _registry(user_id: str, refresh: bool = True) -> tuple[dict, list, int]:
     which only need to know what is offered: the set is the same either
     way, a stale token included)."""
     shared, limit = shared_access(user_id)
-    providers, models, seen = {}, [], set()
+    providers, models, decisions, seen = {}, [], [], set()
     for e in own_entries(user_id) + shared:
         protocol = e.get("protocol")
         proto = ai_protocols.PROTOCOLS.get(protocol)
@@ -831,13 +846,18 @@ def _registry(user_id: str, refresh: bool = True) -> tuple[dict, list, int]:
             conf["api_key"] = key
         providers[pid] = conf
         checks = tool_checks(e)
-        for model in entry_models(e):
+        dedicated = entry_models(e, "decision_models")
+        if dedicated:
+            conf["decision_models"] = dedicated
+        for model in entry_models(e) + dedicated:
             mid = f"{pid}:{model}"
             if mid in seen:
                 continue
             seen.add(mid)
             check = checks.get(model)
-            models.append({"id": mid, "provider": pid, "provider_name": name, "model": model,
+            group = decisions if model in dedicated else models
+            group.append({"id": mid, "provider": pid, "provider_name": name, "model": model,
+                           "decisions": proto.decision_mode(conf, model),
                            # Whether the provider takes the PDF file itself
                            # (native document part); if not, the chat sends
                            # extracted text.
@@ -851,7 +871,7 @@ def _registry(user_id: str, refresh: bool = True) -> tuple[dict, list, int]:
                            # None = not checked yet.
                            "tools": check["ok"] if check else None,
                            **({"tools_reason": check["reason"]} if check and not check["ok"] else {})})
-    return providers, models, limit
+    return providers, models, decisions, limit
 
 
 def ai_runtime(user_id: str) -> dict:
@@ -861,7 +881,8 @@ def ai_runtime(user_id: str) -> dict:
     {"providers": {id: {api_key, base_url, protocol, name, billing}},
     "models": [{"id": "<pid>:<model>", "provider": pid, "provider_name",
     "model", "native_pdf", "shared", "billing", "service", "tools",
-    "tools_reason"?}],
+    "tools_reason"?, "decisions": "native" or "chat"}],
+    "decision_models": [dedicated models, excluded from "models"],
     "roles": {role: {pick, model, state}} (ai_roles.resolve_roles), "default": the
     chat role's model entry (the account's chat pick, else the first model
     — the account's own when it has one, else the server's) or None,
@@ -873,7 +894,7 @@ def ai_runtime(user_id: str) -> dict:
     ``"allowance": {"user", "limit"}``, which ai_client.open_ai checks
     before each call. The shared models stay listed once it is used up; a
     refused call says why."""
-    providers, models, limit = _registry(user_id)
+    providers, models, decisions, limit = _registry(user_id)
     allowance = None
     shared_ids = [pid for pid in providers if is_server_id(pid)]
     if shared_ids:
@@ -884,11 +905,12 @@ def ai_runtime(user_id: str) -> dict:
             for pid in shared_ids:
                 providers[pid]["allowance"] = {"user": user_id, "limit": limit}
     prefs = load_model_prefs(user_id)
-    roles = resolve_roles(models, prefs, translate_engines.configured(user_id))
+    roles = resolve_roles(models, prefs, translate_engines.configured(user_id), decisions)
     return {
         "user": user_id,  # whose config this is — the usage recorder's key
         "providers": providers,
         "models": models,
+        "decision_models": decisions,
         "roles": roles,
         "default": next((m for m in models if m["id"] == roles["chat"]["model"]), None),
         "favorites": prefs["favorites"],
@@ -906,8 +928,8 @@ def offered_models(user_id: str) -> list:
 def model_roles(user_id: str) -> dict:
     """``resolve_roles`` of the account without renewing any sign-in or
     reading the allowance: what the notices check on every poll."""
-    _, models, _ = _registry(user_id, refresh=False)
-    return resolve_roles(models, load_model_prefs(user_id), translate_engines.configured(user_id))
+    _, models, decisions, _ = _registry(user_id, refresh=False)
+    return resolve_roles(models, load_model_prefs(user_id), translate_engines.configured(user_id), decisions)
 
 
 def chat_connection(user_id: str) -> tuple[dict, dict | None]:
@@ -916,7 +938,7 @@ def chat_connection(user_id: str) -> tuple[dict, dict | None]:
     without renewing any sign-in — enough to tell what a chat on it reaches
     (search_services.web_engine's "ai", which Settings names as what
     Automatic web search uses now)."""
-    providers, models, _ = _registry(user_id, refresh=False)
+    providers, models, _, _ = _registry(user_id, refresh=False)
     roles = resolve_roles(models, load_model_prefs(user_id), translate_engines.configured(user_id))
     entry = next((m for m in models if m["id"] == roles["chat"]["model"]), None)
     return {"providers": providers}, entry
@@ -931,7 +953,7 @@ def missing_picks(user_id: str, rt: dict) -> dict:
     account), else "". A translation service picked is no registry id: the
     client words it from ``translate_engines``."""
     offered = {m["id"] for m in rt["models"]}
-    named = [r["pick"] for r in rt["roles"].values()] + list(rt["favorites"])
+    named = [r["pick"] for r in rt["roles"].values() if r["state"] == "missing"] + list(rt["favorites"])
     gone = [p for p in dict.fromkeys(named) if p and p not in offered and not translate_engines.engine_of(p)]
     if not gone:
         return {}
@@ -996,9 +1018,12 @@ def renew_rejected(user_id: str, provider_id: str, rejected: str) -> str:
 NOT_CONFIGURED = "AI not configured (add a connection and pick its models in Settings → AI → Models)"
 
 
-def require_ai_runtime(user_id: str) -> dict:
+def require_ai_runtime(user_id: str, role: str = "chat") -> dict:
     """ai_runtime(), raising the standard 503 when no provider is usable."""
-    return require_enabled(ai_runtime(user_id))
+    rt = ai_runtime(user_id)
+    if role == "decision" and (rt["decision_models"] or rt["roles"]["decision"]["pick"]):
+        return rt  # resolve_model reports a missing explicit pick
+    return require_enabled(rt)
 
 
 def require_enabled(rt: dict) -> dict:

@@ -71,6 +71,11 @@ has every step.
 - `permissions` asks each person for the use of their AI, with a reason. They
   can say no, so the digest works without. This is a question about Gamma's
   own API and not a sandbox.
+- For questions with fixed answers, such as which topic fits a group of
+  titles, [`ctx.ai.decide`](https://github.com/tim4431/Gamma/blob/main/docs/dev/extensions.md#decisions)
+  uses the same permission. Set `"apiVersion": "^2.4.0"` if your code needs
+  it. To keep this starter's compatibility, check
+  `getattr(ctx.ai, "decisions_available", False)` before calling it.
 - `ctx.save` stores the digest at once, so counting a page while the model
   answers doesn't throw it away. The action replaces the whole value, so it
   can run twice.

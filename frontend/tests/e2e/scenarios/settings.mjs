@@ -550,6 +550,62 @@ export async function settingsScenarios(env) {
     } finally { await ctx.close(); }
   });
 
+  await step("settings: Decisions offers chat and dedicated models, including names added by hand, and a missing pick stops decisions", async () => {
+    const id = (await user.api("/api/ai/providers", { method: "POST", body: {
+      protocol: "openai", name: "Mixed", api_key: "test-only", base_url: server.base, models: "writer",
+    } })).providers.find((p) => p.name === "Mixed").id;
+    const { ctx, page } = await setup();
+    try {
+      await page.route("**/api/ai/model-catalog", (route) => route.fulfill({ json: {
+        models: ["writer", "rank"], facts: { rank: { decision_only: true } },
+      } }));
+      await openSettings(page);
+      await search(page, "decisions", "Decisions");
+      const task = row(page, "Decisions");
+      const menu = task.getByRole("button", { name: "Decisions", exact: true });
+      const choices = page.getByRole("listbox", { name: "Decisions", exact: true });
+      await task.getByText("Follows Chat · Via chat", { exact: true }).waitFor();
+      const card = page.locator(`.aiConnCard[data-connection="${id}"]`);
+      const edit = card.getByRole("button", { name: "Edit…", exact: true });
+      const dialog = page.getByRole("dialog", { name: "Edit connection", exact: true });
+      const save = dialog.getByRole("button", { name: "Save changes", exact: true });
+      await edit.click();
+      await dialog.getByRole("checkbox", { name: /^rank/ }).check();
+      const byName = dialog.getByRole("textbox", { name: "Model name", exact: true });
+      await byName.fill("rubric");
+      await byName.press("Enter");
+      await dialog.locator("summary", { hasText: "Decisions only" }).click();
+      assert(await dialog.getByRole("checkbox", { name: "Use rank only for decisions" }).isChecked(), "the provider flagged this model");
+      await dialog.getByRole("checkbox", { name: "Use rubric only for decisions" }).check();
+      await save.click();
+      await card.getByText("rank · Decisions only", { exact: true }).waitFor();
+      await card.getByText("rubric · Decisions only", { exact: true }).waitFor();
+      await row(page, "Chat").getByRole("button", { name: "Chat models", exact: true }).click();
+      const chat = page.getByRole("listbox", { name: "Chat models", exact: true });
+      await chat.getByRole("option", { name: /^writer/ }).waitFor();
+      assertEq(await chat.getByRole("option", { name: /^(rank|rubric)/ }).count(), 0);
+      await page.keyboard.press("Escape");
+      await menu.click();
+      await choices.getByRole("option", { name: /^rubric.*Decisions API/ }).click();
+      const decision = async () => (await user.api("/api/ai/models")).roles.decision;
+      await until(async () => (await decision()).pick === `${id}:rubric`, { what: "the decision pick was saved" });
+      assert((await task.innerText()).includes("Decisions API"));
+      await edit.click();
+      await dialog.getByRole("button", { name: "Remove rubric", exact: true }).click();
+      await save.click();
+      await until(async () => (await menu.innerText()) === "Choose…", { what: "the missing pick asks for a replacement" });
+      assertEq((await decision()).model, "");
+      await menu.click();
+      await choices.getByRole("option", { name: /^Use chat model/ }).click();
+      await until(async () => (await decision()).state === "follows", { what: "back to the chat model" });
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      await user.api("/api/ai/models/roles", { method: "PUT", body: { decision: "" } });
+      await user.api(`/api/ai/providers/${id}`, { method: "DELETE" });
+    }
+  });
+
   await step("settings: the DeepSeek preset is the OpenAI protocol at DeepSeek's endpoint", async () => {
     const { ctx, page } = await setup();
     try {
@@ -4569,7 +4625,7 @@ export async function settingsScenarios(env) {
   });
 
   await step("settings: a connection an admin shares from Models is a read-only connection for every account", async () => {
-    // settings-user is an admin since the step above.
+    await server.manage("set-admin", "settings-user", "on");
     await server.manage("create-user", "settings-member", "settings-member-pw");
     const member = await new Account(server, "settings-member", "settings-member-pw").login();
     const { ctx, page } = await setup();
@@ -4588,6 +4644,9 @@ export async function settingsScenarios(env) {
       await dialog.locator('input[autocomplete="new-password"]').fill("sk-shared-e2e-key-7777");
       await dialog.getByPlaceholder("Search 2 models", { exact: true }).waitFor();
       await dialog.getByRole("button", { name: "Remove lab-model", exact: true }).waitFor();
+      await dialog.getByRole("checkbox", { name: "lab-big", exact: true }).check();
+      await dialog.locator("summary", { hasText: "Decisions only" }).click();
+      await dialog.getByRole("checkbox", { name: "Use lab-big only for decisions" }).check();
       await dialog.getByRole("button", { name: "Connect", exact: true }).click();
       await until(() => dialog.count().then((n) => n === 0));
       const sharedRow = page.locator(".settingsPane .aiConnCard").filter({ hasText: "…7777" });
@@ -4622,12 +4681,16 @@ export async function settingsScenarios(env) {
         await nav(memberPage, "Models").click();
         const lent = memberPage.locator(".settingsPane .aiConnCard").filter({ hasText: "Shared by this server" });
         await lent.waitFor();
+        await lent.getByText("lab-big · Decisions only", { exact: true }).waitFor();
         assertEq(await lent.getByRole("button").count(), 0, "no test, edit or remove on a shared card");
+        await row(memberPage, "Decisions").getByRole("button", { name: "Decisions", exact: true }).click();
+        await memberPage.getByRole("option", { name: /^lab-big.*Decisions API/ }).click();
+        await until(async () => (await member.api("/api/ai/models")).roles.decision.pick.endsWith(":lab-big"),
+          { what: "the member can pick a dedicated model on the shared connection" });
         assertEq(await memberPage.locator('.settingsPane [data-setting="Shared with everyone"]').count(), 0, "the admins' section is theirs");
         assertNoProblems(memberPage);
       } finally { await memberCtx.close(); }
-      // Its models are in every model menu, under the connection: the chat
-      // models' checklist adds it, its row's Make default picks it.
+      // Only its chat model is in the chat checklist.
       await row(page, "Chat").getByRole("button", { name: "Chat models", exact: true }).click();
       const group = page.getByRole("listbox", { name: "Chat models", exact: true }).getByRole("group").filter({ hasText: "Shared by this server" });
       assertEq((await group.locator(".modelMenuName").allInnerTexts()).join(), "lab-model", "the shared connection's model, the one picked");

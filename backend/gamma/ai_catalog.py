@@ -72,8 +72,8 @@ def fetch_json(req: URLRequest):
 
 
 def list_models(conf: dict) -> list:
-    """The entry's chat models as ``[{id, context_window, efforts, speeds,
-    images, price}]`` (0 / None = the listing names none), in the order to
+    """The entry's models as ``[{id, context_window, efforts, speeds,
+    images, price, decision_only?}]`` (0 / None = the listing names none), in the order to
     offer them. Raises what the fetch raises (an HTTPError carries the
     provider's status)."""
     proto = ai_protocols.of(conf)
@@ -460,4 +460,5 @@ def facts(provider_id: str, conf: dict, model: str, billing: str) -> dict:
 def listing_facts(conf: dict, models: list, billing: str, wait=RECORD_WAIT) -> dict:
     """``{model: _facts}`` for a listing just fetched (``list_models``'
     rows: an unsaved connection's, in the connect form)."""
-    return {m["id"]: _facts(conf, m["id"], m, billing, wait) for m in models}
+    return {m["id"]: {**_facts(conf, m["id"], m, billing, wait),
+                      **({"decision_only": True} if m.get("decision_only") else {})} for m in models}

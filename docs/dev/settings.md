@@ -276,7 +276,7 @@ and integration tokens get an empty list. The sources:
 | `cloud-setup` | admins | Users | info | cloud sign-in is off, or on but the server still has to be connected (`cloud_auth.needs_connect`); its link lands on Users' Sign in with Gamma Cloud switch | `off` / `connect`, so each state is seen once |
 | `join-requests` | admins | Users | info | Gamma Cloud accounts ask to join this server (`join_requests.waiting`: the waiting requests, [cloud_accounts.md](cloud_accounts.md) "Requests to join"); Users › Waiting to join lists them | when the newest waiting one was made: a new request brings it back, a decided one does not |
 | `reports` | admins | Users | info | open reports someone other than this admin made here (`reports.waiting`; [api.md](api.md) "Reports"); Users › Reports lists them, its link landing on the open ones | the newest open one: a new report brings it back, a resolved one does not |
-| `ai-model-chat`, `ai-model-metadata`, `ai-model-translate`, `ai-model-ink` | everyone | AI (Models) | warn | that task's model pick is no longer offered (its connection removed, the model unpicked, a shared entry that no longer admits the account): the task runs on the chat model meanwhile ([ai.md](ai.md#models-for-each-task)); action "Choose model". One source, `ai_model_missing`, returns them as a list: it reads the pref, and builds the registry only when a task has a pick, without renewing a sign-in (`ai_settings.model_roles`) | the pick, so each pick that went missing is seen once |
+| `ai-model-chat`, `ai-model-metadata`, `ai-model-translate`, `ai-model-ink`, `ai-model-decision` | everyone | AI (Models) | warn | that task's model pick is no longer offered (its connection removed, the model unpicked, a shared entry that no longer admits the account): Decisions waits for a new pick and other tasks use the chat model meanwhile ([ai.md](ai.md#models-for-each-task)); action "Choose model". One source, `ai_model_missing`, returns them as a list: it reads the pref, and builds the registry only when a task has a pick, without renewing a sign-in (`ai_settings.model_roles`) | the pick, so each pick that went missing is seen once |
 | `free-translate` | everyone who met the failures | Translation | warn | Microsoft's free translation service failed `FREE_ALERT_AFTER` (3) times in a row, in memory (`translate_engines.free_failing`); one success ends it, and the Microsoft row names the error | the streak's start time |
 | `hosted` | admins (grace), everyone (read-only) | Server for admins, Account for members | warn / error | a hosted container's cached plan answer (`hosted.limits`, from memory) is in `grace` (admins only; names `grace_until`) or read-only (everyone) — [cloud_accounts.md](cloud_accounts.md) "Hosted containers" | the status and since when it holds (`status_since`), so each episode is seen once |
 | `storage` | everyone | Account | warn / error | personal storage past 90 % of the quota / full; only computed for an account under a quota, and the upload walk is remembered ten minutes (`notices.forget_usage`) | `90` / `full` |
@@ -1244,7 +1244,10 @@ AI:
       submits a provider. Shared connections and edits omit the shortcut.
       The chat hint appears once the agent is ready and enabled for this account.
   - **What each task uses**, once a connection exists: Chat, Metadata &
-    citations and Handwriting. **Chat** is the chat models
+    citations, Translation, Handwriting and [Decisions](ai.md#decisions).
+    The Decisions row shows the model and whether it uses the Decisions API
+    or answers via chat. A model marked **Decisions only** in a connection's
+    Models step appears only in this task. **Chat** is the chat models
     (`ChatModels.jsx`, [ai.md](ai.md#models-for-each-task)): the row, its
     hint "The models the chat offers; new chats start with the default"
     (or `roleStatus`'s red line while the chat's pick is missing), its

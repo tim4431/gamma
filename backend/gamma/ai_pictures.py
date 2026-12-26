@@ -504,6 +504,19 @@ def ink_picture_url(block_id: str, whole: bool = False) -> str:
     return f"/api/ai/ink-image/{block_id}" + ("?area=page" if whole else "")
 
 
+def inline_picture(url: str) -> tuple[bytes, str] | None:
+    """Strictly decode an inline image and identify its format from the bytes."""
+    match = _DATA_URL_RE.fullmatch(url)
+    if not match:
+        return None
+    try:
+        data = base64.b64decode(match.group(2), validate=True)
+    except ValueError:
+        return None
+    media = sniff(data)
+    return (data, media) if media else None
+
+
 def picture_at(ws: str, conn, url: str) -> tuple[bytes, str] | None:
     """``(bytes, media_type)`` of the picture the chat shows from ``url``,
     read or drawn now in the workspace ``ws``: a stored upload
@@ -513,14 +526,8 @@ def picture_at(ws: str, conn, url: str) -> tuple[bytes, str] | None:
     None for any other URL and for a picture that can no longer be drawn.
     What the chat export packs (gamma/chat_export.py)."""
     url = str(url or "").strip()
-    match = _DATA_URL_RE.match(url)
-    if match:
-        try:
-            data = base64.b64decode(match.group(2), validate=True)
-        except (ValueError, TypeError):
-            return None
-        media = sniff(data)
-        return (data, media) if media else None
+    if url.startswith("data:"):
+        return inline_picture(url)
     split = urlsplit(url)
     if split.scheme or split.netloc:
         return None
