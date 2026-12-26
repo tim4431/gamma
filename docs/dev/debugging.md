@@ -36,6 +36,11 @@ npm run dev     # :5173, proxies /api → 127.0.0.1:9001
 npm run build   # outputs dist/ (FastAPI serves it in the Docker image)
 ```
 
+The build holds about 1.7 GB of modules at once (December 2026), and Node's
+own heap limit is a quarter of the machine's memory: 1.8 GB on GitHub's 7 GB
+Mac runner, where it stopped now and then with "JavaScript heap out of
+memory". So the script sets the 4 GB a larger machine gets by default.
+
 First run: the app seeds an `admin` account with a random password printed
 once to the console (only while zero non-guest accounts exist). User CRUD
 also via `python manage.py` (create-user, set-password, set-admin,
