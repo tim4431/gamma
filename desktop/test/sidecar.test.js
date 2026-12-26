@@ -2,8 +2,9 @@
 // had last time while that is free, else a new one from the dynamic range
 // that no other server has remembered. And a server started before is the
 // one used while its process runs (stillUp), so a window opened again never
-// starts a second one. And which backend runs (resolveBackend), and that a
-// quit (stopAll) stops a server still starting. `npm test` in desktop/.
+// starts a second one. And which backend runs (resolveBackend), that a quit
+// (stopAll) stops a server still starting, and which interfaces a server
+// listens on (`ws.lan`). `npm test` in desktop/.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -12,12 +13,12 @@ const http = require('http');
 const net = require('net');
 const os = require('os');
 const path = require('path');
-const { pickPort, stillUp, resolveBackend, start, stopAll } = require('../lib/sidecar');
+const { pickPort, stillUp, resolveBackend, start, stop, stopAll } = require('../lib/sidecar');
 
-const listen = (port = 0) => new Promise((resolve, reject) => {
+const listen = (port = 0, host = '127.0.0.1') => new Promise((resolve, reject) => {
   const srv = net.createServer();
   srv.once('error', reject);
-  srv.listen(port, '127.0.0.1', () => resolve(srv));
+  srv.listen(port, host, () => resolve(srv));
 });
 const close = (srv) => new Promise((resolve) => srv.close(resolve));
 const dynamic = (p) => Number.isInteger(p) && p >= 49152 && p <= 65535;
@@ -119,6 +120,48 @@ test('a quit stops a server still starting, not only the ones that answer', { sk
     await assert.rejects(started, (e) => Boolean(e.startup), 'the start ends with its process');
     assert(Date.now() - t0 < 10_000, 'at once, not at the start timeout');
   } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a server opened to the network listens on every interface, on the port the other devices have; with that taken, or not opened, for this computer only', { skip: process.platform === 'win32' && 'a shell script as the Python' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gamma-sidecar-'));
+  const inherited = process.env.GAMMA_LAN_ACCESS;
+  process.env.GAMMA_LAN_ACCESS = '1'; // the shell's own environment never opens a server
+  let holder = null;
+  try {
+    // A "Python" that answers the health check and says how it was started.
+    const python = path.join(dir, 'python');
+    const says = path.join(dir, 'says.js');
+    fs.writeFileSync(says, `const args = process.argv.slice(2);
+      const after = (flag) => args[args.indexOf(flag) + 1];
+      require('http').createServer((req, res) => res.end(JSON.stringify({ host: after('--host'), lan: process.env.GAMMA_LAN_ACCESS, trusts: process.env.FORWARDED_ALLOW_IPS })))
+        .listen(Number(after('--port')), after('--host'));`);
+    fs.writeFileSync(python, `#!/bin/sh\nexec "${process.execPath}" "${says}" "$@"\n`, { mode: 0o755 });
+    const staticDir = path.join(dir, 'dist');
+    fs.mkdirSync(staticDir);
+    fs.writeFileSync(path.join(staticDir, 'index.html'), '');
+    const settings = { pythonPath: python, backendDir: dir, staticDir };
+    const run = async (ws) => {
+      const entry = await start({ id: 'one', dataDir: path.join(dir, 'data'), ...ws }, settings, { isPackaged: false, userDataDir: dir });
+      const said = await (await fetch(entry.url)).json();
+      await stop('one');
+      assert.equal(entry.url, `http://127.0.0.1:${entry.port}`, 'the shell opens it on this computer');
+      assert.equal(said.trusts, '127.0.0.1', 'no one else says whom it speaks for');
+      delete said.trusts;
+      return { port: entry.port, open: entry.lan, ...said };
+    };
+    const first = await run({ lan: true });
+    assert.deepEqual(first, { port: first.port, open: true, host: '0.0.0.0', lan: '1' });
+    assert.deepEqual(await run({ port: first.port }), { port: first.port, open: false, host: '127.0.0.1', lan: '' });
+    holder = await listen(first.port, '0.0.0.0');
+    const fell = await run({ lan: true, port: first.port });
+    assert.notEqual(fell.port, first.port);
+    assert.deepEqual(fell, { port: fell.port, open: false, host: '127.0.0.1', lan: '' });
+  } finally {
+    if (holder) await close(holder);
+    if (inherited === undefined) delete process.env.GAMMA_LAN_ACCESS;
+    else process.env.GAMMA_LAN_ACCESS = inherited;
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
