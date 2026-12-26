@@ -1296,6 +1296,9 @@ export async function viewerScenarios(env) {
         await input.focus();
         await page.keyboard.press("ControlOrMeta+z");
         await view.locator(".docDiffHunk").waitFor();
+        // The line is back before the Undo has read the page again, and the keys
+        // do nothing until it has: its notice is its end.
+        await page.locator(".statusPill", { hasText: "Undone: rejecting the suggestion." }).waitFor();
         await until(() => diskText() === deleted, { what: "Undo reopens the deletion on disk" });
         await page.keyboard.press("ControlOrMeta+Shift+z");
         await restored("Redo");
