@@ -52,7 +52,7 @@ export async function guideScenarios(env) {
     await ctx.addInitScript((url) => localStorage.setItem("gamma-guide-vars", JSON.stringify({ demoUrl: url })), `/api/uploads/${up.doc_id}.pdf`);
     const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}`);
     try {
-      await page.waitForSelector('[data-guide="header.home"]');
+      await page.waitForSelector('[data-guide="home.listing"]'); // the library shows with its listing
       for (const id of anchorsForView("home").filter((id) => !ANCHORS[id].open)) {
         assertEq(await page.locator(`[data-guide="${id}"]`).count(), 1, `anchor ${id} (${ANCHORS[id].description}) present once`);
       }

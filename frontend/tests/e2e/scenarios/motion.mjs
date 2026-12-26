@@ -732,7 +732,7 @@ export async function motionScenarios(env) {
       await page.unroute("**/api/share-settings/**");
       await page.keyboard.press("Escape");
 
-      await page.goto(home);
+      await page.getByRole("button", { name: "Home", exact: true }).click();
       const trash = page.locator('[data-guide="home.trash"]');
       await trash.waitFor();
       const asked = page.waitForResponse((r) => r.url().endsWith("/api/trash"));
@@ -954,9 +954,9 @@ export async function motionScenarios(env) {
       await page.locator(".loadMoreBtn").waitFor();
       const shown = await page.locator(".fileList .fileRow").count();
       await glides(page);
-      // The button is the feed's sentinel too (App's IntersectionObserver):
-      // in view it brings the next rows by itself, and a click after the
-      // scroll that brings it into view may find it gone (all 45 shown).
+      // The button is the feed's sentinel too (LibraryListing's useChunks):
+      // near the view it brings the next rows by itself, and a click after
+      // the scroll that brings it into view may find it gone (all 45 shown).
       await page.locator(".loadMoreBtn").scrollIntoViewIfNeeded();
       await until(async () => (await page.locator(".fileList .fileRow").count()) > shown, { what: "more rows" });
       await page.waitForTimeout(100);
@@ -966,7 +966,7 @@ export async function motionScenarios(env) {
   });
 
   // The library read again is a load: the order it brings lands at once.
-  const firstItem = (page) => page.locator(live(".fileList > .listMotion > *")).first().innerText();
+  const firstItem = (page) => page.locator(live(".fileList > .listMotion > *")).first().textContent();
 
   await step("motion: the library read again on coming home from an edited page moves nothing, and a delete right after still glides", async () => {
     const edited = await user.api("/api/pages", { method: "POST", body: { title: "Edited later" } });
@@ -1055,7 +1055,7 @@ export async function motionScenarios(env) {
     });
     const page = await openPage(ctx, home);
     try {
-      const order = () => page.evaluate(() => [...document.querySelectorAll(".fileList .fileRow")].map((el) => el.innerText.split("\n")[0])
+      const order = () => page.evaluate(() => [...document.querySelectorAll(".fileList .fileRow")].map((el) => el.querySelector(".fileRowName").textContent)
         .filter((text) => /scan_|found by the lookup/.test(text)));
       await listRow(page, "scan_0003.pdf").waitFor();
       await page.waitForTimeout(1600); // the tab has seen the job running

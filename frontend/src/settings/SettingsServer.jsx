@@ -69,7 +69,7 @@ export function ServerSettings({ value }) {
   const workFolders = !!options?.options?.work_folders;
   return (
     <>
-      <PaneHead icon={ServerIcon} title={t("Server")} />
+      <PaneHead title={t("Server")} />
       <ServerOverview read={server} check={check} />
       <Section title={t("This server")}>
         <ServerUpdateRows read={server} />

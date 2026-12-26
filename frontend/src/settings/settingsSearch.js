@@ -13,7 +13,7 @@ import { CHAT_KIND_TEXT, PERMISSION_TEXT } from "../chat/toolCatalog.js";
 // AI pages. Each entry: the pane, the setting's label (the `data-setting` the
 // jump focuses — a Row's label, a Section's or PaneHead's title), the
 // section it sits in and its one-line hint (the row's own words, same t()
-// key), English synonyms, and — for a setting one level down, inside a
+// key; one of its own where the row's label needs none), English synonyms, and — for a setting one level down, inside a
 // workspace's Manage page or a row's menu — the `target` that is on the pane
 // itself. tests/settingsSearch.test.mjs checks every target against its
 // pane's source. An admin-only section of a pane everyone has (Backups ›
@@ -61,8 +61,8 @@ const entries = [
   // app/topbarItems.js, app/pageHeaderItems.js and app/viewerToolItems.js
   // (its data-setting the label, so the jump lands on it), its hint and
   // synonyms
-  ...TOPBAR_ITEMS.map((item) => e("toolbars", t(item.label), t("Top bar"), t(barItemWords("topbar", item.id).hint),
-    `topbar top bar header toolbar button show hide order reorder arrange drag move position account menu${item.places ? " pane split side by side" : ""}${item.phone === false ? " phone more" : ""} ${barItemWords("topbar", item.id).keywords}`)),
+  ...TOPBAR_ITEMS.map((item) => ({ account: item.account, ...e("toolbars", t(item.label), t("Top bar"), t(barItemWords("topbar", item.id).hint),
+    `topbar top bar header toolbar button show hide order reorder arrange drag move position account menu${item.places ? " pane split side by side" : ""}${item.phone === false ? " phone more" : ""} ${barItemWords("topbar", item.id).keywords}`) })),
   ...VIEWER_TOOL_ITEMS.map((item) => e("toolbars", t(item.label), t("Viewer tools"), t(barItemWords("viewer-tools", item.id).hint),
     `viewer tools strip side toolbar PDF notebook picture button show hide order reorder arrange drag move position ${barItemWords("viewer-tools", item.id).keywords}`)),
   ...PAGE_HEADER_ITEMS.map((item) => e("toolbars", t(item.label), t("Page header"), t(barItemWords("page-header", item.id).hint),
@@ -100,7 +100,7 @@ const entries = [
     t("Your pens")),
   e("handwriting", t("Back to last tool"), t("Your pens"), t("On the tool strip, click the armed eraser again for its options"), "handwriting eraser returns last tool auto deselect back previous pen ink",
     t("Your pens")),
-  e("handwriting", t("Draw and hold"), t("Gestures"), t("Hold the pen still to straighten a line or clean up a shape"), "handwriting straight line shape circle rectangle snap recognise hold pen ink gesture"),
+  e("handwriting", t("Draw and hold"), t("Gestures"), t("Straightens a line or cleans up a shape"), "handwriting straight line shape circle rectangle snap recognise hold pen ink gesture"),
   e("handwriting", t("Scribble to erase"), t("Gestures"), t("A dense back-and-forth with the pen erases the ink under it"), "handwriting scratch out scribble erase gesture pen ink"),
   touchOnly(e("handwriting", t("Draws with"), t("This device"), t("What draws while the handwriting tools are open"), "handwriting pen only finger touch stylus ink")),
   e("handwriting", t("Stylus draws on PDFs right away"), t("This device"), t("Without opening the tools first"), "handwriting pen ink stylus select text"),
@@ -163,6 +163,7 @@ const entries = [
   e("ai", t("Metadata & citations"), t("What each task uses"), t("Used when identifiers do not settle which paper the PDF is"), "metadata model AI extraction identifiers check slide citation"),
   e("ai", t("Translation"), t("What each task uses"), t("Picked in Language & translation"), "translation model translate with engine service"),
   e("ai", t("Handwriting"), t("What each task uses"), t("Redraw as shapes and Convert to text"), "handwriting ink model convert text shapes redraw"),
+  e("ai", t("Decisions"), t("What each task uses"), t("Check conditions, choose between options or score an input"), "decision models API AI classify classification predicate probability choice score rubric"),
   e("ai", t("Speech to text"), t("What each task uses"), t("Dictation and recording transcripts"),
     "dictation model speech voice mic microphone transcription transcribe recording whisper"),
   e("ai", t("Spoken language"), t("What each task uses"), t("Naming the language improves accuracy"), "dictation language speech voice mic transcription"),
@@ -174,7 +175,7 @@ const entries = [
     "token usage statistics consumption cost spend estimate price money dollars bill input output cached chart history subscription quota plan remaining"),
   e("usage", t("Shared allowance"), null, t("What the server's shared connections still allow you today"), "shared AI tokens daily limit quota used up"),
   e("usage", t("Plans"), null, t("What is left of each subscription, and when it resets"), "subscription plan quota remaining window reset limit ChatGPT coding plan"),
-  e("usage", t("By task"), null, t("Chat, translation, metadata and the other tasks; a task narrows By model"), "token usage per kind task chat translation metadata citations handwriting filter"),
+  e("usage", t("By task"), null, t("Chat, translation, metadata and the other tasks; a task narrows By model"), "token usage per kind task chat translation metadata citations handwriting decisions filter"),
   e("usage", t("By model"), null, t("Calls, tokens and estimated cost of each model, sorted by any column"), "token usage per model connection cost sort"),
   e("usage", t("Reset token usage"), t("Danger zone"), t("Forget every count recorded on this server"), "reset clear delete forget token usage counts history"),
   // Chat: Sending, What a message reads, Prompts (the prompts found by
@@ -384,21 +385,25 @@ export function hostCaps(host) {
 }
 
 // Every word of the query must appear in the entry's label, synonyms, hint
-// or section; entries whose label holds every word come first, then the
-// rest, each group in table order. An `admin` entry is offered only while
-// the Server pane is, which the dialog shows to admins alone; a `hostOnly`
-// one only under a native host (`host`: hostCaps of shared/lib/host.js
-// nativeHost()) that has every one of its flags; a `desktopOnly` one only in
-// the desktop app (`desktop`: IS_DESKTOP); a `touchOnly` one only on a touch
-// screen (`touch`: shared/lib/pointer.js touchScreen()).
+// or section; an entry whose label is the query comes first, then those
+// whose label holds every word, then the rest, each group in table order.
+// An `admin` entry is offered only while the Server pane is, which the
+// dialog shows to admins alone, and an `account` one only while Extensions
+// is, which a guest does not have; a `hostOnly` one only under a native host
+// (`host`: hostCaps of shared/lib/host.js nativeHost()) that has every one
+// of its flags; a `desktopOnly` one only in the desktop app (`desktop`:
+// IS_DESKTOP); a `touchOnly` one only on a touch screen (`touch`:
+// shared/lib/pointer.js touchScreen()).
 export function searchSettings(query, allowedPanes, { host = null, desktop = false, agents = null, touch = false } = {}) {
   const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return [];
   const has = (text) => words.every((word) => text.toLocaleLowerCase().includes(word));
-  const isAdmin = allowedPanes.includes("server");
-  const found = entries.filter((entry) => allowedPanes.includes(entry.pane) && (!entry.admin || isAdmin)
+  const isAdmin = allowedPanes.includes("server"), hasAccount = allowedPanes.includes("extensions");
+  const found = entries.filter((entry) => allowedPanes.includes(entry.pane) && (!entry.admin || isAdmin) && (!entry.account || hasAccount)
     && (!entry.agent || agents?.[entry.agent])
     && (!entry.host || entry.host.every((flag) => !!host?.[flag])) && (!entry.desktop || desktop) && (!entry.touch || touch)
     && has(`${entry.label} ${entry.keywords} ${entry.hint || ""} ${entry.section || ""}`));
-  return [...found.filter((entry) => has(entry.label)), ...found.filter((entry) => !has(entry.label))];
+  const name = words.join(" ");
+  const rank = ({ label }) => (label.toLocaleLowerCase() === name ? 0 : has(label) ? 1 : 2);
+  return [0, 1, 2].flatMap((at) => found.filter((entry) => rank(entry) === at));
 }

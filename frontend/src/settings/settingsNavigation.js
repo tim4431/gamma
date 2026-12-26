@@ -3,6 +3,7 @@
 import { T } from "../shared/i18n/locales.js";
 import { PAGE_HEADER } from "../app/pageHeaderItems.js";
 import { TOPBAR } from "../app/topbarItems.js";
+import { isExtensionItem } from "../app/topbarLayout.js";
 import { VIEWER_TOOLS } from "../app/viewerToolItems.js";
 
 // Each pane's rail label (SettingsDialog's rail, its head, the e2e
@@ -119,7 +120,8 @@ export const SECTIONS = {
 // A bar's entry point may name one of its items after a colon (Customize…
 // on a top bar button or a strip tool: "topbar:search", settingsItem):
 // Toolbars then opens at that item's tile, whose data-setting is the
-// item's label, and focuses it (settings/TileEditor.jsx).
+// item's label (its id for an extension's button, "topbar:ext:<id>"), and
+// focuses it (settings/TileEditor.jsx).
 const BARS = { topbar: TOPBAR, "page-header": PAGE_HEADER, "viewer-tools": VIEWER_TOOLS };
 export const settingsItem = (entry, id) => `${entry}:${id}`;
 const entryOf = (pane) => {
@@ -130,7 +132,7 @@ export const resolveSettingsPane = (pane) => SECTIONS[entryOf(pane)[0]]?.[0] || 
 // The untranslated label of the row a section entry point jumps to, or "".
 export const settingsSection = (pane) => {
   const [name, item] = entryOf(pane);
-  return (item && BARS[name].item(item)?.label) || SECTIONS[name]?.[1] || "";
+  return (item && (isExtensionItem(item) ? item : BARS[name].item(item)?.label)) || SECTIONS[name]?.[1] || "";
 };
 // What a section entry point hands its target (useJumpIntent), or undefined.
 export const settingsIntent = (pane) => SECTIONS[entryOf(pane)[0]]?.[2];

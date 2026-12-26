@@ -438,7 +438,7 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
     return !u.searchParams.get("block") && !u.searchParams.get("page");
   };
 
-  if (browser.browserType().name() === "chromium") await step("touch: a held finger opens a page's, a folder's and a tab's menu, and opens nothing; a short tap still opens the page", async () => {
+  if (browser.browserType().name() === "chromium") await step("touch: a held finger opens a page's, a folder's, a tab's and a top bar button's menu, and opens nothing; a short tap still opens the page", async () => {
     const ctx = await alice.context(browser, TABLET);
     try {
       const page = await openPage(ctx, libUrl);
@@ -474,6 +474,15 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
       for (const row of ["Pin tab", "Close tab"]) assert(tabMenu.includes(row), `the tab menu has ${row}: ${tabMenu.join(" | ")}`);
       await closeMenu(page);
       assertEq(await tab.count(), 1, "the tab is still there");
+
+      at = await centre(page.locator('.topbar [data-guide="header.search"]'));
+      await hold(cdp, at.x, at.y);
+      await menu(page).waitFor();
+      const buttonMenu = await menuRows(page);
+      for (const row of ["Move earlier", "Hide in the account menu"]) assert(buttonMenu.includes(row), `Search's menu has ${row}: ${buttonMenu.join(" | ")}`);
+      await sleep(300);
+      assertEq(await page.locator(".searchPopover").count(), 0, "the hold did not open the search");
+      await closeMenu(page);
       assertNoProblems(page);
     } finally { await ctx.close(); }
   });
@@ -912,7 +921,7 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
     return [from, to];
   });
 
-  await step("touch: under a finger every row's handle shows at 40 %, and the focused row keeps its ×", async () => {
+  await step("touch: under a finger every row's handle shows at 40 %, and the focused row has its × and comment button", async () => {
     const ctx = await alice.context(browser, TABLET);
     try {
       const page = await openPage(ctx, noteUrl);
@@ -921,11 +930,45 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
       assert(handles.length >= 4 && handles.every((o) => o === "0.4"), `every ⋮⋮ at 40 % at rest: ${handles.join(",")}`);
       await page.locator(".blockRow", { hasText: "Strike me" }).locator(".blockBody").tap();
       await page.waitForSelector(".blockEditorCm .cm-content");
-      const del = page.locator(".blockRow.focused .blockDeleteBtn");
-      assertEq(await del.count(), 1, "the focused row has its ×");
-      await until(async () => (await opacity(del)) === "1", { what: "the × shows on the focused row" });
+      for (const button of [".blockDeleteBtn", ".commentCtl"]) {
+        await until(async () => (await opacity(page.locator(`.blockRow.focused ${button}`))) === "1", { what: `the focused row's ${button}` });
+      }
       assertNoProblems(page);
     } finally { await ctx.close(); }
+  });
+
+  // The row's buttons stand past the end of its first line: with the note
+  // read or edited, by a finger or a mouse, the last word is the text's.
+  await step("touch: the end of a note's first line is its text's, to a finger and to a mouse, and no press there deletes or comments", async () => {
+    const made = await alice.api("/api/pages", { method: "POST", body: { title: "Touch line end" } });
+    const { id } = await alice.api("/api/blocks", { method: "POST", body: { parent_id: made.id, content: "words that run on ".repeat(60).trim() } });
+    for (const [pointer, options] of [["finger", TABLET], ["mouse", { viewport: { width: 1000, height: 800 } }]]) {
+      const ctx = await alice.context(browser, options);
+      try {
+        const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${made.id}`);
+        const row = page.locator(`.blockRowWrap[data-block-id="${id}"]`);
+        await row.waitFor();
+        // inside the last letter of the first line of `sel`'s text
+        const lineEnd = (sel) => row.locator(sel).evaluate((el) => {
+          const words = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+          const range = document.createRange();
+          range.selectNodeContents(words);
+          const line = range.getClientRects()[0];
+          return [line.right - 3, line.top + line.height / 2];
+        });
+        const press = async (sel) => {
+          const at = await lineEnd(sel);
+          if (pointer === "finger") await page.touchscreen.tap(...at);
+          else { await page.mouse.move(...at, { steps: 3 }); await page.mouse.click(...at); }
+        };
+        await press(".blockRendered p");
+        await row.locator(".blockEditorCm .cm-content").waitFor();
+        await press(".cm-line");
+        assertEq(await row.locator(".blockEditorCm .cm-content").count(), 1, `${pointer}: the note is still open`);
+        assertEq(await page.locator(".commentPopover, .threadPopover").count(), 0, `${pointer}: no comments opened`);
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    }
   });
 
   // A row CodeMirror takes for a scroller cuts the bar's margin off the

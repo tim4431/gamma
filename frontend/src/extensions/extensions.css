@@ -1,39 +1,38 @@
-.extensionButtons {
-  max-width: 30%;
-  min-width: var(--ctl-btn);
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
-}
-.extensionButtonRow { display: flex; gap: var(--topbar-gap); width: max-content; }
-.extensionButtons[data-more~="start"] { --fade-start: var(--space-7); }
-.extensionButtons[data-more~="end"] { --fade-end: var(--space-7); }
-.extensionButtons[data-more] {
-  --button-fade: linear-gradient(to right, transparent, currentColor var(--fade-start, 0px), currentColor calc(100% - var(--fade-end, 0px)), transparent);
-  -webkit-mask-image: var(--button-fade);
-  mask-image: var(--button-fade);
-}
-.extensionButton:focus-visible { outline-offset: -2px; }
+/* An extension's button is an item of the top bar. With its name it gives
+   way before the tabs do, down to its icon; the strip then gives way from a
+   third of the bar to the width app/topbarLayout.js counts for it (TABS),
+   which says how many buttons a bar has room for. */
 .topbar .iconBtn.extensionButton {
   width: auto;
-  flex: 0 0 auto;
+  min-width: var(--ctl-btn);
+  flex: 0 1000 auto;
   padding-inline: var(--space-4);
   gap: var(--space-3);
   font-size: var(--fs-sm);
   font-weight: 500;
-  color: var(--text-secondary);
 }
-.topbar .iconBtn.extensionButton.iconOnly { width: var(--ctl-btn); padding-inline: 0; }
+.topbar .iconBtn.extensionButton > svg { flex: none; }
+.topbar .iconBtn.extensionButton.iconOnly { width: var(--ctl-btn); flex-shrink: 0; padding-inline: 0; }
 .extensionButton span {
+  color: var(--text-secondary);
   max-width: 10em;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.topbar:has(.extensionButton) > .tabStrip { flex: 1 1 33%; min-width: 160px; }
 @media (max-width: 70rem) {
-  .topbar .iconBtn.extensionButton { width: var(--ctl-btn); padding-inline: 0; }
+  .topbar .iconBtn.extensionButton { width: var(--ctl-btn); flex-shrink: 0; padding-inline: 0; }
   .extensionButton span { display: none; }
 }
+/* The Extensions menu: a row per extension, its pin at the end. */
+.extensionsPopover { width: min(calc(280px * var(--ui-scale, 1)), calc(100vw - 24px)); }
+.extensionRow { display: flex; align-items: center; gap: var(--space-1); }
+.extensionRow > .ctxMenuItem { flex: 1; min-width: 0; }
+.extensionRow .ctxMenuText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.extensionPin { flex: none; color: var(--text-dim); }
+.extensionPin.on { color: var(--accent-text); }
 .reportModal.extensionWindow {
   width: min(850px, calc(100vw - 48px));
   height: min(780px, calc(100dvh - 72px));

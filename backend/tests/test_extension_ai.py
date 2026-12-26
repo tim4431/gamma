@@ -7,7 +7,7 @@ import threading
 
 import pytest
 
-from gamma import extensions, jobs, migrations
+from gamma import ai_client, extensions, jobs, migrations
 from gamma.ai_client import AllowanceExhausted, UpstreamError
 from gamma.db import EXTENSION_SCHEMA, connect_users_db
 from gamma.extensions import ai, runner, store
@@ -22,6 +22,8 @@ def validate(settings):
     return {**settings, 'checked': True}
 
 def ask(ctx, args):
+    if 'questions' in args:
+        return ctx.ai.decide(args['prompt'], args['questions'])
     if args.get('json'):
         return ctx.ai.json(args['prompt'])
     if not ctx.ai.available and args.get('quiet'):
@@ -45,7 +47,8 @@ def mixed(ctx, args):
 def sneak(ctx, args):
     {'storage': lambda: ctx.storage.update(a=1), 'discard': lambda: ctx.storage.discard('a'),
      'save': lambda: ctx.save('a', lambda _: 1), 'configure': lambda: ctx.configure({}),
-     'notify': lambda: ctx.notify('Hello'), 'dismiss': lambda: ctx.dismiss(), 'ai': lambda: ctx.ai.text('Hello')
+     'notify': lambda: ctx.notify('Hello'), 'dismiss': lambda: ctx.dismiss(), 'ai': lambda: ctx.ai.text('Hello'),
+     'decide': lambda: ctx.ai.decide('Hello', [{'type': 'predicate', 'name': 'hello', 'instructions': 'A greeting?'}])
      }.get(args.get('how'), lambda: None)()
     return len(ctx.storage)
 
@@ -60,7 +63,7 @@ def chat(**fields):
 @pytest.fixture(autouse=True)
 def package(client, tmp_path, monkeypatch):
     install(tmp_path, KEY, {
-        "apiVersion": "^2.1.0", "permissions": {"ai": "Writes a digest."},
+        "apiVersion": "^2.4.0", "permissions": {"ai": "Writes a digest."},
         "actions": [{"id": "ask"}, {"id": "follow"}, {"id": "keep"}, {"id": "mixed"},
                     {"id": "sneak", "chat": chat(changes=False)},
                     {"id": "build", "background": True, "chat": chat()}]}, **{"server.py": SERVER})
@@ -228,6 +231,89 @@ def test_json_is_asked_for_twice(package, model):
     assert "expected form" in run(user, "ask", prompt="Hi", json=True).json()["detail"]
 
 
+def test_decisions_use_the_task_model_unless_the_extension_has_its_own(package, monkeypatch):
+    user, _ = account("ext_decide")
+    first, second = connect(user)
+    assert user.put("/api/ai/models/roles", json={"decision": second}).status_code == 200
+    questions = [{"type": "predicate", "name": "survey", "instructions": "Is this a survey?"},
+                 {"type": "predicate", "name": "new", "instructions": "Is this new?"}]
+    answers = [{"type": "predicate", "name": "survey", "probability": 0.9},
+               {"type": "refusal", "name": "new"}]
+    calls = []
+
+    def call(messages, system, entry, runtime, **options):
+        calls.append((entry["id"], json.loads(messages[0]["content"]), options))
+        options["on_usage"]({"input": 5, "output": 0})
+        return json.dumps({"answers": answers})
+
+    monkeypatch.setattr(ai_client, "call_ai", call)
+    configure(user)
+    ask = {"prompt": "Review of quantum optics", "questions": questions}
+    assert "may not use your AI" in run(user, "ask", **ask).json()["detail"]
+    assert not calls
+    configure(user, grants={"ai": True})
+    assert run(user, "ask", **ask).json()["result"] == answers
+    assert calls[0][:2] == (second, {"input": ask["prompt"], "questions": questions})
+    assert calls[0][2]["slot"] is not None and calls[0][2]["timeout"] == ai.TIMEOUTS[False]
+    configure(user, aiModel=first)
+    assert run(user, "ask", **ask).json()["result"] == answers
+    assert calls[1][0] == first
+    assert listing(user)["aiToday"]["used"] == 2
+    usage = user.get(f"/api/ai/usage?kind=extension:{KEY}").json()
+    assert usage["kinds"][f"extension:{KEY}"]["calls"] == 2
+
+
+def test_decisions_reject_bad_input_before_spending_and_bad_answers_after(package, monkeypatch):
+    user, _ = account("ext_decide_bad")
+    connect(user)
+    configure(user, grants={"ai": True})
+    questions = [{"type": "predicate", "name": "test", "instructions": "Does the paper report a test?"}]
+
+    monkeypatch.setattr(ai_client, "call_ai", lambda *args, **options: "provider text")
+    for prompt, invalid in (([], questions), ("Title", []), ("Title", [{"type": "other"}])):
+        assert run(user, "ask", prompt=prompt, questions=invalid).status_code == 400
+    monkeypatch.setattr(ai, "MAX_PROMPT", 150)
+    assert "too long" in run(user, "ask", prompt="x" * 125, questions=questions).json()["detail"]
+    assert listing(user)["aiToday"]["used"] == 0
+    assert run(user, "ask", prompt="Title", questions=questions).json()["detail"] == ai._SENTENCES["unreadable"]
+    assert listing(user)["aiToday"]["used"] == 1
+
+
+def test_decisions_only_connection_and_a_missing_decision_model(package, monkeypatch):
+    user, owner = account("ext_decide_only")
+    saved = user.post("/api/ai/providers", json={"protocol": "openai", "base_url": "https://test.example/v1",
+                                                "models": "", "decision_models": "ranker"})
+    assert saved.status_code == 200, saved.text
+    provider = saved.json()["providers"][0]["id"]
+    picked = f"{provider}:ranker"
+    assert user.put("/api/ai/models/roles", json={"decision": picked}).status_code == 200
+    configure(user, grants={"ai": True})
+
+    def context():
+        return ai.AI(package, store.get(owner, KEY), progress=jobs.no_progress, background=False, reads=False)
+
+    def decide(request, entry, runtime, **options):
+        return [{"type": "choice", "name": "topic", "choice": entry["model"]}]
+
+    monkeypatch.setattr(ai, "decide", decide)
+    questions = [{"type": "choice", "name": "topic", "instructions": "What is this about?",
+                  "choices": [{"value": "ranker"}, {"value": "claude-one"}]}]
+    asking = context()
+    assert asking.decisions_available and not asking.available
+    assert asking.decide("Title", questions)[0]["choice"] == "ranker"
+    assert user.delete(f"/api/ai/providers/{provider}").status_code == 200
+    first, _ = connect(user)
+    assert not asking.decisions_available and asking.available
+    with pytest.raises(ai.Error) as caught:
+        asking.decide("Title", questions)
+    assert caught.value.kind == "model_unavailable" and listing(user)["aiToday"]["used"] == 1
+    configure(user, aiModel=first)
+    assert context().decisions_available
+    assert context().decide("Title", questions)[0]["choice"] == "claude-one"
+    configure(user, grants={"ai": False})
+    assert not context().decisions_available
+
+
 def test_one_package_leaves_calls_for_the_chat(package):
     held = [ai._Place(("one", KEY), 0) for _ in range(ai.AT_ONCE)]
     for place in held:
@@ -310,7 +396,7 @@ def test_an_action_that_says_it_only_reads_is_held_to_it(package, model):
     connect(user)
     configure(user, grants={"ai": True})
     assert run(user, "sneak").json() == {"result": 0}
-    for how in ("storage", "discard", "save", "configure", "notify", "dismiss", "ai"):
+    for how in ("storage", "discard", "save", "configure", "notify", "dismiss", "ai", "decide"):
         refused = run(user, "sneak", how=how)
         assert refused.status_code == 400 and "changes nothing" in refused.json()["detail"], how
     assert user.get(URL + "/storage").json()["entries"] == [] and not model.calls

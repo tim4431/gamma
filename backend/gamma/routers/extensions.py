@@ -224,7 +224,6 @@ def invoke(key: str, name: str, payload: Invocation, request: Request):
     if not action:
         raise HTTPException(404, "This action is not installed.")
     try:
-        store.encoded(payload.args, store.MAX_VALUE)
         if action["background"]:
             job = runner.start(extension, account, action, payload.args)
             return {"job": job["id"], "task": job}

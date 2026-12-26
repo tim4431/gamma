@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-API_VERSION = "2.2.0"
+API_VERSION = "2.4.0"
 # What a package may ask each person for. Everything else it can do needs no question.
 PERMISSIONS = ("ai",)
 

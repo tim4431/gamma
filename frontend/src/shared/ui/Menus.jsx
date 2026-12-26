@@ -34,8 +34,9 @@ function useInMenu() {
   return !!useContext(MenuCtx)?.menu;
 }
 
-// How far a flyout rides above its trigger row so their first items line up.
-const SUB_TOP_NUDGE = -4;
+// How far a flyout rides above its trigger row so their first items line up:
+// the menu's own 4 px of padding and its edge (app.css .ctxMenu).
+const SUB_TOP_NUDGE = -5;
 
 // A menu's field focused, its text selected, in the frame after the menu
 // opens: ContextMenu is laid out hidden until it is placed (placement.js),
@@ -171,6 +172,11 @@ function MenuItem({ icon: Icon, children, trailing, keys, danger = false, classN
     </button>
   );
 }
+
+// The props of a row that shows whether it is on.
+const checked = (on, role = "menuitemcheckbox") => ({
+  role, "aria-checked": on, trailing: on ? <CheckIcon size={14} className="ctxMenuCheck" /> : null,
+});
 
 // A row's "⋯": the visible way into the menu its right-click or held finger
 // opens (press.js). `open` is that same opener; it gets a press under the
@@ -512,4 +518,4 @@ function ActionMenu({ label, icon: Icon, items, disabled, iconOnly = false }) {
   );
 }
 
-export { ContextMenu, useMenuTrigger, MenuScope, MenuItem, MenuButton, MenuLabel, MenuGroup, MenuDivider, menuGroups, SubMenuItem, MenuSelect, ActionMenu, useInMenu };
+export { ContextMenu, useMenuTrigger, MenuScope, MenuItem, MenuButton, MenuLabel, MenuGroup, MenuDivider, menuGroups, SubMenuItem, MenuSelect, ActionMenu, checked, useInMenu };

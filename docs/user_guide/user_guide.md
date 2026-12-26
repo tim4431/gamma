@@ -254,8 +254,8 @@ Read a paper on one side while you write up your notes on the other, each in a p
 
 - **Split**: right-click a tab → **Split right**, or right-click an empty part of the top bar → **Split right**, and the page gets a pane of its own on the right, with its own tab strip. Or drag a tab onto the left or right side of the page: the half that lights up is where it lands. The screen splits once, into two panes: once split, right-click a tab → **Move to the other pane**, or drag it onto the other pane's page or strip. **Split right** and **Join panes** are in the command palette too.
 - **Only the pages split.** The Notes, Chat, Comments and Files windows stay where you docked them, beside the panes, at their own size.
-- **One pane is live**, the one with the coloured outline: the page you are working on, with its tools. The other pane shows its page as it is, with its highlights, handwriting and notes (or its file's code view or picture), where you left it and at its zoom. Click into it, or its tab, to work on it there: nothing moves, a click on a note opens that note with the cursor where you clicked, and a click in a code view opens the file at the same line; a drag that selects text in it leaves the pane as it is. Opening a page from the library, a link or Ctrl+P puts it in the live pane, and a page already open in the other pane brings that pane forward.
-- **Each pane has its own buttons**: Search, Share and the View menu sit at the right end of each pane's tabs and act on that pane's page. Pressing one in the other pane makes that pane live and opens it there in one go. Right-click a button → **Show on the top bar** or **Show in each pane** to choose where it goes; Add, Background tasks and the Inbox can move into the panes the same way, and the sync status always stays on the top bar.
+- **One pane is live**, the one with the coloured line along its top: the page you are working on, with its tools. The other pane shows its page as it is, with its highlights, handwriting and notes (or its file's code view or picture), where you left it and at its zoom. Click into it, or its tab, to work on it there: nothing moves, a click on a note opens that note with the cursor where you clicked, and a click in a code view opens the file at the same line; a drag that selects text in it leaves the pane as it is. Opening a page from the library, a link or Ctrl+P puts it in the live pane, and a page already open in the other pane brings that pane forward.
+- **Each pane has its own buttons**: Search, Share and the View menu sit at the right end of each pane's tabs and act on that pane's page. Pressing one in the other pane makes that pane live and opens it there in one go. Right-click a button → **Show on the top bar** or **Show in each pane** to choose where it goes; Add, Background tasks and the Inbox can move into the panes the same way, and the sync status, the Extensions button and the extensions' own buttons always stay on the top bar.
 - **The Notes window** shows the notes of the paper on screen. While you write in a page of notes beside a paper, it keeps showing that paper's notes and highlights.
 - **Resize** by dragging the bar between the panes. Close a pane's last tab and the pane goes; **Join panes** (in a tab's menu, or a right-click on a pane's strip) puts every tab back in one strip. A tab alone in its strip splits off an empty pane, with the library in it, to pick a page for.
 - Your open tabs still follow your account. How they are arranged is this browser's, like your window layout; another device shows the same tabs in one strip until you split them there. A phone shows one page at a time.
@@ -352,19 +352,22 @@ A connection is a sign-in, a subscription or an API key plus the address the cha
 
 ### What each task uses
 
-Every model you picked on any connection, and on the connections the server shares with you, can serve any task. Under the connections, **Settings → AI → Models** lists **What each task uses**:
+Any chat model on your own or a shared connection can serve these tasks. Under the connections, **Settings → AI → Models** lists **What each task uses**:
 
 - **Chat**: the model a new chat starts with, also used for generated titles and structured notes. Picking another model on the chat's model chip changes it too.
-- **Metadata & citations**: checks which record is the paper, reads the details off the PDF when no registry has them, and writes the slide citation. A fast, cheap model is usually enough.
+- **Metadata & citations** checks which record matches a paper, reads details from the PDF when no registry has them, and writes slide citations. When several records look plausible, Gamma asks this model to pick one or reject them all. It uses the model's Decisions API if available, or asks via chat. Changing the **Decisions** setting leaves paper matching on this connection. Without AI, Gamma flags the best candidate for you to check.
 - **Translation**: a model, or a translation service. The row says which; it is picked in [Settings → Language & translation](#follow-links-and-translate), beside the services, and the row's **Language & translation** button leads there.
 - **Handwriting**: Redraw as shapes and Convert to text. Converting to text needs a model that sees pictures; the menu marks the others *can't convert to text*.
+- **Decisions** lets extensions and connected apps check a condition, choose from a list or score an input. **If you already use Chat, no extra setup is needed.** Decisions follows your Chat model by default. With only dedicated decision models available, it uses the first one.
+  - **Via chat** asks the model for a structured answer and checks it. This works with ChatGPT sign-in. Scores and probabilities are estimates and can vary across models.
+  - **Decisions API** uses a model that answers these questions directly. For OpenAI, connect an API key and select `gpt-6-luna`. For a compatible gateway, mark dedicated models under **Edit… → Models → Decisions only** to keep them out of Chat.
 - **Speech to text**: the chat's mic and the transcripts written under recordings, with the **Spoken language** under it. It names the connection it goes through and needs an OpenAI key.
 
 **Check connections when Gamma opens**, the last row of Connections, checks the connections your tasks use each time Gamma opens: for free by default, with a tiny test request, or not at all.
 
 A task left alone says **Follows Chat** and uses whatever model Chat has. Its menu searches every connection's models, grouped by connection, your favorites first, with each model's context size, whether it reads pictures and, on a connection paid per token, its price.
 
-Your picks belong to your account on this server, so every device, and the server's own work such as the metadata of a clipped paper, use them. **If a model goes away** (you remove its connection or untick the model), its task keeps working on the chat model and says so: the task's row turns red with *…is no longer available. Using … instead* and a **Choose…** button, the account menu shows a notice with **Choose model**, and a translation or metadata lookup that used the chat model instead says so in Background tasks. Your pick comes back if the model does. **Removing a connection** first says which tasks lose their model and what each will use instead; with no connection left, AI features stop until you add one.
+Your picks belong to your account on this server, so every device, and the server's own work such as the metadata of a clipped paper, use them. **If a model goes away** (you remove its connection or untick the model), Decisions waits for a replacement if you picked that model explicitly. Other tasks keep working on the chat model and say so: the task's row turns red with *…is no longer available. Using … instead* and a **Choose…** button, the account menu shows a notice with **Choose model**, and a translation or metadata lookup that used the chat model instead says so in Background tasks. Your pick comes back if the model does. **Removing a connection** first says which tasks lose their model and what each will use instead; with no connection left, AI features stop until you add one.
 
 ### Usage
 
@@ -506,7 +509,7 @@ When a turn cannot run, its reply says why in place of an answer, with **Retry**
 
 <img alt="Select picks three papers in the library; one menu files them into a folder together" src="clips/library-select.svg" width="640">
 
-The home page lists your pages, most recent first, with a **Recently viewed** strip on top.
+The home page lists your pages, most recent first, with a **Recently viewed** strip on top. Gamma opens on the page you had open last in this browser; the **Home** button takes you to the library.
 
 - **Labels** are words you'll search for. **Folders** are labels that nest, and hold everything filed below them. Neither one copies a paper ([which to use](#labels-or-folders)). **Flags** are labels shown as an icon, a star or a to-do ring, beside a paper wherever it is listed and on its tab ([flags](#flags)).
 - **Select** like a file manager: click, Ctrl+click, Shift+click; double-click opens; right-click for rename, move, label, share, export, properties, delete. Without a Ctrl key (or on a touch screen), press **Select** in the listing bar: each click then picks a paper or folder, and the bar counts them; its **⋯** opens the same menu for all of them (Pin, Add label, Move to folder, Duplicate, Delete…), and **Done** or **Esc** ends it. In the desktop app, **Copy PDF** puts a paper's PDF on the clipboard as a file, to paste into a folder or a chat; **Duplicate** makes a second page with the same notes and highlights. Done to many pages at once, the change shows in **Background tasks** as it goes, page by page, with **Stop**. It runs in the tab: closing or reloading the tab stops it part way.
@@ -533,7 +536,7 @@ Labels and folders both tag a paper, and neither one copies it. A paper can carr
 - **A topic**: make **Quantum computing**, and inside it **Neutral atom**, **Superconducting qubits** and **Ion trap**. A paper filed in Neutral atom shows *Quantum computing / Neutral atom* next to its labels, and Quantum computing's count includes it.
 - **A talk**: make **gm1** for one group meeting and **gm2** for the next. A paper you present at both sits in both folders.
 - **Make one**: click **New folder** in the listing (inside a folder, this makes a subfolder), or right-click a folder → **New subfolder**.
-- **File a paper**: drag it onto the folder, or right-click it → **Move to folder**; typing the folder's name into the label row works too. The paper keeps its other folders. Filing it into a subfolder of a folder it is already in moves it down, since the folder above holds it anyway. To take it out, drop it on the back row, or use **Move to folder** → **Remove from**.
+- **File a paper**: drag it onto the folder, or right-click it → **Move to folder**; typing the folder's name into the label row works too. The paper keeps its other folders. Filing it into a subfolder of a folder it is already in moves it down, since the folder above holds it anyway. To take it out, drop it on the back arrow or on *Drop here to move out* beside the folder's name, or use **Move to folder** → **Remove from**.
 - **Deleting a folder** never deletes its papers. They stay in their other folders, or at the library root.
 
 A simple test: if you'd type it into search, make it a label. If you'd open it and work through it, make it a folder.
@@ -994,25 +997,30 @@ shows no extensions. After that it keeps its own copy.
 
 Select a tool to read its page: the README, **Features** (what it adds to
 Gamma), **Versions** and, once it is on, **Options**. Choose **Enable and
-open** for a tool you trust. Open it again from your account menu or
-**More** on a phone. Tools that only listen for events run without a
+open** for a tool you trust. Open it again from the **Extensions** button
+(the puzzle piece) on the top bar, or from **More** on a phone. Tools that only listen for events run without a
 launcher. **Disable** turns it off for you alone.
 
 **Settings → Extensions** lists the installed tools with a switch each.
 The buttons beside a switch open the tool, keep it on the top bar, and
 open its options or its page.
 
-**Show a button.** Turn on **Show on the top bar** in **Settings →
-Extensions** or under a tool's **Options**. You can also right-click
-or hold an empty spot on the top bar and choose **Extension buttons**.
-Hiding a button leaves the tool, its open views and its schedules running.
+**The Extensions button** is on the top bar while a tool you enabled opens
+something. Click it for the list, and pick a tool to open it. **Browse
+extensions…** and **Extension settings…** are at the bottom.
+
+**Give a tool its own button.** Click the pin beside its name in that list,
+or turn on **Show on the top bar** in **Settings → Extensions** or under
+the tool's **Options**. Hiding a button leaves the tool, its open views and
+its schedules running. When the window is too narrow for every button, the
+last ones wait in the Extensions list.
 
 **Change a button.** Right-click it, hold it or focus it and press
-Shift+F10. Choose an icon with or without a label, move the button, or
-turn on **Click again to close** for a tab or dock. For a tool with
-several views, **Opens** selects the default view. The same choices
-are available under **Options**. Phones use **More** even
-when you have chosen buttons for wider screens.
+Shift+F10. Choose an icon with or without a label, move or hide the
+button, or turn on **Click again to close** for a tab or dock. For a tool
+with several views, **Opens** selects the default view. You can also drag
+the button's tile in [**Settings → Toolbars**](#settings). Phones use
+**More** even when you have chosen buttons for wider screens.
 
 On the public directory, **Open in your Gamma** takes you to a listing on
 the server you enter. This leaves the extension off until you choose to
@@ -1157,7 +1165,7 @@ The first thirteen are the chat's own reading tools; each takes an optional work
 
 <img alt="Exporting a page: the format, what to include, and the file is ready" src="clips/export.svg" width="640">
 
-Both are in the **View menu (≡)**, on a page or on the home library (with a folder open, Export takes the whole folder). On a page, the **Export** button beside the title, left of the trash can, opens the same dialog; Settings → Toolbars › Page header can move it into the page's **⋯** menu. To keep a Zotero library and Gamma in step instead of moving files between them, use a [Zotero link](#zotero-link).
+Both are in the **View menu (≡)**, on a page or on the home library (with a folder open, Export takes the whole folder). On a page, the **Export** button beside the title, left of the trash can, opens the same dialog. Where the title has little room, both are in the page's **⋯** menu instead; Settings → Toolbars › Page header can keep Export there always. To keep a Zotero library and Gamma in step instead of moving files between them, use a [Zotero link](#zotero-link).
 
 - **Import**: a Zotero library (RDF with files: pick or drop the export folder, or a .zip of it), Notability notes and GoodNotes notebooks (one card for both), an Obsidian vault, a Notion export (Markdown & CSV or HTML), Markdown, Logseq, annotations embedded in a PDF (an image stamp becomes a picture), or a Gamma export from another Gamma. For a Zotero library, Notability notes and GoodNotes notebooks, an Obsidian vault, a Notion export, Markdown or a Gamma export, a review lists what you uploaded beside the library it will make, in the same order, before anything is imported; click a name on either side to find its match on the other. Any other file (a LaTeX source, a figure, a data file) dropped on the library or uploaded with **+ → Upload files…** becomes a page showing it ([Files of any kind](#files-of-any-kind)).
 - **Notability notes and GoodNotes notebooks**, both ways: [below](#notability-and-goodnotes).
@@ -1243,7 +1251,9 @@ Account menu → **Settings**, or **Ctrl+,**; the card with your name at the top
 | Users, Server (administrators) | Accounts (search, people, admins, guests, one editor each), who waits to join (invitations by e-mail, requests to join), Gamma Cloud sign-in, guests, reports; public URL, online services, network proxy, server backups, the log |
 | Help & diagnostics | Help, tips (**Show tips**, **Show tips again**), session log, **Report a problem…** (adds what a maintainer needs, never your notes) |
 
-**Top bar**, **Page header** and **Viewer tools** in Toolbars arrange their buttons the way a phone's quick settings are edited: each button is a tile, and you drag tiles to change their order or to move them between where they show and where they are kept. On a touch screen, hold a tile a moment, then drag it; a quick swipe still scrolls. A tile dragged into the dashed box below is hidden: a hidden top bar button becomes a row of the account menu (its shortcut still works), a hidden page button a row of the **⋯** at the end of the page's buttons (comment on the page, the document's menu, metadata, export and delete are all still there), and a hidden viewer tool a row of the **⋯** at the end of the column beside a PDF or a notebook; a tool you are using (a recording, a translation, the pen's strip, the text highlighter) stays on the column until you are done. Click or tap a tile for its menu: move it earlier or later, show or hide it, and the choices it has of its own, such as Background tasks and the Inbox showing **Always** or only when they have news, the sync pill on synced pages or **Every page**, and where a top bar button stands while [pages are side by side](#pages-side-by-side). With the keyboard, the arrow keys go from tile to tile, **Alt** with an arrow key moves the tile (**Alt+↑** and **Alt+↓** into the box above or below), and **Shift+F10** opens its menu. Above the tiles a small picture shows the bar as it will look. **Preview** switches the top bar between **One pane**, **Side by side** (a box for the buttons beside each pane's tabs) and **Phone** (the phone's bottom bar; what it has no room for always sits in its **More**), and the viewer tools between the viewers, fading a tool the viewer you preview does not have. A dashed tile shows only when it has something to show. **Reset** puts the default order and buttons back, and its message offers **Undo**. To get there from the bar itself, right-click (or long-press) an empty part of the top bar, a button on it, a button beside a page's title or the viewer's column, and choose **Customize top bar…**, **Customize page header…** or **Customize viewer tools…**; the **⋯** menus end with **Customize…** too.
+**Top bar**, **Page header** and **Viewer tools** in Toolbars arrange their buttons the way a phone's quick settings are edited: each button is a tile, and you drag tiles to change their order or to move them between where they show and where they are kept. On a touch screen, hold a tile a moment, then drag it; a quick swipe still scrolls. A tile dragged into the dashed box below is hidden: a hidden top bar button becomes a row of the account menu (its shortcut still works), an extension's own button goes back to the Extensions list, a hidden page button a row of the **⋯** at the end of the page's buttons (comment on the page, the document's menu, metadata, export and delete are all still there), and a hidden viewer tool a row of the **⋯** at the end of the column beside a PDF or a notebook; a tool you are using (a recording, a translation, the pen's strip, the text highlighter) stays on the column until you are done. The **−** at a tile's corner hides it in one click, and **+** brings it back. Click or tap a tile for its menu: move it earlier or later, show or hide it, and the choices it has of its own, such as Background tasks and the Inbox showing **Always** or only when they have news, the sync pill on synced pages or **Every page**, and where a top bar button stands while [pages are side by side](#pages-side-by-side). With the keyboard, the arrow keys go from tile to tile, **Alt** with an arrow key moves the tile (**Alt+↑** and **Alt+↓** into the box above or below), and **Shift+F10** opens its menu. Above the tiles a small picture shows the bar as it will look. **Preview** switches the top bar between **One pane**, **Side by side** (a box for the buttons beside each pane's tabs) and **Phone** (the phone's bottom bar; what it has no room for always sits in its **More**), and the viewer tools between the viewers, fading a tool the viewer you preview does not have. A dashed tile shows only when it has something to show. **Reset** puts the default order and buttons back, keeps the extensions' buttons you chose, and its message offers **Undo**.
+
+You can also arrange a button where it is. Right-click it (or hold it with a finger), on the top bar, beside a page's title or on the viewer's column: **Move earlier** and **Move later** move it, and **Hide in the account menu** or **Hide in the ⋯ menu** hides it, with **Undo** in the message. **Buttons on the top bar** (or beside the title, or on the strip) lists every button there, ticked while it shows. The translate button and the text highlighters keep these under **Arrange** in their own menus. A right-click on an empty part of the top bar opens the same list. **Customize top bar…**, **Customize page header…** and **Customize viewer tools…** open Settings at that bar, and the **⋯** menus end with **Customize…** too.
 
 ### Gamma Cloud and settings sync
 

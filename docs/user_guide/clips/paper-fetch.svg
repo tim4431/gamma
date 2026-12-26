@@ -183,11 +183,14 @@ svg { --accent: #92620e; --accent-bg: #f4e8cf; --accent-fill: #80530a; --accent-
 <rect class="m-box" x="0.5" y="0.5" width="319" height="199" rx="8" />
 <g class="m-fade">
   <rect class="m-card" x="12" y="12" width="296" height="24" rx="6" />
+  <g class="m-leave" style="--m-at: 3.5">
+    <path class="m-card" d="M15 36.5V19a4 4 0 0 1 4-4H33a4 4 0 0 1 4 4V36.5" />
+  </g>
   <path class="m-glyph" d="M20 25l6-5.5 6 5.5M22 23.5V30h8v-6.5" />
   <g class="m-appear" style="--m-at: 3.8">
-    <rect class="m-card" x="40" y="14" width="68" height="20" rx="4" />
+    <path class="m-card" d="M40 36.5V19a4 4 0 0 1 4-4H104a4 4 0 0 1 4 4V36.5" />
     <rect class="m-line" x="48" y="22" width="36" height="4" rx="2" />
-    <path class="m-glyph" d="M96 20l4 4M100 20l-4 4" />
+    <path class="m-glyph" d="M96 22l4 4M100 22l-4 4" />
   </g>
   <g class="m-leave" style="--m-at: 3.35">
     <rect class="m-well m-light" style="--m-at: 1" x="236" y="16" width="20" height="16" rx="4" />

@@ -17,7 +17,7 @@
 //
 // The page's place splits once, into two panes side by side
 // (docs/research/split-panes.md). Each pane's frame is its strip over its
-// body; the live one is ringed (workspace.css). The end of a strip holds
+// body; a line on its strip marks the live one (workspace.css). The end of a strip holds
 // App's topbar items placed in the panes, acting on that pane's page:
 // `strip.actions(group)` for a pane that is not live (buttons standing in
 // for the items), and for the live one `liveBar`, the items themselves,

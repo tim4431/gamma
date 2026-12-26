@@ -291,7 +291,7 @@ export function LoginPage({
       {t("Admin sign-in")}
     </button>
   );
-  const subtitleText = subtitle || t("Read papers, highlight, and keep what you learn — in one place.");
+  const subtitleText = subtitle || t("Read papers, highlight, and keep what you learn in one place.");
   if (leadsWithCloud) {
     return (
       <AuthShell>

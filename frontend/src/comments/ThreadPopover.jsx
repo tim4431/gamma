@@ -132,11 +132,11 @@ export default function ThreadPopover({ target, threads, kind = "note", me, owne
             onResolve={onResolve} onReply={(threadId, body, to) => onAdd(target.blockId, body, threadId, to)} {...common} />
         ))}
         {hiddenResolved ? (
-          <button type="button" className="uiBtn sm ghost commentShowResolved" onClick={() => setWithResolved(true)}>
+          <button type="button" className="uiBtn sm ghost" onClick={() => setWithResolved(true)}>
             {tn("Show {n} resolved thread", "Show {n} resolved threads", hiddenResolved)}
           </button>
         ) : withResolved && resolvedCount ? (
-          <button type="button" className="uiBtn sm ghost commentShowResolved" onClick={() => setWithResolved(false)}>
+          <button type="button" className="uiBtn sm ghost" onClick={() => setWithResolved(false)}>
             {t("Hide resolved threads")}
           </button>
         ) : null}

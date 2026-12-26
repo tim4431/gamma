@@ -544,7 +544,6 @@ def test_named_interactive_actions_and_optimistic_writes():
     data.update(version=version + 1)
     for invalid in ("", "x" * 257):
         assert user.patch(URL + "/storage", json={**data, "set": {invalid: True}}).status_code == 400
-    assert user.patch(URL + "/storage", json={**data, "set": {"a": "x" * store.MAX_VALUE}}).status_code == 400
     assert user.get(URL + "/storage?name=null").json() == {"value": None}
     configure(user, enabled=False)
     assert user.get(URL + "/storage").status_code == 403
@@ -597,23 +596,63 @@ def test_concurrent_background_change_never_overwrites_a_browser_write(package, 
     assert not inbox(user)
 
 
-def test_quota_rollback_and_independent_package_storage(client, package, monkeypatch, tmp_path):
-    user, owner = account("ext_quota")
+def test_refused_write_rolls_back_and_package_storage_is_independent(client, package, monkeypatch, tmp_path):
+    user, owner = account("ext_rollback")
     revision = configure(user)
     install(tmp_path, "local", {"views": [{"id": "test"}]}, **{"ui.js": "export default () => null"})
     monkeypatch.setenv("GAMMA_EXTENSIONS_DIR", str(tmp_path))
     other = extensions.discover().installed["local"]
     monkeypatch.setitem(client.app.state.extensions.installed, "local", other)
     store.save(other, store.get(owner, "local"), enabled=True)
-    monkeypatch.setattr(store, "MAX_KEYS", 1)
-    write = {"version": 0, "revision": revision, "set": {"key": "kept", "another": 2}}
+
+    def unsendable(ctx, args):
+        ctx.storage["key"] = "lost"
+        ctx.notify("\ud800")     # the database refuses it, after the storage was written
+
+    monkeypatch.setitem(package.server.actions, "read", unsendable)
+    assert user.post(URL + "/actions/read", json={"revision": revision}).status_code == 400
+    write = {"version": 0, "revision": revision, "set": {"key": "kept", "": 2}}
     assert user.patch(URL + "/storage", json=write).status_code == 400
     assert user.get(URL + "/storage").json()["entries"] == []
     assert user.get(URL).json()["storageVersion"] == 0
-    write["set"].pop("another")
+    write["set"].pop("")
     assert user.patch(URL + "/storage", json=write).status_code == 200
     assert user.get(BASE + "/local/storage?name=key").json() == {}
     assert user.get(URL + "/storage?name=key").json() == {"value": "kept"}
+
+
+def test_large_data_has_no_limit(package, monkeypatch):
+    user, _ = account("ext_large")
+    large = "é" * 1024 * 1024
+    settings = {"names": ["name"] * 10_000}
+    revision = configure(user, settings=settings)
+    assert user.get(URL).json()["settings"] == settings
+    many = {f"key.{n}": n for n in range(600)}
+    write = {"version": 0, "revision": revision, "set": {**many, "large": large}}
+    assert user.patch(URL + "/storage", json=write).status_code == 200
+    assert user.get(URL + "/storage?name=large").json() == {"value": large}
+    assert len(user.get(URL + "/storage").json()["entries"]) == 601
+
+    def echo(ctx, args):
+        ctx.storage["copy"] = args["text"]
+        ctx.configure({"text": args["text"]})
+        return args["text"]
+
+    monkeypatch.setitem(package.server.actions, "read", echo)
+    answer = user.post(URL + "/actions/read", json={"revision": revision, "args": {"text": large}})
+    assert answer.json() == {"result": large}
+    assert user.get(URL + "/storage?name=copy").json() == {"value": large}
+    assert user.get(URL).json()["settings"] == {"text": large}
+
+
+def test_what_is_not_json_is_refused(package, monkeypatch):
+    user, _ = account("ext_not_json")
+    revision = configure(user)
+    for value in (object(), float("nan"), "\ud800"):
+        monkeypatch.setitem(package.server.actions, "read", lambda ctx, args, value=value: value)
+        answer = user.post(URL + "/actions/read", json={"revision": revision})
+        assert answer.status_code == 400 and "must be JSON" in answer.json()["detail"]
+
 
 def test_simultaneous_actions_drain_at_midnight_even_after_failure(package, monkeypatch):
     user, owner = account("ext_midnight")

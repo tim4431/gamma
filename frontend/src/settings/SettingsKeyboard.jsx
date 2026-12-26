@@ -64,7 +64,7 @@ export function KeyboardSettings({ value }) {
       <div className="keyBar setStickyTop">
         {/* Its bar sticks with the head, the filter, the views and Find by keys,
             and its groups fold: a section index would be a second sticky bar. */}
-        <PaneHead icon={KeyboardIcon} title={t("Keyboard")} index={false}
+        <PaneHead title={t("Keyboard")} index={false}
           action={<FilterField value={query} onChange={setQuery} label={t("Filter shortcuts")} data-find />} />
         <div className="keyTools">
           <Segmented value={view} onChange={setView} options={[

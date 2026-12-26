@@ -260,23 +260,24 @@ svg { --accent: #92620e; --accent-bg: #f4e8cf; --accent-fill: #80530a; --accent-
   <g class="m-leave" style="--m-at: 2.07">
     <g transform="translate(112 46)">
       <g class="m-pop" style="--m-at: 1.1">
-        <rect class="m-shadow" x="0" y="3" width="184" height="90" rx="6" />
-        <rect class="m-card" x="0" y="0" width="184" height="90" rx="6" />
-        <rect class="m-well" x="4" y="4" width="176" height="24" rx="4" />
+        <rect class="m-shadow" x="0" y="3" width="184" height="76" rx="6" />
+        <rect class="m-card" x="0" y="0" width="184" height="76" rx="6" />
+        <rect class="m-well" x="4" y="4" width="176" height="18" rx="4" />
         <path class="m-glyph" d="M14.7 8H11a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-3.7M9 10h2M9 12h2M9 14h2M9 16h2" />
         <path class="m-glyph" d="M18.689 9.813a.5 .5 0 1 0-1.502-1.502l-2.505 2.506a1 1 0 0 0-.253.427l-.4185 1.435a.25 .25 0 0 0 .31.31l1.435-.4185a1 1 0 0 0 .427-.253z" />
-        <text class="m-label" x="26" y="16">Handwritten note</text>
-        <text class="m-code" x="136" y="16">/note</text>
-        <rect class="m-line-dim" x="26" y="20" width="90" height="4" rx="2" />
-        <path class="m-glyph" d="M13 38.5a2.5 2.5 0 0 0 3.77.27l1.5-1.5a2.5 2.5 0 0 0-3.535-3.535l-.86.855M15 37.5a2.5 2.5 0 0 0-3.77-.27l-1.5 1.5a2.5 2.5 0 0 0 3.535 3.535l.855-.855" />
-        <rect class="m-line-dim" x="26" y="33" width="48" height="4" rx="2" />
-        <rect class="m-line-dim" x="26" y="41" width="80" height="4" rx="2" />
-        <path class="m-glyph" d="M9.5 52h9M11.5 56h5M9.5 60h6" />
-        <rect class="m-glyph" x="9.5" y="54" width="9" height="4" rx="1" />
-        <rect class="m-line-dim" x="26" y="51" width="44" height="4" rx="2" />
-        <rect class="m-line-dim" x="26" y="59" width="84" height="4" rx="2" />
-        <path class="m-rule" d="M6 72H178" />
-        <rect class="m-line-dim" x="10" y="78" width="120" height="4" rx="2" />
+        <text class="m-label" x="26" y="17">Handwritten note</text>
+        <text class="m-code" x="138" y="17">/note</text>
+        <g transform="translate(0 -6)"><path class="m-glyph" d="M13 38.5a2.5 2.5 0 0 0 3.77.27l1.5-1.5a2.5 2.5 0 0 0-3.535-3.535l-.86.855M15 37.5a2.5 2.5 0 0 0-3.77-.27l-1.5 1.5a2.5 2.5 0 0 0 3.535 3.535l.855-.855" /></g>
+        <rect class="m-line-dim" x="26" y="29" width="48" height="4" rx="2" />
+        <rect class="m-line-dim" x="138" y="29" width="24" height="4" rx="2" />
+        <g transform="translate(0 -7)">
+          <path class="m-glyph" d="M9.5 52h9M11.5 56h5M9.5 60h6" />
+          <rect class="m-glyph" x="9.5" y="54" width="9" height="4" rx="1" />
+        </g>
+        <rect class="m-line-dim" x="26" y="47" width="44" height="4" rx="2" />
+        <rect class="m-line-dim" x="138" y="47" width="28" height="4" rx="2" />
+        <path class="m-rule" d="M0 62H184" />
+        <rect class="m-line-dim" x="10" y="67" width="120" height="4" rx="2" />
       </g>
     </g>
   </g>

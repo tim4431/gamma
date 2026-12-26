@@ -24,9 +24,9 @@ const QEC = process.env.QEC_ID || CURATED.qec;
 const QUERY = 'error correction';
 const VW = 1440, VH = 900;
 const beat = (ms) => page.waitForTimeout(ms);
-// the "Searching…" hint stays until the slowest of the lookups has finished
+// the results stay busy until the slowest of the lookups has finished
 async function settled() {
-  await page.waitForFunction(() => ![...document.querySelectorAll('.searchPopover .searchHint')].some(h => h.textContent.startsWith('Searching')), null, { timeout: 15000 }).catch(() => {});
+  await page.waitForSelector('.searchPopover .searchResults[aria-busy="false"]', { timeout: 15000 }).catch(() => {});
 }
 // "Library PDFs" is the last group to arrive (server FTS); the "Filters:"
 // header renders instantly with a chip, so never wait for the first header
@@ -103,7 +103,7 @@ const mChip = mark();
 const sug = page.locator('.searchPopover .categorySuggestionItem').first();
 await glideTo(sug, 0.12, 0.5, 26);
 await beat(300);
-await sug.dispatchEvent('mousedown');            // confirmLabel runs on mousedown
+await sug.click();
 await page.waitForSelector('.searchPopover .searchChip', { timeout: 5000 });
 console.log('SCRIPT: chip', await page.locator('.searchPopover .searchChip').first().textContent());
 await beat(700);

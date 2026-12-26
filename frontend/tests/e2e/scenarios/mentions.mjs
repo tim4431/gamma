@@ -437,6 +437,12 @@ async function extensionMentions({ browser, step, openPage, assert, assertEq, as
       return { ctx, page, input, requests, chips, saved, answered };
     };
     const options = (page) => page.getByRole("listbox", { name: "Extensions and library pages" }).getByRole("option");
+    // What an extension opens is a row of the top bar's Extensions menu; a
+    // phone's bar has no such button, and its account menu has the rows.
+    const launch = async (page, name, phone = false) => {
+      await page.locator(`[data-guide="header.${phone ? "account" : "extensions"}"]`).click();
+      await page.getByRole("menuitem", { name, exact: true }).click();
+    };
 
     for (const phone of [false, true]) {
       await step(`mentions: what an extension quotes opens the chat, goes with the message and is sent by the person alone${phone ? ", on a phone" : ""}`, async () => {
@@ -447,8 +453,7 @@ async function extensionMentions({ browser, step, openPage, assert, assertEq, as
           if (phone) await page.locator(".phoneTabBar .phoneTab", { hasText: "Library" }).tap();
           else await page.getByRole("button", { name: "Close Chat", exact: true }).click();
           await input.waitFor({ state: "hidden" });
-          await page.locator('[data-guide="header.account"]').click();
-          await page.getByRole("menuitem", { name: "Reading digest", exact: true }).click();
+          await launch(page, "Reading digest", phone);
           await page.getByRole("button", { name: "Ask about tweezers", exact: true }).click();
           await quotes.getByText("Optical tweezers").waitFor();
           await until(() => input.evaluate((box) => box === document.activeElement), { what: "the box is ready for the question" });
@@ -463,8 +468,7 @@ async function extensionMentions({ browser, step, openPage, assert, assertEq, as
             assertEq(await quotes.count(), 6);
             while (await quotes.count()) await quotes.first().getByRole("button", { name: "Remove this quote" }).click();
             // From a dialog, which gives way to the chat.
-            await page.locator('[data-guide="header.account"]').click();
-            await page.getByRole("menuitem", { name: "Weekly recap", exact: true }).click();
+            await launch(page, "Weekly recap");
             await page.getByRole("dialog").getByRole("button", { name: "Ask about the week" }).click();
             await quotes.getByText("Weekly recap").waitFor();
             assertEq(await page.getByRole("dialog").count(), 0);
@@ -492,8 +496,7 @@ async function extensionMentions({ browser, step, openPage, assert, assertEq, as
       const card = page.locator(".chatApproval");
       const view = page.locator("section", { has: page.getByRole("button", { name: "Count a page", exact: true }) });
       try {
-        await page.locator('[data-guide="header.account"]').click();
-        await page.getByRole("menuitem", { name: "Reading digest", exact: true }).click();
+        await launch(page, "Reading digest");
         await view.getByText("0 pages, 0 tries").waitFor();
         await input.fill("Count it with @");
         const rows = options(page);

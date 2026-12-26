@@ -41,7 +41,7 @@ import {
   LabelIcon, SearchIcon, TextSearchIcon, UserIcon, XIcon,
 } from "../shared/ui/Icons";
 import FileKindIcon from "../shared/ui/FileIcon.jsx";
-import { Chevron, MorphText } from "../shared/ui/MotionWidgets";
+import { Chevron, FieldBusy, MorphText } from "../shared/ui/MotionWidgets";
 
 import { buildSearchRegex, normalizeQuery } from "../shared/lib/textnorm";
 import { createTitleScorer } from "../library/librarySearch";
@@ -116,7 +116,7 @@ export default function SearchPanel({
   const runKeyRef = useRef(""); // the filters (searchFilters `key`) the shown server hits were asked with
   const [pdfMatches, setPdfMatches] = useState([]); // pdf.js matches in the open document
   const [findIndex, setFindIndex] = useState(0);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false); // from an edit until its answers are in
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [wholeWord, setWholeWord] = useState(false);
   // "Pinned" keeps the search live (and its PDF highlights visible) after the
@@ -293,10 +293,10 @@ export default function SearchPanel({
     // query's stay until then, as the box is typed into).
     if (runKeyRef.current !== filters.key) {
       runKeyRef.current = filters.key;
-      setNoteHits([]); setNotesPartial(false); setLibHits([]); setLibIndexing(0); setBusy(true);
+      setNoteHits([]); setNotesPartial(false); setLibHits([]); setLibIndexing(0);
     }
+    setBusy(true);
     const timer = setTimeout(() => {
-      setBusy(true);
       let pdfText = 0; // hits inside PDFs, this one's or the library's: the search.results event's `pdf`
       let fileText = 0; // hits inside text files
       // `partial`: the server's scan ran out of time, so the notes found
@@ -459,6 +459,7 @@ export default function SearchPanel({
   const libElsewhere = (wantPdf ? libHits : []).filter((r) => r.source !== "file" && r.block_id !== focusedBlockId);
   const fileHits = wantFiles ? libHits.filter((r) => r.source === "file") : [];
   const showPdfMatches = wantPdf && inScope(focusedBlockId);
+  const pdfOpen = showPdfMatches && openPdf(); // its count and steps stand in the field's line from the start
   const filtersListed = filterMatches.slice(0, filtersShown);
   // An incomplete notes scan is no "No matches.": the notes group says why.
   const anything = titleMatches.length || titlesExtra.length || notesHere.length || notesElsewhere.length
@@ -487,7 +488,9 @@ export default function SearchPanel({
 
   // Result rows: the page's kind glyph and title (a sub-page's as "Parent ›
   // Child", the pages above it muted; a work folder's file's after its
-  // place, "W / a /"), then one line of text, the query
+  // place, "W / a /"), then one line of text on the title's edge and, at
+  // its end, the kind, page or line it is. A page's hits that follow each
+  // other are one title over their lines. The query is
   // marked in both (search/snippets.js maps each match back
   // through the normalized text, and marks nothing it cannot place). Notes
   // show as plain text, not markdown. The document index ignores the
@@ -512,28 +515,29 @@ export default function SearchPanel({
   };
   // A synced folder's file leads with its kind's icon, by its name (`file`,
   // a file hit's by its path), any other page with its kind glyph.
-  const resultHead = (pageId, title, format, extra, opts, lead = pageLead(pageId), file = pagesById.get(pageId)?._fileName || "") => (
+  const resultHead = (pageId, title, format, opts, lead = pageLead(pageId), file = pagesById.get(pageId)?._fileName || "") => (
     <span className="searchResultPage">
       <FileKindIcon path={file} format={format} size={14} />
       {lead ? <span className="searchResultPath">{lead}</span> : null}
       <span className="searchResultTitle">{marked(title || t("Untitled"), opts)}</span>
-      {extra}
     </span>
   );
+  const resultLine = (text, tags) => <span className="searchResultLine"><span className="searchResultText">{text}</span>{tags}</span>;
+  // Whether a group's row names its page: the first of a page's run does.
+  const leads = (rows, i, pageOf) => !i || pageOf(rows[i - 1]) !== pageOf(rows[i]);
   const kindBadge = (r) => (
     r.kind === "highlight" ? <span className="searchKindBadge">{t("highlight")}</span>
       : r.kind === "link" ? <span className="searchKindBadge">{t("link")}</span>
       : r.kind === "picture" ? <span className="searchKindBadge">{t("picture")}</span> : null
   );
-  const noteRow = (r) => {
-    const pageId = r.page_root_id || r.id;
-    return (
-      <button key={r.id} className="searchResult" onClick={() => openNoteHit(r)}>
-        {resultHead(pageId, r.page_title, pageFormat(pagesById.get(pageId)), kindBadge(r))}
-        <span className="searchResultText">{marked(plainSnippet(r.content), markOpts, 50)}</span>
-      </button>
-    );
-  };
+  const notePage = (r) => r.page_root_id || r.id;
+  // A page found by its title alone is its title; `titled` false leaves the title out.
+  const noteRow = (r, titled = true) => (
+    <button key={r.id} className="searchResult" onClick={() => openNoteHit(r)}>
+      {titled ? resultHead(notePage(r), r.page_title, pageFormat(pagesById.get(notePage(r)))) : null}
+      {r.kind === "page" ? null : resultLine(marked(plainSnippet(r.content), markOpts, 50), kindBadge(r))}
+    </button>
+  );
   // A title row's line under it: the page's labels and flags, then its
   // folders (a work folder's file's library folders: its directory is its
   // lead).
@@ -548,7 +552,7 @@ export default function SearchPanel({
       onClick={() => { onOpenChange(false); openBlock(b.id, { restoreScroll: true }); }}
     >
       {resultHead(b.id, b.content, pageFormat(b))}
-      {subtitle ? <span className="searchResultText">{subtitle}</span> : null}
+      {subtitle ? resultLine(subtitle) : null}
     </button>
   );
   // A group's next page: the home feed's "load more" pill, at the group's end.
@@ -559,15 +563,15 @@ export default function SearchPanel({
   );
   // A file's hit: its place before its name, as a title row's, placed by
   // the hit's path (a library document has no path: the pages it is in, as
-  // any page's), the line it names, and that line as its text. The open
-  // file's is tagged "this file" in place of its place.
+  // any page's), then the line and its number. The open file's is tagged
+  // "this file" in place of its place.
   const fileRow = (r, i) => {
     const here = r.page_id === focusedBlockId;
     const path = r.path || "";
     const page = { ...(pagesById.get(r.page_id) || { properties: { work_folder: r.work_folder || "" } }),
       dir: path.slice(0, Math.max(0, path.lastIndexOf("/"))) };
     const lead = here ? "" : pageLead(r.page_id, page);
-    const tags = <>{lineTag(r.line)}{here ? <span className="searchKindBadge">{t("this file")}</span> : null}</>;
+    const tags = <>{here ? <span className="searchKindBadge">{t("this file")}</span> : null}{lineTag(r.line)}</>;
     return (
       <button
         key={`file-${i}`}
@@ -575,8 +579,8 @@ export default function SearchPanel({
         onClick={() => openFileHit(r)}
         title={t("Open \"{title}\" at line {line}", { title: path || r.title, line: r.line })}
       >
-        {resultHead(r.page_id, r.title, "text", tags, {}, lead, path)}
-        <span className="searchResultText">{marked(r.snippet, {})}</span>
+        {leads(fileHits, i, (h) => h.page_id) ? resultHead(r.page_id, r.title, "text", {}, lead, path) : null}
+        {resultLine(marked(r.snippet, {}), tags)}
       </button>
     );
   };
@@ -601,10 +605,9 @@ export default function SearchPanel({
         <Popover className="searchPopover" data-guide="search.panel">
           <div className="searchRow">
             <button
-              className={`searchToggle ${showDetails ? "on" : ""}`}
+              className="searchToggle"
               onClick={toggleDetails} aria-expanded={showDetails}
-              title={showDetails
-                ? t("Collapse result details: the compact find bar") : t("Expand result details: titles, notes, and other pages")}
+              title={showDetails ? t("Hide the results") : t("Show the results")}
               aria-label={t("Toggle result details")}
             >
               <Chevron open={showDetails} dir="right" size={14} />
@@ -664,8 +667,8 @@ export default function SearchPanel({
                     setLabels((prev) => prev.slice(0, -1));
                   }
                 }}
-                placeholder={labels.length ? t("Search within labeled pages…")
-                  : t("Search titles, notes, PDF and file text — Tab adds a filter, or type {example}", { example: PLACEHOLDER_EXAMPLE })}
+                placeholder={labels.length ? t("Search in these pages")
+                  : t("Search titles, notes, PDFs and files — Tab adds a filter, or type {example}", { example: PLACEHOLDER_EXAMPLE })}
               />
               {suggestions.length ? (
                 <div className="categorySuggestions searchLabelSuggest" role="listbox" aria-label={t("Search filters")}>
@@ -702,21 +705,22 @@ export default function SearchPanel({
                 </div>
               ) : null}
             </div>
-            {showPdfMatches && pdfMatches.length ? (
+            <FieldBusy busy={busy && q} />
+            {pdfOpen ? (
               <span className="searchNavGroup">
-                <span className="searchFindCount" title={t("Matches in the open PDF")}>{findIndex + 1}/{pdfMatches.length}</span>
-                <button className="searchToggle searchNavBtn" onClick={() => gotoFind(findIndex - 1)} title={t("Previous match (matches are highlighted in the PDF)")}>
+                <span className="searchFindCount" title={t("Matches in the open PDF")}>{q ? `${Math.min(findIndex + 1, pdfMatches.length)}/${pdfMatches.length}` : ""}</span>
+                <button className="searchToggle searchNavBtn" onClick={() => gotoFind(findIndex - 1)} disabled={!pdfMatches.length} title={t("Previous match (Shift+Enter)")}>
                   <ChevronUpIcon size={14} />
                 </button>
-                <button className="searchToggle searchNavBtn" onClick={() => gotoFind(findIndex + 1)} title={t("Next match (Enter)")}>
+                <button className="searchToggle searchNavBtn" onClick={() => gotoFind(findIndex + 1)} disabled={!pdfMatches.length} title={t("Next match (Enter)")}>
                   <ChevronDownIcon size={14} />
                 </button>
               </span>
             ) : null}
-            <button className={`searchToggle ${caseSensitive ? "on" : ""}`} onClick={() => setCaseSensitive((v) => !v)} title={t("Match case")}>{t("Aa")}</button>
-            <button className={`searchToggle ${wholeWord ? "on" : ""}`} onClick={() => setWholeWord((v) => !v)} title={t("Match whole word")}><u>ab</u></button>
+            <button className={`searchToggle ${caseSensitive ? "on" : ""}`} aria-pressed={caseSensitive} onClick={() => setCaseSensitive((v) => !v)} title={t("Match case")}>{t("Aa")}</button>
+            <button className={`searchToggle ${wholeWord ? "on" : ""}`} aria-pressed={wholeWord} onClick={() => setWholeWord((v) => !v)} title={t("Match whole word")}><u>ab</u></button>
           </div>
-          <div className="searchResults" data-guide="search.results">
+          <div className="searchResults" data-guide="search.results" aria-busy={busy}>
             {problems.map((p) => (
               <div key={`${p.from}:${p.raw}`} className="searchHint warn">
                 {t("“{token}” is searched as text: {reason}", { token: p.raw, reason: p.reason })}
@@ -726,20 +730,18 @@ export default function SearchPanel({
               <div className="searchHint">{t("Narrow with {keys} — a leading - leaves out, commas list alternatives: {example}", {
                 keys: KEY_LIST, example: HINT_EXAMPLE })}</div>
             ) : null}
-            {busy ? <div className="searchHint">{t("Searching…")}</div> : null}
             {!busy && q && !anything ? <div className="searchHint">{t("No matches.")}</div> : null}
             {/* The compact find bar still says what the details hold (the
                 open PDF's matches are the count beside the box), and that a
                 cut-short notes scan found only some. */}
-            {!showDetails && !busy && q && listed ? (
-              <button type="button" className="searchResult" onClick={() => setShowDetails(true)}
-                title={t("Expand result details: titles, notes, and other pages")}>
-                <span className="searchResultText">{showPdfMatches && pdfMatches.length
-                  ? tn("{n} more result — show it", "{n} more results — show them", listed)
-                  : tn("{n} result — show it", "{n} results — show them", listed)}</span>
+            {!showDetails && q && listed ? (
+              <button type="button" className="searchResult" onClick={() => setShowDetails(true)}>
+                {resultLine(showPdfMatches && pdfMatches.length
+                  ? tn("Show {n} more result", "Show {n} more results", listed)
+                  : tn("Show {n} result", "Show {n} results", listed))}
               </button>
             ) : null}
-            {!showDetails && !busy && q && notesPartial ? <div className="searchHint">{t("Stopped early — refine the search to see more.")}</div> : null}
+            {!showDetails && q && notesPartial ? <div className="searchHint">{t("Stopped early — refine the search to see more.")}</div> : null}
             {showDetails ? (
               <>
                 {scopeIds ? (
@@ -757,11 +759,11 @@ export default function SearchPanel({
                 ) : null}
                 {titleMatches.length || titlesExtra.length ? section(t("Titles"), titleMatches.length + titlesExtra.length) : null}
                 {titleMatches.map((b) => titleRow(b, filingLine(b)))}
-                {titlesExtra.map(noteRow)}
+                {titlesExtra.map((r) => noteRow(r))}
                 {allTitles.length > titleMatches.length
                   ? moreButton("titles", () => setTitlesShown((n) => n + TITLES_PAGE)) : null}
                 {notesHere.length ? section(t("Notes on this page"), notesHere.length) : null}
-                {notesHere.map(noteRow)}
+                {notesHere.map((r) => noteRow(r, false))}
                 {showPdfMatches && pdfMatches.length ? section(t("This PDF"), pdfMatches.length) : null}
                 {(showPdfMatches ? pdfMatches : []).map((m, i) => (
                   <button
@@ -769,16 +771,15 @@ export default function SearchPanel({
                     className={`searchResult ${i === findIndex ? "active" : ""}`}
                     onClick={() => gotoFind(i)}
                   >
-                    <span className="searchResultPage">{pageTag(m.page)}</span>
-                    <span className="searchResultText">…{marked(m.snippet)}…</span>
+                    {resultLine(<>…{marked(m.snippet)}…</>, pageTag(m.page))}
                   </button>
                 ))}
                 {notesElsewhere.length || notesPartial || notesNext ? section(notesElsewhereLabel, notesElsewhere.length) : null}
                 {notesPartial ? <div className="searchHint">{t("Stopped early — refine the search to see more.")}</div> : null}
-                {notesElsewhere.map(noteRow)}
+                {notesElsewhere.map((r, i) => noteRow(r, leads(notesElsewhere, i, notePage)))}
                 {notesNext ? moreButton("notes", () => showMore("notes")) : null}
                 {linkHits.length ? section(t("Reference links"), linkHits.length) : null}
-                {linkHits.map(noteRow)}
+                {linkHits.map((r, i) => noteRow(r, leads(linkHits, i, notePage)))}
                 {libElsewhere.length ? section(libLabel, libElsewhere.length) : null}
                 {libElsewhere.map((r, i) => (
                   <button
@@ -787,15 +788,15 @@ export default function SearchPanel({
                     onClick={() => openLibHit(r)}
                     title={t("Open \"{title}\" at page {page} — the match will be highlighted", { title: r.title, page: r.page })}
                   >
-                    {resultHead(r.block_id, r.title.slice(0, 60), "pdf", pageTag(r.page), {})}
+                    {leads(libElsewhere, i, (h) => h.block_id) ? resultHead(r.block_id, r.title, "pdf", {}) : null}
                     {/* the index's snippet() already marks a cut with "…" */}
-                    <span className="searchResultText">{marked(r.snippet, {})}</span>
+                    {resultLine(marked(r.snippet, {}), pageTag(r.page))}
                   </button>
                 ))}
                 {fileHits.length ? section(t("Files"), fileHits.length) : null}
                 {fileHits.map(fileRow)}
                 {libIndexing ? (
-                  <div className="searchHint">{tn("Indexing {n} document in the background — results will fill in shortly.", "Indexing {n} documents in the background — results will fill in shortly.", libIndexing)}</div>
+                  <div className="searchHint">{tn("Indexing {n} document. Its matches come when that is done.", "Indexing {n} documents. Their matches come when that is done.", libIndexing)}</div>
                 ) : null}
                 {libNext ? moreButton("lib", () => showMore("lib")) : null}
               </>

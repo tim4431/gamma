@@ -18,6 +18,7 @@
   font-size: var(--fs-sm);
   text-align: left;
   cursor: pointer;
+  user-select: none;
 }
 .fileTreeRow::before {
   content: "";
@@ -28,7 +29,7 @@
   pointer-events: none;
 }
 .fileTreeRow:hover { background: var(--bg-hover); }
-.fileTreeRow.selected { background: var(--bg-selected); }
+.fileTreeRow.selected { background: var(--accent-bg); }
 /* rows that fill a list draw the ring inside (ui-design.md "Keyboard focus") */
 .fileTreeRow:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .fileTreeRow.dragOver {
@@ -75,12 +76,11 @@
    rows a little taller, the name larger, and after it the columns the
    header names (library.css's .fileRowFormat, .fileRowSize, .fileRowDate,
    .fileRowComments, the pin slot and the "⋯"), which line up under it. */
-.folderTree .fileTreeRow { min-height: 32px; gap: 10px; padding-right: 10px; border-radius: var(--radius-md); }
-.folderTree .fileTreeRow:hover { background: var(--bg-block); }
-.folderTree .fileTreeRow.selected { background: var(--accent-bg-light); border-color: var(--accent-fill); }
+.folderTree .fileTreeRow { min-height: 32px; gap: var(--space-4); padding-right: var(--space-4); border-radius: var(--radius-md); }
 .folderTree .fileTreeName { font-size: var(--fs-md); }
 .folderTree .fileTreeChevron { margin-right: -4px; }
-.folderTreeHead { padding-left: 65px; padding-right: 11px; }
+/* over the names, which a chevron stands before */
+.folderTreeHead { padding-left: calc(24px + var(--space-4) + 1px); }
 .folderTree .fileRowRename { padding: 1px 6px; }
 /* a row's cells: in the row's own line, as if they had no box */
 .folderTreeCells { display: contents; }

@@ -381,10 +381,21 @@ export async function pdfLoadScenarios({ server, browser, alice, makePdf, step, 
     await p3.press("input[aria-label='Current page']", "Enter");
     await until(() => p3.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("gamma-read-pos:") && /"page":150\b/.test(localStorage.getItem(k) || ""))),
       { timeout: 15000, what: "page 150 recorded" });
+    // The widths of the first page box this load draws, and of the viewer.
+    await p3.addInitScript(() => {
+      const look = () => {
+        const page = document.querySelector(".pdfViewer [data-page]");
+        if (page) window.__firstBox = [page.getBoundingClientRect().width, page.closest(".pdfViewer").clientWidth];
+        else requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
     await p3.reload(); // a reload starts a fresh performance timeline: marks count from zero again
     await waitPainted(p3, 0);
     const m = await marks(p3);
     assert(m.layout != null, `the skeleton was laid out (${fmt(m)})`);
+    const [drawn, room] = await p3.evaluate(() => window.__firstBox);
+    assert(Math.abs(drawn - room) <= 1, `the skeleton comes at the zoom it is read at (${drawn} px wide in ${room})`);
     // Page 150's box sits at the top of the viewer (under the viewer's 80 px
     // context margin): the restore landed.
     await until(async () => {

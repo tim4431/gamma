@@ -42,7 +42,8 @@ export function useSettingsDraft(key, dirty, discard, { label, save } = {}) {
 
 // Compact visual alternatives for a single preference. Previews are decorative;
 // labels, descriptions and the pressed state identify each choice accessibly.
-// An option's `title` is its tooltip when that says more than its hint.
+// An option's `title` is its tooltip when that says more than its hint, or
+// where its picture and name need no line under them (the themes).
 // An `opensDialog` option opens another setup dialog and has no selected state.
 // `onConfirm(value)`: a double-click or a double tap on a choice picks it and
 // goes on (the import and export dialogs' formats: their Next).
@@ -50,7 +51,7 @@ export function PictureChoices({ label, value, onChange, onConfirm, options, col
   return <div className="setPictureChoices" role="group" aria-label={label} style={{ "--picture-columns": columns }}>
     {options.map(({ value: id, label: name, hint, title, preview, opensDialog }) => (
       <button key={String(id)} type="button" className={`uiBtn setPictureChoice${value === id ? " on" : ""}`}
-        aria-label={t(name)} aria-description={t(hint)} title={t(title || hint)} onClick={() => onChange(id)}
+        aria-label={t(name)} aria-description={t(hint || title)} title={t(title || hint)} onClick={() => onChange(id)}
         {...(opensDialog ? { "aria-haspopup": "dialog" } : { "aria-pressed": value === id })}
         {...doublePress(onConfirm ? () => onConfirm(id) : null)}>
         {preview}
@@ -270,7 +271,7 @@ export function CharSlider({ value, onChange, label }) {
     <span className="setSlider">
       <input
         type="range" min="0" max={SLIDER_STEPS} step="1" className="setRange" aria-label={label}
-        value={toSlider(value)}
+        value={toSlider(value)} style={{ "--at": toSlider(value) / SLIDER_STEPS }}
         onChange={(event) => onChange(fromSlider(Number(event.target.value)))}
       />
       <input

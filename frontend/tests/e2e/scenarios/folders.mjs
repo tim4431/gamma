@@ -110,7 +110,7 @@ export async function folderScenarios(env) {
     } finally { await ctx.close(); }
   });
 
-  await step("folders: a page dropped on a folder is filed in it; on the back row it leaves; a crumb takes a drop too", async () => {
+  await step("folders: a page dropped on a folder is filed in it; on the back button it leaves; a crumb takes a drop too", async () => {
     const [alpha, beta] = await Promise.all(["Alpha", "Beta"].map((name) => user.folder(name)));
     const gamma = await user.folder("Alpha/Gamma");
     const ctx = await user.context(browser);
@@ -552,6 +552,72 @@ export async function folderScenarios(env) {
       await until(async () => (await position(good.id)) < (await position(starred.id)), { what: "Good paper moved before Starred" });
       await page.keyboard.press("Escape");
       await editor.waitFor({ state: "detached" });
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  await step("folders: the listing is one stop in the tab order, and the keys move, open and select in it, as rows and as cards", async () => {
+    const ctx = await user.context(browser);
+    const page = await openPage(ctx, `${server.base}/?ws=${user.ws}`);
+    const focused = () => page.evaluate(() => document.activeElement?.dataset.item || "");
+    const listed = () => page.evaluate(() => [...document.querySelectorAll(":is(.fileList, .fileGrid) [data-item]")].map((el) => el.dataset.item));
+    try {
+      await row(page, "Alpha").waitFor();
+      const items = await listed();
+      await page.locator(".folderNewBtn").last().focus();
+      await page.keyboard.press("Tab");
+      assertEq(await focused(), items[0], "Tab reaches the first item");
+      await page.keyboard.press("Tab");
+      assertEq(await focused(), "", "and the next Tab leaves the listing");
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("ArrowDown");
+      assertEq(await focused(), items[2], "the arrows go down it");
+      const selected = () => page.evaluate(() => [...document.querySelectorAll('.fileList [aria-selected="true"]')].map((el) => el.dataset.item).join());
+      assertEq(await selected(), items[2], "and the selection goes with them");
+      await page.keyboard.press("End");
+      assertEq(await focused(), items.at(-1), "End to its last");
+      await page.keyboard.press("Home");
+      assertEq(await selected(), items[0], "the first one selected");
+      await page.keyboard.press("Space");
+      assertEq(await selected(), "", "Space lets go");
+      await page.keyboard.press("Space");
+      assertEq(await selected(), items[0], "and selects");
+      await page.keyboard.press("Shift+F10");
+      await page.locator(".ctxMenu").waitFor();
+      await page.keyboard.press("Escape");
+      await page.locator(".ctxMenu").waitFor({ state: "detached" });
+      await until(async () => (await focused()) === items[0], { what: "the menu gives the focus back to its item" });
+
+      await row(page, "Alpha").focus();
+      await page.keyboard.press("Enter");
+      await page.locator(".folderCurrent", { hasText: "Alpha" }).waitFor();
+      await until(async () => (await focused()) === (await listed())[0], { what: "the keys are on the first item of the folder opened" });
+      await page.locator(".folderBackRow").click();
+
+      // a press elsewhere ends a rename, and is that item's
+      const pages = page.locator(".fileList .fileRow[data-item]");
+      const other = await pages.nth(1).getAttribute("data-item");
+      await pages.nth(0).click();
+      await page.keyboard.press("F2");
+      await page.locator(".fileRowRename").waitFor();
+      await pages.nth(1).click();
+      await page.locator(".fileRowRename").waitFor({ state: "detached" });
+      assertEq(await focused(), other, "the focus is on the row pressed, not back on the renamed one");
+      assertEq(await selected(), other, "which is the one selected");
+
+      await page.getByRole("button", { name: "Grid view", exact: true }).click();
+      await page.locator(".fileGrid [data-item]").first().focus();
+      const cards = await listed();
+      const top = () => page.evaluate(() => Math.round(document.activeElement.getBoundingClientRect().top));
+      const line = await top();
+      await page.keyboard.press("ArrowRight");
+      assertEq(await focused(), cards[1], "Right goes a card on");
+      assertEq(await top(), line, "on the same line");
+      await page.keyboard.press("ArrowDown");
+      assert((await top()) > line, "Down goes a line down");
+      await page.keyboard.press("ArrowUp");
+      assertEq(await focused(), cards[1], "and Up comes back");
       assertNoProblems(page);
     } finally { await ctx.close(); }
   });

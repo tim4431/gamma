@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { applyPreset, isExtensionTab, pageTabs, viewsOf, withLocalTabs } from "../src/extensions/model.js";
-import { changeButton, extensionLaunchers, launchView, readExtensionButtons, swapButtons } from "../src/extensions/launchers.js";
+import { changeButton, extensionLaunchers, launchView, placeButtons, readExtensionButtons } from "../src/extensions/launchers.js";
 import { added, answerable, chatOffers, unanswered } from "../src/extensions/permissions.js";
 import { SORTS, channelIn, compareUrl, exampleId, githubInput, heldBack, inTab, matches, olderVersion, packages, publishUrl, readmeUrl, withChannel } from "../src/extensions/market.js";
 import { readProfile } from "../src/app/prefDefs.js";
@@ -20,10 +20,10 @@ test("launcher preferences are opt-in, survive disabled packages and ignore inva
   assert.deepEqual(shown(prefs), ["aa"]);
   assert.deepEqual(prefs.at(-1), { id: "bb", show: false, iconOnly: false, view: "", closeOnRepeat: false });
   const both = changeButton(prefs, "bb", { show: true, iconOnly: true });
-  const moved = swapButtons(both, "bb", "aa");
+  const moved = placeButtons(both, [{ id: "bb", show: true, after: "add" }, { id: "aa", show: true, after: "add" }]);
   assert.deepEqual(shown(both), ["aa", "bb"]);
   assert.deepEqual(shown(moved), ["bb", "aa"]);
-  assert.equal(moved[2].id, "other.server");
+  assert.deepEqual(moved.map((row) => row.id), ["bb", "events", "other.server", "aa"], "packages that are away keep their spots");
   assert.equal(extensionLaunchers([entries[0]], moved)[0].item.id, "aa");
   assert.deepEqual(shown(changeButton(moved, "bb", { show: false })), ["aa"]);
   assert.equal(extensionLaunchers(entries, moved)[0].iconOnly, true);

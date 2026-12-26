@@ -32,7 +32,6 @@
 /* Add to library…: the folder list, ↑↓ stepping through its rows, and the
    switch under it. */
 .folderPickerList { display: flex; flex-direction: column; max-height: 300px; overflow-y: auto; margin-top: 2px; }
-.folderPickerList .ctxMenuItem { border-radius: var(--radius-sm); }
 .folderPickerList .ctxMenuItem:focus-visible { background: var(--bg-hover); outline: none; }
 .folderPickerKeep { margin-top: var(--space-3); }
 /* Another server's library: the hint beside its button, which wraps under it when narrow. */

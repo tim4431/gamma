@@ -42,6 +42,7 @@ export const ANCHORS = {
   "header.tasks": { view: "any", description: "Background tasks (exports, backups, restores, imports, indexing, downloads, uploads); a row of the More sheet on a phone, without the anchor" },
   "header.inbox": { view: "any", description: "The Inbox bell with its unread count: mentions, replies, resolved threads, shares and invitations; a row of the More sheet on a phone, without the anchor" },
   "header.search": { view: "any", description: "Workspace search (Ctrl+F)" },
+  "header.extensions": { view: "extensions", description: "The Extensions button: what the enabled extensions open, each with a pin for a button of its own; there only while one opens something" },
   "search.panel": { view: "search", open: ["header.search"], description: "The search popover itself" },
   "search.input": { view: "search", open: ["header.search"], surface: "search.panel", description: "The search box: a query, and the folder and label chips Tab makes" },
   "search.results": { view: "search", open: ["header.search"], surface: "search.panel", description: "The search's answers, grouped: titles, notes, this PDF, other PDFs, files" },

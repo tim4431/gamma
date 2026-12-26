@@ -670,7 +670,7 @@ export async function chatNavigationScenarios(env) {
         `the structuring request carries the passage alone: ${JSON.stringify(ask)}`);
       assertEq(await page.evaluate(() => window.chatStreams.length), 1, "the conversation took no turn for it");
       // In the library's chat a note is a page of its own, named by its first line.
-      await page.goto(`${server.base}/?ws=${alice.ws}`);
+      await page.getByRole("button", { name: "Home", exact: true }).click();
       await input.waitFor();
       await page.waitForLoadState("networkidle");
       const home = page.locator(".chatBubble.ai").first().locator("li").last();
@@ -889,7 +889,7 @@ export async function chatNavigationScenarios(env) {
       // The conversation's load resets the picked pages: pick after it settled.
       await page.waitForLoadState("networkidle");
       await page.getByRole("button", { name: "Add attachments or chat context" }).click();
-      await page.locator(".chatPlusMenuItem", { hasText: "Add pages from library" }).click();
+      await page.locator(".ctxMenuItem", { hasText: "Add pages from library" }).click();
       const picker = page.locator(".docPickerModal");
       const box = picker.getByPlaceholder("Search your pages…");
       await box.waitFor();
@@ -3300,7 +3300,7 @@ export async function chatNavigationScenarios(env) {
       const composer = page.getByRole("combobox", { name: "Message AI" });
       assertEq(await composer.getAttribute("placeholder"), "", "the field names nothing yet");
       release();
-      await page.locator(".chatEmpty", { hasText: "Ask AI anything" }).waitFor();
+      await page.locator(".chatEmpty", { hasText: /^Ask AI (to|a question)/ }).waitFor();
       await page.getByRole("button", { name: "Find in this conversation" }).waitFor();
       assert(/^Ask/.test(await composer.getAttribute("placeholder")), "then it asks");
       assertNoProblems(page);
@@ -3314,7 +3314,7 @@ export async function chatNavigationScenarios(env) {
     await ctx.route("**/api/ai/models*", (route) => route.fulfill({ status: 500, json: { detail: "models unavailable" } }));
     const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}`);
     try {
-      await page.locator(".chatEmpty", { hasText: "Ask AI anything" }).waitFor();
+      await page.locator(".chatEmpty", { hasText: /^Ask AI (to|a question)/ }).waitFor();
       await page.getByRole("button", { name: "Chat history", exact: true }).waitFor();
       await page.getByRole("button", { name: "Find in this conversation" }).waitFor();
       assertEq(await page.locator(".chatSetup").count(), 0, "no setup card: the chat does not know there is no AI");

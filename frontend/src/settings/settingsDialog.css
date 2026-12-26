@@ -49,6 +49,7 @@
   display: flex;
   flex-shrink: 0;
   align-items: center;
+  min-height: calc(var(--ctl-icon-btn-xs) + var(--space-1)); /* a whole pixel, whatever the face */
   gap: calc(var(--space-4) + 1px);
   background: none;
   border: none;
@@ -56,15 +57,17 @@
   font-size: var(--fs-md);
   line-height: var(--lh-tight); /* one row height for Latin and CJK faces alike */
   color: var(--text-secondary);
-  padding: var(--space-2) var(--space-5);
+  padding: 0 var(--space-5);
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
 .settingsNavBtn svg { flex-shrink: 0; color: var(--text-muted); }
 .settingsNavBtn span { white-space: nowrap; }
-.settingsNavBtn.active { background: var(--bg-active); color: var(--text-primary); font-weight: 600; }
-.settingsNavBtn.active svg { color: var(--accent); }
-.settingsNavBtn > .settingsNavGo { display: none; } /* the phone index's › (below) */
+/* The pane shown: the rail's one selected look, the account's tile in it too. */
+:is(.settingsNavBtn, .setNavAccount).active { background: var(--bg-active); border-color: transparent; box-shadow: none; color: var(--text-primary); }
+.settingsNavBtn.active { font-weight: 500; }
+.settingsNavBtn.active svg { color: var(--text-primary); }
+.settingsNavGo { display: none; } /* the phone index's › (below): beside the rail, its pane is in sight */
 /* The pane and, while a query is typed, the search results laid over it
    (the pane stays mounted under them, hidden). Both keep a readable
    column: past --set-pane-max the side padding grows instead. A
@@ -102,31 +105,27 @@
 .settingsPane.searchCovered { visibility: hidden; }
 .settingsSearchLayer { position: absolute; inset: 0; background: var(--bg-surface); }
 
-/* --- pane header: the icon tile on the column's start, the title (an h2)
-   12 after it, one line of context under the title; 16 below, its
-   hairline, then the head gap to the first block --- */
+/* --- pane header: the title (an h2) on the column's start, one line of
+   context under it, the pane's Learn more and its action at the line's end;
+   16 below, its hairline, then the head gap to the first block. A head the
+   section index follows (`indexed`) leaves the rule to the index's bar. --- */
 .setHead {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline; /* Learn more, a button's words, a filter's: on the title's line */
   gap: var(--layout-gutter);
   padding: 0 0 var(--layout-inset);
   margin-bottom: var(--layout-head-gap);
   border-bottom: 1px solid var(--border-subtle);
 }
-.setHeadIcon {
-  width: var(--layout-media); height: var(--layout-media); flex-shrink: 0;
-  display: inline-flex; align-items: center; justify-content: center;
-  border-radius: var(--radius-lg);
-  background: var(--accent-bg);
-  color: var(--accent);
-}
+.setHead.indexed { padding-bottom: 0; margin-bottom: var(--space-3); border-bottom: 0; }
 .settingsPaneTitle { margin: 0; font-size: var(--fs-xl); line-height: var(--lh-title); font-weight: 600; color: var(--text-primary); }
 /* PaneHead's breadcrumbs (a page one level down) and its right-hand action. */
 .setHead .setCrumb { font-weight: 500; color: var(--text-muted); padding: 0; }
 .setHead .setCrumb:hover { color: var(--accent); }
 .setHead .crumbSep { margin-inline: var(--space-3); font-weight: 400; }
-.setHeadAction { margin-inline-start: auto; flex-shrink: 0; max-width: 100%; display: inline-flex; flex-wrap: wrap; gap: var(--space-4); }
+.setHeadAction { margin-inline-start: auto; flex-shrink: 0; max-width: 100%; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-5); }
+.setHeadAction > .helpLink { font-size: var(--fs-sm); }
 /* The title never runs under the action: its text keeps a title's room
    (and its longest word), and the action wraps under it on a line too
    narrow for both. */
@@ -162,9 +161,6 @@
     (4 * var(--tile) + 3 * var(--layout-gutter) - 100%) * 9999, (100% - var(--layout-gutter)) / 2))), 1fr));
 }
 .setStat {
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  background: var(--bg-block);
   padding: calc(var(--layout-block-pad) - 1px) calc(var(--layout-inset) - 1px);
   display: grid;
   grid-row: span 3;
@@ -172,6 +168,7 @@
   row-gap: var(--space-2);
   min-width: 0;
 }
+.setStat:not(.uiTile) { border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-block); }
 .setStatDetail { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .setStatTop { display: flex; align-items: baseline; gap: var(--space-2); }
 .setStatNum { font-size: var(--fs-lg); line-height: var(--lh-value); font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -192,26 +189,13 @@
 .setStatPart:is(.danger, .error) { color: var(--danger); }
 .setStatPart.ok { color: var(--ok-text); }
 .setStatPart.muted { color: var(--text-hint); }
-/* A tile that leads somewhere (Stat/StatText onClick): a button in the
-   tile's look, a quiet › in its corner at rest that steps forward on hover
-   and focus; a filter tile (`pressed`) has a quiet ring there while off,
-   so a tile that filters differs at rest from one that only reads, and
-   while on the ring filled with a check, the tile in the chosen look. */
-.setStatBtn {
-  position: relative;
-  width: 100%;
-  min-width: 0;
-  color: inherit;
-  font-family: inherit;
-  font-weight: inherit;
-  line-height: inherit;
-  text-align: start;
-  cursor: pointer;
-  transition: background-color var(--dur-fast), border-color var(--dur-fast);
-}
+/* A tile that leads somewhere (Stat/StatText onClick) is a .uiTile (app.css),
+   its › in the corner; a filter tile (`pressed`) has a quiet ring there
+   while off, so a tile that filters differs at rest from one that only
+   reads, and while on the ring filled with a check, the tile in the chosen
+   look. */
+.setStatBtn { position: relative; width: 100%; }
 .setStatBtn > .setStatLabel { padding-inline-end: var(--layout-icon); }
-.setStatBtn:hover { background: var(--bg-hover); border-color: var(--border-hover); }
-.setStatBtn:active { background: var(--bg-active); }
 .setStatBtn.on { background: var(--bg-selected); border-color: var(--accent); }
 /* On a fill (hover, chosen) the hint-voiced parts read a step brighter. */
 .setStatBtn:is(:hover, .on) :is(.setStatOf, .setStatHint, .setStatPart.muted) { color: var(--text-secondary); }
@@ -222,10 +206,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-dim);
-  transition: color var(--dur-fast), translate var(--dur-fast) var(--ease-out);
 }
-.setStatBtn:is(:hover, :focus-visible) > .setStatGo:not(.mark) { color: var(--text-secondary); translate: var(--space-1) 0; }
 .setStatGo.mark { width: 14px; height: 14px; border: 1.5px solid var(--border-hover); border-radius: 50%; transition: border-color var(--dur-fast), background-color var(--dur-fast); }
 .setStatBtn:is(:hover, :focus-visible) > .setStatGo.mark:not(.check) { border-color: var(--text-muted); }
 .setStatGo.check { border-color: transparent; background: var(--accent-fill); color: var(--on-accent); }
@@ -280,8 +261,8 @@
 /* The shell's header: the dialog's name, the search, the close. */
 .settingsTopbar { display: flex; align-items: center; gap: var(--space-6); padding: var(--space-6) calc(var(--space-4) + var(--space-5)); border-bottom: 1px solid var(--border-subtle); flex-shrink: 0; }
 .settingsTopTitle { font-size: var(--fs-body); font-weight: 600; flex: 1; }
-.settingsSearch { display: flex; align-items: center; gap: var(--space-4); width: min(310px, 45%); color: var(--text-muted); }
-.settingsSearch .aiKeyInput { min-width: 0; width: 100%; margin: 0; }
+/* A list's filter box (scrollBox.css .setFilter), at the top bar's width. */
+.settingsSearch.setFilter { flex: 0 1 auto; width: min(310px, 45%); max-width: none; }
 .settingsBody { display: flex; flex: 1; min-height: 0; }
 
 /* A phone's "‹ Settings", from a pane back to the index. */
@@ -290,7 +271,7 @@
    fit the dialog's full height, the rows touching and the captions 4 px
    apart; a shorter window scrolls this list alone, the card and Help
    staying where they are (a phone's index scrolls as one, below). */
-.settingsNavList { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; display: flex; flex-direction: column; }
+.settingsNavList { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
 /* Help & diagnostics, pinned under the groups at the rail's bottom. */
 .settingsNavBottom { padding-top: var(--space-3); display: flex; flex-direction: column; }
 /* NavAccountCard: the account at the top of the rail. */
@@ -300,12 +281,8 @@
   contain: inline-size;
   display: flex; align-items: center; gap: calc(var(--space-4) + var(--space-1)); flex-shrink: 0;
   width: 100%; padding: var(--space-4) calc(var(--space-4) + var(--space-1)); margin-bottom: var(--space-2);
-  border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);
-  background: var(--bg-surface); color: var(--text-primary);
-  font-family: inherit; font-weight: inherit; line-height: inherit; text-align: start; cursor: pointer;
+  background: var(--bg-surface); /* the content's ground, off the rail's chrome in every theme */
 }
-@media (hover: hover) { .setNavAccount:hover { border-color: var(--border-hover); } } /* as the rail's rows (app.css) */
-.setNavAccount.active { border-color: var(--accent-fill); background: var(--accent-bg); }
 .setNavAvatar {
   width: 30px; height: 30px; flex-shrink: 0; border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center;
@@ -451,7 +428,7 @@
   .settingsModal { width: 100vw; height: 100dvh; border-radius: 0; }
   .settingsTopbar { padding: var(--space-5); gap: var(--space-4); flex-wrap: wrap; }
   .settingsTopbar > .uiCloseLg { margin-inline-start: auto; }
-  .settingsSearch { order: 2; width: 100%; }
+  .settingsSearch.setFilter { order: 2; width: 100%; }
   .settingsMobileBack { display: inline-flex; }
   /* On a pane, its "‹ Settings" names the dialog; the index keeps the title. */
   .settingsModal:not(.settingsIndexOpen) .settingsTopTitle { display: none; }
@@ -462,7 +439,7 @@
   .settingsIndexOpen .settingsNavList { flex: none; overflow: visible; }
   .settingsIndexOpen .settingsMain, .settingsIndexOpen .settingsMobileBack { display: none; }
   /* Each row of the index drills into its pane: a muted › at its end. */
-  .settingsIndexOpen .settingsNavBtn > .settingsNavGo { display: inline-flex; margin-inline-start: auto; color: var(--text-dim); }
+  .settingsIndexOpen .settingsNavGo { display: inline-flex; margin-inline-start: auto; color: var(--text-dim); }
   /* A search typed on the index shows its results in the index's place. */
   .settingsIndexOpen.settingsSearching .settingsSidebar { display: none; }
   .settingsIndexOpen.settingsSearching .settingsMain { display: flex; }

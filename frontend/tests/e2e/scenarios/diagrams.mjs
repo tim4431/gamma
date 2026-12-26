@@ -181,7 +181,7 @@ export async function diagramScenarios(env) {
       assert(contents(tree.block).includes(fence(flow)), "Markdown export/import preserves source");
 
       if (process.env.GAMMA_DIAGRAM_SCREENSHOT) await page.screenshot({ path: process.env.GAMMA_DIAGRAM_SCREENSHOT });
-      await page.goto(`${server.base}/?ws=${alice.ws}`);
+      await page.getByRole("button", { name: "Home", exact: true }).click();
       const starter = await newPageViaUi(page, "Mermaid starter");
       await page.keyboard.type("/mermaid");
       await page.getByRole("button", { name: /Mermaid diagram/ }).click();

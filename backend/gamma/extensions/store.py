@@ -16,10 +16,6 @@ from . import Extension, schedules as timers
 from .manifest import API_VERSION
 
 FIELDS = "user_id, extension_id, revision, enabled, settings, zone, storage_version, grants, ai_model, ai_day, ai_calls"
-MAX_VALUE = 1024 * 1024
-MAX_TOTAL = 32 * MAX_VALUE
-MAX_KEYS = 512
-MAX_SETTINGS = 32 * 1024
 ATTEMPTS = 20         # of one ctx.save against other writes
 KIND = "extension"
 NUDGE = {"t": "extensions"}
@@ -55,13 +51,12 @@ def zone_for(zone):
         raise ValueError("Enter a time zone such as America/Los_Angeles or UTC.") from exc
 
 
-def encoded(value, limit):
+def encoded(value):
     try:
         raw = json.dumps(value, ensure_ascii=False, allow_nan=False)
-    except TypeError as exc:
+        raw.encode()     # half a surrogate pair fits neither the database nor a response
+    except (TypeError, ValueError) as exc:
         raise ValueError("Extension data must be JSON.") from exc
-    if len(raw.encode()) > limit:
-        raise ValueError("Extension data exceeds the size limit.")
     return raw
 
 
@@ -190,7 +185,7 @@ def save(extension: Extension, old: Account, *, enabled, settings=None, zone=Non
     if enabled and own:
         schedules = timers.validate(extension, schedules, local)
         values = json.loads(raw) if settings is None else settings
-        raw = encoded(extension.validate(values), MAX_SETTINGS)
+        raw = encoded(extension.validate(values))
     grants = old.grants if grants is None else granted(extension, old, grants)
     ai_model = old.ai_model if ai_model is None else ai_model
     revision = secrets.token_hex(12)
@@ -342,7 +337,7 @@ class Storage(MutableMapping):
     def __setitem__(self, key, value):
         self._stage()
         check_key(key)
-        self.pending[key] = encoded(value, MAX_VALUE)
+        self.pending[key] = encoded(value)
         self.removed.discard(key)
 
     def __delitem__(self, key):
@@ -400,8 +395,4 @@ class Storage(MutableMapping):
         conn.executemany("INSERT OR REPLACE INTO extension_storage (user_id, extension_id, key, updated, data) "
                          "VALUES (?, ?, ?, ?, ?)",
                          [(*old.identity, key, updated, raw) for key, raw in self.pending.items()])
-        count, total = conn.execute("SELECT COUNT(*), SUM(length(CAST(data AS BLOB))) FROM extension_storage "
-                                    "WHERE user_id = ? AND extension_id = ?", old.identity).fetchone()
-        if count > MAX_KEYS or (total or 0) > MAX_TOTAL:
-            raise ValueError("Extension storage is full.")
         return old.storage_version + 1

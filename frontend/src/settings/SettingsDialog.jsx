@@ -37,6 +37,7 @@ import { ServerSettings } from "./SettingsServer";
 import { HelpPane } from "./SettingsHelp";
 import { dotTone } from "../app/notices";
 import { PANE_LABELS, resolveSettingsPane, settingsIntent, settingsSection } from "./settingsNavigation";
+import { FilterField } from "./ScrollBox";
 import { hostCaps, searchSettings } from "./settingsSearch.js";
 import { SettingsReadsContext, createSettingsReads, useSettingsRead } from "./settingsReads.js";
 import { TranslationSettings } from "./SettingsTranslation";
@@ -44,7 +45,7 @@ import { CitationSettings } from "./SettingsCitations";
 import {
   ActivityIcon, BookIcon, BotIcon, ChevronLeftIcon, ChevronRightIcon, ContrastIcon, DatabaseIcon, FoldersIcon, HardDriveIcon,
   HelpCircleIcon, KeyboardIcon, LanguagesIcon, LinkIcon, MessageSquareIcon, PanelTopIcon, PenIcon, QuoteMarkIcon, SearchIcon,
-  GridIcon, ServerIcon, SlidersIcon, SparklesIcon, UserIcon, UsersIcon, XIcon,
+  PuzzleIcon, ServerIcon, SlidersIcon, SparklesIcon, UserIcon, UsersIcon, XIcon,
 } from "../shared/ui/Icons";
 import { DialogOverlay } from "../shared/ui/Surfaces";
 import { helpBus } from "../help/helpBus.js";
@@ -72,7 +73,7 @@ const PREFERENCE_NAV = [
   railItem("citations", QuoteMarkIcon),
   railItem("translation", LanguagesIcon),
   railItem("keyboard", KeyboardIcon),
-  railItem("extensions", GridIcon),
+  railItem("extensions", PuzzleIcon),
 ];
 const AI_NAV = [
   railItem("agents", BotIcon),
@@ -293,6 +294,8 @@ export default function SettingsDialog({
     if (drafts.current.size) setPending(() => action);
     else action();
   };
+  // A pane's way out of Settings to what it opens in the app.
+  const leave = (go) => guard(() => { onClose(); go(); });
   // A pane asked for from the sidebar, a search result or a pane's own link
   // (useSettingsNav's go) takes the place of the one shown once its reads are
   // in (they all go out now, if the pointer or the focus on its button has
@@ -480,19 +483,14 @@ export default function SettingsDialog({
               <ChevronLeftIcon size={16} />{t("Settings")}
             </button>
             <span className="settingsTopTitle">{t("Settings")}</span>
-            <div className="settingsSearch">
-              <SearchIcon size={16} />
-              <input className="aiKeyInput" type="search" aria-label={t("Search settings")} placeholder={t("Search settings…")} value={query}
-                ref={searchRef} data-find
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  // Enter opens the first match; the arrows walk the list (the modal's onKeyDown).
-                  if (event.key === "Enter" && searching && results.length && !composing(event)) {
-                    event.preventDefault(); navigate(results[0].pane, results[0].target);
-                  }
-                }} />
-              {query ? <button className="uiClose uiCloseSm" aria-label={t("Clear search")} onClick={() => setQuery("")}><XIcon size={14} /></button> : null}
-            </div>
+            <FilterField className="settingsSearch" label={t("Search settings")} placeholder={t("Search settings…")}
+              value={query} onChange={setQuery} inputRef={searchRef} data-find
+              onKeyDown={(event) => {
+                // Enter opens the first match; the arrows walk the list (the modal's onKeyDown).
+                if (event.key === "Enter" && searching && results.length && !composing(event)) {
+                  event.preventDefault(); navigate(results[0].pane, results[0].target);
+                }
+              }} />
             <button className="uiClose uiCloseLg" onClick={() => guard(onClose)} aria-label={t("Close settings")}><XIcon size={16} /></button>
           </div>
           <div className="settingsBody" inert={!!pending}>
@@ -517,31 +515,31 @@ export default function SettingsDialog({
                 inert={searching} aria-hidden={searching || undefined}>
                 <SectionLookContext.Provider value="card">
                   {pane === "appearance" ? <AppearanceSettings value={papers} /> : null}
-                  {pane === "extensions" ? <ExtensionSettings host={extensions} leave={(go) => guard(() => { onClose(); go(); })} /> : null}
-                  {pane === "toolbars" ? <ToolbarSettings value={papers} /> : null}
+                  {pane === "extensions" ? <ExtensionSettings host={extensions} leave={leave} /> : null}
+                  {pane === "toolbars" ? <ToolbarSettings value={papers} extensions={extensions} leave={leave} /> : null}
                   {pane === "reading" ? <ReadingPane value={papers} /> : null}
                   {pane === "handwriting" ? <HandwritingPane value={papers} /> : null}
                   {pane === "citations" ? <>
-                    <PaneHead icon={QuoteMarkIcon} title={t("Citations")} />
+                    <PaneHead title={t("Citations")} />
                     <CitationSettings value={papers} keybindings={keyboard?.keybindings} setStatus={library?.setStatus} />
                   </> : null}
                   {pane === "translation" ? <>
-                    <PaneHead icon={LanguagesIcon} title={t("Language & translation")} help={{ topic: "reading", part: 1 }} />
+                    <PaneHead title={t("Language & translation")} help={{ topic: "reading", part: 1 }} />
                     <TranslationSettings value={papers} keybindings={keyboard?.keybindings} />
                   </> : null}
                   {pane === "keyboard" && keyboard ? <KeyboardSettings value={keyboard} /> : null}
                   {pane === "maintenance" ? <MaintenancePane value={library} admin={who.admin} /> : null}
                   {pane === "agents" ? <>
-                    <PaneHead icon={BotIcon} title={t("Local agents")} help="local-agents" />
+                    <PaneHead title={t("Local agents")} help="local-agents" />
                     <SettingsAgents signedIn={who.signedIn} setStatus={workspace?.setStatus} />
                   </> : null}
                   {pane === "ai" ? <>
-                    <PaneHead icon={SparklesIcon} title={t("Models")} help="ai-services" />
+                    <PaneHead title={t("Models")} help="ai-services" />
                     <AiSettings value={aiValue} admin={!!users?.isAdmin} confirm={workspace?.confirm || server?.confirm}
                       setStatus={workspace?.setStatus || server?.setStatus} />
                   </> : null}
                   {pane === "usage" ? <>
-                    <PaneHead icon={ActivityIcon} title={t("Usage")} />
+                    <PaneHead title={t("Usage")} />
                     <AiUsagePane value={aiValue} extensions={extensions.items} confirm={workspace?.confirm} setStatus={workspace?.setStatus} />
                   </> : null}
                   {pane === "assistant" ? <ChatPane value={context} prompts={prompts}
@@ -559,7 +557,7 @@ export default function SettingsDialog({
               </main>
               {searching ? (
                 <div className="settingsSearchLayer" ref={resultsRef} role="region" aria-label={t("Search settings")}>
-                  <PaneHead icon={SearchIcon} title={t("Search settings")} index={false}>{tn("{n} matching setting", "{n} matching settings", results.length)}</PaneHead>
+                  <PaneHead title={t("Search settings")} index={false}>{tn("{n} matching setting", "{n} matching settings", results.length)}</PaneHead>
                   {results.length ? <SearchResults results={results} query={query} nav={allNav} onPick={navigate} />
                     : <Empty icon={SearchIcon}>{t('No settings found. Try "model", "PDF", or "storage".')}</Empty>}
                 </div>

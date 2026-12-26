@@ -440,7 +440,7 @@ read-position map as `{page: 0, block}`.)*
   has one) instead of PDF/Note kinds; recents covers for text-only pages are
   a text preview (first lines) rendered by `PageCard`, no screenshot. —
   **done (backend)**: the root listing carries `preview` per page (first
-  non-highlight child blocks, ~240 chars, one window query).
+  non-highlight child blocks, ~240 chars, an index seek per page).
 - Chat dock page picker lists ALL pages; copy "Search your pages…".
 
 Verified 2026-09-02 at the real UI (isolated server + Playwright): new page →

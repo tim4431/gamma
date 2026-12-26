@@ -8,7 +8,7 @@ import { useStableActions } from "../shared/lib/stableActions.js";
 import { t } from "../shared/i18n/i18n.js";
 import { base, createClient } from "./client";
 import { createSlot, isExtensionTab, viewsOf } from "./model";
-import { changeButton, extensionLaunchers, launchView, swapButtons } from "./launchers";
+import { changeButton, extensionLaunchers, launchView } from "./launchers";
 import { chatOffers } from "./permissions";
 
 const empty = { items: [], loading: true };
@@ -33,7 +33,6 @@ export function useExtensions(owner, options) {
   const enabled = useMemo(() => current.items.filter((item) => item.enabled), [current.items]);
   const chatExtensions = useMemo(() => chatOffers(enabled), [enabled]);
   const launchers = useMemo(() => extensionLaunchers(enabled, options.buttons), [enabled, options.buttons]);
-  const buttons = launchers.filter((launcher) => launcher.show);
   const views = useMemo(() => launchers.flatMap((launcher) => launcher.views), [launchers]);
   const byKey = useMemo(() => new Map(views.map((v) => [v.key, v])), [views]);
   const tab = scope && selected.scope === scope ? selected.id : "";
@@ -119,14 +118,10 @@ export function useExtensions(owner, options) {
       } else showDialog("");
     },
     changeButton: (id, patch) => options.setButtons((prev) => changeButton(prev, id, patch)),
-    toggleButton: ({ item, show }) => {
-      actions.changeButton(item.id, { show: !show });
-      if (show) options.sayUndoable(t("Hidden from the top bar."), () => actions.changeButton(item.id, { show: true }));
-    },
-    moveButton: (id, direction) => {
-      const index = buttons.findIndex((b) => b.item.id === id);
-      const neighbor = buttons[index + direction]?.item.id;
-      if (index >= 0 && neighbor) options.setButtons((prev) => swapButtons(prev, id, neighbor));
+    // Settings, at the button's place on the top bar.
+    arrange: (id) => {
+      setExplorer(null);
+      options.onArrange(id);
     },
     open: (id, target, viewId) => {
       const view = launchView(launchers.find((l) => l.item.id === id), viewId, target);
@@ -243,7 +238,7 @@ export function useExtensions(owner, options) {
     });
   }
 
-  return { ...actions, ...current, enabled, chatExtensions, quotes, launchers, buttons, installed, views, byKey, tab, dialog, navigation, palette, pageId, scope,
+  return { ...actions, ...current, enabled, chatExtensions, quotes, launchers, installed, views, byKey, tab, dialog, navigation, palette, pageId, scope,
     market: owner && explorer?.owner === owner ? explorer : null,
     canRestoreLayout: beforePreset?.scope === scope && beforePreset.pageId === pageId,
     openViews: views.filter((view) => openKeys.has(view.key)), docks: docks.filter((key) => byKey.has(key)), off: disabled };

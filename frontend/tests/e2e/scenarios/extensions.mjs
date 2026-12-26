@@ -120,9 +120,10 @@ async function runCommand(page, title) {
   await menu.waitFor({ state: "hidden" });
 }
 
+// The row that opens an extension, in the top bar's Extensions menu.
 async function launcherRow(page, name) {
-  await page.locator('[data-guide="header.account"]').click();
-  const row = page.getByRole("menuitem", { name, exact: true });
+  await page.locator('[data-guide="header.extensions"]').click();
+  const row = page.getByRole("menu", { name: "Extensions", exact: true }).getByRole("menuitem", { name, exact: true });
   await row.waitFor();
   return row;
 }
@@ -517,7 +518,7 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         assertNoProblems(page);
       } finally { await ctx.close(); }
     });
-    await step("extensions: choose, order and configure top bar buttons independently of activation", async () => {
+    await step("extensions: the Extensions button lists what opens and pins it to the top bar, where a button's own menu configures, moves and hides it", async () => {
       await server.manage("create-user", "ext-bar", "reader-password");
       const account = await new Account(server, "ext-bar", "reader-password").login();
       for (const id of ["example.reading-count", "example.totals", "example.listener"]) {
@@ -529,11 +530,20 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await page.locator('body[data-listener-ready="1"]').waitFor();
         const buttons = page.locator(".extensionButton");
         assertEq(await buttons.count(), 0);
-        await page.locator(".topbar").first().click({ button: "right", position: { x: 3, y: 3 } });
-        await page.getByRole("menuitem", { name: "Extension buttons" }).click();
-        assertEq(await page.getByRole("menuitemcheckbox", { name: "Page listener" }).count(), 0);
-        await page.getByRole("menuitemcheckbox", { name: "Reading count" }).click();
+        const list = page.getByRole("menu", { name: "Extensions", exact: true });
+        await launcherRow(page, "Totals");
+        assertEq((await list.getByRole("menuitem").allInnerTexts()).map((text) => text.trim()).join(" | "),
+          "Reading count | Totals | Browse extensions… | Extension settings…", "what opens, not the listener, then the way to manage them");
+        const pin = list.getByRole("menuitemcheckbox", { name: "Show Reading count on the top bar" });
         const counter = page.locator('.extensionButton[data-extension="example.reading-count"]');
+        const left = async () => (await page.locator('[data-guide="header.extensions"]').boundingBox()).x;
+        const was = await left();
+        await pin.click();
+        await counter.waitFor();
+        assertEq(await pin.getAttribute("aria-checked"), "true", "the menu stays open, the row pinned");
+        assertEq(await left(), was, "and where it was, under the pointer");
+        await page.keyboard.press("Escape");
+        await list.waitFor({ state: "hidden" });
         const menu = page.getByRole("menu", { name: "Actions for Reading count" });
         await counter.click({ button: "right" });
         await menu.getByRole("menuitemradio", { name: "Reading summary" }).click();
@@ -553,6 +563,22 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await details.getByRole("button", { name: "Close extensions" }).click();
         await counter.click({ button: "right" });
         await menu.getByRole("menuitem", { name: "Move later" }).click();
+        await page.keyboard.press("Escape");
+        await menu.waitFor({ state: "hidden" });
+        // by keyboard to the bar's end, past the Extensions button, and back
+        const order = () => page.locator(".topbar [data-bar-item]:has(button)").evaluateAll((els) => els.map((el) => el.dataset.barItem).join());
+        const before = await order();
+        await counter.focus();
+        await page.keyboard.press("Shift+F10");
+        const later = menu.getByRole("menuitem", { name: "Move later" });
+        await later.press("Enter");
+        await until(async () => (await order()).endsWith(",ext:example.reading-count"), { what: "the button last on the bar" });
+        assertEq(await later.evaluate((el) => el === document.activeElement && el.ariaDisabled), "true", "the row keeps the focus at the bar's end");
+        await menu.getByRole("menuitem", { name: "Move earlier" }).press("Enter");
+        await until(async () => (await order()) === before, { what: "the button back before the Extensions button" });
+        await page.keyboard.press("Escape");
+        await menu.waitFor({ state: "hidden" });
+        assert(await counter.evaluate((el) => el === document.activeElement), "the focus is back on the button");
         assertEq(await buttons.first().getAttribute("data-extension"), "example.totals");
         assertEq(await buttons.first().innerText(), "");
         await until(async () => {
@@ -567,17 +593,51 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await page.keyboard.press("Escape");
         await summary.waitFor({ state: "hidden" });
         await counter.click({ button: "right" });
-        await menu.getByRole("menuitem", { name: "Hide from the top bar" }).click();
+        await menu.getByRole("menuitem", { name: "Hide in the Extensions menu" }).click();
         await counter.waitFor({ state: "detached" });
         const undo = page.locator(".pillRetryBtn").filter({ hasText: "Undo" });
         await undo.click();
         await counter.waitFor();
         await undo.waitFor({ state: "hidden" });
         await counter.click({ button: "right" });
-        await menu.getByRole("menuitem", { name: "Hide from the top bar" }).click();
+        await menu.getByRole("menuitem", { name: "Hide in the Extensions menu" }).click();
         await counter.waitFor({ state: "detached" });
         await (await launcherRow(page, "Reading count")).click();
         await summary.waitFor();
+        await page.keyboard.press("Escape");
+        await summary.waitFor({ state: "hidden" });
+
+        // Settings arranges it with the other buttons: a tile in a tray of
+        // its own, shown by its corner, dragged between two built-in ones.
+        await page.locator('[data-guide="header.search"]').click({ button: "right" });
+        await page.getByRole("menuitem", { name: "Customize top bar…" }).click();
+        const card = page.locator('.settingsPane .setSection[data-setting="Top bar"] + .tileCard');
+        const tile = (id) => card.locator(`.tile[data-order-id="${id}"]`);
+        const zoneOf = (id) => tile(id).evaluate((el) => el.closest("[data-zone]").dataset.zone);
+        const COUNT = "ext:example.reading-count";
+        await tile(COUNT).waitFor();
+        assertEq(await zoneOf(COUNT), "extensions");
+        await tile(COUNT).scrollIntoViewIfNeeded();
+        await tile(COUNT).hover();
+        const corner = await tile(COUNT).locator(".tileCorner").boundingBox();
+        await page.mouse.click(corner.x + corner.width / 2, corner.y + corner.height / 2);
+        await until(async () => await zoneOf(COUNT) === "bar", { what: "one press on the corner gives it a button" });
+        await tile("tasks").scrollIntoViewIfNeeded();
+        const from = await tile(COUNT).boundingBox(), to = await tile("tasks").boundingBox();
+        await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(to.x + 3, to.y + to.height / 2, { steps: 12 });
+        await page.mouse.up();
+        const stored = async () => (await account.api("/api/prefs/profile")).value;
+        await until(async () => (await stored()).extensionButtons.find((row) => row.id === "example.reading-count")?.after === "add",
+          { what: "the drop stored: after Add" });
+        assert(!JSON.stringify((await stored()).topbar || {}).includes("example."), "the built-in buttons' own preference names no extension");
+        await page.getByRole("button", { name: "Close settings" }).click();
+        const placed = "add,ext:example.reading-count,tasks";
+        await until(async () => (await order()).startsWith(placed), { what: "the bar follows" });
+        await page.reload();
+        await counter.waitFor();
+        assert((await order()).startsWith(placed), `kept through a reload: ${await order()}`);
         assertNoProblems(page);
 
         // A new reader on the same browser can use Totals without inheriting
@@ -619,7 +679,7 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         const toggle = page.getByRole("checkbox", { name: "Enable Reading list" });
         await openSettings();
         await page.getByRole("searchbox", { name: "Search settings" }).fill("extensions");
-        await page.locator(".settingsSearchResult").filter({ has: page.getByText("Extensions", { exact: true }) }).click();
+        await page.locator(".settingsSearchResult").first().click(); // the pane it names, before the button of that name
         await page.getByText(/Requires extension API \^99\.0\.0/).waitFor();
         assertEq(await page.getByRole("checkbox", { name: "Enable Future tool" }).count(), 0);
         assertEq(await toggle.isChecked(), false);
@@ -670,7 +730,7 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await dialog.waitFor({ state: "hidden" });
         await tab.waitFor({ state: "detached" });
         await launcher.click({ button: "right" });
-        await options.getByRole("menuitem", { name: "Hide from the top bar" }).click();
+        await options.getByRole("menuitem", { name: "Hide in the Extensions menu" }).click();
         await launcher.waitFor({ state: "detached" });
         const row = await launcherRow(page, "Reading list");
         await row.click({ button: "right" });
@@ -684,10 +744,11 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await page.locator('.phoneTab.active[aria-label="Reading list"]').waitFor();
         assert(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth), "compact view fits");
         await page.setViewportSize({ width: 1280, height: 860 });
-        await openSettings();
-        await settingsPane(page, "Extensions");
+        await page.locator('[data-guide="header.extensions"]').click();
+        await page.getByRole("menuitem", { name: "Extension settings…" }).click();
         await toggle.click();
         await until(async () => await launcher.count() === 0, { what: "launcher removed on disable" });
+        await page.locator('[data-guide="header.extensions"]').waitFor({ state: "detached" }); // none left to list
         await dialog.waitFor({ state: "hidden" });
         await until(async () => await tab.count() === 0, { what: "disabling removes the open tab" });
         await page.getByRole("button", { name: "Clear data", exact: true }).click();
@@ -847,8 +908,9 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
     await step("extensions: the first turn-on asks for AI, a package asks again from a click, and Options takes it back", async () => {
       await server.manage("create-user", "ext-ai", "reader-password");
       const account = await new Account(server, "ext-ai", "reader-password").login();
-      await account.api("/api/ai/providers", { method: "POST", body: { protocol: "openai", name: "Test connection",
-        api_key: "test-extensions-only", base_url: server.base, models: "test-model-a, test-model-b" } });
+      const provider = await account.api("/api/ai/providers", { method: "POST", body: { protocol: "openai", name: "Test connection",
+        api_key: "test-extensions-only", base_url: server.base, models: "test-model-a, test-model-b", decision_models: "rank" } });
+      await account.api("/api/ai/models/roles", { method: "PUT", body: { decision: `${provider.providers[0].id}:rank` } });
       const saved = async () => (await account.api("/api/extensions")).extensions.find((item) => item.id === "example.digest");
       const ctx = await account.context(browser);
       try {
@@ -900,10 +962,12 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         assert(await allow.isChecked());
         await market.locator('[data-setting="Requests today"]').getByText("1 of 200").waitFor();
         const model = market.getByRole("button", { name: "Model", exact: true });
-        assertEq(await model.innerText(), "Same as chat");
+        await market.getByText(/test-model-a.*rank/).waitFor();
         await model.click();
-        await page.getByRole("option", { name: "Same as chat (test-model-a)" }).waitFor();
+        await page.getByRole("option", { name: /^test-model-a/ }).waitFor();
+        assertEq(await page.getByRole("option", { name: /^rank/ }).count(), 0, "a dedicated model cannot override chat");
         await page.getByRole("option", { name: /^test-model-b/ }).click();
+        await until(async () => (await model.innerText()).includes("test-model-b"), { what: "the override is shown" });
         await until(async () => (await saved()).aiModel.endsWith("test-model-b"), { what: "the picked model is stored" });
         await market.getByRole("button", { name: "Close extensions" }).click();
         await button("Write a digest").click();

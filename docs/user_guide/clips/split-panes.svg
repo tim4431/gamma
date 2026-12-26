@@ -236,7 +236,7 @@ svg { --accent: #92620e; --accent-bg: #f4e8cf; --accent-fill: #80530a; --accent-
     <rect class="m-line-dim" x="176" y="154" width="72" height="4" rx="2" />
   </g>
   <g transform="translate(16 15)">
-    <rect class="m-card" x="0" y="0" width="68" height="20" rx="4" />
+    <path class="m-card" d="M0 21.5V4a4 4 0 0 1 4-4H64a4 4 0 0 1 4 4V21.5" />
     <g class="m-leave" style="--m-at: 4.5">
       <text class="m-label" x="8" y="14">Paper</text>
     </g>
@@ -246,10 +246,12 @@ svg { --accent: #92620e; --accent-bg: #f4e8cf; --accent-fill: #80530a; --accent-
   <g class="m-move" style="--m-at: 2.65; --m-dx: -8; --m-dy: 0">
     <g transform="translate(164 15)">
       <g class="m-leave" style="--m-at: 7.35">
-        <rect class="m-card m-light" style="--m-at: 2.95" x="0" y="0" width="68" height="20" rx="4" />
+        <g class="m-light" style="--m-at: 2.95">
+          <path class="m-card" d="M0 21.5V4a4 4 0 0 1 4-4H64a4 4 0 0 1 4 4V21.5" />
+          <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
+        </g>
       </g>
       <text class="m-label" x="8" y="14">Report</text>
-      <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
     </g>
   </g>
   <g class="m-leave" style="--m-at: 7.35">
@@ -261,17 +263,22 @@ svg { --accent: #92620e; --accent-bg: #f4e8cf; --accent-fill: #80530a; --accent-
   <g class="m-move" style="--m-at: 6.6; --m-dx: -148; --m-dy: 0">
     <g transform="translate(234 15)">
       <g class="m-leave" style="--m-at: 7.35">
-        <rect class="m-shadow m-light" style="--m-at: 6.1" x="0" y="2" width="68" height="20" rx="4" />
+        <g class="m-light" style="--m-at: 6.1">
+          <rect class="m-shadow" x="0" y="2" width="68" height="20" rx="4" />
+          <rect class="m-card" x="0" y="0" width="68" height="20" rx="4" />
+        </g>
       </g>
-      <rect class="m-card m-light" style="--m-at: 6.1" x="0" y="0" width="68" height="20" rx="4" />
+      <g class="m-light" style="--m-at: 7.35">
+        <path class="m-card" d="M0 21.5V4a4 4 0 0 1 4-4H64a4 4 0 0 1 4 4V21.5" />
+        <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
+      </g>
       <text class="m-label" x="8" y="14">Draft</text>
-      <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
     </g>
   </g>
   <g class="m-leave" style="--m-at: 4.5">
-    <rect class="m-link m-light" style="--m-at: 3.15" x="13" y="13" width="146" height="174" rx="5" />
+    <path class="m-link m-light" style="--m-at: 3.15" d="M17 13H159" />
   </g>
-  <rect class="m-link m-light" style="--m-at: 4.5" x="161" y="13" width="146" height="174" rx="5" />
+  <path class="m-link m-light" style="--m-at: 4.5" d="M161 13H303" />
   <g class="m-leave" style="--m-at: 2.3">
     <g transform="translate(182 31)">
       <g class="m-pop" style="--m-at: 1.05">

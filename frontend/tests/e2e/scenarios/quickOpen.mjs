@@ -131,12 +131,11 @@ export async function quickOpenScenarios(env) {
       await search.waitFor();
       await until(async () => (await search.inputValue()) === "label:horlogerie c", { what: "the popover opens with the text" });
       const details = page.locator("button[aria-label='Toggle result details']");
-      if (!/\bon\b/.test(await details.getAttribute("class"))) await details.click();
+      if ((await details.getAttribute("aria-expanded")) !== "true") await details.click();
       await page.locator(".searchPopover .searchSection", { hasText: "label:horlogerie" }).waitFor();
       const titles = page.locator(".searchPopover .searchResult .searchResultTitle");
       await page.locator(".searchPopover .searchSection", { hasText: "Titles" }).waitFor();
-      await until(async () => !(await page.locator(".searchPopover .searchHint", { hasText: "Searching…" }).count()),
-        { what: "the search answered" });
+      await page.locator('.searchPopover .searchResults[aria-busy="false"]').waitFor(); // the search answered
       assertEq([...new Set(await titles.allTextContents())].join(), "Atomic clocks", "only the labelled page");
       assertNoProblems(page);
     } finally { await ctx.close(); }
@@ -154,8 +153,13 @@ export async function quickOpenScenarios(env) {
       assertEq(await input.inputValue(), ">", "the command prefix is typed");
       await until(async () => (await dialog.getByRole("option").count()) > 3, { what: "commands listed" });
       assert((await dialog.getByRole("option", { name: /Rename page/ }).textContent()).includes("F2"), "a command shows its keys");
+      const groups = await dialog.locator(".quickOpenSection").allTextContents();
+      assertEq(groups[0], "Navigation", "the commands stand under their groups");
+      assertEq(new Set(groups).size, groups.length, "each group once");
       await input.fill(">rename");
       await until(async () => /Rename page/.test(await dialog.locator('[role="option"][aria-selected="true"]').textContent()), { what: "the match is selected" });
+      assertEq(await dialog.locator(".quickOpenSection").count(), 0, "typed, they are one list, best first");
+      assertEq(await dialog.locator('[role="option"][aria-selected="true"] .quickOpenTag').textContent(), "Page", "and a row names its group");
       await page.keyboard.press("Enter");
       await page.locator(".titleEdit").waitFor();
       assertEq(await page.getByRole("dialog", { name: "Command palette" }).count(), 0, "running closes the palette");

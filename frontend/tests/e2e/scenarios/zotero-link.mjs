@@ -119,6 +119,8 @@ export async function zoteroLinkScenarios(env) {
     const popoverOf = (page) => page.getByRole("dialog", { name: "Sync status", exact: true });
     const pillState = (page, state, what = `the pill reads ${state}`, timeout = 20000) =>
       until(() => pillOf(page).getAttribute("data-state").then((s) => s === state), { timeout, what });
+    // The library, from the page this browser had open last.
+    const goHome = (page) => page.getByRole("button", { name: "Home", exact: true }).click();
     // Sync now in the pill's popover (open), and the round it asks for settled: the answer comes at
     // once, and the popover follows the link's status until the round is over (its Sync free again)
     async function syncFromPopover(page) {
@@ -663,6 +665,7 @@ export async function zoteroLinkScenarios(env) {
         title: "linked-paper.pdf", contentType: "application/pdf", path: "/Users/tim/Papers/linked-paper.pdf", tags: [], relations: {} }] });
       const page = await openPage(ctx, `${zotero.base}/?ws=${labWs}`);
       try {
+        await goHome(page);
         await page.waitForSelector(".folderNewBtn", { timeout: 15000 });
         await syncFromPopover(page);
         await pillOf(page).click();
@@ -707,6 +710,7 @@ export async function zoteroLinkScenarios(env) {
       assert(linkWs, "the link step ran");
       const page = await openPage(ctx, `${zotero.base}/?ws=${linkWs}`);
       try {
+        await goHome(page);
         await page.waitForSelector(".folderNewBtn", { timeout: 15000 });
         await pillState(page, "ok");
         await pillOf(page).click();
@@ -749,6 +753,7 @@ export async function zoteroLinkScenarios(env) {
       assert(linkWs, "the link step ran");
       const page = await openPage(ctx, `${zotero.base}/?ws=${linkWs}`);
       try {
+        await goHome(page);
         await page.waitForSelector(".folderNewBtn", { timeout: 15000 });
         await pillOf(page).waitFor();
         await openSettings(page, "Workspaces");

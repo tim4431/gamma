@@ -23,7 +23,7 @@ export function HelpPane({ value, tours }) {
     .map((entry, index) => ({ key: index, timeMs: entry.t, text: entry.msg, tone: entry.tone })), [value.sysLog]);
   return (
     <>
-      <PaneHead icon={HelpCircleIcon} title={t("Help & diagnostics")} />
+      <PaneHead title={t("Help & diagnostics")} />
       {/* The account's preference in it is Show tips, the section's tag
           its sync state. */}
       <Section title={t("Support")} scope="account" prefs={SECTION_PREFS.diagnostics["Support"]}>
@@ -38,7 +38,7 @@ export function HelpPane({ value, tours }) {
         {/* An admin's report also carries the server's status and log
             (ReportProblem): the way to read them first. */}
         {nav?.has("server") ? (
-          <Row icon={ServerIcon} label={t("Server log")} hint={t("The server's own log, with its warnings and errors")}>
+          <Row icon={ServerIcon} label={t("Server log")}>
             <button type="button" className="uiBtn sm" onClick={() => nav.go("server", t("Log"))}>
               {t("Open in Server")}<ChevronRightIcon size={14} />
             </button>
@@ -57,7 +57,7 @@ export function HelpPane({ value, tours }) {
         <Toggle icon={InfoIcon} label={t("Show tips")} hint={t("A one-line tip the first time you do something, at most one per session")}
           checked={tours.suggestTours} onChange={tours.setSuggestTours} />
         {tours.resetTips ? (
-          <Row icon={RefreshIcon} label={t("Show tips again")} hint={t("Tips you have seen or dismissed come back")}>
+          <Row icon={RefreshIcon} label={t("Show tips again")}>
             <button type="button" className="uiBtn sm" onClick={() => {
               tours.resetTips();
               value.setStatus?.(t("Tips will show again."));

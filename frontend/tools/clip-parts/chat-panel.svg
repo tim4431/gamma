@@ -16,7 +16,6 @@
     <rect class="m-line-dim" x="16" y="78" width="96" height="4" rx="2" />
     <rect class="m-line-dim" x="16" y="86" width="56" height="4" rx="2" />
     <path class="m-rule" d="M0 144H128" />
-    <circle class="m-chip" cx="16" cy="160" r="8" />
     <path class="m-glyph" d="M12.5 160h7M16 156.5v7" />
     <rect class="m-well" x="28" y="150" width="72" height="20" rx="6" />
     <rect class="m-line-dim" x="36" y="158" width="32" height="4" rx="2" />

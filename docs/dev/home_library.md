@@ -9,7 +9,9 @@ folders; and one paper can sit in several folders without a copy
 ([onboarding.md](onboarding.md)). The user guide's
 [Labels or folders?](../user_guide/user_guide.md#labels-or-folders) gives
 the same model with research examples.
-Code: [FileBrowser.jsx](../../frontend/src/library/FileBrowser.jsx),
+Code: [LibraryListing.jsx](../../frontend/src/library/LibraryListing.jsx),
+[LibraryItems.jsx](../../frontend/src/library/LibraryItems.jsx),
+[FileBrowser.jsx](../../frontend/src/library/FileBrowser.jsx),
 [libraryUtils.js](../../frontend/src/library/libraryUtils.js),
 [Menus.jsx](../../frontend/src/shared/ui/Menus.jsx), glue in App.jsx.
 
@@ -20,7 +22,7 @@ object, `lib` in App.jsx, from how the library was reached. Every affordance
 of the home library asks it, never a role or a share token:
 
 - `root`: the folder the view is confined to, a folder share's folder or ""
-  otherwise. `openFolder` clamps into it; the back row and the breadcrumb
+  otherwise. `openFolder` clamps into it; the back arrow and the path
   stop at it.
 - `browse`: there is a library to list (a page share has none).
 - `organize`: New page / New folder, drags and drops, rename, move,
@@ -79,19 +81,20 @@ the library.
   ([ai.md](ai.md#mentioning-library-papers)). A sub-page's row names the
   pages it is in ("Sub-pages").
 - With no query it lists pages under three headings: Recent (the recents
-  queue), Open tabs, and Everything else by last edit. Each row shows its
+  queue), Open tabs, and Everything else by last edit (Pages, where neither
+  of the first two has a row). Each row shows its
   time on the right, viewed for a recent page and modified otherwise; the
   open page says Current.
 - A query ranks through `createLibraryMatcher` (the listing's filter box
-  matcher, below), recency breaking ties. Results fall under Pages, Files
-  (below), Folders (matched on the name or the path) and Labels. The matched characters are
-  marked (`MarkedText` in SearchPanel.jsx over `markedParts` from
+  matcher, below), recency breaking ties. Results fall under Pages, Folders
+  (matched on the name or the path), Labels and Files (below). The matched
+  characters are marked (`MarkedText` in SearchPanel.jsx over `markedParts` from
   `search/snippets.js`); a typo-only match stays unmarked. A page row shows
   its folder and label chips (`CardLabels`, as on a file row), so a
   label-only match reads as one; a sub-page's row its labels only, its
   path on the second line saying where it is.
 - For a member (not in a share view), a typed query also finds the work
-  folders' files by name or path, under **Files** after the pages
+  folders' files by name or path, under **Files** at the list's end
   (`explorer/useFileSearch.js`: `GET /api/files?q=…&limit=20` after 120 ms
   of quiet, the previous request aborted and a stale answer dropped). The
   server ranks them and says which characters matched
@@ -106,16 +109,19 @@ the library.
   name, its place under it ("W / a / b", `explorer/workPaths.js`
   `filePlace`, from the row's `dir`), its library folders and labels, and
   its time (hidden under 480 px wide); the rows of the query before stay while a
-  longer one is asked, and the selection stays on its row when the files
-  land above it; a file a page row
+  longer one is asked, and, being last, they move no other row when they
+  land; a file a page row
   already lists (a library file found by its title, an open tab) is one
-  row, the page's (`fileRows`). At most 20. While files are asked for and
-  none is listed the line under the list says "Searching files…", on a
-  failure "Files could not be searched.", and when nothing but the actions
-  answered "No matching pages or files.". Enter opens the file's page, the
+  row, the page's (`fileRows`). At most 20. While files are asked for
+  the field's end shows its spinner once the wait is long (`FieldBusy`,
+  [ui-design.md](ui-design.md#things-that-change-in-place)); on a failure
+  the line under the list says "Files could not be searched.", and when
+  nothing but the actions answered the list says "No matching pages or
+  files.". Enter opens the file's page, the
   row handed to App's known pages (`files.remember`) so its tab knows it
   at once. The box reads "Search pages, files, folders and labels".
-- A typed list ends with two actions. *Search notes, PDFs and files for
+- Two actions stand under a typed query's list, in view however long it
+  is. *Search notes, PDFs and files for
   "q"* (Ctrl+Enter) opens the workspace search with the query (App's
   `openSearchWith`); the palette's ranking of pages stays in the browser,
   over the pages it knows (its files are the server's, above). *Create page "q"* (Shift+Enter, only where
@@ -303,7 +309,7 @@ tree's first flag is the **default**, the one a single click sets.
 
 - A list row (the library's list, a label view, a work folder's file
   tree) has a flag slot in its trailing columns, before the kind
-  (`rowColumns`, `explorer/FolderTree.jsx` `Columns`), as wide as its
+  (`library/LibraryItems.jsx`, `explorer/FolderTree.jsx` `Columns`), as wide as its
   marks, so the kind, date, pin and ⋯ columns keep their places: at most
   three marks, past that two and "+n".
 - A card (the grid, Recently viewed, Pinned) has it first in its cover's
@@ -468,7 +474,7 @@ folder, a PDF uploaded into a folder while it already sits on a sub-page
 files the top, a drop of sub-pages on a folder is refused ("A page inside
 another page is filed with it."), and an open sub-page's label field files
 by labels only ("Folders and labels" above). Filing a selection (Move to
-folder, its "remove from" rows, a drop on a folder or the back row) files
+folder, its "remove from" rows, a drop on a folder or the back arrow) files
 the library pages in it and leaves its sub-pages out (App's
 `filablePages`): the flyout, offered while the selection holds a library
 page, ends with "N pages inside other pages are left out", and the status
@@ -538,7 +544,8 @@ stay the model with the labels:
 - **the crumbs** (`editor/PageCrumbs.jsx`) at the top of the page header:
   the path of the folder its top is filed in ("Where the open page is"
   above), then the ancestors, top first, each a button that opens its page
-  (Back returns), separated by `/`, the page's own title below. A library
+  (Back returns), a small chevron between them, the page's own title below.
+  A library
   page has only its folder's;
 - **the Files window** (`explorer/FilesWindow.jsx`, "Work folders" below):
   the folders as a tree beside the page, each library folder's top pages
@@ -721,8 +728,11 @@ helpers, the drop rule, App's page list and the pickers' matching), `shareReach.
 ## Listing, sorting, filtering
 
 The root view is a recents feed of ALL library pages (a sub-page is
-reached through its parent, "Sub-pages"), rendered incrementally (30 +
-IntersectionObserver load-more). Folders and files render as ONE merged sorted
+reached through its parent, "Sub-pages"), drawn 30 items at a time: the
+next 30 come while the end of the list is still 300 px out of sight
+(`useChunks` in `LibraryListing.jsx`, an IntersectionObserver on the "load
+more" button, which a click works too). Folders and files render as ONE merged
+sorted
 listing (list and grid): date sorts rank a folder by its most recent contained
 page, a folder with no page in it or below it by when it was made (the
 folder block's `created_at`), Title A–Z intermixes by name; a KindToggle picks what the listing shows —
@@ -762,9 +772,9 @@ asks `lastPointer()`), a paper dropped on one gets that label, and its menu
 (right-click, a held finger or the row's "⋯") is the existing label
 rename/delete menu. Opening a label KEEPS the folder scope (`?folder=<id>`
 and `?label=<id>` can both be in the URL — `homeUrlFor`), so a label opened inside
-a folder reads as "this folder, narrowed to that label"; its browse bar is the
-same back row + breadcrumb, ending in a label crumb, and dropping a paper on
-its back row takes the label off. Inside a label there are only papers, so the
+a folder reads as "this folder, narrowed to that label"; the list bar's title is the
+same back arrow and path, ending in the label, and dropping a paper on
+the arrow takes the label off. Inside a label there are only papers, so the
 KindToggle hides and the kind filter is ignored there.
 
 The labels listing ends with a **"No label"** pseudo-label (dashed tag glyph,
@@ -775,9 +785,23 @@ sentinel from `library/libraryUtils.js` — `~none`, an id no block can have
 turns it into the display name. Opening it (`?unlabelled=1` in the URL,
 `homeUrlFor`) lists the pages without any label; a paper dropped on its tile
 loses all its labels (`clearPagesLabels`). It has no rename/delete menu and
-its back row is plain navigation.
+its back arrow is plain navigation.
 
-A filter box sits left of the sort pill (`ListFindBox`, "Filter by title or
+The list bar over the listing (`.homeListBar`) names what is listed, then
+has the filter box, the sort, the kinds, the view, Select and, at the
+root, Recently deleted. It stands on the list's own edges. In a narrow pane
+the tools take a line of their own, and so does a path of three or more
+(`.homeListHead.ownLine`), at any width.
+
+Inside a folder or a label the bar's title is the way back and the path
+(`.folderCurrent`, App's `homePlace`): a back arrow, the folder's glyph and
+its crumbs, the last one what is open. The arrow goes to the folder above,
+or out of the label. While an item of the library is dragged (App's
+`draggingItem`) a hint beside the path says that a drop there, or on the
+arrow, takes the item out. Its room is kept, so a drag moves nothing. The
+recents and the Pinned strip show at the root only.
+
+The filter box sits left of the sort (`ListFindBox`, "Filter by title or
 label", live as you type, per view, not persisted; Ctrl+F on the home page
 focuses it). It never drops anything: matching items float to the top
 of the current sort and the rest stay in place dimmed (`.homeDim`). A page
@@ -800,12 +824,12 @@ up the page tree for sub-pages. The [timings](../research/performance.md#library
 include the home filter as well.
 
 The box reads no notes and no document text, and points to the search that
-does (`ListSearchElsewhere`). With nothing matched, a banner above the listing
-("No title or label matches …") offers *Search inside notes, PDFs and files* with
-the full search's shortcut. Enter in the box does the same. With matches, a
-quiet row right after the last match offers it. Both open the workspace
+does with a quiet row after the last match (`ListSearchElsewhere`). With
+nothing matched that row is the first ("No title or label matches …") and
+offers *Search inside notes, PDFs and files* with the full search's
+shortcut, and Enter in the box does the same. It opens the workspace
 search with the query filled in (SearchPanel's `initialQuery`, App's
-`openSearchWith`). Neither is a `.fileRow` / `.folderRow`. The search lists
+`openSearchWith`). It is no `.fileRow` or `.folderRow`. The search lists
 titles, notes, the PDFs' pages (Library PDFs) and the text files' lines
 (Files: a row names the file's directory in its work folder, its name and
 the line, and opens the file at that line), each group a page at a time
@@ -814,35 +838,60 @@ the filters' folders and labels as ids and the pages its other qualifiers
 keep ([api.md](api.md) "Search matching and display").
 
 The list view is a table. Every row ends in the same trailing columns
-(`rowColumns` in App.jsx): a page's flags ("Flags" above), the kind ("PDF",
+(`RowEnd` in `LibraryItems.jsx`): a page's flags ("Flags" above), the kind ("PDF",
 "Page", or a folder's or label's page count), the date the active sort
 uses, the pin slot, kept empty on
 rows without a pin, and the row's "⋯" (`MenuButton`), its slot kept on a
 row without a menu ("No label"). The date is `formatShortDate` from libraryUtils.js
 ("Today, 9:41", "Yesterday", "Sep 12", else the year), with the full date in
-its title. It reads the same clock as a card's `cardTime`. A thin header
+its title. A card shows the same time (`stampOf` in `LibraryListing.jsx`). A thin header
 (`.fileListHead`, not a `.fileRow`) names the columns, and its date column
 follows the sort (Modified / Viewed / Added). A PDF's file glyph is tinted
-with `--kind-pdf`. Under 600 px the date column hides.
+with `--kind-pdf`. A row is `--bg-hover` under the pointer and
+`--accent-bg` while selected, and its glyphs keep their colours in both. A list
+600 px wide or less (a
+container query, so a pane beside a document counts) has no header: a row
+is its name over a muted line of a folder's count, the date and the chips.
 
-**New page** and **New folder** are the FIRST items of the listing itself,
-not toolbar buttons. New page (`newPageAllowed`: not in a label view, not
-while only folders show) is a `pageCardAdd` tile / `folderNewBtn` row that
-creates a blank page in the open folder via `POST /api/pages` and opens it
+**What draws an item.** `LibraryItems.jsx` has one component per
+kind and look (`PageRow`, `FolderRow`, `LabelRow`, `PageTile`,
+`FolderTile`, `LabelTile`), and `libraryItem` reads its props off
+`library`, the one object App builds. What a press does goes through
+`actions` (App's `itemActions`), each told the item's kind and id.
+
+**From the keyboard.** The listing, and each strip over it, is one stop in
+the tab order (`itemKeys.js`; `role="listbox"`). The arrows move, Home goes to
+the first item and End to the last one drawn, under which the next chunk comes.
+The item they land on is selected, as by a click, so Delete and the flags'
+digits act on it; in Select mode they only move and Space picks, which is how
+several are collected from the keyboard. (A card of Recently viewed is not
+selected, and Delete takes it off.) Enter opens, and Shift+F10 or the menu key
+opens the item's menu. In cards ← and → go a card and ↑ and ↓ a line. An
+item's pin, flags and "⋯" are not in the tab order; its menu has them. A
+screen reader hears an item's name, its kind and a folder's page count.
+
+**New page** and **New folder** share one line over the listing, the same in
+both views (`NewLine`, two `.folderNewBtn` buttons). New page
+(`newPageAllowed`: not in a label view, not
+while only folders show) creates a blank page in the open folder via
+`POST /api/pages` and opens it
 with the title ready to type — creating a page never needs a file; a document is attached on the page afterwards,
 from the paperclip in the page header alone (a file dropped on the open
 page becomes a file chip in its notes, [block_centric.md](block_centric.md)
-"Stage 4"). New folder is the same tile/row shape and turns
+"Stage 4"). New folder turns
 into its own name input in place (Enter or blur commits, Escape cancels); it
 is hidden while the folder is filtered to files-only, to labels, or inside a
 label view. Committing inserts the folder block, last among its siblings:
 an empty folder is real, shared and synced like any; a name a sibling has
-already makes nothing. The toolbar is filter box → sort → kind → list/grid
-→ Select.
+already makes nothing.
 
-**What moves.** The listing shows once it has loaded: before, it is blank,
-so it never says it is empty before its rows arrive. A read that fails
-ends the wait too: the New page and New folder items show, with "Could
+**What moves.** The library shows once its listing has loaded, the strips
+and the listing at once, with "Loading…" until then (`homeReady`), so it
+never says it is empty before its rows arrive. Logging out starts that over, so
+the next account to sign in sees none of the last one's rows. The recents are
+asked for just ahead of the listing (`preloadPrefs`), so the strip as a rule
+does not come in over rows already drawn. A listing read that
+fails ends the wait too: the New page and New folder line shows, with "Could
 not load the library." and a Try again button in place of the empty line
 or the start panel. Within one listing an item added, removed or moved by
 its sort glides the others to their places (`ListMotion`,
@@ -866,8 +915,10 @@ Shift+click extends a range; a finger's tap opens instead, as in a phone's
 file manager (`isTap`). **Select** in the toolbar is the way to pick
 several without a Ctrl key: in Select mode (`selecting`) every click or tap
 toggles, a picked row's glyph and a picked card's corner show a check
-(`SelectCheck`), and the toolbar shows "n selected", a "⋯" that opens the
-menu a right-click on the selection would, and Done. Clearing the
+(`SelectCheck`). The list bar's title ends in "n selected" and a "⋯" that opens the
+menu a right-click on the selection would, and Done takes Select's place.
+The title makes the room for them, a long path cut short, so the tools stay
+where they are. Clearing the
 selection, Escape included, ends the mode.
 
 **/page** in a block's editor makes a page inside the open one, as in
@@ -880,12 +931,11 @@ creation that fails takes the link back out of the block. A share's editor
 does not offer the command.
 
 In the compact layout (`.phoneUI`: phones and upright tablets,
-[ipad.md](ipad.md)) the toolbar wraps. At the library's root its label
-becomes a large "Library" heading (`homeListRoot`); a folder or label view
-keeps the small label, since the breadcrumb above names it. The filter box
-takes the full width, then sort, kind and list/grid share one row. A file
-row gives the title its own wrapping line, with the folder and label chips
-on a second line (the Phone block at the end of `library.css`).
+[ipad.md](ipad.md)) the list bar is three lines. The first is a large
+"Library" heading, or the way back and the open folder's name, with Select and
+Recently deleted at its end. The filter box takes the second, and sort, kind and
+list/grid share the third. A row is at least 44 px tall and its title wraps
+(the Phone block of `library.css`).
 
 Search chips (Tab autosuggest; Enter stays the search's own key) cover both kinds, named from the trees: a
 label chip keeps the pages carrying that label, a folder chip (its path)
@@ -1025,7 +1075,7 @@ listing's files, folders AND labels: a cover over a bottom-stuck
 footer of title + folder/label chips + kind and relative time (library cards
 show the time matching the active sort — viewed/created/modified; the recents
 strip always shows viewed). The kind is what the page carries
-(`pageKindLabel` — "PDF" or "Page"; never a note/paper dichotomy). Covers:
+(`pageKindLabel`, "PDF" or "Page"; never a note/paper dichotomy). Covers:
 the recents strip shows the snapshot when one exists (PDF pages capture
 one); a page without a snapshot shows a text preview of its first blocks
 (`preview` on the root listing, rendered as `.pageCardPreview`) on every card
@@ -1033,8 +1083,8 @@ surface; only a page with neither falls back to the glyph.
 
 The card geometry lives on the card itself, not per surface: a 16/10 cover, two
 reserved title lines and one reserved chip line (`CardLabels` renders its span
-even when empty, unless labels are off — so pass `labelMode` on EVERY card,
-folder placeholders included), plus one `--card-w` for the fixed-width strips
+even when empty, unless labels are off, so pass `labelMode` on EVERY card),
+plus one `--card-w` for the fixed-width strips
 and the grid's minimum track. Recents, pinned and grid cards are therefore the
 same card; only the grid stretches it to fill the row, and the recents strip
 (`.recentsCarousel`) overrides `--card-w` to render slightly larger cards.
@@ -1050,12 +1100,14 @@ the card otherwise leaves out): a page with pages inside it leads with
 inside it ("N pages inside" on hover; `_subPages`), and a sub-page shows
 its path (`.insideTagBadge`, `inside`: "Top › Mid", cut first when the
 line is full) in place of folder chips, since it is filed with its top
-("Sub-pages" above).
+("Sub-pages" above). Inside a folder or a label its own chip is left out
+(`here`), since every page listed has it.
 
 A card takes its menu as `onMenu`: a right-click or a held finger
-(`menuPress`), or the "⋯" in the cover's top-left corner
-(`.pageCardMenu`; a page's flags, then the pin and the recents × keep the
-top-right, `.pageCardCorner`). Where a pointer
+(`menuPress`), or its "⋯" (`.pageCardMenu`) in the cover's top-left corner.
+A page's flags, then the pin or the recents ×, have the top-right corner
+(`.pageCardCorner`). Each button in a corner stands on a plate of the card's
+background, so it reads over a snapshot or a preview. Where a pointer
 hovers, the "⋯", the ×, an unpinned pin and an empty flag slot's outline
 show with the card; where none does the "⋯" and the × are always there
 and an unpinned pin and an empty slot are not (Pin and Flag are in the
@@ -1102,7 +1154,7 @@ plain glyph and stops capturing.
 
 Each recents card's × (on hover, always where nothing hovers) removes the entry (and its snapshot) account-wide;
 the strip has no arrow chrome — a vertical mouse wheel pans it sideways (native
-non-passive listener in `CardCarousel`), touch swipes natively.
+non-passive listener, `shared/ui/wheelPan.js`), touch swipes natively.
 
 ## The context menu
 
@@ -1178,7 +1230,7 @@ rollup; the custom order keeps the tree's) and checks the ones the
 selection already carries. It ends with the "remove from" rows, one per
 folder. Adding uses the soft-link `addPagesToFolder`, the same as dropping
 a card on a folder, a folder's tile or row, or a crumb of the folder path
-above the listing (`dropOnFolder`); the back row takes the pages out of
+over the listing (`dropOnFolder`); the back arrow takes the pages out of
 the open folder (`removePagesFromFolder`).
 
 A folder's menu also has **Share…**. It opens the folder, then the share
@@ -1202,8 +1254,8 @@ nothing: no page changes.
 ## Recently deleted
 
 Deleting a page moves it to a 30-day trash instead of removing it. The
-page header's trash button calls `DELETE /api/blocks/{id}` on the page
-root; the page menu's Delete, the Del key and a folder's "Delete N pages
+page header's trash button calls `DELETE /api/blocks/{id}` on the page root;
+the page menu's Delete, the Del key and a folder's "Delete N pages
 too" send their pages in bulk (below). Either way the server moves the page there (`ops.trash_page`) with
 the pages inside it ("Sub-pages" above). The confirmations say where it
 goes and for how long, and for a page with pages inside it how many go

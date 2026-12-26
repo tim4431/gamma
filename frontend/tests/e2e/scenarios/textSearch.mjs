@@ -89,7 +89,7 @@ export async function textSearchScenarios(env) {
       const search = page.locator(".searchPopover .searchInput");
       await search.waitFor();
       const details = page.locator("button[aria-label='Toggle result details']");
-      if (!/\bon\b/.test(await details.getAttribute("class"))) await details.click();
+      if ((await details.getAttribute("aria-expanded")) !== "true") await details.click();
       return search;
     };
     // A file's hit in the panel's Files group (the last group: every row after its heading).

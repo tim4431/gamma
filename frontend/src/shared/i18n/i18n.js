@@ -90,7 +90,7 @@ export function tn(one, other, n, args) {
   const found = catalog[one];
   const values = { n, ...args };
   if (found && typeof found === "object") {
-    const category = new Intl.PluralRules(localeTag()).select(n);
+    const category = kept("plural", Intl.PluralRules).select(n);
     return fill(found[category] || found.other || one, values);
   }
   if (typeof found === "string" && found) return fill(found, values);
@@ -101,7 +101,19 @@ export function tn(one, other, n, args) {
 // does not read as a date, which Intl would throw on.
 export function fmtDate(value, options) {
   const d = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat(localeTag(), options).format(d);
+  return Number.isNaN(d.getTime()) ? "" : kept(`date ${new Date().getTimezoneOffset()}`, Intl.DateTimeFormat, options).format(d);
+}
+
+// Making a formatter costs about twenty times using one, and a listing's
+// rows ask for the same few: one is kept per language and set of options,
+// and for dates per time zone, as a reader may travel with the tab open.
+const formatters = new Map();
+function kept(kind, Format, options) {
+  const tag = localeTag();
+  const key = `${kind} ${tag} ${JSON.stringify(options)}`;
+  let format = formatters.get(key);
+  if (!format) formatters.set(key, format = new Format(tag, options));
+  return format;
 }
 
 // A moment as a status line reads it (a mirror's last round, the settings'

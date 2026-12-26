@@ -190,8 +190,8 @@ export async function explorerScenarios(env) {
         await search(page, input, "sections method");
         await until(async () => (await fileOptions(dialog).count()) === 0, { timeout: 10000, what: "no file row: words match a name alone" });
         await search(page, input, "zzz-none");
-        await until(async () => ((await dialog.locator(".quickOpenNote").textContent().catch(() => "")) || "").trim() === "No matching pages or files.",
-          { timeout: 10000, what: "the palette's note says nothing matched" });
+        await until(async () => ((await dialog.locator(".quickOpenEmpty").textContent().catch(() => "")) || "").trim() === "No matching pages or files.",
+          { timeout: 10000, what: "the palette says nothing matched" });
         await page.keyboard.press("Escape");
         assertNoProblems(page);
         return `file-01234 answered in ${took} ms`;

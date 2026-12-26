@@ -1114,7 +1114,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   // Before paint, so a document is never seen at the scale the one before
   // it fitted.
   useLayoutEffect(() => {
-    if (!isFitWidth || !pdfDoc || !viewerRef.current) return;
+    if (!isFitWidth || !(pdfDoc || skeletonUrl) || !viewerRef.current) return;
     // The widths are in pageWidthsRef, measured before the doc was shown —
     // no async worker round trip per sidebar drag / rotation.
     const compute = () => {
@@ -1197,6 +1197,8 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   };
   const commitSkeleton = (url, { heights, widths }) => {
     keepLeaving();
+    const fit = fitScale(widths, heights); // at the scale it is read at, as showCached does
+    if (fit) setFitWidthScale(fit);
     skeletonRef.current = url;
     commitLayout(heights, widths, true);
     setDocSeq((s) => s + 1);

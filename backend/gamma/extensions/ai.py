@@ -9,11 +9,14 @@ import re
 import threading
 import time
 from datetime import datetime, timezone
+from functools import partial
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 from .. import ai_catalog, ai_settings, ai_usage, hosted, jobs
 from ..ai_client import call_ai, call_slot, check_allowance, failure_kind
+from ..ai_decisions import DecisionRequest, InvalidAnswers, decide
 from ..ai_protocols.base import truncated_stop
 from ..ai_roles import resolve_model
 from ..db import connect_users_db
@@ -22,7 +25,7 @@ from . import store
 
 DAILY_LIMIT = 200            # requests of one package for one account in a UTC day
 AT_ONCE = 3                  # half of what an account may have open (ai_client.MAX_OPEN_CALLS)
-MAX_PROMPT = 200_000         # characters, the system text included
+MAX_PROMPT = 200_000         # characters, including the system text or decision questions
 PATIENCE = 60                # seconds a background action waits for a free place
 TIMEOUTS = {True: 120, False: 60}   # by whether the action runs in the background
 RETRY_AFTER = 5
@@ -33,6 +36,7 @@ _SENTENCES = {
     "permission": "This extension may not use your AI. You can allow it in Settings → Extensions.",
     "limit": f"This extension has used its {DAILY_LIMIT} AI requests for today.",
     "not_configured": "Set up an AI model in Settings → AI first.",
+    "model_unavailable": "Your decision model is no longer offered. Choose another in Settings → AI.",
     "auth": "The AI provider refused the key or sign-in. Check it in Settings → AI.",
     "blocked": "The AI provider refuses connections from this server's network.",
     "rate": "The AI is busy. Try again in a minute.",
@@ -109,10 +113,9 @@ def _count(account):
     raise Error("limit")
 
 
-def _entry(runtime, picked):
-    """The model picked for this extension, or the chat's while none is or
-    the picked one is gone."""
-    return next((m for m in runtime["models"] if m["id"] == picked), None) or resolve_model(runtime, "")
+def _entry(runtime, picked, role):
+    """The extension's model while available, else the account's for this task."""
+    return next((m for m in runtime["models"] if m["id"] == picked), None) or resolve_model(runtime, "", role)
 
 
 def _parse(reply):
@@ -150,29 +153,40 @@ class AI:
 
     @property
     def available(self):
-        """Whether a request has a chance now, for an action that also works
-        without AI."""
+        """Whether a text or JSON request has a chance now."""
         account = store.get(*self._account.identity)
         return not self._reads and not self._refusal(account) and bool(
             ai_settings.offered_models(account.owner))
 
+    @property
+    def decisions_available(self):
+        """Whether the account can ask decision questions now."""
+        account = store.get(*self._account.identity)
+        if self._reads or self._refusal(account):
+            return False
+        if ai_settings.model_roles(account.owner)["decision"]["model"]:
+            return True
+        # A valid extension override still works with a missing task pick.
+        return bool(account.ai_model) and any(m["id"] == account.ai_model
+                                              for m in ai_settings.offered_models(account.owner))
+
     def text(self, prompt, system=""):
         """The model's answer to one prompt."""
-        if self._reads:
-            raise ValueError("An action that changes nothing cannot use AI.")
         if not isinstance(prompt, str) or not isinstance(system, str) or not prompt.strip():
             raise ValueError("Expected a prompt as text.")
         if len(prompt) + len(system) > MAX_PROMPT:
             raise Error("too_long")
-        try:
-            return self._ask(prompt, system)
-        except Error as exc:
-            if not self._background or exc.kind not in _PASSING:
-                raise
-        for _ in range(RETRY_AFTER):
-            self._progress()
-            time.sleep(1)
-        return self._ask(prompt, system)
+
+        def send(entry, runtime, **options):
+            stops = []
+            cap = ai_catalog.reply_cap(runtime["providers"][entry["provider"]], entry["model"])
+            reply = call_ai([{"role": "user", "content": prompt}], system, entry, runtime,
+                            max_tokens=cap, on_stop=stops.append, **options)
+            if any(truncated_stop(reason) for reason in stops):
+                raise Error("cut_off")
+            return reply
+
+        return self._request("chat", send)
 
     def json(self, prompt, system=""):
         """The object or array the model answers with. One more try when
@@ -183,7 +197,34 @@ class AI:
                 return value
         raise Error("unreadable")
 
-    def _ask(self, prompt, system):
+    def decide(self, input, questions):
+        """Typed answers to questions about one text, including any refusals."""
+        if not isinstance(input, str) or not isinstance(questions, list):
+            raise ValueError("Expected text and a list of decision questions.")
+        if len(input) > MAX_PROMPT:
+            raise Error("too_long")
+        try:
+            request = DecisionRequest(input=input, questions=questions)
+        except ValidationError as exc:
+            raise ValueError("Invalid decision input or questions.") from exc
+        if len(input) + len(request.model_dump_json(include={"questions"}, exclude_none=True)) > MAX_PROMPT:
+            raise Error("too_long")
+        return self._request("decision", partial(decide, request))
+
+    def _request(self, role, send):
+        if self._reads:
+            raise ValueError("An action that changes nothing cannot use AI.")
+        try:
+            return self._ask(role, send)
+        except Error as exc:
+            if not self._background or exc.kind not in _PASSING:
+                raise
+        for _ in range(RETRY_AFTER):
+            self._progress()
+            time.sleep(1)
+        return self._ask(role, send)
+
+    def _ask(self, role, send):
         self._progress()
         account = store.get(*self._account.identity)
         if self._extension.retired.is_set() or not account.enabled or account.revision != self._account.revision:
@@ -192,21 +233,20 @@ class AI:
         if refusal:
             raise refusal
         wait = PATIENCE if self._background else 0
-        stops = []
         try:
-            runtime = ai_settings.require_ai_runtime(account.owner)
-            entry = _entry(runtime, account.ai_model)
+            runtime = ai_settings.require_ai_runtime(account.owner, role=role)
+            entry = _entry(runtime, account.ai_model, role)
             connection = runtime["providers"][entry["provider"]]
             check_allowance(connection)     # a request it refuses is not counted
-            cap = ai_catalog.reply_cap(connection, entry["model"])
             with _Place(account.identity, wait), call_slot(account.owner, wait) as slot:
                 self._progress()
                 _count(account)
-                reply = call_ai([{"role": "user", "content": prompt}], system, entry, runtime, max_tokens=cap,
-                                timeout=TIMEOUTS[self._background], slot=slot, on_stop=stops.append,
-                                on_usage=ai_usage.recorder(ai_usage.EXTENSION + account.key, entry, runtime))
+                record = ai_usage.recorder(ai_usage.EXTENSION + account.key, entry, runtime, decision=role == "decision")
+                reply = send(entry, runtime, timeout=TIMEOUTS[self._background], slot=slot, on_usage=record)
         except Error:
             raise
+        except InvalidAnswers as exc:
+            raise Error("unreadable") from exc
         except Exception as exc:
             kind = failure_kind(exc)
             log.warning("[extensions] %s: an AI request failed: %s", account.key, exc)
@@ -214,6 +254,4 @@ class AI:
             own = isinstance(exc, HTTPException) and kind in ("allowance", "rate")
             raise Error(kind, exc.detail if own else "") from exc
         self._progress()
-        if any(truncated_stop(reason) for reason in stops):
-            raise Error("cut_off")
         return reply

@@ -9,7 +9,7 @@
     "space": 13
   },
   "explorer/tree.css": {
-    "space": 12
+    "space": 9
   },
   "guide/guide.css": {
     "color": 5,
@@ -17,10 +17,10 @@
     "space": 58
   },
   "inbox/inbox.css": {
-    "space": 8
+    "space": 7
   },
   "library/library.css": {
-    "space": 87
+    "space": 26
   },
   "markup/markup.css": {
     "space": 7
@@ -32,10 +32,10 @@
     "space": 15
   },
   "shared/styles/app.css": {
-    "color": 78,
+    "color": 57,
     "shadow": 3,
     "family": 2,
-    "space": 790
+    "space": 692
   },
   "shared/ui/diagram.css": {
     "space": 9
@@ -50,6 +50,6 @@
     "space": 2
   },
   "workspace/workspace.css": {
-    "space": 6
+    "space": 5
   }
 }

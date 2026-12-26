@@ -1027,7 +1027,7 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     assertNoProblems(page);
   });
 
-  await step("notes: opening a block's editor keeps its height (paragraph, a word longer than the line, list, $$ math, code fence, callout, quote, table)", async () => {
+  await step("notes: opening a block's editor keeps its height (paragraph, a word longer than the line, list, $$ math, code fence, callout, quote, table, headings, a rule)", async () => {
     const src = await alice2.api("/api/pages", { method: "POST", body: { title: "Heights" } });
     const blocks = {
       hpara: "A paragraph of prose long enough to wrap onto a second line in the notes panel, so a trailing margin under it would show as a jump.",
@@ -1040,9 +1040,12 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       hboxed: "Before the box:\n> [!warning]+ Careful\n> - a listed point",
       hquote: "Quoted:\n> a quoted line",
       htable: "Table:\n| a | b |\n| --- | --- |\n| 1 | 2 |",
+      hhead: "Before:\n## A heading\nand a line under it",
+      hsmall: "### A small heading",
+      hrule: "Above\n***\nbelow",
     };
     await alice2.api(`/api/pages/${src.id}/ops`, { method: "POST", body: { client: "e2e", ops: Object.entries(blocks).map(([id, content], i) => (
-      { op: "insert", id, parent: src.id, position: `a${i}`, content })) } });
+      { op: "insert", id, parent: src.id, position: `a${"123456789abcde"[i]}`, content })) } });
     const p2 = await openPage(ctx, `${server.base}/?ws=${second.id}&page=${src.id}`);
     try {
       for (const id of Object.keys(blocks)) {
@@ -1269,7 +1272,7 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     try {
       await p2.locator('.blockRowWrap[data-block-id="tT"] td').last().click();
       await cellField(p2).waitFor();
-      await p2.keyboard.type(Array.from({ length: 50 }, (_, i) => `word${i}`).join(" "));
+      await p2.keyboard.type(Array.from({ length: 60 }, (_, i) => `word${i}`).join(" "));
       const reach = await p2.evaluate(() => {
         const field = document.querySelector(".mdTableCellInput").getBoundingClientRect();
         const row = document.querySelector('.blockRowWrap[data-block-id="tT"] > .blockRow').getBoundingClientRect();
@@ -1464,8 +1467,9 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       // On a row's first line, level with its text: the "+", then the ⋮⋮, then
       // the row. They stay in the row's height, so over neither the next row
       // nor their own text. A press reaches all of the "+", clear of the
-      // sash's margin at the pane's edge and of the guide line of the row
-      // above.
+      // sash's margin at the pane's edge. The guide of the notes they are
+      // among hangs from the middle of its note's fold caret, and they cover
+      // it where it runs under them.
       const handlesOf = (id) => p2.evaluate((id) => {
         const wrap = document.querySelector(`.sortableBlockWrap[data-block-id="${id}"]`);
         const box = (selector) => { const r = wrap.querySelector(selector).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
@@ -1475,7 +1479,12 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
         return { add: hit, drag: box(".dragHandle"), row: box(".blockRow"), text: box(".blockRendered > :first-child"), reached,
           scroller: wrap.scrollHeight > wrap.clientHeight || wrap.scrollWidth > wrap.clientWidth,
           pane: document.querySelector(".sidebar").getBoundingClientRect().left,
-          guide: wrap.closest(".blockChildren")?.getBoundingClientRect().left ?? null };
+          ground: getComputedStyle(wrap.querySelector(".rowHandles")).backgroundColor, ...guideOf(wrap.closest(".blockChildren")) };
+        function guideOf(kids) {
+          if (!kids) return {};
+          const caret = kids.closest(".blockFold").previousElementSibling.querySelector(".collapseBtn").getBoundingClientRect();
+          return { guide: kids.getBoundingClientRect().left + parseFloat(getComputedStyle(kids).backgroundPositionX) + 0.5, caret: (caret.left + caret.right) / 2 };
+        }
       }, id);
       for (const id of ["rnext", "rhead", "rdeep"]) {
         await p2.locator(`.blockRowWrap[data-block-id="${id}"] > .blockRow`).hover();
@@ -1486,7 +1495,10 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
         assert(!at.scroller, `${id}: the row has nothing to scroll`);
         assert(at.reached, `${id}: a press reaches the + from edge to edge: ${JSON.stringify(at)}`);
         assert(at.add.left >= at.pane + 6, `${id}: clear of the sash's margin: ${JSON.stringify(at)}`);
-        if (at.guide != null) assert(at.add.left > at.guide + 1, `${id}: clear of the guide line: ${JSON.stringify(at)}`);
+        if (id === "rdeep") {
+          assert(Math.abs(at.guide - at.caret) <= 1, `${id}: the guide under its note's caret: ${JSON.stringify(at)}`);
+          assert(!/^rgba\(.*, 0\)$|^transparent$/.test(at.ground), `${id}: the handles cover the guide: ${at.ground}`);
+        }
       }
       // Both handles are icons, 18 px in any font: two ⋮ glyphs were 34 px
       // wide on Linux, and the ⋮⋮ grew and pushed the + out of the pane.
@@ -2148,6 +2160,13 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     const src = await alice2.api("/api/pages", { method: "POST", body: { title: "Alias source" } });
     await alice2.api(`/api/pages/${src.id}/ops`, { method: "POST", body: { client: "e2e", ops: [
       { op: "insert", id: "alblock", parent: src.id, position: "a0", content: `see [[${target.id}|the target]] now` }] } });
+    // The target's label is held until the pointer rests on the chip: its
+    // landing draws the block's links anew under a pointer that does not
+    // move, and the card still comes (LinkCard.jsx LinkHover).
+    const labelFetch = new RegExp(`/api/block-search\\?ids=.*${target.id}`);
+    const held = [];
+    const hold = (route) => { held.push(route); };
+    await ctx.route(labelFetch, hold);
     const p2 = await openPage(ctx, `${server.base}/?ws=${second.id}&page=${src.id}`);
     try {
       const chip = row(p2, "now").locator(".blockRefChip");
@@ -2155,6 +2174,9 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       // Its link card names the page (the words show at once, the card's
       // title once the target's label arrives).
       await chip.hover();
+      await until(() => held.length > 0, { what: "the page asks for the target's label" });
+      for (const route of held) await route.continue();
+      await ctx.unroute(labelFetch, hold);
       const cardTitle = p2.locator(".linkCard .citePreviewTitle");
       await until(async () => (await cardTitle.count()) && (await cardTitle.innerText()) === "Aliased Link Target",
         { what: "its card names the page" });
@@ -2178,6 +2200,7 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       await until(() => new URL(p2.url()).searchParams.get("block") === target.id, { what: "the chip opens its page" });
       assertNoProblems(p2);
     } finally {
+      await ctx.unroute(labelFetch, hold);
       await p2.close();
     }
   });
@@ -2349,9 +2372,9 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       await p2.click("button[aria-label='Search']");
       await p2.waitForSelector(".searchPopover .searchInput");
       const details = p2.locator("button[aria-label='Toggle result details']");
-      if (/\bon\b/.test(await details.getAttribute("class"))) await details.click();
+      if ((await details.getAttribute("aria-expanded")) === "true") await details.click();
       await p2.fill(".searchPopover .searchInput", "quokkafind");
-      const summary = p2.locator(".searchPopover .searchResult", { hasText: "1 result — show it" });
+      const summary = p2.locator(".searchPopover .searchResult", { hasText: "Show 1 result" });
       await summary.waitFor();
       await p2.locator(".searchPopover .searchHint", { hasText: "Stopped early — refine the search to see more." }).waitFor();
       assertEq(await p2.locator(".searchPopover .searchSection").count(), 0, "compact: no result lists");

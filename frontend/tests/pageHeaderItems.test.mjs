@@ -1,7 +1,7 @@
 // The page header's buttons (app/pageHeaderItems.js): the preference, the
 // former Export button switch read while no layout is stored, and which
-// buttons a page shows and which its ⋯ lists. The layout's own rules are
-// tests/barLayout.test.mjs's.
+// buttons a page shows, which its ⋯ lists and which a narrow header keeps
+// there. The layout's own rules are tests/barLayout.test.mjs's.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PREFS } from "../src/app/prefDefs.js";
@@ -38,9 +38,10 @@ test("while a tour runs or a hint is offered, a hidden button is back beside the
 
 test("a page shows its applicable buttons in the layout's order, and its ⋯ lists the hidden ones that apply", () => {
   const layout = PAGE_HEADER.setMode(PAGE_HEADER.setMode(PAGE_HEADER.move(undefined, "delete", 0), "comment", "hidden"), "info", "hidden");
-  assert.deepEqual(pageHeaderPlaces(layout, ALL), { all: ["delete", "comment", "attach", "info", "export"], shown: ["delete", "attach", "export"], more: ["comment", "info"] });
+  assert.deepEqual(pageHeaderPlaces(layout, ALL), { all: ["delete", "comment", "attach", "info", "export"], shown: ["delete", "attach", "export"], folds: ["delete", "export"], more: ["comment", "info"] });
   // a page whose comments are off and that is no paper: neither on the header nor in its ⋯
   const page = pageHeaderPlaces(layout, { ...ALL, comment: false, info: false });
   assert.deepEqual(page.more, [], "no ⋯ when nothing hidden applies");
   assert.deepEqual(page.shown, ["delete", "attach", "export"]);
+  assert.deepEqual(pageHeaderPlaces(PAGE_HEADER.setMode(layout, "export", "hidden"), ALL).folds, ["delete"], "a hidden button folds nowhere: it is in the ⋯ already");
 });
