@@ -1033,7 +1033,8 @@ export async function viewerScenarios(env) {
           "the editor reopens on the saved revision even if an older preview was fetched");
         await page.route(textApi, async (route) => {
           if (route.request().method() === "PUT" && ++writes === 1) write(file, original.replace(/^[^\n]*/, "% on disk"));
-          if (changeOnCheck && route.request().method() === "GET") {
+          // The folder's watcher reads the file too: wait for a read while Apply is busy.
+          if (changeOnCheck && route.request().method() === "GET" && await view.locator(".docTextCompare [aria-busy=true]").count()) {
             changeOnCheck = false;
             write(file, original.replace(/^[^\n]*/, "% a newer disk version"));
           }
