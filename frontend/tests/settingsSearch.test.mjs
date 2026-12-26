@@ -119,6 +119,7 @@ test("labels that hold the query come first; hints and synonyms find the rest", 
   const ocr = searchSettings("ocr", all).map((r) => r.label);
   assert.deepEqual(ocr.slice(0, 4), ["OCR", "OCR for scanned PDFs", "Automatic OCR", "OCR jobs at once"]);
   assert.equal(searchSettings("text recognition", all)[0]?.pane, "maintenance");
+  assert.equal(searchSettings("extensions", all)[0]?.pane, "extensions", "the pane of that name, before a button that has it in its own");
 });
 
 test("an admin-only section is found only by admins (the Server pane is theirs alone)", () => {

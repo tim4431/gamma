@@ -173,6 +173,11 @@ function MenuItem({ icon: Icon, children, trailing, keys, danger = false, classN
   );
 }
 
+// The props of a row that shows whether it is on.
+const checked = (on, role = "menuitemcheckbox") => ({
+  role, "aria-checked": on, trailing: on ? <CheckIcon size={14} className="ctxMenuCheck" /> : null,
+});
+
 // A row's "⋯": the visible way into the menu its right-click or held finger
 // opens (press.js). `open` is that same opener; it gets a press under the
 // button, so the menu drops from it. Inside a `.rowMenuHost` the button shows
@@ -513,4 +518,4 @@ function ActionMenu({ label, icon: Icon, items, disabled, iconOnly = false }) {
   );
 }
 
-export { ContextMenu, useMenuTrigger, MenuScope, MenuItem, MenuButton, MenuLabel, MenuGroup, MenuDivider, menuGroups, SubMenuItem, MenuSelect, ActionMenu, useInMenu };
+export { ContextMenu, useMenuTrigger, MenuScope, MenuItem, MenuButton, MenuLabel, MenuGroup, MenuDivider, menuGroups, SubMenuItem, MenuSelect, ActionMenu, checked, useInMenu };

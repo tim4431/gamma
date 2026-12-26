@@ -61,8 +61,8 @@ const entries = [
   // app/topbarItems.js, app/pageHeaderItems.js and app/viewerToolItems.js
   // (its data-setting the label, so the jump lands on it), its hint and
   // synonyms
-  ...TOPBAR_ITEMS.map((item) => e("toolbars", t(item.label), t("Top bar"), t(barItemWords("topbar", item.id).hint),
-    `topbar top bar header toolbar button show hide order reorder arrange drag move position account menu${item.places ? " pane split side by side" : ""}${item.phone === false ? " phone more" : ""} ${barItemWords("topbar", item.id).keywords}`)),
+  ...TOPBAR_ITEMS.map((item) => ({ account: item.account, ...e("toolbars", t(item.label), t("Top bar"), t(barItemWords("topbar", item.id).hint),
+    `topbar top bar header toolbar button show hide order reorder arrange drag move position account menu${item.places ? " pane split side by side" : ""}${item.phone === false ? " phone more" : ""} ${barItemWords("topbar", item.id).keywords}`) })),
   ...VIEWER_TOOL_ITEMS.map((item) => e("toolbars", t(item.label), t("Viewer tools"), t(barItemWords("viewer-tools", item.id).hint),
     `viewer tools strip side toolbar PDF notebook picture button show hide order reorder arrange drag move position ${barItemWords("viewer-tools", item.id).keywords}`)),
   ...PAGE_HEADER_ITEMS.map((item) => e("toolbars", t(item.label), t("Page header"), t(barItemWords("page-header", item.id).hint),
@@ -385,21 +385,25 @@ export function hostCaps(host) {
 }
 
 // Every word of the query must appear in the entry's label, synonyms, hint
-// or section; entries whose label holds every word come first, then the
-// rest, each group in table order. An `admin` entry is offered only while
-// the Server pane is, which the dialog shows to admins alone; a `hostOnly`
-// one only under a native host (`host`: hostCaps of shared/lib/host.js
-// nativeHost()) that has every one of its flags; a `desktopOnly` one only in
-// the desktop app (`desktop`: IS_DESKTOP); a `touchOnly` one only on a touch
-// screen (`touch`: shared/lib/pointer.js touchScreen()).
+// or section; an entry whose label is the query comes first, then those
+// whose label holds every word, then the rest, each group in table order.
+// An `admin` entry is offered only while the Server pane is, which the
+// dialog shows to admins alone, and an `account` one only while Extensions
+// is, which a guest does not have; a `hostOnly` one only under a native host
+// (`host`: hostCaps of shared/lib/host.js nativeHost()) that has every one
+// of its flags; a `desktopOnly` one only in the desktop app (`desktop`:
+// IS_DESKTOP); a `touchOnly` one only on a touch screen (`touch`:
+// shared/lib/pointer.js touchScreen()).
 export function searchSettings(query, allowedPanes, { host = null, desktop = false, agents = null, touch = false } = {}) {
   const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return [];
   const has = (text) => words.every((word) => text.toLocaleLowerCase().includes(word));
-  const isAdmin = allowedPanes.includes("server");
-  const found = entries.filter((entry) => allowedPanes.includes(entry.pane) && (!entry.admin || isAdmin)
+  const isAdmin = allowedPanes.includes("server"), hasAccount = allowedPanes.includes("extensions");
+  const found = entries.filter((entry) => allowedPanes.includes(entry.pane) && (!entry.admin || isAdmin) && (!entry.account || hasAccount)
     && (!entry.agent || agents?.[entry.agent])
     && (!entry.host || entry.host.every((flag) => !!host?.[flag])) && (!entry.desktop || desktop) && (!entry.touch || touch)
     && has(`${entry.label} ${entry.keywords} ${entry.hint || ""} ${entry.section || ""}`));
-  return [...found.filter((entry) => has(entry.label)), ...found.filter((entry) => !has(entry.label))];
+  const name = words.join(" ");
+  const rank = ({ label }) => (label.toLocaleLowerCase() === name ? 0 : has(label) ? 1 : 2);
+  return [0, 1, 2].flatMap((at) => found.filter((entry) => rank(entry) === at));
 }

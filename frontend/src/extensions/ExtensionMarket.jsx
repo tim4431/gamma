@@ -3,7 +3,7 @@ import { t } from "../shared/i18n/i18n.js";
 import { composing } from "../shared/lib/hotkeys.js";
 import { touchTyping } from "../shared/lib/pointer.js";
 import { usePanelHistory } from "../shared/lib/usePanelHistory";
-import { ArrowUpDownIcon, ChevronLeftIcon, ChevronRightIcon, GridIcon, PlusIcon, SlidersIcon, XIcon } from "../shared/ui/Icons";
+import { ArrowUpDownIcon, ChevronLeftIcon, ChevronRightIcon, PuzzleIcon, PlusIcon, SlidersIcon, XIcon } from "../shared/ui/Icons";
 import { stepList, trapDialogTab } from "../shared/ui/listKeys.js";
 import { MenuSelect } from "../shared/ui/Menus";
 import { backdropPress } from "../shared/ui/press.js";
@@ -188,7 +188,7 @@ export default function ExtensionMarket({ host }) {
         <header className="extensionHeader reportModalTitle">
           {showing ? <button type="button" className="uiBtn sm ghost" onClick={back} aria-label={t("Back to extensions")}>
             <ChevronLeftIcon size={16} />{t("Extensions")}
-          </button> : <>{!compact && <GridIcon size={20} />}{t("Extensions")}</>}
+          </button> : <>{!compact && <PuzzleIcon size={20} />}{t("Extensions")}</>}
           {canAdd && !showing && market.online && <RefreshButton market={market} compact={compact} />}
           <button type="button" className="uiClose uiCloseLg" aria-label={t("Close extensions")} onClick={closeMarket}><XIcon size={16} /></button>
         </header>
@@ -236,7 +236,7 @@ export default function ExtensionMarket({ host }) {
             {current ? <MarketDetails key={current.id} host={host} market={market} item={current} page={page} turn={turn} busy={busy}
               toggle={toggle} save={save} edit={setSheet} publish={(publish) => setSheet({ publish })} launch={launch} detail={detail} problem={note} />
               : !compact && <div className="marketDetail">{note}
-                {(candidate || !reading) && <Empty icon={GridIcon}>{candidate ? t("Check this GitHub repository to see what it adds.") : t("Select an extension to see its details.")}</Empty>}
+                {(candidate || !reading) && <Empty icon={PuzzleIcon}>{candidate ? t("Check this GitHub repository to see what it adds.") : t("Select an extension to see its details.")}</Empty>}
               </div>}
           </SectionLookContext.Provider>
         </div>

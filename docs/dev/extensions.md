@@ -9,8 +9,10 @@ Choose **Extensions…** in the account menu, **Browse extensions** in
 **Settings → Extensions**, or **Browse extension marketplace** in the
 command palette. The marketplace joins installed packages and the
 [directory](#the-directory) by id. Each person decides which packages to enable. Use
-**Open** there or choose a launcher from the account menu. The compact
-layout lists launchers under **More**. Top bar buttons are opt-in.
+**Open** there or choose a launcher from the top bar's
+[**Extensions** button](#views-and-placement). The compact
+layout lists launchers under **More**. An extension's own top bar button is
+opt-in.
 The command palette lists views, commands and layout presets.
 
 Gamma ships no extension and no list of them. It asks gammapdf.com which
@@ -329,20 +331,31 @@ to use the same manifest reader without executing package code. The
 ### Views and placement
 
 Gamma owns the launcher. Enabled packages with views, commands, actions
-or layouts appear in the account menu and under **More**. Packages that
-only run an activation hook have no launcher. A top bar button is a
-separate choice in **Settings → Extensions**. **Options** on its page and
-the button's context menu also offer display, order and click behavior.
+or layouts appear in the menu of the top bar's **Extensions** button
+([ExtensionsMenu.jsx](../../frontend/src/extensions/ExtensionsMenu.jsx)),
+which shows while there is one to open. Each row opens its extension, and
+the pin beside it gives the extension a button of its own. **Browse
+extensions…** and **Extension settings…** stand at the bottom. While that
+button is off the bar the launchers are rows of the account menu, on a
+phone of **More**. Packages that only run an activation hook have no
+launcher.
+
+An extension's own button is an item of the top bar like the built-in
+ones: moved, hidden and arranged by the same menu and the same Settings
+tiles, and crowded out into the Extensions menu on a narrow bar
+([Bars: order and modes](settings.md#bars-order-and-modes)). Its menu and
+**Options** on the extension's page add display, destination and click
+behavior; **Settings → Extensions** has the switch for the button too.
 Hiding the button preserves open views and activation. Disabling removes
 the launcher and retains these preferences for the next activation.
 
-**Opens** chooses a default destination for the button, the account
-menu, **More** and **Open**. A view named explicitly by the palette,
+**Opens** chooses a default destination for the button, the Extensions
+menu, the account menu, **More** and **Open**. A view named explicitly by the palette,
 the View menu or the package takes precedence. Inbox targets go to the
 first view. If an update removes a preferred view, the first view takes
 its place. Keep view ids stable. Use distinct titles to make the choice
 clear. A button can optionally close an active tab or an open dock when
-pressed again. Account menu entries always open or focus the view.
+pressed again. Menu rows always open or focus the view.
 
 A view, command or activation hook requires `ui.js`. Optional `ui.css`
 should scope rules to the package's own elements. Use a plain ES module

@@ -7,11 +7,12 @@
 // In the one card, under the section's header (its action Reset, whose
 // pill offers Undo):
 // - a Preview choice, which decides what the zones are: the top bar's One
-//   pane ("On the top bar", "In the account menu"), Side by side (and
-//   "Beside each pane's tabs") and Phone ("On the bottom bar", "In More",
-//   where what the phone's bar has no room for stands muted, out of the
-//   drag); the strip's per viewer ("On the strip", "In the ⋯ menu", a tool
-//   the viewer lacks faded); the page header has none ("Beside the
+//   pane ("On the top bar", "In the account menu", and with extensions
+//   enabled "In the Extensions menu", the tray of their own buttons), Side
+//   by side (and "Beside each pane's tabs") and Phone ("On the bottom bar",
+//   "In More", where what the phone's bar has no room for stands muted, out
+//   of the drag); the strip's per viewer ("On the strip", "In the ⋯ menu", a
+//   tool the viewer lacks faded); the page header has none ("Beside the
 //   title", "In the page's ⋯ menu", its state chips muted first);
 // - the miniature, a read-only picture of the bar as the layout makes it
 //   (the fixed chrome muted, the tile being dragged or whose menu is open
@@ -19,17 +20,22 @@
 // - the zones of tiles, and a muted line on how they move and what a
 //   dashed or a faded tile means while one is drawn.
 //
-// A drop is one edit, bar.drop (a mode, a place and a move together); the
-// tile's menu adds the item's own choices (barItemRows: how it shows,
-// where it stands while side by side outside that preview) and the
-// caller's `extra` rows. `filter` leaves out what does not apply to this
+// A drop is one edit, bar.drop (a mode, a place and a move together), and a
+// press on a tile's corner bar.setShown, which hides or shows it where it
+// stands; the tile's menu adds the item's own choices (barItemRows: how it
+// shows, where it stands while side by side outside that preview) and the
+// caller's `extra` rows. The zones' words are the ones the bar's own menu
+// has (app/barWords.js). `filter` leaves out what does not apply to this
 // account (the Inbox without one): it keeps its place in the order.
 import React from "react";
 import { Section, Segmented } from "./SettingsKit";
 import { TileEditor } from "./TileEditor";
-import { barItemRows } from "../app/barItemMenu.jsx";
+import { barItemRows, itemLabel } from "../app/barItemMenu.jsx";
+import { BAR_WORDS } from "../app/barWords.js";
+import { barIcon } from "../app/barIcons.js";
+import { barItemWords } from "./barItemWords.js";
 import {
-  ArrowLeftIcon, EyeOffIcon, FileTextIcon, HomeIcon, MenuIcon, MoreIcon, PanelTopIcon, SparklesIcon, UserIcon,
+  ArrowLeftIcon, EyeOffIcon, FileTextIcon, HomeIcon, MenuIcon, MoreIcon, PanelTopIcon, PuzzleIcon, SparklesIcon, UserIcon,
 } from "../shared/ui/Icons";
 import { T, t } from "../shared/i18n/i18n.js";
 import "./barConfigurator.css";
@@ -42,18 +48,9 @@ const PHONE_LAYOUT = "(max-width: 620px)";
 const onPhone = () => !!globalThis.matchMedia?.(PHONE_LAYOUT).matches;
 
 const TOPBAR_PREVIEWS = [["one", T("One pane")], ["split", T("Side by side")], ["phone", T("Phone")]];
-// Each zone's name (its box's head, the live region's) and its row in a
-// tile's menu, per kind of preview.
-const ZONE_WORDS = {
-  topbar: {
-    bar: [T("On the top bar"), T("Show on the top bar")],
-    pane: [T("Beside each pane's tabs"), T("Show beside each pane's tabs")],
-    menu: [T("In the account menu"), T("Hide in the account menu")],
-  },
-  phone: { bar: [T("On the bottom bar"), T("Show on the bottom bar")], menu: [T("In More"), T("Hide in More")] },
-  strip: { bar: [T("On the strip"), T("Show on the strip")], menu: [T("In the ⋯ menu"), T("Hide in the ⋯ menu")] },
-  header: { bar: [T("Beside the title"), T("Show beside the title")], menu: [T("In the page's ⋯ menu"), T("Hide in the page's ⋯ menu")] },
-};
+// What a jump names an item's tile by: its label, but for an extension,
+// whose name may be a built-in's word, its id (settingsNavigation.js).
+const jumpOf = (x) => (x.launcher ? x.id : t(x.label));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // Chrome that is always there: drawn muted.
@@ -127,21 +124,25 @@ function Miniature({ frame, preview, chips, more }) {
   );
 }
 
-// `frame` "topbar" (previews One pane, Side by side, Phone), "strip"
-// (`previews` [[id, word]], `fade(item, preview)` the words why a tool is
-// faded there, "" where it applies) or "header". `icons` each item's
-// glyph, `glyph(item)` its own drawing on the miniature (the strip's zoom
-// trio, its highlighters); `itemWords` the bar's entry of barItemWords.js
-// (each item's hint, its tile tooltip's line); `note(item, preview)` words
-// for its tile's tooltip; `extra(item, close)` rows of its tile's menu; `fixed` the
-// header's muted tiles before its items. `setStatus(msg, action)` the
+// The frame each bar is drawn in: the top bar's has the previews One pane,
+// Side by side and Phone, the strip's one per viewer, the header's none.
+const FRAMES = { topbar: "topbar", "page-header": "header", "viewer-tools": "strip" };
+
+// `name` the bar's, as in app/barWords.js, and `bar`, {bar, value, edit},
+// the one App draws it from (app/useToolbars.js). For the strip `previews`
+// [[id, word]] and `fade(item, preview)`, the words why a tool is faded
+// there, "" where it applies. `glyph(item)` an item's own drawing on the
+// miniature (the strip's zoom trio, its highlighters), else its icon;
+// `note(item, preview)` words for its tile's tooltip, after its hint
+// (barItemWords.js); `extra(item, close)` rows of its tile's menu; `fixed`
+// the header's muted tiles before its items. `setStatus(msg, action)` the
 // app's pill, for Reset's Undo (`resetSaid`).
-export function BarConfigurator({ itemWords, frame = "topbar", bar, value, onChange, setStatus, title, scope, prefs, resetTitle, resetSaid,
-  icons, glyph, filter = everyItem, previews, fade = noFade, note, extra, fixed,
+export function BarConfigurator({ name, bar: { bar, value: layout, edit }, setStatus, title, scope, prefs, resetTitle, resetSaid,
+  glyph, filter = everyItem, previews, fade = noFade, note, extra, fixed,
 }) {
+  const frame = FRAMES[name];
   const strip = frame === "strip";
   const header = frame === "header";
-  const layout = bar.read(value);
   const choices = strip ? previews : header ? null : TOPBAR_PREVIEWS;
   const [preview, setPreview] = React.useState(() => (frame === "topbar" && onPhone() ? "phone" : choices?.[0][0] || ""));
   const phone = frame === "topbar" && preview === "phone";
@@ -151,47 +152,61 @@ export function BarConfigurator({ itemWords, frame = "topbar", bar, value, onCha
   const movable = (x) => filter(x) && !roomless(x);
   const all = layout.order.map(bar.item).filter(filter);
   const items = all.filter((x) => !roomless(x));
-  const words = header ? ZONE_WORDS.header : strip ? ZONE_WORDS.strip : phone ? ZONE_WORDS.phone : ZONE_WORDS.topbar;
-  const zoneIds = preview === "split" ? ["bar", "pane", "menu"] : ["bar", "menu"];
+  const words = BAR_WORDS[phone ? "phone" : name].zones;
+  // the trays that are the bar's whatever is in them, and those of items it has
+  const trays = ["menu", ...new Set(items.map(bar.trayOf).filter((id) => id !== "menu"))];
+  const zoneIds = ["bar", ...(preview === "split" ? ["pane"] : []), ...trays];
   const faded = (x) => (strip ? fade(x, preview) : "");
-  const glyphOf = (x, size = 16) => (icons[x.id] ? React.createElement(icons[x.id], { size }) : null);
+  const glyphOf = (x, size = 16) => React.createElement(barIcon(name, x), { size });
 
   const apply = (next) => {
     if (same(next, layout)) return false;
-    onChange(next);
+    edit(next);
     return true;
   };
   const reset = () => {
-    const before = layout;
-    onChange(bar.DEFAULT);
-    setStatus?.(resetSaid, { label: t("Undo"), run: () => onChange(before) });
+    edit(bar.reset(layout));
+    setStatus?.(resetSaid, { label: t("Undo"), run: () => edit(layout) });
   };
+  const EMPTY_TRAY = { menu: t("Nothing hidden. Drag a tile here to hide it."), extensions: t("Every extension has its button on the bar.") };
+  const STAYS = { pane: t("It stays on the top bar"), extensions: t("Only an extension's own button goes there") };
 
   const zones = zoneIds.map((id) => ({
-    id, label: t(words[id][0]), moveTo: t(words[id][1]), tray: id === "menu",
-    icon: id === "menu" ? (phone ? MenuIcon : EyeOffIcon) : id === "pane" ? PanelTopIcon : null,
+    id, label: t(words[id][0]), tray: trays.includes(id),
+    // a tray is only for its own: a tile's menu names no other
+    moveTo: (item) => (trays.includes(id) && bar.trayOf(bar.item(item)) !== id ? "" : t(words[id][1])),
+    icon: id === "menu" ? (phone ? MenuIcon : EyeOffIcon) : id === "pane" ? PanelTopIcon : id === "extensions" ? PuzzleIcon : null,
     accepts: (item) => bar.accepts(item, id, where),
-    why: id === "pane" ? () => t("It stays on the top bar") : undefined,
-    empty: id === "menu" ? t("Nothing hidden. Drag a tile here to hide it.") : t("Drag a tile here"),
+    why: (item) => (id === "menu" && bar.item(item).launcher ? t("An extension's button goes in the Extensions menu") : STAYS[id]),
+    empty: EMPTY_TRAY[id] || t("Drag a tile here"),
+    // where that menu's rows are while its button is hidden
+    detail: id === "extensions" && layout.modes.extensions === "hidden" ? t("Part of the account menu while Extensions is hidden") : "",
     fixed: id === "menu" && phone ? all.filter(roomless).map((x) => ({
-      id: x.id, label: t(x.label), glyph: glyphOf(x), title: t("A phone's bar has no room for {label}: it is always in More", { label: t(x.label) }),
+      id: x.id, label: itemLabel(x), jump: jumpOf(x), glyph: glyphOf(x),
+      title: t("A phone's bar has no room for {label}: it is always in More", { label: itemLabel(x) }),
     })) : id === "bar" && fixed ? fixed : undefined,
     fixedAt: header ? "start" : undefined,
   }));
   const tile = (x) => {
     const auto = layout.modes[x.id] === "auto";
     const off = faded(x);
-    const label = t(x.label);
+    const label = itemLabel(x);
+    const { hint } = barItemWords(name, x.id);
     return {
-      label, glyph: glyphOf(x), auto, faded: !!off,
-      title: [itemWords?.[x.id]?.hint ? `${label}: ${t(itemWords[x.id].hint)}` : label, auto ? t(bar.modeTip(x, "auto")) : "", note?.(x, preview) || "", off].filter(Boolean).join("\n"),
+      label, jump: jumpOf(x), glyph: glyphOf(x), auto, faded: !!off,
+      title: [hint ? `${label}: ${t(hint)}` : label, auto ? t(bar.modeTip(x, "auto")) : "", note?.(x, preview) || "", off].filter(Boolean).join("\n"),
       state: [auto ? t(bar.modeLabel(x, "auto")) : "", off].filter(Boolean).join(", "),
     };
   };
   const menuTop = (x, close) => [
-    ...barItemRows({ bar, value: layout, id: x.id, onChange: apply, close, places: preview !== "split" }),
+    ...barItemRows({ bar, value: layout, id: x.id, onChange: edit, close, places: preview !== "split" }),
     ...(extra?.(x, close) || []),
   ];
+  const corner = (x) => {
+    const shown = layout.modes[x.id] !== "hidden";
+    const to = shown ? bar.trayOf(x) : bar.zoneOf(bar.setShown(layout, x.id, true), x.id, where);
+    return { label: t(words[to][1]), run: () => apply(bar.setShown(layout, x.id, !shown)) };
+  };
   // The miniature's chips in a zone, the dragged or menu's tile marked.
   const shownIn = (z) => all.filter((x) => bar.zoneOf(layout, x.id, where) === z);
   const stage = (active) => (
@@ -226,7 +241,7 @@ export function BarConfigurator({ itemWords, frame = "topbar", bar, value, onCha
         </button>
       )}>
       <TileEditor label={title} frame={frame} className="barTiles" stage={stage} zones={zones} items={items}
-        zoneOf={(id) => bar.zoneOf(layout, id, where)} tile={tile} menuTop={menuTop} caption={caption}
+        zoneOf={(id) => bar.zoneOf(layout, id, where)} tile={tile} corner={corner} menuTop={menuTop} caption={caption}
         onDrop={(id, zone, to) => apply(bar.drop(layout, id, zone, to, { ...where, isVisible: movable }))}
         head={choices ? (
           <div className="barPreview" role="group" aria-label={t("Preview")}>

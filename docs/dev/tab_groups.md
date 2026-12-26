@@ -52,8 +52,9 @@ the page fills the work area as it always did.
 - **A pane's buttons.** While split, the topbar's page buttons stand at
   the end of each pane's strip and act on that pane's page: by default
   Search, Share and the View menu. Add, Background tasks and the Inbox
-  stay on the top bar unless moved, and the sync pill always does, as the
-  panes hold the tabs and what acts on their pages. In the live pane they
+  stay on the top bar unless moved, and the sync pill, Extensions and the
+  extensions' buttons always do, as the panes hold the tabs and what acts
+  on their pages. In the live pane they
   are the buttons themselves, their panels hung from them. In the other,
   whose page is a view, a press makes that pane live and opens the
   button's panel there once its page is open: one press, as a press on a
@@ -396,25 +397,24 @@ context's `phone`, `groups`, `splitTab(side)`, `joinGroups()`) call
 **A pane's buttons.** `TOPBAR.place` takes `split` (`paneSplit`: two
 groups or more, not a phone) and answers `"pane"` for an item shown whose
 place is the panes ([settings.md](settings.md#bars-order-and-modes)). The
-topbar renders the items at `"bar"` and `"menu"`, as before, and the
+topbar renders the items at `"bar"` and `"menu"`, and the
 `"pane"` ones stand in a `div.topbar.paneBar` (the topbar's class, as
 the phone's bottom bar keeps it, so the buttons' styles hold). The
 live pane's bar, `paneLiveBar`, is the items' own renderers, popovers and
 all, handed to `TabGroups` as `liveBar`, so each item is drawn once and
 its state (the search's query, the share target) is the live page's.
 Another pane's, `paneStandIns(group)`, are stand-ins
-(`data-bar-item`, the item's icon from `app/topbarIcons.js`, no
+(the item's glyph from `app/barIcons.js` in the same `BarItem`, no
 `data-guide`, so a tour points at the live one): a press calls
 `activateTabGroup(groupId, undefined, { then: id })`, which `selectTab`
 hands to `openBlock` as the page's `then` action, and the pending-action
 effect opens the item's popover (Share through `openPageShare`) once the
 page is on screen, under the pane then live; an empty pane is made live
 and the popover opened at once. A pane with nothing open shows no Share.
-The bar menu (`barMenu`, from `customizePress("topbar", topbarSpace)` on
-the topbar and on each pane's head) names the item the press was on
-(`barItemAt`: a stand-in's `data-bar-item`, or the anchor's popover
-name; a held finger's press is read at its point), and offers its places
-first.
+Each pane's head spreads the topbar's `barPress`, so a right-click there
+opens [the bars' menu](settings.md#bars-order-and-modes): on a button,
+stand-in or live, that item's, its places among its choices, and on the
+strip itself the bar's, with *Join panes*.
 
 ## Tests
 

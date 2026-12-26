@@ -318,3 +318,66 @@ test("drop: an item Settings leaves out keeps its place", () => {
   assert.deepEqual(MINI.drop(undefined, "add", "bar", 2, { isVisible: noTasks }).order, ["tasks", "search", "add", "sync", "view"],
     "tasks stays first while add moves round it");
 });
+
+// Items hidden until asked for, in a tray of their own, added to the bar
+// while the app runs: what an extension's button is to the top bar.
+const EXTRA = MINI.with([
+  { id: "x", modes: ["always", "hidden"], mode: "hidden", stays: true, tray: "extra", phone: false },
+  { id: "y", modes: ["always", "hidden"], mode: "hidden", stays: true, tray: "extra", phone: false },
+]);
+
+test("with: the bar and more items, which take part in every edit; the bar itself with none", () => {
+  assert.equal(MINI.with([]), MINI);
+  assert.equal(MINI.item("x"), null, "the bar it came from is unchanged");
+  const value = EXTRA.drop(undefined, "x", "bar", 1);
+  assert.equal(value.modes.x, "always", "hidden by default, it shows once dropped on the bar");
+  assert.deepEqual(value.order, ["add", "x", "tasks", "search", "sync", "view", "y"]);
+  assert.deepEqual(MINI.read(value).order, MINI.DEFAULT.order, "and reads back without it");
+  const before = MINI.with([{ id: "z", modes: ["always", "hidden"] }], "sync");
+  assert.deepEqual(before.DEFAULT.order, ["add", "tasks", "search", "z", "sync", "view"], "before the item named");
+});
+
+test("trays: a hidden item is in the one it names, which takes no other", () => {
+  assert.equal(EXTRA.zoneOf(undefined, "x"), "extra");
+  assert.equal(EXTRA.zoneOf({ modes: { add: "hidden" } }, "add"), "menu");
+  assert.ok(EXTRA.accepts("x", "extra") && !EXTRA.accepts("x", "menu"));
+  assert.ok(EXTRA.accepts("add", "menu") && !EXTRA.accepts("add", "extra"));
+  const shown = EXTRA.setShown(undefined, "x", true);
+  assert.deepEqual(EXTRA.drop(shown, "x", "menu", 0), shown);
+  assert.equal(EXTRA.drop(shown, "x", "extra", 0).modes.x, "hidden");
+  assert.equal(EXTRA.zoneOf(shown, "x", { phone: true }), "more", "a phone's bar has no room for it");
+});
+
+test("setShown: hidden and back in the item's default mode, else its first that shows; a no-op keeps the layout", () => {
+  const off = MINI.setShown(undefined, "sync", false);
+  assert.equal(off.modes.sync, "hidden");
+  assert.equal(MINI.setShown(off, "sync", true).modes.sync, "auto");
+  assert.equal(EXTRA.setShown(undefined, "x", true).modes.x, "always");
+  const busy = MINI.read({ modes: { tasks: "auto" } });
+  assert.deepEqual(MINI.setShown(busy, "tasks", true), busy, "shown already: its own mode stays");
+  const fixed = defineBar([{ id: "f", modes: ["always", "auto"] }]);
+  assert.equal(fixed.setShown(undefined, "f", false).modes.f, "always", "one that cannot be hidden");
+});
+
+test("step: past the button drawn beside it, whatever stands unseen between them; nowhere at either end", () => {
+  const drawn = ["add", "search", "view"];
+  assert.deepEqual(MINI.step(undefined, "add", 1, drawn).order.filter((id) => drawn.includes(id)), ["search", "add", "view"]);
+  assert.deepEqual(MINI.step(undefined, "view", -1, drawn).order.filter((id) => drawn.includes(id)), ["add", "view", "search"]);
+  assert.deepEqual(MINI.step(undefined, "add", -1, drawn), MINI.DEFAULT);
+  assert.deepEqual(MINI.step(undefined, "view", 1, drawn), MINI.DEFAULT);
+  assert.deepEqual(MINI.step(undefined, "tasks", 1, drawn), MINI.DEFAULT, "not one of those drawn");
+});
+
+test("reset: the default order and modes, but an item that stays is left shown or hidden", () => {
+  const value = EXTRA.setMode(EXTRA.drop(undefined, "x", "bar", 0), "add", "hidden");
+  assert.ok(!EXTRA.isDefault(value));
+  const next = EXTRA.reset(value);
+  assert.deepEqual(next, { ...EXTRA.DEFAULT, modes: { ...EXTRA.DEFAULT.modes, x: "always" } });
+  assert.ok(EXTRA.isDefault(next), "nothing left to reset");
+});
+
+test("a guide shows what the bar shows by default, never an item hidden until asked for", () => {
+  const at = Object.fromEntries(EXTRA.place({ modes: { add: "hidden" } }, { guide: true }).map((x) => [x.id, x.at]));
+  assert.equal(at.add, "bar");
+  assert.equal(at.x, "menu");
+});

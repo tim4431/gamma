@@ -29,15 +29,18 @@
 // why (`why`), in its head and in the live region, and a release there
 // calls `onRefuse`. A press that does not drag is the tile's tap: it opens
 // the tile's menu, or with `onSelect` selects it for the editor below (the
-// menu is then the right-click's). The menu: the caller's rows
-// (`menuTop`), a row per other zone (`moveTo`, off with `why` where it
-// refuses), Move earlier and Move later, the caller's last rows
-// (`menuEnd`).
+// menu is then the right-click's). A press on a tile's corner (`corner`) is
+// the shortcut for what is done most: − takes it off its bar into its tray,
+// + brings it back, in one press. The menu: the caller's rows (`menuTop`),
+// a row per other zone (`moveTo`, off with `why` where it refuses; none for
+// a zone whose `moveTo(id)` is empty, a tray for other things), Move
+// earlier and Move later, the caller's last rows (`menuEnd`).
 //
 // The keyboard: each zone is a listbox, one tab stop; the arrow keys walk
 // it (up and down by line), Home and End to its ends; Alt with ← or →
 // moves the tile a place, with Home or End to an end, with ↑ or ↓ to the
-// end of the zone before or after; Enter or Space is the tap; Shift+F10
+// end of the nearest zone that way that takes it; Enter or Space is the tap
+// (the corner is the pointer's alone: Alt with ↓ does the same); Shift+F10
 // or the context menu key opens the menu. Every move is said in a polite
 // live region ("Search: Beside each pane's tabs, 1 of 3"), and the moved
 // tile keeps the focus.
@@ -50,8 +53,9 @@ import { createPortal } from "react-dom";
 import { Caption } from "./SettingsPaneKit";
 import { ContextMenu, MenuItem, menuGroups } from "../shared/ui/Menus";
 import { menuAnchor } from "../shared/ui/placement.js";
+import { isMenuKey } from "../shared/ui/press.js";
 import { useDragOrder } from "../shared/ui/useDragOrder.js";
-import { ArrowLeftIcon, ArrowRightIcon } from "../shared/ui/Icons";
+import { ArrowLeftIcon, ArrowRightIcon, MinusIcon, PlusIcon } from "../shared/ui/Icons";
 import { t } from "../shared/i18n/i18n.js";
 import "./tileEditor.css";
 
@@ -81,13 +85,15 @@ function lineStep(options, at, down) {
 }
 
 // `zones`: [{id, label, icon?, detail?, empty?, tray?, moveTo (its menu
-// row's words), accepts?(id), why?(id), fixed?: [{id, label, glyph,
-// title}], fixedAt?: "start"}]. `items`: the movable things, in order,
-// each with an `id`. `zoneOf(id)` the zone holding one. `tile(item)` its
-// face: {label, glyph, title?, state? (spoken after the label), badge?,
-// auto?, faded?}.
+// row's words, or a function of the tile's id giving them), accepts?(id),
+// why?(id), fixed?: [{id, label, glyph, title, jump?}], fixedAt?: "start"}].
+// `items`: the movable things, in order, each with an `id`. `zoneOf(id)` the
+// zone holding one. `tile(item)` its face: {label, glyph, title?, state?
+// (spoken after the label), badge?, auto?, faded?, jump? (what a Settings
+// jump names it by, its label unless given)}. `corner(item)` its corner's
+// {label, run()}, `run` returning whether anything changed; null for none.
 export function TileEditor({
-  label, frame, head, stage, zones, items, zoneOf, tile, onDrop, onRefuse, menuTop, menuEnd, selected, onSelect,
+  label, frame, head, stage, zones, items, zoneOf, tile, onDrop, onRefuse, corner, menuTop, menuEnd, selected, onSelect,
   caption, below, className = "",
 }) {
   const uid = React.useId();
@@ -109,6 +115,10 @@ export function TileEditor({
     moved.current = id;
     return true;
   };
+  const press = (x) => { if (corner(x).run()) moved.current = x.id; };
+  // Whether a click is on its tile's corner, by its point: the drag has the
+  // pointer captured, so the click's target is the whole tile.
+  const onCorner = (e) => e.detail > 0 && !!document.elementFromPoint(e.clientX, e.clientY)?.closest(".tileCorner");
   const refuse = (id, zone) => {
     setSaid(why(zoneById.get(zone), id));
     onRefuse?.(id, zone);
@@ -151,7 +161,7 @@ export function TileEditor({
     const el = e.target.closest?.('[role="option"]');
     if (!el || !e.currentTarget.contains(el)) return;
     const id = el.dataset.orderId;
-    if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+    if (isMenuKey(e)) {
       if (id) { e.preventDefault(); openMenu(id, el); }
       return;
     }
@@ -171,10 +181,10 @@ export function TileEditor({
       }
       if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
       e.preventDefault();
-      const next = zones[zones.indexOf(z) + (e.key === "ArrowUp" ? -1 : 1)];
-      if (!next) return;
-      if (takes(next, id)) move(id, next.id, inZone(next.id).length);
-      else refuse(id, next.id);
+      const beyond = e.key === "ArrowUp" ? zones.slice(0, zones.indexOf(z)).reverse() : zones.slice(zones.indexOf(z) + 1);
+      const next = beyond.find((o) => takes(o, id));
+      if (next) move(id, next.id, inZone(next.id).length);
+      else if (beyond.length) refuse(id, beyond[0].id);
       return;
     }
     if (e.altKey || e.ctrlKey || e.metaKey) return;
@@ -190,14 +200,16 @@ export function TileEditor({
   const tileEl = (x, z, stop) => {
     const face = tile(x);
     const on = selected != null && selected === x.id;
+    const flip = corner?.(x);
+    const Corner = zoneById.get(z)?.tray ? PlusIcon : MinusIcon;
     return (
       <button key={x.id} type="button" role="option" aria-selected={stop} tabIndex={stop ? 0 : -1}
         aria-current={on ? "true" : undefined} aria-haspopup={onSelect ? undefined : "menu"}
         aria-label={[face.label, face.state].filter(Boolean).join(", ")} title={face.title || face.label}
         aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Shift+F10"
-        data-order-id={x.id} data-setting={face.label}
+        data-order-id={x.id} data-setting={face.jump || face.label}
         className={`tile${face.auto ? " auto" : ""}${face.faded ? " faded" : ""}${on ? " selected" : ""}${drag?.id === x.id ? " lifted" : ""}`}
-        onClick={(e) => (onSelect ? onSelect(x.id) : openMenu(x.id, e.currentTarget))}
+        onClick={(e) => (flip && onCorner(e) ? press(x) : onSelect ? onSelect(x.id) : openMenu(x.id, e.currentTarget))}
         // ui-allow context-menu: a held finger is the tile's drag (useDragOrder "hold"), so a right-click alone opens its menu
         onContextMenu={(e) => {
           e.preventDefault();
@@ -209,6 +221,7 @@ export function TileEditor({
         <span className="tileIcon" aria-hidden="true">{face.glyph}</span>
         <span className="tileLabel">{face.label}</span>
         {face.badge ? <span className="tileBadge" aria-hidden="true">{face.badge}</span> : null}
+        {flip ? <span className="tileCorner" aria-hidden="true" title={flip.label}><Corner size={12} /></span> : null}
       </button>
     );
   };
@@ -217,7 +230,7 @@ export function TileEditor({
   // an item the phone keeps in More lands on it).
   const fixedEl = (f, stop) => (
     <button key={f.id} type="button" role="option" aria-selected="false" aria-disabled="true" tabIndex={stop ? 0 : -1} className="tile fixed"
-      data-setting={f.label} title={f.title || f.label}>
+      data-setting={f.jump || f.label} title={f.title || f.label}>
       <span className="tileIcon" aria-hidden="true">{f.glyph}</span>
       <span className="tileLabel">{f.label}</span>
     </button>
@@ -263,10 +276,11 @@ export function TileEditor({
           menuTop?.(m, closeMenu) || [],
           zones.filter((o) => o !== z).map((o) => {
             const ok = takes(o, m.id);
-            return (
+            const words = typeof o.moveTo === "function" ? o.moveTo(m.id) : o.moveTo;
+            return words ? (
               <MenuItem key={o.id} icon={o.icon} disabled={!ok} title={ok ? undefined : why(o, m.id)}
-                onClick={() => { setMenu(null); move(m.id, o.id, inZone(o.id).length); }}>{o.moveTo}</MenuItem>
-            );
+                onClick={() => { setMenu(null); move(m.id, o.id, inZone(o.id).length); }}>{words}</MenuItem>
+            ) : null;
           }),
           z ? [
             <MenuItem key="earlier" icon={ArrowLeftIcon} keys="Alt+←" disabled={at <= 0} onClick={() => move(m.id, z.id, at - 1)}>

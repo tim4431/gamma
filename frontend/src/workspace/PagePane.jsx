@@ -53,18 +53,15 @@ import { documentFileUrl, documentViewerUrl, fileHash, isPdf, pageDocument } fro
 import { documentView, viewerOf } from "../documents/documentView.js";
 import DocumentPane from "../documents/DocumentPane.jsx";
 import { API, apiJson, assetUrl } from "../shared/lib/utils";
-import { ExportIcon, InfoIcon, LabelIcon, MessageSquareIcon, MoreIcon, NotebookIcon, PaperclipIcon, TrashIcon } from "../shared/ui/Icons";
+import { LabelIcon, MoreIcon, NotebookIcon } from "../shared/ui/Icons";
 import { InWindowHeader } from "../shared/ui/Widgets";
 import { PAGE_HEADER, pageHeaderPlaces } from "../app/pageHeaderItems.js";
+import { barIcon } from "../app/barIcons.js";
+import { BarItem, barPress } from "../app/barPress.js";
 import { t } from "../shared/i18n/i18n.js";
 import { onScrollbar } from "../shared/lib/scroller.js";
 import { awaitsSecond } from "../editor/notePress.js";
 
-// The page header's buttons' stand-ins, by id (app/pageHeaderItems.js).
-const HEADER_ICONS = {
-  comment: <MessageSquareIcon size={16} />, attach: <PaperclipIcon size={16} />, info: <InfoIcon size={16} />,
-  export: <ExportIcon size={16} />, delete: <TrashIcon size={16} />,
-};
 
 const PRESS_SLOP = 8;
 const EMPTY = Object.freeze([]);
@@ -442,7 +439,7 @@ function NotesView({ pageId, block, children_, flat, title, dock, doc, hasSheets
         {/* in the Notes window, its title bar, as the live page's (InWindowHeader) */}
         <div className="pageHeadSide">
           <InWindowHeader>
-          <div className="pageActionCol">
+          <div className="pageActionCol" {...(shared?.openBarMenu ? barPress("page-header", (menu) => shared.openBarMenu({ ...menu, offered: header.all })) : {})}>
             {/* the live page's flag slot, as it draws it; a press makes the pane live */}
             {shared?.labels ? (
               <FlagSlot flags={flags} first={defaultFlag(shared.libTree.flags)} size={16} className="pageFlags"
@@ -454,10 +451,15 @@ function NotesView({ pageId, block, children_, flat, title, dock, doc, hasSheets
               <button type="button" className="uiBtn sm ghost" tabIndex={-1} onClick={() => press()}><NotebookIcon size={16} /> {t("Notebook")}</button>
             ) : null}
             {/* the live page's buttons in the account's order (pageHeaderPlaces), then its ⋯ */}
-            {header.shown.map((id) => (
-              <button key={id} type="button" tabIndex={-1} disabled={id === "delete" && !canWrite} onClick={() => press()}
-                className={`pageActionBtn${{ comment: " pageCommentBtn", delete: " pageDeleteBtn" }[id] || ""}${header.folds.includes(id) ? " pageFold" : ""}`}>{HEADER_ICONS[id]}</button>
-            ))}
+            {header.shown.map((id) => {
+              const Icon = barIcon("page-header", PAGE_HEADER.item(id));
+              return (
+                <BarItem key={id} id={id}>
+                  <button type="button" tabIndex={-1} disabled={id === "delete" && !canWrite} onClick={() => press()}
+                    className={`pageActionBtn${{ comment: " pageCommentBtn", delete: " pageDeleteBtn" }[id] || ""}${header.folds.includes(id) ? " pageFold" : ""}`}><Icon size={16} /></button>
+                </BarItem>
+              );
+            })}
             {header.more.length || header.folds.length ? <button type="button" className={`pageActionBtn${header.more.length ? "" : " pageFoldMore"}`} tabIndex={-1} onClick={() => press()}><MoreIcon size={16} /></button> : null}
           </div>
           </InWindowHeader>

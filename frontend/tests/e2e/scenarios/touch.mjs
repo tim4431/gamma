@@ -438,7 +438,7 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
     return !u.searchParams.get("block") && !u.searchParams.get("page");
   };
 
-  if (browser.browserType().name() === "chromium") await step("touch: a held finger opens a page's, a folder's and a tab's menu, and opens nothing; a short tap still opens the page", async () => {
+  if (browser.browserType().name() === "chromium") await step("touch: a held finger opens a page's, a folder's, a tab's and a top bar button's menu, and opens nothing; a short tap still opens the page", async () => {
     const ctx = await alice.context(browser, TABLET);
     try {
       const page = await openPage(ctx, libUrl);
@@ -474,6 +474,15 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
       for (const row of ["Pin tab", "Close tab"]) assert(tabMenu.includes(row), `the tab menu has ${row}: ${tabMenu.join(" | ")}`);
       await closeMenu(page);
       assertEq(await tab.count(), 1, "the tab is still there");
+
+      at = await centre(page.locator('.topbar [data-guide="header.search"]'));
+      await hold(cdp, at.x, at.y);
+      await menu(page).waitFor();
+      const buttonMenu = await menuRows(page);
+      for (const row of ["Move earlier", "Hide in the account menu"]) assert(buttonMenu.includes(row), `Search's menu has ${row}: ${buttonMenu.join(" | ")}`);
+      await sleep(300);
+      assertEq(await page.locator(".searchPopover").count(), 0, "the hold did not open the search");
+      await closeMenu(page);
       assertNoProblems(page);
     } finally { await ctx.close(); }
   });

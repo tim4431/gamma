@@ -140,8 +140,32 @@
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
+/* The corner that hides or shows the tile in one press, opposite the badge.
+   Where a pointer hovers (html[data-hover], shared/lib/pointer.js) it waits
+   for the tile's hover; a finger always has it, and either has more room to
+   press than is drawn. */
+.tileCorner {
+  position: absolute;
+  top: var(--space-1);
+  inset-inline-start: var(--space-1);
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-full);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: opacity var(--dur-fast), background var(--dur-fast), color var(--dur-fast);
+}
+.tileCorner::before { content: ""; position: absolute; inset: calc(-1 * var(--space-2)); }
+:where([data-hover=hover]) .tile:not(:hover, :focus-visible) .tileCorner { opacity: 0; }
+.tileZone.tray .tileCorner { color: var(--accent-text); }
 @media (hover: hover) {
   .tile:not(.fixed):not(.selected):hover { background: var(--bg-hover); border-color: var(--border-hover); }
+  .tileCorner:hover { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-text); }
 }
 .tile:active { cursor: grabbing; }
 /* it shows only while it has something to show: dashed, a dot on its round */

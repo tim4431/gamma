@@ -221,6 +221,11 @@ export function TextHighlighters({ hl, presets, palette, stripHidden = false, on
         zoneOf={(id) => (find(id)?.hidden ? "hidden" : "shown")} tile={tile} menuTop={menuTop} menuEnd={menuEnd}
         onDrop={(id, zone, to) => !!hl.moveTo(id, { hidden: zone === "hidden", to })}
         onRefuse={(id, zone) => hl.moveTo(id, { hidden: zone === "hidden", to: 0 })}
+        corner={(p) => {
+          const zone = zones[p.hidden ? 0 : 1];
+          if (!zone.accepts(p.id)) return null; // the strip is full, or this is its last one
+          return { label: zone.moveTo, run: () => !!hl.moveTo(p.id, { hidden: !p.hidden, to: p.hidden ? shown.length : hidden.length }) };
+        }}
         selected={open?.id} onSelect={setOpenId}
         head={stripHidden ? (
           <FormNotice tone="info" className="hlStripOff">
