@@ -777,7 +777,8 @@ and three ratchets (below) hold its styles and conventions. Its pure modules hav
 `frontend/tests/*.test.mjs`): `blockOps` (diff/apply), `collabSession` (the
 page session's transport logic over fakes — ordering, reconciliation,
 retries, presence, the caret throttle), `sessionState`, `boot` (what a
-page load reads first and opens), `settings` (navigation, presets), `textnorm` and `libraryUtils` (the shared cases
+page load reads first and opens), `settings` (navigation, presets), `textnorm`
+and `libraryUtils` (the shared cases
 above), `mdMarks` (the formatting hotkeys' toggle), `logseqPdfModel` (tree
 ops), `blockHistory` (the undo classifier), `menuAim` (the safe-triangle
 geometry), `themes` (the design tokens: the desktop copy, the pre-paint's

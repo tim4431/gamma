@@ -40,20 +40,29 @@ export function NameField({ name = "", className, placeholder, onName, onCancel 
 const spoken = ({ kind, name, page, count }) => [name, page ? pageKindLabel(page._doc) : kind === "folder" ? t("Folder") : t("Label"),
   page ? "" : pagesOf(count)].filter(Boolean).join(", ");
 
+// What opens an item's menu; null for "No label", which has none.
+const menuOf = ({ kind, id, none, actions }) => (none ? null : (e) => actions.menu(kind, id, e));
+
+// How an item stands in the listing: passed over by the filter, dragged
+// over, selected.
+const look = ({ dim, over, selected }) => classes(dim && "homeDim", over, selected && "selected");
+
 // What the element of every item has, a row's or a card's: its key among the
 // items (itemKeys.js, ListMotion), its state, its presses, and its drags
-// where the library may be organized. `menu` is false for one with no menu,
-// or a card's, which PageCard gives it; `opens` a card a click opens rather
-// than selects.
-function itemProps({ kind, id, itemKey, name, page, count, selected, renaming, organize, tabbable, actions }, { menu = true, opens = false } = {}) {
+// where the library may be organized. A card of Recently viewed opens at a
+// click, where the others are selected.
+function itemProps(props) {
+  const { kind, id, itemKey, name, page, count, strip, selected, renaming, organize, tabbable, actions } = props;
+  const opens = strip === "recent";
   return {
     "data-item": itemKey,
+    "data-motion-key": itemKey,
     ...(renaming ? {} : { role: "option", "aria-selected": selected, "aria-label": spoken({ kind, name, page, count }) }),
     tabIndex: tabbable ? 0 : -1,
     onClick: (e) => (opens ? actions.open(kind, id) : actions.click(kind, id, e)),
     // (a tap opens where a click selects: ui-design.md, Device questions)
     onDoubleClick: opens ? undefined : () => { if (!renaming) actions.open(kind, id); },
-    ...menuPress(menu ? (e) => actions.menu(kind, id, e) : null),
+    ...menuPress(menuOf(props)),
     ...(organize ? {
       draggable: kind !== "label" && !renaming && !opens,
       onDragStart: (e) => actions.drag(kind, id, e),
@@ -65,11 +74,11 @@ function itemProps({ kind, id, itemKey, name, page, count, selected, renaming, o
   };
 }
 
-const RenameField = ({ kind, id, name, className, actions }) => (
-  <NameField name={name} className={className} onName={(text) => actions.rename(kind, id, text)} onCancel={() => actions.renameEnd(kind)} />
+export const RenameField = ({ kind, id, name, className, actions }) => (
+  <NameField name={name} className={className} onName={(text) => actions.rename(kind, id, text)} onCancel={actions.renameEnd} />
 );
 
-const PinButton = ({ kind, id, pinned, className, actions }) => (
+export const PinButton = ({ kind, id, pinned, className, actions }) => (
   <button type="button" tabIndex={-1} className={classes("pinBtn", className, pinned && "pinned")} title={pinned ? t("Unpin") : t("Pin to top")}
     onClick={(e) => { stop(e); actions.pin(kind, id, !pinned); }}><PinIcon filled={pinned} size={14} /></button>
 );
@@ -87,7 +96,6 @@ function RowEnd({ kind, stamp, date, pin = null, menu }) {
     </>
   );
 }
-const menuOf = ({ kind, id, actions }) => (e) => actions.menu(kind, id, e);
 const pagesOf = (count) => tn("{n} page", "{n} pages", count);
 
 const pageTip = (name) => t("{content}\nClick to select · double-click to open", { content: name });
@@ -101,11 +109,10 @@ const labelTip = ({ none, organize }) => (none ? t("Pages without any label · d
   : t("Click to select · double-click to open"));
 
 function PageRow(props) {
-  const { page, name, here, over, dim, selected, selecting, renaming, canPin, fileLabels, stamp, date, actions } = props;
+  const { page, name, here, checked, renaming, canPin, fileLabels, stamp, date, actions } = props;
   return (
-    <div className={classes("fileRow rowMenuHost", dim && "homeDim", over, selected && "selected")} title={pageTip(name)}
-      data-motion-key={props.itemKey} data-guide="home.card" {...itemProps(props)}>
-      <span className="fileRowIcon">{selecting && selected ? <SelectCheck /> : <FileGlyph format={page._doc?.format} />}</span>
+    <div className={classes("fileRow rowMenuHost", look(props))} title={pageTip(name)} data-guide="home.card" {...itemProps(props)}>
+      <span className="fileRowIcon">{checked ? <SelectCheck /> : <FileGlyph format={page._doc?.format} />}</span>
       {renaming ? <RenameField {...props} className="fileRowRename" /> : <span className="fileRowName">{name}</span>}
       <CardLabels className="fileRowLabels" folders={page._folderChips} labels={page._labelChips} here={here} inside={page._path} pages={page._subPages}
         mode={fileLabels} onLabelMenu={(label) => (e) => actions.menu("label", label, e)} />
@@ -117,11 +124,10 @@ function PageRow(props) {
 }
 
 function FolderRow(props) {
-  const { name, synced, keeper, count, over, dim, selected, selecting, renaming, stamp, date } = props;
+  const { name, synced, keeper, count, checked, renaming, stamp, date } = props;
   return (
-    <div className={classes("folderRow rowMenuHost", dim && "homeDim", over, selected && "selected")} title={folderTip(props)}
-      data-motion-key={props.itemKey} {...itemProps(props)}>
-      <span className="fileRowIcon">{selecting && selected ? <SelectCheck />
+    <div className={classes("folderRow rowMenuHost", look(props))} title={folderTip(props)} {...itemProps(props)}>
+      <span className="fileRowIcon">{checked ? <SelectCheck />
         : synced ? <FileKindIcon root size={16} badge={keeper?.badge} /> : <FolderIcon size={16} />}</span>
       {renaming ? <RenameField {...props} className="folderNewInput" /> : <span className="folderName">{name}</span>}
       {keeper ? <span className="folderKeeper"><StateTag state={keeper} className="keeperTag" /></span> : null}
@@ -131,14 +137,13 @@ function FolderRow(props) {
 }
 
 function LabelRow(props) {
-  const { name, flag, none, count, over, dim, selected, selecting, stamp, date } = props;
+  const { name, flag, none, count, checked, stamp, date } = props;
   return (
-    <div className={classes("folderRow labelRow rowMenuHost", dim && "homeDim", over, selected && "selected")} title={labelTip(props)}
-      data-motion-key={props.itemKey} {...itemProps(props, { menu: !none })}>
-      <span className="fileRowIcon">{selecting && selected ? <SelectCheck />
+    <div className={classes("folderRow labelRow rowMenuHost", look(props))} title={labelTip(props)} {...itemProps(props)}>
+      <span className="fileRowIcon">{checked ? <SelectCheck />
         : flag ? <FlagMark flag={flag} size={16} /> : <LabelIcon size={16} strokeDasharray={none ? "2 1.5" : undefined} />}</span>
       <span className="folderName">{name}</span>
-      <RowEnd kind={pagesOf(count)} stamp={stamp} date={date} menu={none ? null : menuOf(props)} />
+      <RowEnd kind={pagesOf(count)} stamp={stamp} date={date} menu={menuOf(props)} />
     </div>
   );
 }
@@ -146,16 +151,15 @@ function LabelRow(props) {
 // `strip`: a card of Recently viewed ("recent", which a click opens and its
 // × takes off) or of Pinned ("pinned"), "" in the grid.
 function PageTile(props) {
-  const { page, id, name, here, snap, strip, over, dim, selected, selecting, renaming, canPin, fileLabels, date, actions } = props;
+  const { page, id, name, here, snap, strip, checked, renaming, canPin, fileLabels, date, actions } = props;
   const recent = strip === "recent";
   return (
-    <PageCard className={classes(dim && "homeDim", over, selected && "selected")} data-motion-key={strip ? undefined : props.itemKey}
-      data-guide={strip ? undefined : "home.card"} {...itemProps(props, { menu: false, opens: recent })} onMenu={menuOf(props)}
+    <PageCard className={look(props)} data-guide={strip ? undefined : "home.card"} {...itemProps(props)} onMenu={menuOf(props)}
       glyph={<FileGlyph format={page._doc?.format} />} snap={snap} preview={page._preview} title={name} tip={recent ? name : pageTip(name)}
       kind={pageKindLabel(page._doc)} time={date}
       folders={page._folderChips} labels={page._labelChips} here={here} inside={page._path} pages={page._subPages} labelMode={fileLabels}
       renameNode={renaming ? <RenameField {...props} className="tileRenameInput" /> : null}
-      checked={selecting && selected} flags={props.flagSlot}>
+      checked={checked} flags={props.flagSlot}>
       {recent ? (
         <button type="button" tabIndex={-1} className="uiClose uiCloseSm pageCardClose" title={t("Remove from Recently viewed")}
           aria-label={t("Remove from Recently viewed")} onClick={(e) => { stop(e); actions.forget(id); }}><XIcon size={14} /></button>
@@ -167,26 +171,24 @@ function PageTile(props) {
 // A synced folder's card wears the synced folder's glyph, its arrows in its
 // sync's tone, and names the computer that keeps it, or says what it is.
 function FolderTile(props) {
-  const { name, synced, keeper, count, strip, over, dim, selected, selecting, renaming, fileLabels, date } = props;
+  const { name, synced, keeper, count, strip, checked, renaming, fileLabels, date } = props;
   return (
-    <PageCard className={classes(dim && "homeDim", over, selected && "selected")} data-motion-key={strip ? undefined : props.itemKey}
-      {...itemProps(props, { menu: false })} onMenu={menuOf(props)}
+    <PageCard className={look(props)} {...itemProps(props)} onMenu={menuOf(props)}
       glyph={synced ? <FileKindIcon root badge={keeper?.badge} /> : <FolderGlyph />} title={name} tip={folderTip(props)}
       kind={!synced ? t("Folder") : keeper ? <StateTag state={keeper} className="keeperTag" /> : t("Synced folder")} count={count} time={date}
       labelMode={fileLabels} renameNode={renaming ? <RenameField {...props} className="tileRenameInput" /> : null}
-      checked={selecting && selected}>
+      checked={checked}>
       {strip ? <PinButton {...props} pinned className="tilePinBtn" /> : null}
     </PageCard>
   );
 }
 
 function LabelTile(props) {
-  const { name, flag, none, count, over, dim, selected, selecting, fileLabels, date } = props;
+  const { name, flag, none, count, checked, fileLabels, date } = props;
   return (
-    <PageCard className={classes(dim && "homeDim", over, selected && "selected")} data-motion-key={props.itemKey}
-      {...itemProps(props, { menu: false })} onMenu={none ? undefined : menuOf(props)}
+    <PageCard className={look(props)} {...itemProps(props)} onMenu={menuOf(props)}
       glyph={flag ? <FlagMark flag={flag} size={null} className="tileGlyph" /> : <LabelGlyph dashed={none} />} title={name} tip={labelTip(props)}
-      kind={flag ? t("Flag") : t("Label")} count={count} time={date} labelMode={fileLabels} checked={selecting && selected} />
+      kind={flag ? t("Flag") : t("Label")} count={count} time={date} labelMode={fileLabels} checked={checked} />
   );
 }
 
@@ -201,11 +203,12 @@ export function libraryItem(library, { kind, id, page }, { itemKey, stamp, card 
   const { tree, meta, here, selected, selecting, renaming, dropClass, keeperOf, flags, organize, canPin, fileLabels, actions } = library;
   const folder = kind === "folder" ? tree.folders.get(id) : null;
   const synced = !!folder?.mark;
+  const on = strip !== "recent" && selected[kind].has(id);
   const Item = DRAWN[card ? "card" : "row"][kind];
   return (
     <Item key={itemKey} kind={kind} id={id} itemKey={itemKey} strip={strip} dim={dim} tabbable={tabbable}
       stamp={stamp} date={card ? formatRelativeTime(stamp) : formatShortDate(stamp)}
-      selected={strip !== "recent" && selected[kind].has(id)} selecting={selecting} renaming={!strip && renaming[kind] === id} over={dropClass(kind, id)}
+      selected={on} checked={selecting && on} renaming={!strip && renaming === id} over={dropClass(kind, id)}
       organize={organize} fileLabels={fileLabels} actions={actions}
       {...(kind === "page" ? { page, name: page.content, here, snap, canPin, flagSlot: flags.slot(page, card ? "tileFlags" : "fileRowFlags") }
         : kind === "folder" ? { name: folder.name, path: folderPath(tree, id), synced, keeper: synced ? keeperOf(id) : null, count: meta.folder[id]?.count || 0 }

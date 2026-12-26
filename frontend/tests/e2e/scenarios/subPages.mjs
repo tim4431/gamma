@@ -456,7 +456,7 @@ export async function subPageScenarios(env) {
       await page.goto(`${home}&folder=${other}`);
       await fileRow(page, "Elsewhere page").waitFor({ timeout: 15000 });
       await page.locator(".homeFindInput").fill("Inside label");
-      await page.locator(".homeSearchBanner").waitFor({ timeout: 15000 });
+      await page.locator(".homeSearchMore").waitFor({ timeout: 15000 });
       assertEq(await found(page).count(), 0, "a folder its top is not in does not find it");
       assertNoProblems(page);
     } finally { await ctx.close(); }

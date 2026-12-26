@@ -45,7 +45,8 @@ the page fills the work area as it always did.
   edited come and go. A press on a note opens that note's editor with the
   caret where the press was, on the title the title's. The live pane has
   an accent line along the top of its strip, and the active
-  tab of the other reads as quiet as the tabs beside it. The library and a page opened from it,
+  tab of the other reads as quiet as the tabs beside it. The library and a page
+  opened from it,
   from a link or from the palette land in the live group; a page already
   open in another group brings that group forward.
 - **A pane's buttons.** While split, the topbar's page buttons stand at

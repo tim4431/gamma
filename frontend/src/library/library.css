@@ -24,8 +24,8 @@
 }
 /* The shared home card (PageCard in library/FileBrowser.jsx): a cover — page snapshot
    when available, else the file/folder glyph — over a footer of title + label
-   chips + kind/time. ONE geometry for every surface (both carousels, the
-   pinned strip, the grid): a 16/10 cover, two reserved title lines and one
+   chips + kind/time. ONE geometry for every surface (both strips,
+   the grid): a 16/10 cover, two reserved title lines and one
    reserved chip line, so cards are the same height and their cover/footer
    divider lines up wherever they are shown. The container only picks the
    width — fixed inside a carousel, a fluid track inside .fileGrid. */
@@ -181,7 +181,7 @@
   height: var(--ctl-close-sm);
   border-radius: var(--radius-full);
 }
-.pageCard > .pageCardMenu { position: absolute; top: var(--space-2); left: var(--space-2); }
+.pageCard > :is(.pageCardMenu, .selectCheck) { position: absolute; top: var(--space-2); left: var(--space-2); }
 /* a finger's target, where nothing hovers */
 [data-hover=none] .pageCard > .pageCardMenu { width: var(--ctl-icon-btn); height: var(--ctl-icon-btn); }
 /* Where a pointer hovers (html[data-hover], shared/lib/pointer.js) the × and
@@ -206,7 +206,6 @@
   background: var(--accent-fill);
   color: var(--on-accent);
 }
-.pageCard > .selectCheck { position: absolute; top: var(--space-2); left: var(--space-2); }
 
 /* --- The listing's rows: a page, a folder or a label (LibraryItems.jsx),
    the offer to search past the filter, and New page and New folder over
@@ -251,7 +250,7 @@
 :is(.fileRow, .folderRow) > .fileRowIcon > svg { width: 20px; height: 20px; }
 .folderRow > .fileRowIcon { color: var(--accent); }
 .labelRow > .fileRowIcon { color: var(--text-secondary); }
-:is(.fileRowName, .folderName) {
+:is(.fileRowName, .folderName, .homeSearchText) {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -399,7 +398,6 @@
    box has the width, so the × that comes with the first letter takes its
    room from the field. */
 .homeFindBox {
-  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
@@ -427,7 +425,6 @@
 .homeFindClear { flex-shrink: 0; }
 /* The row past the matches (ListSearchElsewhere): search inside instead. */
 .homeSearchMore { color: var(--text-muted); font-size: var(--fs-sm); }
-.homeSearchText { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .homeSearchText strong { font-weight: 500; color: var(--text-primary); }
 .homeSearchKey { flex: 0 0 auto; font-family: var(--font-mono); font-size: var(--fs-2xs); }
 :where([data-hover=none]) .homeSearchKey { display: none; }
@@ -439,36 +436,10 @@
    trigger (a uiBtn sm) and the toggle groups (2 px padding and a border
    around their buttons). */
 .homeListBar .uiSelectBtn { height: var(--ctl-btn-sm); padding-top: 0; padding-bottom: 0; }
-.homeViewToggle {
-  position: relative;
-  display: inline-flex;
-  gap: 2px;
-  background: var(--bg-deeper);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 2px;
-}
-.homeViewBtn {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--ctl-icon-btn);
-  height: calc(var(--ctl-btn-sm) - 6px);
-  border: none;
-  background: none;
-  border-radius: var(--radius-sm);
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: color var(--dur-fast);
-}
-.homeViewBtn:is(:hover, .active) { color: var(--text-primary); }
-.homeViewBtn:not(.active):hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
-/* The chosen one's plate slides under the buttons (.slidePill, motion.css)
-   once it is placed. */
-.homeViewBtn.active, .homeViewToggle > .slidePill { background: var(--bg-thumb); box-shadow: var(--shadow-1); }
-.homeViewToggle[data-pill] > .homeViewBtn.active { background: none; box-shadow: none; }
+/* The view and kind toggles: a segmented control (settings.css .segGroup)
+   of icons alone, muted until hovered or chosen. */
+.segGroup > .uiBtn.homeViewBtn { width: var(--ctl-icon-btn); padding: 0; transition: color var(--dur-fast); }
+.segGroup > .uiBtn.homeViewBtn:not(:hover, .on) { background: none; color: var(--text-muted); }
 
 /* Its left edge lines up with the strips over it (all inset 4px inside the
    sidebar padding). A container, since how much of a row fits is the

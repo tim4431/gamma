@@ -87,8 +87,8 @@ the library.
   open page says Current.
 - A query ranks through `createLibraryMatcher` (the listing's filter box
   matcher, below), recency breaking ties. Results fall under Pages, Folders
-  (matched on the name or the path), Labels and Files (below). The matched characters are
-  marked (`MarkedText` in SearchPanel.jsx over `markedParts` from
+  (matched on the name or the path), Labels and Files (below). The matched
+  characters are marked (`MarkedText` in SearchPanel.jsx over `markedParts` from
   `search/snippets.js`); a typo-only match stays unmarked. A page row shows
   its folder and label chips (`CardLabels`, as on a file row), so a
   label-only match reads as one; a sub-page's row its labels only, its
@@ -731,7 +731,8 @@ The root view is a recents feed of ALL library pages (a sub-page is
 reached through its parent, "Sub-pages"), drawn 30 items at a time: the
 next 30 come while the end of the list is still 300 px out of sight
 (`useChunks` in `LibraryListing.jsx`, an IntersectionObserver on the "load
-more" button, which a click works too). Folders and files render as ONE merged sorted
+more" button, which a click works too). Folders and files render as ONE merged
+sorted
 listing (list and grid): date sorts rank a folder by its most recent contained
 page, a folder with no page in it or below it by when it was made (the
 folder block's `created_at`), Title A–Z intermixes by name; a KindToggle picks what the listing shows —
@@ -795,8 +796,8 @@ the tools take a line of their own, and so does a path of three or more
 Inside a folder or a label the bar's title is the way back and the path
 (`.folderCurrent`, App's `homePlace`): a back arrow, the folder's glyph and
 its crumbs, the last one what is open. The arrow goes to the folder above,
-or out of the label. While an item of the library is dragged (`item` of
-App's `libraryDrag`) a hint beside the path says that a drop there, or on the
+or out of the label. While an item of the library is dragged (App's
+`draggingItem`) a hint beside the path says that a drop there, or on the
 arrow, takes the item out. Its room is kept, so a drag moves nothing. The
 recents and the Pinned strip show at the root only.
 
@@ -843,11 +844,12 @@ uses, the pin slot, kept empty on
 rows without a pin, and the row's "⋯" (`MenuButton`), its slot kept on a
 row without a menu ("No label"). The date is `formatShortDate` from libraryUtils.js
 ("Today, 9:41", "Yesterday", "Sep 12", else the year), with the full date in
-its title. It reads the same clock as a card's `cardTime`. A thin header
+its title. A card shows the same time (`stampOf` in `LibraryListing.jsx`). A thin header
 (`.fileListHead`, not a `.fileRow`) names the columns, and its date column
 follows the sort (Modified / Viewed / Added). A PDF's file glyph is tinted
 with `--kind-pdf`. A row is `--bg-hover` under the pointer and
-`--accent-bg` while selected, and its glyphs keep their colours in both. A list 600 px wide or less (a
+`--accent-bg` while selected, and its glyphs keep their colours in both. A list
+600 px wide or less (a
 container query, so a pane beside a document counts) has no header: a row
 is its name over a muted line of a folder's count, the date and the chips.
 
@@ -871,7 +873,8 @@ screen reader hears an item's name, its kind and a folder's page count.
 **New page** and **New folder** share one line over the listing, the same in
 both views (`NewLine`, two `.folderNewBtn` buttons). New page
 (`newPageAllowed`: not in a label view, not
-while only folders show) creates a blank page in the open folder via `POST /api/pages` and opens it
+while only folders show) creates a blank page in the open folder via
+`POST /api/pages` and opens it
 with the title ready to type — creating a page never needs a file; a document is attached on the page afterwards,
 from the paperclip in the page header alone (a file dropped on the open
 page becomes a file chip in its notes, [block_centric.md](block_centric.md)
@@ -929,8 +932,8 @@ does not offer the command.
 
 In the compact layout (`.phoneUI`: phones and upright tablets,
 [ipad.md](ipad.md)) the list bar is three lines. The first is a large
-"Library" heading, or the way back and the open folder's name, with Select and Recently
-deleted at its end. The filter box takes the second, and sort, kind and
+"Library" heading, or the way back and the open folder's name, with Select and
+Recently deleted at its end. The filter box takes the second, and sort, kind and
 list/grid share the third. A row is at least 44 px tall and its title wraps
 (the Phone block of `library.css`).
 
@@ -1080,7 +1083,8 @@ surface; only a page with neither falls back to the glyph.
 
 The card geometry lives on the card itself, not per surface: a 16/10 cover, two
 reserved title lines and one reserved chip line (`CardLabels` renders its span
-even when empty, unless labels are off, so pass `labelMode` on EVERY card), plus one `--card-w` for the fixed-width strips
+even when empty, unless labels are off, so pass `labelMode` on EVERY card),
+plus one `--card-w` for the fixed-width strips
 and the grid's minimum track. Recents, pinned and grid cards are therefore the
 same card; only the grid stretches it to fill the row, and the recents strip
 (`.recentsCarousel`) overrides `--card-w` to render slightly larger cards.
@@ -1250,8 +1254,8 @@ nothing: no page changes.
 ## Recently deleted
 
 Deleting a page moves it to a 30-day trash instead of removing it. The
-page header's trash button calls `DELETE /api/blocks/{id}` on the page root; the page
-menu's Delete, the Del key and a folder's "Delete N pages
+page header's trash button calls `DELETE /api/blocks/{id}` on the page root;
+the page menu's Delete, the Del key and a folder's "Delete N pages
 too" send their pages in bulk (below). Either way the server moves the page there (`ops.trash_page`) with
 the pages inside it ("Sub-pages" above). The confirmations say where it
 goes and for how long, and for a page with pages inside it how many go

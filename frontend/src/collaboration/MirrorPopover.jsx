@@ -592,7 +592,7 @@ function LogList({ log, kind, jumpTo }) {
         return (
           <li key={c.id} className={open ? "open" : ""}>
             <div className="mirrorPopItemRow">
-              <button className="popoverItem mirrorPopItem" aria-expanded={open} onClick={() => setOpenId(open ? null : c.id)}
+              <button className="mirrorPopItem" aria-expanded={open} onClick={() => setOpenId(open ? null : c.id)}
                 title={t("{action} — click for the changes", { action: actionText(c.action) })}>
                 <span className="mirrorPopItemTitle"><Icon size={14} /> {c.title || c.page_id}</span>
                 <span className="mirrorPopItemMeta">{fmtMoment(c.at)}<DiffStat stats={c.stats} /></span>

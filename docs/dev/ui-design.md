@@ -636,7 +636,8 @@ take `--radius-md`, icon buttons and chips `--radius-sm`. States: hover
 `--bg-active`, so they still show on a row the pointer lights with
 `--bg-hover`; `on` (a chosen option outside a segmented group)
 `--bg-selected` with an accent border; disabled the faint text colour with no
-lift (a filled button fades as a whole). A frameless button at the end of a popover's or a card's line is
+lift (a filled button fades as a whole). A frameless button at the end of a
+popover's or a card's line is
 moved out by its padding, so its words end on the line's edge. Native
 checkboxes and radios take the accent from one `accent-color` on the root.
 
@@ -961,7 +962,8 @@ rows have, so its rows stay indented under their row's label. A `MenuSelect` lon
 scrolled to its checked row, in its middle (a style far down its class). Popover menus use the same rows: the topbar's account, View and Add
 menus, the page header's Document popover and the chat's +. The account,
 View, Document and + menus render their panel as a `MenuScope` (the flyout state and
-the menu role a `ContextMenu` carries, which brings the menu's edges), so a flyout among their rows is a
+the menu role a `ContextMenu` carries, which brings the menu's edges), so a
+flyout among their rows is a
 `SubMenuItem` like any other; the Add popover, whose rows sit under its URL
 field, keeps a plain panel. A
 click on a flyout's trigger opens it and never toggles it shut. A row that opens a nested list is a
@@ -1324,7 +1326,8 @@ the snapshot from Sep 23, 3:00 AM PDT", the date as the row shows it).
 ### The status pill
 
 App's `setStatus(msg)` logs a message (Settings → Diagnostics) and posts
-it to the floating pill (`shared/ui/StatusPill.jsx`). A message ending in "…" shows a spinner. A
+it to the floating pill (`shared/ui/StatusPill.jsx`). A message ending in "…"
+shows a spinner. A
 final message fades after a second. The pill rises into place and a
 new message morphs out of the one it replaces (`MorphText`,
 [Motion](#motion)). An error is body text beside a red mark in a
@@ -1386,7 +1389,8 @@ E-mail `Segmented`, and E-mail makes the box an e-mail field (`type=email`,
 the settings kit):
 the requests to join that came through the link, tagged *asks to join*
 with the e-mail address, an Approve `uiBtn sm` and a Decline
-`uiBtn sm iconSq`; you, a shared workspace's members as one row, each invited account with its own View / Edit `Segmented` and
+`uiBtn sm iconSq`; you, a shared workspace's members as one row, each invited
+account with its own View / Edit `Segmented` and
 a `uiBtn sm iconSq` remove (its sub line names its Gamma Cloud account
 where that differs from its name here), each invitation by e-mail still
 waiting (a manager's view only), named by its address with a mail icon,
@@ -1529,7 +1533,9 @@ inside, [mcp.md](mcp.md) "Asking first") and the page of a server that
 cannot open its library (`auth/StandbyPage.jsx`, wider for a row per
 workspace, [migrations.md](migrations.md) "When the server cannot open the
 library"). It
-shows the brand mark (`shared/ui/BrandMark.jsx`, the favicon artwork, inside a hairline ring so a white mark has an edge on a white card) over the name, or over the
+shows the brand mark (`shared/ui/BrandMark.jsx`, the favicon artwork, inside a
+hairline ring so a white mark has an edge on a white card) over the name, or
+over the
 situation's headline on a status page. Its fields and buttons are one
 height, `--ctl-btn`, scaled with the interface. On a phone (480 px and
 narrower) the page takes the card's surface and the card its edge away,
@@ -1779,8 +1785,8 @@ card's PDF, the note's `/image` and the markup strip's Picture button. No
   - A row's or a card's "⋯" is always there. A list row's, a folder view
     row's or a card's pin shows only when pinned (Pin is in the menu;
     where a pointer hovers it shows with its row, `.fileRow` or
-    `.fileTreeRow`, on hover or while the keys are on the row), and a recents card's ×
-    at 70 %.
+    `.fileTreeRow`, on hover or while the keys are on the row), and a recents
+    card's × at 70 %.
   - Every note row's ⋮⋮ handle stays at 40 %, so its menu and drag are in
     reach; its "+" comes with the row being edited, and its comment button,
     its × and the attach-mode button with the focused row.
@@ -1923,7 +1929,8 @@ on the right, Files first on the left, which is empty by default).
   panes left and right, each with a strip over it, split by a tab's menu,
   the topbar's right-click or a tab dragged onto a side of the page
   ([tab_groups.md](tab_groups.md)). The live pane has a 2 px accent
-  line along the top of its strip. The page's own topbar buttons stand at the end of each pane's strip, in the
+  line along the top of its strip. The page's own topbar buttons stand at the
+  end of each pane's strip, in the
   topbar's own look (`.topbar.paneBar`). The windows stay around the
   groups, at their own sizes, and follow the page on screen; a press that
   moves the page on screen to another group moves nothing else.
@@ -2300,7 +2307,8 @@ page of a PDF viewer in all but rendering.
     `:has()` stays for a state only the browser holds, a focus inside a
     control (`.inkCustomColor:has(input:focus-visible)`), and never stands
     on a box that holds the notes (`body`, `.main`): where it matches,
-    a DOM change in that box restyles every row. The status pill's place over a dialog, the ink bar
+    a DOM change in that box restyles every row. The status pill's place over a
+    dialog, the ink bar
     and the player is a class (`body.dialogOpen`, `.overInkBar`,
     `.overPlayer`); `tests/uiConventions.test.mjs` holds the rule
     (`has-container`).
@@ -2607,7 +2615,8 @@ place, and a tab dragged along the strip moves the others through the
 same glides. A tab still gliding under the pointer is not one to swap
 with, so a swap never swaps back. The × of a tab in the background shows
 under the pointer or the keyboard's focus and always where nothing hovers;
-the title has its room meanwhile and fades out under it. Closed at the end of a strip scrolled
+the title has its room meanwhile and fades out under it. Closed at the end of a
+strip scrolled
 there, a tab sinks out where it was seen as the tabs before it glide over
 its place from the left. Tabs read from this browser's cache or the
 server's copy come still, and so does any change before the person has
@@ -2863,22 +2872,22 @@ guide line hangs from the middle of its parent's fold caret) and ends where
 every other's does. The title, the labels, "Pages inside", "Linked from" and an
 empty page's invitation start on the text's edge; the title and the labels keep
 the pane's own margin in a pane as narrow as a dock (its title row under
-36rem), where that room is the title's. App's page and a pane's stand-in (`workspace/PagePane.jsx`) have the
-same structure and the same rules.
+36rem), where that room is the title's. App's page and a pane's stand-in
+(`workspace/PagePane.jsx`) have the same structure and the same rules.
 
 **Rendered Markdown and its editor.** Every rule of the rendered view
 (`.blockRendered`) has a twin for the live editor's line or widget (`.cmLive`,
 `.blockEditorCm`) next to it in app.css, and opening a note may not change its
 height by more than 1 px (`tests/e2e/scenarios/notes.mjs`), except by the blank
-lines its source has. Inline code, a rule and a callout's title share one rule
-between the two. Headings are 1.3, 1.15 and 1.05 em, all under the page's
-title, with more room above than below, in a row of their own (`data-line`) and
+lines its source has. The first three heading sizes, inline code, a code card
+and a rule share one rule between the two. Headings are 1.3, 1.15 and 1.05 em,
+all under the page's title, with more room above than below, in a row of their own (`data-line`) and
 inside a note alike. A quote has a 3 px bar at its left; a callout is a tinted
 box with its bar and its title in the type's colour, an embedded note a hairline
 box, a table a hairline frame with hairlines inside. A wide table
 squeezes its columns, breaking words where it must, and scrolls only once they
-are at their narrowest; a link to a page is cut at 260 px. A task's checkbox stands where a list's bullet would,
-and a checked item is muted.
+are at their narrowest; a link to a page is cut at 260 px. A task's checkbox
+stands where a list's bullet would, and a checked item is muted.
 
 The row gutter (`.rowHandles`) holds the add button and the drag/menu handle
 side by side, as in Notion: "+", then ⋮⋮, then the row. Both are 18 px icons

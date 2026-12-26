@@ -1,7 +1,6 @@
-// The (?) that opens Help on a topic, and the "Learn more" link a pane's
-// head ends its description with (docs/dev/help.md "The (?) button and
-// Learn more"). Both
-// are in the startup chunk (SettingsKit's rows, the vault chip), so this
+// The (?) that opens Help on a topic, and the "Learn more" link at the end
+// of a pane head's title line (docs/dev/help.md "The (?) button and Learn
+// more"). Both are in the startup chunk (SettingsKit's rows, the vault chip), so this
 // module imports only the topics' titles (titles.js), the store (helpBus)
 // and its own few rules: Help itself, its clips and the topics load with
 // the panel. A press opens Help on `topic`, at `part` when given; the
@@ -150,9 +149,9 @@ export function HelpFor({ help }) {
   return of ? <HelpButton topic={of.topic} part={of.part} /> : null;
 }
 
-// "Learn more": the inline link at the end of a pane head's description,
-// on `help` (helpOf). It opens Help at once; it has no card.
-export function HelpLink({ help, children }) {
+// "Learn more": the link at the end of a pane head's title line, on `help`
+// (helpOf). It opens Help at once; it has no card.
+export function HelpLink({ help }) {
   const { topic, part = null } = helpOf(help);
   const showing = useShowing(topic);
   const entry = titleOf(topic);
@@ -160,7 +159,7 @@ export function HelpLink({ help, children }) {
     <button type="button" className="helpLink" data-help={topic} aria-expanded={showing} aria-controls={HELP_PANEL_ID}
       aria-label={entry ? t("Learn more: {title}", { title: t(entry.title) }) : undefined}
       onClick={(e) => { e.stopPropagation(); helpBus.open(topic, part, e.currentTarget); }}>
-      {children || t("Learn more")}
+      {t("Learn more")}
     </button>
   );
 }

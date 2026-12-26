@@ -198,7 +198,7 @@ def merge_text_box(stored, mine, base):
 # the fonts the screen stack resolves Helvetica to: the leading beyond their
 # 0.905 em ascent and 0.212 em descent is split above and below.
 _BASELINE = (LINE - 0.905 - 0.212) / 2 + 0.905
-_HEADING_SCALE = {1: 1.45, 2: 1.25, 3: 1.1}  # rendered notes' headings (app.css)
+_HEADING_SCALE = {1: 1.45, 2: 1.25, 3: 1.1}  # the read mode's headings (markup.css .textBoxText)
 _DISPLAY_MATH_SCALE = 1.21  # KaTeX sets math at 1.21 em
 _NEST = 1.5  # em a list item's text is indented per level
 

@@ -371,7 +371,8 @@ Android apps open), the one last open in that workspace in this browser
 session (App's `firstPage`), so the library is not drawn before it: the pane
 stays empty under the topbar, which keeps Share's place, and the page's tab,
 with "Opening…" when the tree takes a while. Home, another tab and closing
-the page's tab each give the page up (`dropTabPick`), and a tree that cannot be read ends in the library, with
+the page's tab each give the page up (`dropTabPick`), and a tree that cannot be
+read ends in the library, with
 the notice below or the reason in the status pill. A link to a block opens the
 page the block is on.
 

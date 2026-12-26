@@ -44,9 +44,9 @@ import { collapseHeir, groupTint, stepTarget, stripRuns } from "./stripGroups.js
 //
 // From the keyboard the strip is one Tab stop, the open tab (or the item the
 // focus is on): ← and → move along the tabs and the chips, Home and End to
-// the ends, Enter or Space opens a tab, Delete closes one that is not
-// pinned, and Ctrl+←/→ carries it past its neighbour as the tab menu's Move
-// left and Move right do.
+// the ends, Enter or Space opens a tab or folds a chip's group, Delete
+// closes a tab that is not pinned, and Ctrl+←/→ carries a tab or a group past
+// its neighbour as the menu's Move left and Move right do.
 const TAB_FADE = 40; // the right-edge fade the active tab keeps clear of
 // Until the person has pressed or typed anything in this window, what
 // changes the strip is the window loading (its tabs read back, the page it
@@ -114,12 +114,6 @@ export function OpenTabs({
     const atEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 1;
     setOverflow((o) => (o.over === over && o.atEnd === atEnd ? o : { over, atEnd }));
   }, []);
-  useEffect(() => {
-    const el = stripRef.current;
-    if (!el) return undefined;
-    el.addEventListener("scroll", measure, { passive: true });
-    return () => el.removeEventListener("scroll", measure);
-  }, [measure]);
   // Scroll the strip so that `item` is in view, clear of the fade on the
   // right. Positions are in the strip's content (offsetLeft; the strip is
   // the offset parent).
@@ -176,12 +170,11 @@ export function OpenTabs({
     if (heir !== undefined) onOpen(heir);
   };
   // What the strip draws, in order: each group's chip before its run (with
-  // the indexes of the run's first and last tabs: a drop before the chip
-  // lands at the first, Ctrl+←/→ passes the tab before or after the run),
+  // the index of the run's first tab, where a drop before the chip lands),
   // and the tabs, a collapsed run's left out but for the active one, the
   // run's last marked where its underline ends.
   const drawn = stripRuns(tabs).flatMap((run) => (run.group ? [
-    { group: run.group, first: tabs.indexOf(run.tabs[0]), last: tabs.indexOf(run.tabs[run.tabs.length - 1]) },
+    { group: run.group, first: tabs.indexOf(run.tabs[0]) },
     ...run.tabs.filter((tab) => !run.group.collapsed || tab.id === activeId).map((tab) => ({ tab, end: tab === run.tabs[run.tabs.length - 1] })),
   ] : [run]));
   const keyOf = (item) => (item.group ? `group:${item.group.id}` : item.tab.id);
@@ -190,19 +183,19 @@ export function OpenTabs({
   const keys = drawn.map(keyOf);
   const stop = [focused, activeId].find((key) => keys.includes(key)) ?? keys[0];
   const onStripKey = (event) => {
-    if (event.defaultPrevented) { event.stopPropagation(); return; } // a chip took it
     const items = [...stripRef.current.querySelectorAll("[role=tab], .stripGroupPill")];
     const at = items.indexOf(event.target);
     if (at < 0 || event.altKey || event.shiftKey) return;
-    const tab = tabs.find((one) => one.id === event.target.dataset.motionKey);
+    const { tab, group } = drawn.find((one) => keyOf(one) === event.target.closest("[data-motion-key]").dataset.motionKey);
     const dir = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
     const next = stepIndex(event.key, at, items.length, { axis: "x", wrap: true });
     if (event.ctrlKey || event.metaKey) {
-      const beside = tab && dir && stepTarget(tabs, tab.id, dir);
+      const moved = group ? { group: group.id } : tab.id;
+      const beside = dir && stepTarget(tabs, moved, dir);
       if (!beside) return;
-      onReorder(tab.id, beside);
+      onReorder(moved, beside);
     } else if (next != null) items[next].focus();
-    else if (tab && (event.key === "Enter" || event.key === " ")) select(tab);
+    else if (event.key === "Enter" || event.key === " ") { if (group) toggleGroup(group); else select(tab); }
     else if (tab && !tab.pinned && event.key === "Delete") {
       (items[at + 1] || items[at - 1])?.focus();
       onClose(tab.id);
@@ -225,16 +218,9 @@ export function OpenTabs({
   // and its stretch of the underline stands where the tabs' do) holding the
   // group's pill, the button: the control the keyboard reaches, zoomed with
   // the Interface size as every control is, while the item is not.
-  const chip = ({ group, first, last }) => {
+  const chip = ({ group, first }) => {
     const key = keyOf({ group });
     const name = group.title.trim();
-    // Ctrl+←/→ (⌘ on a Mac) carries the group past the tab beside it, as Chrome's header does
-    const shift = (event) => {
-      const beside = event.key === "ArrowLeft" ? tabs[first - 1] : event.key === "ArrowRight" ? tabs[last + 1] : null;
-      if (!beside || !(event.ctrlKey || event.metaKey)) return false;
-      onReorder({ group: group.id }, beside.id);
-      return true;
-    };
     return (
       <div key={key} data-motion-key={key} data-strip-group={group.id}
         className={`stripGroupChip${draggingId === key ? " dragging" : ""}${foreign && hint === first ? " dropBefore" : ""}`}
@@ -257,10 +243,6 @@ export function OpenTabs({
         }}
         onDrop={(event) => dropForeign(event, hint ?? first)}
         onClick={() => toggleGroup(group)}
-        onKeyDown={(event) => {
-          if (shift(event)) event.preventDefault();
-          else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggleGroup(group); }
-        }}
         {...menuPress((event) => {
           event.preventDefault();
           onGroupMenu?.(group.id, event.currentTarget);
@@ -357,7 +339,7 @@ export function OpenTabs({
     <>
       <div ref={setStrip} role="tablist" data-guide="header.tabs"
         className={`tabStrip${overflow.over && !overflow.atEnd ? " fadeEnd" : ""}${foreign && hint === tabs.length ? " dropEnd" : ""}`}
-        onKeyDown={onStripKey}
+        onKeyDown={onStripKey} onScroll={measure}
         onFocus={(event) => {
           // a press on a tab leaves the focus off the strip: the next key is the page's
           if (event.target.matches('[role="tab"]:not(:focus-visible)')) event.target.blur();

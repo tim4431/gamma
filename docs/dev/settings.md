@@ -383,7 +383,8 @@ is one click from any other; the one page below a pane is a workspace's
 Manage page, whose breadcrumb leads back. Every pane's head
 (`PaneHead`) says its rail label in the same words (a line of context
 under it is a fragment without a closing period, as a hint is), without
-its icon, which the rail shows beside it (Keyboard, Maintenance, Tools & permissions; the e2e harness's
+its icon, which the rail shows beside it (Keyboard, Maintenance, Tools &
+permissions; the e2e harness's
 `settingsPane(name)` opens a pane by it). The dialog draws the head of the
 panes that live in it (Citations, Language & translation, Local agents,
 Models, Usage); the others draw their own. Pane ids never change with a
@@ -509,8 +510,8 @@ about. Elsewhere a section's tag at its label line's right end
 (`Section`'s `scope` prop, matching the settings' scope in `PREFS`: the
 monitor and "browser" for this device's, a person or a cloud and
 "account" for the account's, above) says where a setting lives, a row's
-short hint what it does, and the hover `title` the rest. A row whose label says it all
-(Interface size, Smooth wheel scrolling, Ink pens) has no hint: a line that
+short hint what it does, and the hover `title` the rest. A row whose label says
+it all (Interface size, Smooth wheel scrolling, Ink pens) has no hint: a line that
 repeats the label is left out, and `settingsSearch.js` gives its entry a
 line of its own.
 
@@ -2788,8 +2789,8 @@ same `BarMore` the strip ends with. A header with no room for them all
 beside the title keeps Export and Delete there too (`FOLDS`; the buttons
 wear `.pageFold`, and one container rule in app.css says how narrow, 21.5rem,
 for the title's row and the Notes window's bar). Comment on the
-page, the Document menu and Delete have no other way in, so the ⋯ is what keeps a hidden
-one in reach. The Document and metadata popovers keep their anchor where
+page, the Document menu and Delete have no other way in, so the ⋯ is what keeps
+a hidden one in reach. The Document and metadata popovers keep their anchor where
 the button would be, zero wide (`.popoverAnchor.offBar`), so a row opens
 them in their place (the metadata popover measures it as it opens); a thread from the comment row hangs from the ⋯.
 While pages are side by side the other pane's stand-ins

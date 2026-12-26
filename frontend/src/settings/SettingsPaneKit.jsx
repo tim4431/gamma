@@ -11,7 +11,7 @@ import { CheckIcon, ChevronRightIcon, XIcon } from "../shared/ui/Icons";
 import { composing } from "../shared/lib/hotkeys.js";
 import { t } from "../shared/i18n/i18n.js";
 import { INDEX_MIN, PaneIndex, usePaneSections } from "./PaneIndex.jsx";
-import { Section, Segmented, Empty, StorageRing } from "./SettingsKit";
+import { Section } from "./SettingsKit";
 import { HelpLink } from "../help/HelpButton.jsx";
 import { PictureChoices } from "./DialogKit";
 
@@ -36,12 +36,6 @@ export function useDraftOf(saved, initial, empty) {
   return [state.draft, setDraft];
 }
 
-// A pane's header: icon, title (the pane's h2), one line of context
-// (children). A page one level down names its way back as breadcrumbs
-// before the title — `crumbs` are [{label, onClick, ariaLabel}] — and
-// `action` is a control at the head's end (the workspace page's Open
-// workspace). On the grid (settings.css): the icon tile on the column's
-// start, the title 12 after it, the head gap below its hairline.
 // A pane's summary tiles (Server's, Users'): a plain Section, its `title`
 // "Overview", so the pane's index starts at it as at any section, the tiles
 // one `.setStats` row (`className` the pane's grid, `rest` on it); `status`
@@ -55,11 +49,15 @@ export function PaneOverview({ title, className = "", status = null, children, .
   );
 }
 
-// Under the head, the pane's section index (PaneIndex.jsx), drawn from the
-// pane's own sections once it has INDEX_MIN of them; `index={false}` for a
-// head over what is no pane's sections (the search results). `help`: the
-// pane's Help topic (HelpButton.jsx helpOf), a "Learn more" at the end of
-// the title's line, before the pane's `action`.
+// A pane's header: its title (the pane's h2) and one line of context
+// (children) under it. A page one level down names its way back as
+// breadcrumbs before the title: `crumbs` are [{label, onClick, ariaLabel}].
+// At the end of the title's line stand `help`, the pane's Help topic
+// (HelpButton.jsx helpOf), as a "Learn more", then `action`, a control of
+// the pane's (the workspace page's Open workspace). Under the head, the
+// pane's section index (PaneIndex.jsx), drawn from the pane's own sections
+// once it has INDEX_MIN of them; `index={false}` for a head over what is no
+// pane's sections (the search results).
 export function PaneHead({ title, crumbs, action, index = true, help, children }) {
   const headRef = React.useRef(null);
   const sections = usePaneSections(headRef, index);

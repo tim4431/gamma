@@ -1135,18 +1135,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // folderFilter is the open folder's id ("" = the root), labelFilter the
   // open label's.
   const [folderFilter, setFolderFilter] = useState(initialFolder);
-  // A drag over the library: `item` while it is of one of the listing's own
-  // items, `over` the drop target it is over: a folder's or label's id
+  // The drop target a drag over the library is over: a folder's or label's id
   // (`before:` / `after:` one on a folder's edge, `crumb:` one of the folder
   // path, the back button's "__up__" / "__label_up__"), `page:<id>` a page,
   // "library" the topbar's Home; null for none.
-  const [libraryDrag, setLibraryDrag] = useState({ item: false, over: null });
-  const folderDragOver = libraryDrag.over;
-  const setFolderDragOver = (over) => setLibraryDrag((drag) => (drag.over === over ? drag : { ...drag, over }));
+  const [folderDragOver, setFolderDragOver] = useState(null);
+  const [draggingItem, setDraggingItem] = useState(false); // one of the listing's own items is being dragged
   const [newFolderOpen, setNewFolderOpen] = useState(false); // New folder's name is being typed
-  // Home feed: per-folder sort criterion. Changing the sort only pins it for
-  // the folder being viewed; folders without an explicit choice inherit from
-  // their nearest ancestor.
   // Sort and kind are per-VIEW: the key is the folder's id, or "#<label id>"
   // in a label view. A view with no sort of its own inherits from its
   // nearest ancestor folder ("" = library root); labels are flat, so they
@@ -1376,11 +1371,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // does — the way to pick several where there is no Ctrl.
   const [selecting, setSelecting] = useState(false);
   const lastPageClickRef = useRef(null); // anchor for shift-range selection
-  const [homeMenu, setHomeMenu] = useState(null); // {kind: "page" | "folder" | "label", id, name?, x, y}
+  const [homeMenu, setHomeMenu] = useState(null); // {kind: "page" | "folder" | "label", id, x, y}
   // The page menu's "New label…" name while it is typed (null: not typing).
   const [homeMenuLabelDraft, setHomeMenuLabelDraft] = useState(null);
   useEffect(() => { setHomeMenuLabelDraft(null); }, [homeMenu]);
-  const [folderRenaming, setFolderRenaming] = useState(""); // the folder whose name is being typed in the listing
+  const [renamingId, setRenamingId] = useState(""); // the page or folder whose name is being typed in the listing
   const [labelRenaming, setLabelRenaming] = useState(null); // {id, draft}
 
   // Ending the selection ends Select mode with it.
@@ -1396,7 +1391,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // (a tap opens, see isTap). Ctrl/Cmd toggles a single item; Shift extends a
   // range from the last click.
   function handlePageClick(id, e) {
-    if (isTap(e)) { if (homeEditingId !== id) openPage(id); return; }
+    if (isTap(e)) { if (renamingId !== id) openPage(id); return; }
     setSelectedFolders(new Set());
     setSelectedLabels(new Set());
     if (toggles(e)) {
@@ -1430,14 +1425,14 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // Right-click on ANY page surface (grid card, list row, recents/pinned
   // strips): keep an existing multi-selection, otherwise select just
   // this page, then open the shared page menu at the cursor.
-  function openPageMenu(id, name) {
+  function openPageMenu(id) {
     return (e) => {
       e.preventDefault();
       setSelectedPages((prev) => (prev.has(id) ? prev : new Set([id])));
       lastPageClickRef.current = id;
       // el: what it opened from, which the Properties popover gives the
       // focus back to
-      setHomeMenu({ kind: "page", id, name, x: e.clientX, y: e.clientY, el: e.currentTarget });
+      setHomeMenu({ kind: "page", id, x: e.clientX, y: e.clientY, el: e.currentTarget });
     };
   }
 
@@ -1447,11 +1442,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // list none of it). `panel` marks where it opened: its Open and the
   // rows that open the page first keep Back to the page the panel is on,
   // and it has no Rename, which is the listing's.
-  function openSubPageMenu(id, name) {
+  function openSubPageMenu(id) {
     return (e) => {
       e.preventDefault();
       clearSelection();
-      setHomeMenu({ kind: "page", id, name, x: e.clientX, y: e.clientY, el: e.currentTarget, panel: true });
+      setHomeMenu({ kind: "page", id, x: e.clientX, y: e.clientY, el: e.currentTarget, panel: true });
     };
   }
   // A folder row's menu in the Files window, and a drag of a row there: for
@@ -1493,7 +1488,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // navigates in. Labels are the flat mirror of folders — same semantics,
   // same cards and rows, no nesting.
   function handleContainerClick(kind, id, e) {
-    if (kind === "folder" && folderRenaming === id) return;
+    if (renamingId === id) return;
     if (isTap(e)) { if (kind === "folder") openFolder(id); else openLabel(id); return; }
     const setOwn = kind === "folder" ? setSelectedFolders : setSelectedLabels;
     setSelectedPages(new Set());
@@ -1528,9 +1523,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     setLabelFilter("");
     window.history.replaceState(null, "", homeUrlFor(folderFilter, ""));
   }
-  // Commit a grid-tile rename (list rows rename inline via the block editor).
+  // A page's new name, typed in the listing or in a synced folder's tree.
   function commitPageRename(id, text) {
-    setHomeEditingId(null);
+    setRenamingId("");
     const tt = (text || "").trim();
     const cur = knownBlocks.find((b) => b.id === id)?.content || "";
     if (!tt || tt === cur) return;
@@ -2009,7 +2004,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // page is touched, its modified time included.
   async function renameFolder(id, draft) {
     const name = draft.trim();
-    setFolderRenaming("");
+    setRenamingId("");
     const folder = libTree.folders.get(id);
     if (!folder || !name || name === folder.name) return;
     if (findNamed(siblingFolders(libTree, folder.parent).filter((f) => f.id !== id), name)) {
@@ -2397,7 +2392,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // The Comments window (comments/CommentsPanel.jsx): closed until the View
   // menu, the command or the phone's More sheet shows it.
   const [commentsHidden, setCommentsHidden] = useState(true);
-  const [homeEditingId, setHomeEditingId] = useState(null);
   // ---- Unified floating message pill ---------------------------------------
   // ONE pill, many sources. Each source posts into its own named channel
   // (status messages, the PDF load lifecycle, …) via postPill(channel, entry);
@@ -7328,8 +7322,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         return undefined;
       }
       setStatus(t("Open failed: {message}", { message: err.message }));
-      // If this was a session restore attempt that failed, clear it
-      if (!window.location.search.includes("block=")) clearSession();
     } finally {
       clearTimeout(opening);
       // What the open on screen holds is the latest open's to let go of.
@@ -9777,7 +9769,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     renameTitle: () => {
       if (homeMode) {
         if (homePick && readingPages.has(homePick)) setStatus(t("This page is set to Reading, so its title stays as it is."));
-        else if (homePick && !work.refused([homePick], (rules) => rules.rename, "named")) setHomeEditingId(homePick);
+        else if (homePick && !work.refused([homePick], (rules) => rules.rename, "named")) setRenamingId(homePick);
         return;
       }
       if (titleLocked) { setStatus(refusalText("named")); return; }
@@ -10266,7 +10258,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // renames, and whether it is in the library.
   const work = useWorkFolderActions({
     tree: workTree, pages: pagesById, focusedId: focusedBlockId, focusedBlock, vault, setStatus, confirm: setConfirmBox, openPage, tasks,
-    menuFolder: homeMenu?.kind === "folder" ? homeMenu.id : "", listing: libTree, signedIn: !shareMode && !!authUser?.user && !authUser?.is_guest,
+    menuFolder: homeMenu?.kind === "folder" ? homeMenu.id : "", signedIn: !shareMode && !!authUser?.user && !authUser?.is_guest,
     canEdit: lib.organize,
     reload: async (ids) => {
       await fetchHomeBlocks();
@@ -10502,7 +10494,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const scopeLabels = useMemo(() => [...libTree.labels.keys()].filter((id) => labelMeta[id]), [libTree, labelMeta]);
   // What the home list shows: containers and files as ONE sorted listing —
   // inside a folder → its subfolders + pages filed in it; at root →
-  // top-level folders + EVERY page as a recents feed, loaded incrementally;
+  // top-level folders + EVERY page as a recents feed;
   // in "labels" mode → the labels in scope instead of folders and files;
   // inside a label → that label's pages only. Date sorts rank a container by
   // its most recent content; an empty folder by when it was made. The
@@ -10716,16 +10708,16 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const recentItems = useMemo(() => recentViews.filter((r) => pagesById.has(r.id)).slice(0, 12)
     .map((r) => ({ kind: "page", id: r.id, key: r.id, page: pagesById.get(r.id), stamp: r.at, snap: recentThumbs ? pageSnaps[r.id]?.img : null })),
   [recentViews, pagesById, recentThumbs, pageSnaps]);
-  // What the listing and the strips draw their items from
-  // (library/LibraryItems.jsx libraryItem), and what a press on an item
+  // What the listing, the strips and a synced folder's tree draw their items
+  // from (library/LibraryItems.jsx libraryItem), and what a press on an item
   // does, by its kind and id.
   const itemActions = {
     click: (kind, id, e) => (kind === "page" ? handlePageClick(id, e) : handleContainerClick(kind, id, e)),
     toggle: (kind, id) => itemActions.click(kind, id, { ctrlKey: true }),
     open: (kind, id) => (kind === "page" ? openPage(id) : kind === "folder" ? openFolder(id) : openLabel(id)),
-    menu: (kind, id, e) => (kind === "page" ? openPageMenu(id, pagesById.get(id)?.content) : openTagMenu(kind, id))(e),
-    drag: (kind, id, e) => { setLibraryDrag({ item: true, over: null }); (kind === "page" ? startPageDrag : startFolderDrag)(e, id); },
-    dragEnd: () => setLibraryDrag({ item: false, over: null }),
+    menu: (kind, id, e) => (kind === "page" ? openPageMenu(id) : openTagMenu(kind, id))(e),
+    drag: (kind, id, e) => { setDraggingItem(true); (kind === "page" ? startPageDrag : startFolderDrag)(e, id); },
+    dragEnd: () => { setDraggingItem(false); setFolderDragOver(null); },
     over: (kind, id, e) => {
       if (kind === "page") pageDropProps(id).onDragOver?.(e);
       else if (kind === "folder") dragOverFolder(e, id);
@@ -10734,14 +10726,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     leave: () => setFolderDragOver(null),
     drop: (kind, id, e) => (kind === "page" ? pageDropProps(id).onDrop?.(e) : kind === "folder" ? dropOnFolder(e, id) : dropOnLabel(e, id)),
     rename: (kind, id, name) => (kind === "page" ? commitPageRename(id, name) : renameFolder(id, name)),
-    renameEnd: (kind) => (kind === "page" ? setHomeEditingId(null) : setFolderRenaming("")),
+    renameEnd: () => setRenamingId(""),
     pin: (kind, id, on) => (kind === "page" ? setPagesPinned : setFoldersPinned)([id], on),
     forget: removeRecentView,
   };
   const library = {
     tree: libTree, meta: { folder: folderMeta, label: labelMeta }, here: labelFilter || folderFilter, keeperOf: work.keeperOf, flags,
-    selected: { page: selectedPages, folder: selectedFolders, label: selectedLabels }, selecting,
-    renaming: { page: homeEditingId, folder: folderRenaming },
+    selected: { page: selectedPages, folder: selectedFolders, label: selectedLabels }, selecting, renaming: renamingId,
     dropClass: (kind, id) => (kind === "page" ? pageDropClass(id) : folderDropClass(id)),
     organize: lib.organize, canPin: lib.pin, fileLabels, actions: itemActions,
   };
@@ -10750,7 +10741,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // share starts at its folder), and files a page or moves a folder dropped
   // on it.
   const homeFlag = libTree.labels.get(labelFilter)?.flag;
-  const homePath = homeAtRoot ? [] : folderCrumbs(folderFilter);
+  const homePath = folderCrumbs(folderFilter);
   const homePlace = homeAtRoot ? null : (
     <div className="folderCurrent">
       {homeUp ? (
@@ -10788,7 +10779,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           )}
         </span>
       ) : null}
-      {homeUpDrop ? <span className={`folderHint ${folderDragOver === homeUp.key ? "dragOver" : ""}`} {...homeUpDrop}>{libraryDrag.item ? <span>{homeUp.hint}</span> : null}</span> : null}
+      {homeUpDrop ? <span className={`folderHint ${folderDragOver === homeUp.key ? "dragOver" : ""}`} {...homeUpDrop}>{draggingItem ? <span>{homeUp.hint}</span> : null}</span> : null}
     </div>
   );
   // Select and the way to Recently deleted: at the end of the list bar's
@@ -11323,7 +11314,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const subPagesPanel = !homeMode && focusedBlockId ? (
     <SubPagesPanel pages={openFamily.subPages} onOpen={openFamilyPage}
       onNew={lib.organize || (shareMode && !readOnly) ? () => createSubPage(focusedBlockId) : undefined}
-      onMenu={shareMode ? undefined : (page) => openSubPageMenu(page.id, page.title)}
+      onMenu={shareMode ? undefined : (page) => openSubPageMenu(page.id)}
       rowProps={lib.organize ? (page) => ({
         draggable: true,
         onDragStart: (e) => { clearSelection(); startPageDrag(e, page.id); },
@@ -11650,11 +11641,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // When no viewer shows (home, a page with no document pane nor its
   // notebook view, the owner's pages and shared pages alike, or the pane
   // closed) the notes window takes the center instead of an empty viewer,
-  // whether or not the Notes dock is on.
-  // The page this load opens is still on its way: an empty pane.
-  const opensFirst = !!firstPage && !shownTabId;
-  const centerNotes = docView.center || homeMode || opensFirst || !!extensions.tab;
-  const notesWindow = opensFirst ? <div className="sidebar" aria-busy="true" ref={liveSidebarRef} /> : notesVisible || centerNotes ? (
+  // whether or not the Notes dock is on. While the page this load opens is
+  // on its way it is an empty pane.
+  const centerNotes = docView.center || homeMode || !!firstPage || !!extensions.tab;
+  const notesWindow = firstPage ? <div className="sidebar" aria-busy="true" ref={liveSidebarRef} /> : notesVisible || centerNotes ? (
     <div className={`sidebar${readOnly ? " readOnly" : ""}`} data-guide="dock.notes" ref={liveSidebarRef}>
           {!homeMode && <div className="pageTitleRow">
             <div className="pageTitleMain">
@@ -11927,9 +11917,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
 
           <div className={`blockList${aiScan ? " aiPageRead" : ""}`} ref={notesTextScale.ref} style={notesTextScale.style}>
             {notesTextScale.badge}
-            {/* Over the library's root: the pages viewed lately, then what is
-                pinned. Labels are browsed like folders (the kind toggle's
-                Labels mode) and shown as chips on each row. */}
+            {/* Over the library's root: the pages viewed lately, then what is pinned. */}
             {homeReady && homeAtRoot && lib.history && recentItems.length ? (
               <CardStrip library={library} items={recentItems} strip="recent" label={t("Recently viewed")} className="recentsCarousel" guide="home.recents" />
             ) : null}
@@ -12003,13 +11991,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   untracked={workKeeper?.github ? <>{t("No tracked files here.")} {githubFolder && github.canAdd ?
                     <button type="button" className="uiBtn sm" onClick={() => github.open(githubFolder, "files")}>{t("Manage files…")}</button> : null}</> : null}
                   onNewPage={newPageAllowed ? () => createPage() : null} listRef={homeListingRef} onBlank={clearSelection}
-                  row={{
-                    selecting, selectedPages, folderMenu: (id) => openTagMenu("folder", id), pageMenu: openPageMenu, menuPress,
-                    onPageClick: (b, e) => handlePageClick(b.id, e), onPageOpen: openPage,
-                    editingId: homeEditingId, onRename: commitPageRename, onRenameCancel: () => setHomeEditingId(null),
-                    onPin: lib.pin ? setPagesPinned : null, draggable: lib.organize, onDragStart: startPageDrag,
-                    flagSlot: (b) => flags.slot(b, "fileRowFlags"),
-                  }} />
+                  library={library} onDragStart={startPageDrag} />
             ) : homeMode ? (
                 <>
                   {homeEmptyLine}
@@ -12885,7 +12867,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const offBar = (id) => (hasButton(id) ? "" : "offBar");
   const folderShareable = homeMode && lib.organize && libTree.folders.has(folderFilter) && !labelFilter;
   // the open page's Share, or the open folder's; a folder's is a row on a phone
-  const sharesPage = !!(focusedBlockId || firstPage) && !homeMode; // in its place while the load's page is on its way
+  const sharesPage = !!(focusedBlockId || firstPage); // in its place while the load's page is on its way
   const shareHasButton = hasButton("share") && (sharesPage || !isPhone);
   const syncs = !!authUser?.user && !!syncKind;
   const phoneMainActive = phonePanel === null || (phonePanel === "notes" && centerNotes);
@@ -13887,7 +13869,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             // A folder share: the folder path from the shared folder down,
             // each crumb returning to that folder's listing, then the page.
             <span className="readOnlyTitle shareCrumbs">
-              {folderCrumbs(folderFilter).map(({ id, name, sep }) => (
+              {homePath.map(({ id, name, sep }) => (
                 <span key={id}>
                   {sep ? <span className="crumbSep">/</span> : null}
                   {!focusedBlockId && id === folderFilter ? <span>{name}</span> : (
@@ -15083,7 +15065,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   ),
                   !many && lib.organize && !homeMenu.panel && ruled("rename") && !readingPages.has(homeMenu.id) && (
                     <MenuItem key="rename" icon={PenIcon} keys={commandKeyLabel("app.renameTitle")}
-                      onClick={() => { close(); clearSelection(); setHomeEditingId(homeMenu.id); }}>{t("Rename")}</MenuItem>
+                      onClick={() => { close(); clearSelection(); setRenamingId(homeMenu.id); }}>{t("Rename")}</MenuItem>
                   ),
                 ],
                 [
@@ -15333,7 +15315,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                 ],
                 [
                   lib.organizeIn(id).rename && (
-                    <MenuItem key="rename" icon={PenIcon} onClick={() => { setHomeMenu(null); setFolderRenaming(id); }}>{t("Rename")}</MenuItem>
+                    <MenuItem key="rename" icon={PenIcon} onClick={() => { setHomeMenu(null); setRenamingId(id); }}>{t("Rename")}</MenuItem>
                   ),
                   lib.pin && (
                     <MenuItem key="pin" icon={PinIcon} title={t("Pinned folders sit in the Pinned strip at the top of the library, on every device")}

@@ -285,17 +285,10 @@
 }
 .setRange::-moz-range-thumb { width: var(--range-thumb); height: var(--range-thumb); border: 0; border-radius: 50%; background: var(--accent-fill); }
 
-/* A segmented choice: a sunken tray holding its options, a raised plate
-   under the chosen one that slides to the next one chosen (.slidePill,
-   motion.css). The options are .uiBtn without a frame of their own; until
-   the plate is placed the chosen one draws it itself. The tray is a small
-   button tall, so it stands on a line with one.
-   It never wraps: on a line too short for it, it scrolls sideways
-   (Segmented marks it data-more, useScrollEdges), its scrollbar hidden,
-   the side with more fading out and the chosen option kept in view; a
-   focus ring is drawn inside its option there, where the scroller would
-   cut one outside. A caller with more options than a narrow line holds
-   picks a MenuSelect instead. */
+/* A segmented choice (Segmented): a sunken tray of frameless .uiBtn options,
+   a small button tall, and a raised plate that slides under the chosen one
+   (.slidePill, motion.css); until the plate is placed the chosen option
+   draws it. */
 .segGroup {
   position: relative;
   isolation: isolate;
@@ -308,6 +301,9 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
 }
+/* On a line too short for it, it scrolls sideways (useScrollEdges): the side
+   with more fades out, and a focus ring is drawn inside its option, where
+   the scroller cannot cut it. */
 .segGroup[data-more] {
   --fade-start: 0px;
   --fade-end: 0px;

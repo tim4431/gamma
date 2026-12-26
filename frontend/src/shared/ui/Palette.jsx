@@ -25,6 +25,7 @@
 // does) and `hint` (the keys) make the line at the foot.
 
 import React, { useEffect, useRef, useState } from "react";
+import { composing } from "../lib/hotkeys.js";
 import { DialogOverlay } from "./Surfaces";
 import { FieldBusy } from "./MotionWidgets";
 import { backdropPress } from "./press.js";
@@ -81,7 +82,7 @@ export default function Palette({
             value={query}
             onChange={(e) => onQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (composing(e)) return;
               if (onKeyDown?.(e, rows[at])) return;
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();

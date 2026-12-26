@@ -127,7 +127,7 @@
 :where([role="dialog"], [role="alertdialog"], .reportModal):focus-visible { outline: none; }
 /* Rows that fill their list draw the ring inside, where the list can't
    clip it and it doesn't overlap the next row. */
-:is(.ctxMenuItem, .popoverItem, .searchResult, .chatMentionOption, .settingsNavBtn, .backlinkPage, .backlinkItem, .commentsPanelRow):focus-visible {
+:is(.ctxMenuItem, .mirrorPopItem, .searchResult, .chatMentionOption, .settingsNavBtn, .backlinkPage, .backlinkItem, .commentsPanelRow):focus-visible {
   outline-offset: -2px;
 }
 /* Fields: the accent as border plus a soft halo, on click and keyboard
@@ -146,7 +146,6 @@
   .linkNameInput,
   .chatInput,
   .chatQueueEdit,
-  .titleEdit,
   .metaInput,
   .mdImgCaptionInput,
   .hlMenuName
@@ -717,9 +716,9 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
    or .md file (viewers.css adjusts it there). Its line and mark classes
    mirror the rendered view's typography. */
 .cmLive .cm-line.cmHeadLine { font-weight: 600; }
-.cmLive .cm-line.cmH1 { font-size: 1.3em; line-height: 1.3; }
-.cmLive .cm-line.cmH2 { font-size: 1.15em; line-height: 1.3; }
-.cmLive .cm-line.cmH3 { font-size: 1.05em; }
+.cmLive .cm-line.cmH1, .blockRendered h1 { font-size: 1.3em; line-height: 1.3; }
+.cmLive .cm-line.cmH2, .blockRendered h2 { font-size: 1.15em; line-height: 1.3; }
+.cmLive .cm-line.cmH3, .blockRendered h3 { font-size: 1.05em; }
 .cmLive .cm-line.cmQuoteLine {
   border-left: 3px solid var(--border);
   padding-left: 10px;
@@ -804,7 +803,6 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 /* A rule in the middle of the line its source takes, edited and read. */
 .cmLive .cmHrLine,
 .blockRendered hr {
-  display: inline-block;
   width: 100%;
   height: 1.45em;
   margin: 0;
@@ -812,8 +810,7 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   background: linear-gradient(var(--border), var(--border)) center / 100% 1px no-repeat;
   vertical-align: top;
 }
-.cmLive .cmHrLine { cursor: text; }
-.blockRendered hr { display: block; }
+.cmLive .cmHrLine { display: inline-block; cursor: text; }
 
 /* Raw $math$ source under edit reads as code: monospace, slightly smaller. */
 .cmLive .cmMathRaw {
@@ -856,20 +853,20 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
    rendered pre.codeBlock's metrics so opening the editor doesn't move the
    card (vertical-align: no baseline gap under it). */
 .cmCodeWidget { display: inline-block; width: 100%; vertical-align: top; position: relative; cursor: text; }
-.cmCodeWidget pre {
+.cmCodeWidget pre,
+.blockRendered pre.codeBlock {
   margin: var(--space-2) 0;
   background: var(--bg-code);
   border-radius: var(--radius-md);
-  overflow-x: auto;
 }
-.cmCodeWidget code {
+.cmCodeWidget code,
+.blockRendered pre code {
   display: block;
   padding: var(--space-4) var(--space-5);
-  font-family: var(--font-mono);
-  font-size: 0.88em;
   line-height: 1.5;
-  white-space: pre;
 }
+.cmCodeWidget pre { overflow-x: auto; }
+.cmCodeWidget code { font-family: var(--font-mono); font-size: 0.88em; white-space: pre; }
 .codeLangBadge {
   position: absolute;
   top: 5px;
@@ -1041,21 +1038,9 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   border-radius: var(--radius-sm);
 }
 
-.blockRendered pre code {
-  display: block;
-  padding: var(--space-4) var(--space-5);
-  overflow: auto;
-  background: none;
-  line-height: 1.5;
-}
-
-/* Fenced code cards (CodePre): one quiet fill, badge-labelled, hljs-colored. */
-.blockRendered pre.codeBlock {
-  position: relative;
-  margin: var(--space-2) 0;
-  background: var(--bg-code);
-  border-radius: var(--radius-md);
-}
+.blockRendered pre code { overflow: auto; background: none; }
+/* Fenced code cards (CodePre): badge-labelled, hljs-colored. */
+.blockRendered pre.codeBlock { position: relative; }
 
 /* Notion-ish typography inside rendered notes: compact headings, quiet
    rules, quotes and tables — enough hierarchy without shouting. */
@@ -1067,9 +1052,6 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 .blockEditorCm .cm-line.cmHeadLine:not(:first-child) { padding-top: var(--space-5); }
 .blockEditorCm .cm-line.cmHeadLine:not(:last-child) { padding-bottom: var(--space-2); }
 .blockEditorCm .cm-line.cmHeadLine + .cmHeadLine { padding-top: var(--space-4); }
-.blockRendered h1 { font-size: 1.3em; line-height: 1.3; }
-.blockRendered h2 { font-size: 1.15em; line-height: 1.3; }
-.blockRendered h3 { font-size: 1.05em; }
 .blockRendered :is(h4, h5, h6) { font-size: 1em; }
 .blockRendered blockquote {
   margin: 6px 0;
@@ -2219,7 +2201,6 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
   background: none;
   border: none;
   outline: none;
-  box-shadow: none;
   padding: 2px 6px;
   margin-left: -6px;
   width: calc(100% + 6px);
@@ -2265,6 +2246,7 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
   transition: left 25ms var(--ease-out); /* ds-allow: follows the pointer */
 }
 .sortableBlockWrap {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 0;
@@ -2350,7 +2332,6 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
   background: var(--text-dim);
   opacity: 0.6;
 }
-.sortableBlockWrap[data-depth] { position: relative; }
 
 /* The notes under a note: a level in, along a guide that hangs from the
    middle of its fold caret. */
@@ -3200,10 +3181,9 @@ button.pdfOutlineChevron:hover { background: color-mix(in srgb, var(--ink) 14%, 
 .mirrorConflictBtn { color: var(--warn); }
 /* A log row: the row itself opens its changes, the arrow opens the page. */
 .mirrorPopItemRow { display: flex; align-items: center; gap: 2px; }
-.mirrorPopItemRow .popoverItem { flex: 1; min-width: 0; }
 .mirrorPopOpen { flex-shrink: 0; }
 .mirrorPopOpen:disabled { opacity: 0.35; cursor: default; }
-.mirrorPopLog li.open > .mirrorPopItemRow .popoverItem { background: var(--bg-hover); }
+.mirrorPopLog li.open > .mirrorPopItemRow .mirrorPopItem { background: var(--bg-hover); }
 .mirrorChanges { list-style: none; margin: 2px 0 8px 16px; padding: 2px 6px 2px 8px; display: flex; flex-direction: column; gap: 3px; border-left: 2px solid var(--border-subtle); }
 .mirrorChangesNone { padding: 2px 4px 8px 20px; }
 .mirrorChange { display: flex; gap: 6px; font-size: var(--fs-xs); line-height: var(--lh-ui); color: var(--text-secondary); min-width: 0; }
@@ -3301,7 +3281,8 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
 .uiTag.failed { color: var(--danger); border-color: currentColor; }
 .uiTag.pending { color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .mirrorPopLog { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; }
-.popoverItem.mirrorPopItem { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 1px; width: 100%; }
+.mirrorPopItem { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 8px 10px; background: none; border: none; border-radius: var(--radius-sm); font-size: var(--fs-sm); color: var(--text-primary); text-align: left; cursor: pointer; }
+.mirrorPopItem:hover { background: var(--bg-hover); }
 .mirrorPopItemTitle { font-size: var(--fs-sm); color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .mirrorPopItemMeta { font-size: var(--fs-2xs); color: var(--text-dim); display: inline-flex; gap: 8px; align-items: baseline; }
 /* git-style block counts: +added −removed ~changed */
@@ -3314,21 +3295,6 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
   padding: 4px 4px 0;
 }
 .popoverDivider { border-top: 1px solid var(--border-subtle); margin: 4px 0; }
-.popoverItem {
-  background: none;
-  border: none;
-  border-radius: var(--radius-sm);
-  padding: 8px 10px;
-  text-align: left;
-  width: 100%;
-  font-size: var(--fs-sm);
-  color: var(--text-primary);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.popoverItem:hover { background: var(--bg-hover); }
 :is(.topbar, .tabGroupHead) .iconBtn.activeIcon { background: var(--bg-hover); color: var(--text-primary); }
 /* Fixed width: the BibTeX pre would otherwise stretch the popover to its
    longest line — it scrolls inside instead. */
@@ -3583,7 +3549,6 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
 .searchHint.warn { color: var(--warn); }
 /* A group's "Show more" (library.css's load-more pill), tight to its rows. */
 .searchResults .loadMoreBtn { margin: 4px auto 6px; }
-.topbar .searchResult,
 .searchResult {
   flex: none;
   display: flex;
@@ -3662,7 +3627,7 @@ mark.searchMark {
   align-items: center;
   padding: var(--space-3);
 }
-.searchRow + .searchResults:not(:empty) { padding-top: var(--space-3); border-top: 1px solid var(--border); }
+.searchRow + .searchResults { padding-top: var(--space-3); border-top: 1px solid var(--border); }
 .searchResults:empty { display: none; }
 /* the filters' suggestions drop down from it */
 .searchInputWrap {
@@ -3700,7 +3665,6 @@ mark.searchMark {
 }
 .searchLabelSuggest .searchSuggestInert { cursor: default; }
 .searchSuggestName svg, .searchChip svg { flex-shrink: 0; opacity: 0.8; }
-.topbar .searchToggle,
 .searchToggle {
   background: none;
   border: 1px solid transparent;
@@ -3896,7 +3860,7 @@ mark.searchMark {
    buttons on the right (the tab row up top is too narrow for both, and the
    bottom is where a thumb lands). Every item is a 22px icon over its word,
    ~50px tall. The action group keeps the `.topbar` class so every
-   ".topbar X" rule — icon buttons, popover chrome — still applies to it. */
+   ".topbar X" rule (its icon buttons, its inputs) still applies to it. */
 .phoneBottomBar {
   --bar-item: 60px;
   position: relative; /* containing block for the action popovers */

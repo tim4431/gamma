@@ -70,22 +70,23 @@ function CardLabels({ folders = [], labels = [], here = "", inside = "", pages =
 // The one home-library card: a cover (page snapshot when available, else a
 // text preview of the page's first blocks, else the file/folder glyph) over a
 // bottom-stuck footer of title + labels + kind/time.
-// Used by every card surface — both carousels, the pinned strip and the grid
-// listing — and it renders the SAME geometry everywhere; the container only
-// decides the width (fixed in a carousel, fluid grid track in .fileGrid).
+// Used by every card surface, both strips and the grid listing, with the same
+// geometry in each; the container only decides the width (fixed in a strip, a
+// fluid track in .fileGrid).
 // Click and drag handlers arrive via rootProps, overlay buttons (pin,
 // remove ×) and rename inputs as nodes.
-// `onMenu` opens the card's menu: a right-click, a held finger, or its "⋯"
-// in the cover's other corner. `checked` marks it picked in Select mode,
-// with a check where the "⋯" was. `flags`: the page's flag slot
-// (Flags.jsx FlagSlot), first in the corner, before its buttons.
+// `onMenu` opens the card's menu from its "⋯" in the cover's other corner (a
+// right-click and a held finger come with rootProps, as a row's do).
+// `checked` marks it picked in Select mode, with a check where the "⋯" was.
+// `flags`: the page's flag slot (Flags.jsx FlagSlot), first in the corner,
+// before its buttons.
 function PageCard({
   glyph, snap, preview, title, tip, renameNode, kind, count, time,
-  folders, labels, here, inside, pages, labelMode, onLabelMenu, onMenu, checked = false, flags = null,
+  folders, labels, here, inside, pages, labelMode, onMenu, checked = false, flags = null,
   className = "", children, ...rootProps
 }) {
   return (
-    <div className={`pageCard ${onMenu ? "rowMenuHost" : ""} ${className}`} title={tip || title} {...menuPress(onMenu)} {...rootProps}>
+    <div className={`pageCard ${onMenu ? "rowMenuHost" : ""} ${className}`} title={tip || title} {...rootProps}>
       <div className="pageCardCover">
         {snap ? <img src={snap} alt="" draggable={false} {...FADE_IN} />
           : preview ? <div className="pageCardPreview" aria-hidden="true">{preview}</div>
@@ -93,14 +94,12 @@ function PageCard({
       </div>
       <div className="pageCardBody">
         {renameNode || <div className="pageCardTitle">{title || t("Untitled")}</div>}
-        <CardLabels folders={folders} labels={labels} here={here} inside={inside} pages={pages} mode={labelMode} onLabelMenu={onLabelMenu} />
-        {kind || count != null || time ? (
-          <div className="pageCardMeta">
-            {kind ? <span className="pageCardKind">{kind}</span> : null}
-            {count != null ? <span className="pageCardCount">{count}</span> : null}
-            <span className="pageCardTime">{time}</span>
-          </div>
-        ) : null}
+        <CardLabels folders={folders} labels={labels} here={here} inside={inside} pages={pages} mode={labelMode} />
+        <div className="pageCardMeta">
+          <span className="pageCardKind">{kind}</span>
+          {count != null ? <span className="pageCardCount">{count}</span> : null}
+          <span className="pageCardTime">{time}</span>
+        </div>
       </div>
       {checked ? <SelectCheck /> : onMenu ? <MenuButton className="pageCardMenu" tabIndex={-1} open={onMenu} /> : null}
       {children || flags ? <div className="pageCardCorner">{flags}{children}</div> : null}
@@ -120,10 +119,10 @@ function ViewToggle({ view, onChange }) {
   const ref = React.useRef(null);
   useSlidingPill(ref, view);
   return (
-    <div className="homeViewToggle" role="group" aria-label={t("View mode")} ref={ref}>
+    <div className="segGroup homeViewToggle" role="group" aria-label={t("View mode")} ref={ref}>
       <span className="slidePill" aria-hidden="true" />
       <button
-        className={`homeViewBtn ${view === "list" ? "active" : ""}`}
+        className={`uiBtn sm homeViewBtn ${view === "list" ? "on" : ""}`}
         onClick={() => onChange("list")}
         title={t("List view")}
         aria-pressed={view === "list"}
@@ -131,7 +130,7 @@ function ViewToggle({ view, onChange }) {
         <ListIcon size={16} />
       </button>
       <button
-        className={`homeViewBtn ${view === "grid" ? "active" : ""}`}
+        className={`uiBtn sm homeViewBtn ${view === "grid" ? "on" : ""}`}
         onClick={() => onChange("grid")}
         title={t("Grid view")}
         aria-pressed={view === "grid"}
@@ -143,8 +142,9 @@ function ViewToggle({ view, onChange }) {
 }
 
 // What the listing shows: folders + files, folders only, files only, or the
-// labels in scope (labels browse exactly like folders). `kinds` names the buttons a view offers, all four by default;
-// an empty list draws nothing (a work folder's list shows its files only).
+// labels in scope (labels browse exactly like folders). `kinds` names the
+// buttons a view offers, all four by default; an empty list draws nothing (a
+// work folder's list shows its files only).
 // Beside a toggle that offers Labels, the (?) of Help's Folders and labels:
 // how a label and a folder differ.
 const KINDS = ["all", "folders", "files", "labels"];
@@ -159,12 +159,12 @@ function KindToggle({ value, onChange, scopeLabel, kinds: offered = KINDS }) {
   useSlidingPill(ref, value);
   if (!kinds.length) return null;
   const group = (
-    <div className="homeViewToggle" role="group" aria-label={scopeLabel || t("Shown items")} title={scopeLabel || undefined} ref={ref}>
+    <div className="segGroup homeViewToggle" role="group" aria-label={scopeLabel || t("Shown items")} title={scopeLabel || undefined} ref={ref}>
       <span className="slidePill" aria-hidden="true" />
       {kinds.map(([val, label, Icon]) => (
         <button
           key={val}
-          className={`homeViewBtn ${value === val ? "active" : ""}`}
+          className={`uiBtn sm homeViewBtn ${value === val ? "on" : ""}`}
           data-guide={val === "labels" ? "home.labelsView" : undefined}
           onClick={() => onChange(val)}
           title={label}
@@ -222,7 +222,7 @@ const noMatch = (query) => t("No title or label matches “{q}”.", { q: query 
 function ListSearchElsewhere({ query, matches, keyLabel, onSearch, tabbable = false }) {
   return (
     <div role="option" aria-selected={false} data-item="search" tabIndex={tabbable ? 0 : -1}
-      className={`homeSearchMore ${matches ? "" : "homeSearchBanner"}`} onClick={onSearch}>
+      className="homeSearchMore" onClick={onSearch}>
       <span className="fileRowIcon"><SearchIcon size={16} /></span>
       <span className="homeSearchText">
         {matches ? t("Also search inside notes, PDFs and files for “{q}”", { q: query })

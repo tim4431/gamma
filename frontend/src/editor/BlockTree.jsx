@@ -2208,7 +2208,7 @@ const BlockRow = React.memo(function BlockRow({
                 // and a copy across it leaves the word out. The one empty note
                 // of a new page says how to begin instead, at rest too.
                 isPlainNote(block)
-                  ? <div className={`blockPlaceholder${sole && !readOnly ? "" : ` blockPlaceholderQuiet${readOnly ? " readOnly" : ""}`}`} data-markdown-copy-ignore="">
+                  ? <div className={sole ? "blockPlaceholder" : `blockPlaceholder blockPlaceholderQuiet${readOnly ? " readOnly" : ""}`} data-markdown-copy-ignore="">
                       {sole ? t("Type — '/' for commands") : t("(empty)")}
                     </div>
                   : <div className="blockPlaceholder">{t("(empty)")}</div>
@@ -2724,7 +2724,7 @@ function BlockList({ blocks, readOnly, rowProps, perRow, depth = 0, parentId, on
           <TreeRow shared={rowProps} readOnly={readOnly} locked={locked} block={block} depth={depth} sheetNumber={sheetNumber}
             onSheet={onSheet} refLabels={refLabels} commentCount={commentCount} commentOpen={commentOpen}
             place={idx} siblings={list.length} zoteroLock={zoteroLock} selected={selected}
-            sole={depth === 0 && list.length === 1 && !block.content && !block.children?.length && isPlainNote(block)} />
+            sole={!rowProps.readOnly && !locked && depth === 0 && list.length === 1 && !block.content && !block.children?.length && isPlainNote(block)} />
           {/* The children fold under their row: the person's own toggle
               moves (foldMoving), anything else that folds or opens them (a
               jump revealing a block, another viewer's default) does so at
