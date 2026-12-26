@@ -32,6 +32,7 @@
   .badge { font-size: var(--fs-2xs); font-weight: 500; color: var(--text-muted); border: 1px solid var(--border); border-radius: var(--radius-full); padding: 1px 7px; flex-shrink: 0; }
   .badge.last { color: var(--accent); border-color: var(--accent-bg); background: var(--accent-bg-light); }
   .card .detail { color: var(--text-muted); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: var(--space-1); }
+  .card .detail.lan { white-space: normal; }
   .card .detail .sep { margin: 0 var(--space-3); color: var(--text-dim); }
   .card .detail .addr { font-family: var(--font-mono); color: var(--text-secondary); -webkit-user-select: text; user-select: text; }
   .card .actions { display: flex; align-items: center; gap: var(--space-1); flex-shrink: 0; }
@@ -278,6 +279,22 @@
     <button class="uiBtn sm" id="btnForgetCert" hidden>Forget the trusted certificate</button>
     <button class="uiBtn sm" id="btnForgetPlain" hidden>Ask again before connecting over http://</button>
   </div>
+  <!-- A local server opened to the local network (lib/lanAccess.js). -->
+  <div id="renameLan" hidden>
+    <div class="setRow">
+      <div>
+        <div class="l">Let other devices on this network open it</div>
+        <div class="d">For your phone or another computer. Off, only this computer can. A change restarts the server.</div>
+      </div>
+      <label class="switch"><input type="checkbox" role="switch" id="swLan" aria-label="Let other devices on this network open it"><span class="switchTrack"></span></label>
+    </div>
+    <div id="lanPortRow" hidden>
+      <label for="lanPort">Port</label>
+      <input class="uiInput mono" id="lanPort" placeholder="chosen at the first start" spellcheck="false" autocomplete="off" inputmode="numeric" />
+      <p>The devices you add it to need this port, and a Gamma Connector in your browser too: they do not follow a change.</p>
+    </div>
+  </div>
+  <p class="status err" id="renameErr" hidden></p>
   <div class="row">
     <button class="uiBtn" onclick="dlgRename.close()">Cancel</button>
     <button class="uiBtn primary" id="btnRename">Save</button>
@@ -288,6 +305,7 @@
   <h3>Local server credentials</h3>
   <p>The shell created this admin account and signs you in automatically. You only need it to open the server from a browser, to sign the Gamma Connector in to it, or to add more users in Gamma's settings.</p>
   <p>The address stays the same from one launch to the next, unless another program has taken its port by then.</p>
+  <p id="credsLan" hidden></p>
   <div class="creds" id="credsText"></div>
   <div class="row"><button class="uiBtn primary" onclick="dlgCreds.close()">Close</button></div>
 </dialog>
@@ -343,6 +361,18 @@
     return b;
   }
 
+  // A local server's account and address, and once it is open to the network
+  // the addresses to type on another device.
+  function showCreds(ws) {
+    const others = (ws.lanUrls || []).join('\n          ');
+    $('credsLan').hidden = !ws.lan;
+    $('credsLan').textContent = others ? 'On your phone or another computer, in the same network, add the address under “others” in the Gamma app or open it in a browser, and sign in with this account. If it does not load, allow Gamma in this computer’s firewall.'
+      : ws.lanBlocked ? `Another program uses port ${ws.port}, so other devices cannot open this server. Close that program and restart Gamma, or give the server another port.`
+        : ws.url ? 'This computer is on no local network now, so other devices cannot open this server.' : 'Open the server to see the address for other devices.';
+    $('credsText').textContent = `username: ${ws.adminUser}\npassword: ${ws.adminPassword}\nserver:   ${ws.url || '(starts when opened)'}${others ? `\nothers:   ${others}` : ''}`;
+    $('dlgCreds').showModal();
+  }
+
   async function refresh() {
     state = await gammaShell.list();
     paintTheme(state.theme);
@@ -370,6 +400,7 @@
       name.appendChild(d);
       const t = document.createElement('span'); t.className = 'text'; t.textContent = ws.name; name.appendChild(t);
       const badge = document.createElement('span'); badge.className = 'badge'; badge.textContent = ws.type === 'local' ? 'local' : 'remote'; name.appendChild(badge);
+      if (ws.lan) { const b = document.createElement('span'); const on = Boolean((ws.lanUrls || []).length); b.className = 'badge' + (on ? ' last' : ''); b.textContent = on ? 'open to your network' : ws.running ? 'not on your network now' : 'opens to your network'; name.appendChild(b); }
       if (state.lastOpened === ws.id) { const l = document.createElement('span'); l.className = 'badge last'; l.textContent = 'last opened'; name.appendChild(l); }
       info.appendChild(name);
       const detail = document.createElement('div');
@@ -386,6 +417,17 @@
       }
       detail.title = ws.type === 'local' ? ws.dataDir : ws.url;
       info.appendChild(detail);
+      // Where other devices reach it, or why they cannot.
+      if (ws.lanBlocked || (ws.lanUrls || []).length) {
+        const lan = document.createElement('div');
+        lan.className = 'detail lan';
+        if (ws.lanBlocked) lan.textContent = `Another program uses port ${ws.port}, so other devices cannot open this server now.`;
+        else {
+          lan.textContent = 'Other devices: ';
+          ws.lanUrls.forEach((url, i) => { if (i) lan.appendChild(document.createTextNode(', ')); const a = document.createElement('span'); a.className = 'addr'; a.textContent = url; lan.appendChild(a); });
+        }
+        info.appendChild(lan);
+      }
       card.appendChild(info);
 
       const actions = document.createElement('div');
@@ -395,10 +437,17 @@
       openBtn.textContent = 'Open';
       openBtn.onclick = () => openWs(ws, openBtn);
       actions.appendChild(openBtn);
-      actions.appendChild(iconBtn('pencil', 'Rename', () => {
+      const canLan = ws.type === 'local' && typeof gammaShell.setLan === 'function';
+      actions.appendChild(iconBtn('pencil', canLan ? 'Edit server' : 'Rename', () => {
         $('renameName').value = ws.name;
-        // A remote's card edits its address too (a typo, http versus https).
-        $('dlgRenameTitle').textContent = ws.type === 'remote' ? 'Edit server' : 'Rename server';
+        // A remote's card edits its address too (a typo, http versus https), a
+        // local one's who may open it.
+        $('dlgRenameTitle').textContent = ws.type === 'remote' || canLan ? 'Edit server' : 'Rename server';
+        $('renameLan').hidden = !canLan;
+        $('swLan').checked = Boolean(ws.lan);
+        $('lanPort').value = ws.port || '';
+        $('lanPortRow').hidden = !ws.lan;
+        $('swLan').onchange = () => { $('lanPortRow').hidden = !$('swLan').checked; };
         $('renameUrl').hidden = ws.type !== 'remote';
         $('renameUrl').value = ws.url || '';
         $('btnRename').textContent = 'Save';
@@ -417,7 +466,9 @@
         };
         // A new address moves the server's links with it (lib/addresses.js moveServer), asked
         // first; a refusal keeps the dialog open on the server's words, to try again.
+        $('renameErr').hidden = true;
         $('btnRename').onclick = async () => {
+          $('renameErr').hidden = true;
           try {
             await gammaShell.rename(ws.id, $('renameName').value);
             const url = $('renameUrl').value.trim();
@@ -429,10 +480,15 @@
               }
               setStatus('');
             }
+            const opening = canLan && $('swLan').checked && !ws.lan;
+            if (canLan && !(await gammaShell.setLan(ws.id, { on: $('swLan').checked, port: $('lanPort').value }))) return;
             $('dlgRename').close();
-            refresh();
+            await refresh();
+            if (opening) showCreds(state.servers.find((s) => s.id === ws.id));
           } catch (e) {
-            setStatus(cleanErr(e), true);
+            setStatus('');
+            $('renameErr').textContent = cleanErr(e); // in the dialog: the page behind it is dimmed
+            $('renameErr').hidden = false;
             $('btnRename').textContent = 'Try again';
           }
         };
@@ -446,10 +502,7 @@
             setStatus(url ? `Copied ${url}` : `${ws.name} is not running.`);
           }));
         }
-        actions.appendChild(iconBtn('key', 'Show credentials', () => {
-          $('credsText').textContent = `username: ${ws.adminUser}\npassword: ${ws.adminPassword}\nserver:   ${ws.url || '(starts when opened)'}`;
-          $('dlgCreds').showModal();
-        }));
+        actions.appendChild(iconBtn('key', 'Show credentials', () => showCreds(ws)));
         actions.appendChild(iconBtn('folder', 'Open data folder', () => gammaShell.revealData(ws.id)));
         actions.appendChild(iconBtn('log', 'Show server log', () => gammaShell.revealLog(ws.id)));
       }

@@ -707,13 +707,20 @@ Your library lives on your server. For the train or a lab without Wi-Fi, keep an
 
 ### From your computer to your phone
 
-The desktop app's own libraries answer only the computer they are on. This is for your safety: whoever signs in there reaches the folders you sync and the agents that work on that computer, and on a network the password and everything you read would travel unencrypted. There is no setting for it, and a reverse proxy in front of the app is not supported: it undoes that protection, the app's port can change, and it stops when you quit Gamma. To read and write the same library on a phone or a tablet, run the Gamma server on that computer, or on a NAS:
+A library of the desktop app answers only the computer it is on, for your safety. You can open one to the network you are on, to read and write it on your phone or keep an offline copy there:
 
-1. Start the server with [Docker](https://github.com/tim4431/Gamma#quickstart). It answers your whole network on port 9001.
-2. On the phone, at home, open the Gamma app and add `http://<the computer's address>:9001`, such as `http://192.168.1.20:9001`.
-3. Click **clone** on the workspace's row, as above. The copy opens anywhere from then on, and syncs whenever the phone reaches the server.
+1. In the desktop app, open the launcher (**Servers**), click the **pencil** on the library's card and turn on **Let other devices on this network open it**. Read the warning and click **Open to this network**.
+2. Gamma shows the address for other devices, such as `http://192.168.1.20:50123`, with the username and password. The **key** on the card shows them again. If Windows or macOS asks whether Gamma may accept connections, allow it, on private networks.
+3. On the phone, in the same network, open the Gamma app, add that address and sign in with that account.
+4. To have the library with you away from home, click **clone** on the workspace's row, as above. The copy syncs whenever the phone reaches the computer.
 
-To sync away from home too, give the server an address that works there: a VPN such as Tailscale, or an `https://` address with a certificate from a public authority (Let's Encrypt). Gamma does not clone from an `http://` address on the internet: anyone on the way could read the token and open your library with it. A phone's copy does not accept a self-signed certificate.
+**Before you turn it on:** whoever signs in there as the library's admin also reaches the folders you sync, and can run programs on that computer through its agents and extensions. What is sent, the password included, is not encrypted. Use it on a network you trust, such as your home's. The switch stays on when the computer joins another network, so turn it off before you use a public one. Gamma refuses addresses outside your local networks, and guests cannot sign in.
+
+- The library is there while Gamma runs. **Keep running in the background**, in the launcher's settings, keeps it there once the window is closed.
+- The port stays the same, and you can choose another one under the switch. Your devices and the browser's Gamma Connector then need the new address. If another program has taken it, the card says so, and the library answers your computer only until you restart Gamma with the port free.
+- Your router may give the computer a new address some day, and a copy on the phone keeps looking for the old one. Have the router reserve the address before you make a copy.
+
+To sync away from home too, use a VPN such as Tailscale on both devices: the card then lists the VPN's address as well. For an `https://` address or a server that is always on, run the Gamma server with [Docker](https://github.com/tim4431/gamma#quickstart) on that computer or on a NAS instead. A reverse proxy in front of the desktop app is not supported. Gamma does not clone from an `http://` address on the internet: anyone on the way could read the token and open your library with it. A phone's copy does not accept a self-signed certificate, only one from a public authority such as Let's Encrypt.
 
 ### GitHub repositories
 

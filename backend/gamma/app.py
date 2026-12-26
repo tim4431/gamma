@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 
 from . import backup_schedule, cloud_auth, cloud_deletions, cloud_sync, comments, config, db_maintenance, downloads
 from . import email_invites, guests, hosted, import_staging, inbox, jobs, migrations, net_proxy, ocr_auto, ocr_engine, offsite
-from . import ai_roles, page_reading, reports
+from . import ai_roles, lan_access, page_reading, reports
 from . import spa, standby, sync_engine, trash, upload_gc, version, workspaces, ws_backup, zotero_stream
 from .annotations import listeners as annotation_listeners
 from .computers import channel as computer_channel
@@ -323,7 +323,7 @@ def create_app() -> FastAPI:
         raise SystemExit(1)
     guide = _upgrade_data_directory()
     if guide:
-        return standby.standby_app(guide)
+        return lan_access.guarded(standby.standby_app(guide))
     mcp = LazyMCP()
     @asynccontextmanager
     async def lifespan(app):
@@ -478,7 +478,7 @@ def create_app() -> FastAPI:
     sync_engine.start_loop()
     upload_gc.start()
     ocr_engine.start_check()  # whether this server's engine starts, known before anyone asks for a run
-    return app
+    return lan_access.guarded(app)
 
 
 app = create_app()
