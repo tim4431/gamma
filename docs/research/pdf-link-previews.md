@@ -75,7 +75,17 @@ Reading the page's text took 2 to 14 ms on average (33 ms at most) and finding t
 - PDFs without link annotations (two of the twelve looked at) show nothing.
 - A translated page's links show the original.
 - A figure that holds a page of sample text (a typesetting manual's) looks
-  like text over a picture, so the card shows a strip of it.
+  like text over a picture, so the card shows a strip of it. A figure's
+  extent is read from the text alone; the regions `pageFigures.js` reads
+  from what the page draws (`figureRegions`, `markFigures`, which
+  translation uses) would answer this and the double-spaced captions below,
+  at the cost of the page's operator list for each preview and a new run
+  over the links measured here.
+- A caption in a language the caption rules do not read ("图 1：…") is
+  found by the destination's name only when it stands within three caption
+  sizes under the destination (`captionAt` in `linkTarget.js`): hyperref's
+  `figure.N` just over it works, but the caption package's anchor at the
+  figure's top (`figure.caption.N`) shows the whole page.
 - A double-spaced page reads as one-line blocks, so nothing on it is a
   paragraph that ends a figure, and a caption's second line looks like the
   figure's own text.

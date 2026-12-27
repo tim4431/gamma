@@ -39,31 +39,38 @@ export async function linkPreviewScenarios({ server, browser, alice, makePdf, st
   const url = `${server.base}/?page=${doc.id}&ws=${account.ws}`;
   let ctx, page;
 
-  // The middle of link box `i` of page 1, once the page stands still.
+  // The middle of each link box of page 1, once they stand in the viewer and
+  // two reads agree: a page still laid out, or still on its way back from a
+  // jump, has them elsewhere a moment later.
   const links = async () => {
     await page.waitForSelector('[data-page="1"] .pdfLinkBox');
-    await sleep(300);
-    const at = [];
-    for (const box of await page.locator('[data-page="1"] .pdfLinkBox').all()) {
-      const r = await box.boundingBox();
-      at.push([r.x + r.width / 2, r.y + r.height / 2]);
-    }
-    return at;
+    let last = "";
+    return until(async () => {
+      const at = await page.$$eval('[data-page="1"] .pdfLinkBox', (boxes) => boxes.map((box) => {
+        const r = box.getBoundingClientRect(), v = box.closest(".pdfViewer").getBoundingClientRect();
+        return r.top >= v.top && r.bottom <= v.bottom ? [r.x + r.width / 2, r.y + r.height / 2] : null;
+      }));
+      const now = JSON.stringify(at), same = now === last;
+      last = now;
+      return same && at.every(Boolean) && at;
+    }, { every: 200, what: "the link boxes at rest in the viewer" });
   };
   const card = () => page.$(".linkPreview");
   const gone = (what) => until(async () => !(await card()), { timeout: 1500, every: 30, what });
   const to = ([x, y], steps = 4) => page.mouse.move(x, y, { steps });
   const away = async () => { await to([20, 120]); await gone("the card goes with the pointer"); };
-  // The card as it is seen: its page, whether the marked passage stands in
-  // its view, and the ink the page's picture has there.
+  // The card as it is seen: its page, where on it the mark stands, whether
+  // the marked passage stands in its view, and the ink the page's picture
+  // has there.
   const seen = () => page.waitForSelector(".linkPreview[data-drawn]", { timeout: 5000 }).then((el) => el.evaluate((node) => {
-    const view = node.querySelector(".linkPreviewView").getBoundingClientRect(), mark = node.querySelector(".linkPreviewMark").getBoundingClientRect();
+    const marked = node.querySelector(".linkPreviewMark");
+    const view = node.querySelector(".linkPreviewView").getBoundingClientRect(), mark = marked.getBoundingClientRect();
     const canvas = node.querySelector("canvas"), box = canvas.getBoundingClientRect(), k = canvas.width / box.width;
     const data = canvas.getContext("2d").getImageData((mark.left - box.left) * k, (mark.top - box.top) * k, mark.width * k, mark.height * k).data;
     let ink = 0;
     for (let i = 0; i < data.length; i += 4) if (data[i + 3] && data[i] < 128) ink++;
     const r = node.getBoundingClientRect();
-    return { page: node.querySelector(".linkPreviewFoot").textContent, ink,
+    return { page: node.querySelector(".linkPreviewFoot").textContent, marked: `${marked.style.left} ${marked.style.top}`, ink,
       inView: mark.top >= view.top && mark.bottom <= view.bottom && mark.left >= view.left && mark.right <= view.right,
       box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom }, scrolled: node.querySelector(".linkPreviewView").scrollTop };
   }));
@@ -94,20 +101,17 @@ export async function linkPreviewScenarios({ server, browser, alice, makePdf, st
 
   await step("link preview: from one card the pointer lands on the next link in one move and gets its card; Escape on a link's second box keeps it quiet", async () => {
     const [entry, other, , author, year] = await links();
-    const markTop = () => page.$eval(".linkPreview[data-drawn] .linkPreviewMark", (el) => el.style.top);
     await to(entry);
-    await seen();
-    const first = await markTop();
+    const first = await seen();
     await to(other, 1);
-    await sleep(RESTED);
-    assert(await card(), "the next link's card, though the first one's close was under way");
-    assert((await markTop()) !== first, "and it shows the other entry");
+    await until(async () => (await seen()).marked !== first.marked, { what: "the next link's card, showing its entry, though the first one's close was under way" });
     await away();
     await to(author);
     await seen();
+    const held = await card();
     await to(year);
-    await sleep(300);
-    assertEq(await page.locator(".linkPreview").count(), 1, "the author's card holds on the year");
+    await sleep(RESTED);
+    assert(await held.evaluate((el) => el.isConnected && el === document.querySelector(".linkPreview")), "the author's card holds on the year, not one of its own");
     await page.keyboard.press("Escape");
     await gone("Escape ends it");
     await to([year[0] + 2, year[1]], 1);
@@ -149,10 +153,9 @@ export async function linkPreviewScenarios({ server, browser, alice, makePdf, st
     await gone("Escape ends it");
     // One card gives way to the next link's.
     await to(entry);
-    await seen();
+    const one = await seen();
     await to(other);
-    await sleep(RESTED);
-    assertEq(await page.locator(".linkPreview").count(), 1, "one card at a time");
+    await until(async () => (await seen()).marked !== one.marked, { what: "the next link's card in place of the first one's" });
     await page.mouse.wheel(0, 60);
     await gone("a scroll of the page ends it");
     await sleep(RESTED);
@@ -169,7 +172,6 @@ export async function linkPreviewScenarios({ server, browser, alice, makePdf, st
     await page.locator(".pdfPageWidget input").fill("1");
     await page.keyboard.press("Enter");
     await until(async () => (await page.inputValue(".pdfPageWidget input")) === "1", { what: "back on page 1" });
-    await sleep(600);
     await to((await links())[2]);
     const fig = await seen();
     await to([(fig.box.left + fig.box.right) / 2, (fig.box.top + fig.box.bottom) / 2], 12);
@@ -211,40 +213,133 @@ export async function linkPreviewScenarios({ server, browser, alice, makePdf, st
     await ctx.close();
   });
 
-  // Settings › Reading & editing › Viewing PDFs › Preview links on hover.
+  // Settings › Reading & editing › Viewing PDFs › Preview links on hover,
+  // the account's: on again at the end, whatever the step met, for the steps
+  // after it.
   await step("link preview: with Preview links on hover off, resting on a link opens nothing and a right-click still pins its card; on again, a rest opens it", async () => {
     ctx = await account.context(browser);
-    page = await openPage(ctx, url);
-    await waitForPdf(page, 1);
-    const hovers = page.getByRole("checkbox", { name: "Preview links on hover", exact: true });
-    const turn = async (on) => {
-      await page.getByRole("button", { name: "Account & settings", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
-      await settingsPane(page, "Reading & editing");
-      assertEq(await hovers.isChecked(), !on, "the switch as it was");
-      await hovers.click();
-      await until(async () => (await account.api("/api/prefs/profile")).value?.linkPreviewHover === on, { what: "the account keeps it" });
-      await page.getByRole("button", { name: "Close settings", exact: true }).click();
-      await page.getByRole("dialog", { name: "Settings", exact: true }).waitFor({ state: "hidden" });
-    };
-    await turn(false);
-    const [entry] = await links();
-    const above = [entry[0], entry[1] - 60]; // the page's text, over the card
-    await to(entry);
-    await sleep(RESTED);
-    assert(!(await card()), "resting on a link opens nothing");
-    await page.mouse.click(...entry, { button: "right" });
-    await seen();
-    await to([20, 120]);
-    await sleep(500);
-    assert(await card(), "a right-click's card is pinned");
-    await page.mouse.click(...above);
-    await gone("a press elsewhere ends it");
-    await turn(true);
-    await to(entry);
-    await seen();
-    await away();
-    assertNoProblems(page);
-    await ctx.close();
+    try {
+      page = await openPage(ctx, url);
+      await waitForPdf(page, 1);
+      const hovers = page.getByRole("checkbox", { name: "Preview links on hover", exact: true });
+      const turn = async (on) => {
+        await page.getByRole("button", { name: "Account & settings", exact: true }).click();
+        await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
+        await settingsPane(page, "Reading & editing");
+        assertEq(await hovers.isChecked(), !on, "the switch as it was");
+        await hovers.click();
+        await until(async () => (await account.api("/api/prefs/profile")).value?.linkPreviewHover === on, { what: "the account keeps it" });
+        await page.getByRole("button", { name: "Close settings", exact: true }).click();
+        await page.getByRole("dialog", { name: "Settings", exact: true }).waitFor({ state: "hidden" });
+      };
+      await turn(false);
+      const [entry] = await links();
+      const above = [entry[0], entry[1] - 60]; // the page's text, over the card
+      await to(entry);
+      await sleep(RESTED);
+      assert(!(await card()), "resting on a link opens nothing");
+      await page.mouse.click(...entry, { button: "right" });
+      await seen();
+      await to([20, 120]);
+      await sleep(500);
+      assert(await card(), "a right-click's card is pinned");
+      await page.mouse.click(...above);
+      await gone("a press elsewhere ends it");
+      await turn(true);
+      await to(entry);
+      await seen();
+      await away();
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      await account.api("/api/prefs/profile", { method: "PATCH", body: { set: { linkPreviewHover: true } } });
+    }
+  });
+
+  // A pen's hover, sent as a stylus's is (no button held) through the
+  // DevTools protocol. With "Stylus draws on PDFs" off a pen reads the page
+  // as the mouse does, which is also what shows its hover reaches the link.
+  await step("link preview: a pen that writes on the page opens no card by hovering, while the mouse still does; one that does not write gets the card as the mouse does", async () => {
+    ctx = await account.context(browser);
+    try {
+      page = await openPage(ctx, url);
+      await waitForPdf(page, 1);
+      const cdp = await ctx.newCDPSession(page);
+      const penTo = async ([x, y]) => {
+        for (let dy = 24; dy >= 0; dy -= 6) await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y: y + dy, button: "none", buttons: 0, pointerType: "pen" });
+      };
+      await penTo((await links())[0]);
+      await seen();
+      await page.keyboard.press("Escape");
+      await gone("Escape ends it");
+      await page.evaluate(() => localStorage.setItem("gamma-ink-pen-writes-pdf", "1"));
+      await page.reload();
+      await waitForPdf(page, 1);
+      const [entry] = await links();
+      await penTo(entry);
+      await sleep(RESTED);
+      assert(!(await card()), "a pen that writes, resting on a link, opens nothing");
+      await to(entry);
+      await seen();
+      await away();
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  // What a press on the page is for comes first: the end of a passage picked
+  // up to a link, a pen armed. And a zoom moves the link from under its card.
+  await step("link preview: a passage picked up to a link gets the selection's tip and no card until the pointer has left the link; with a pen armed a rest opens nothing; a zoom ends a card", async () => {
+    ctx = await account.context(browser);
+    try {
+      page = await openPage(ctx, url);
+      await waitForPdf(page, 1);
+      const [entry] = await links();
+      const above = [entry[0], entry[1] - 60]; // the page's text, over the card
+      // From the start of the link's line, "As seen in [1] …", let go on [1].
+      const from = await page.evaluate(() => {
+        const r = [...document.querySelectorAll('[data-page="1"] .textLayer span')].find((s) => s.textContent.includes("As seen in")).getBoundingClientRect();
+        return [r.left + 2, r.top + r.height / 2];
+      });
+      await page.mouse.move(...from);
+      await page.mouse.down();
+      await page.mouse.move(...entry, { steps: 6 });
+      await page.mouse.up();
+      assert(await page.evaluate(() => window.getSelection().toString().trim()), "the drag picks a passage");
+      // A hand still on the mouse moves a pixel: short of what opens the
+      // selection's tip (selectionTip.js MOVE_TO_SHOW), over the link.
+      await to([entry[0] + 1, entry[1]], 1);
+      await sleep(RESTED);
+      assert(!(await card()), "the release over the link opens no card for it");
+      await to([entry[0], entry[1] + 16], 2);
+      await page.locator(".plainTip").waitFor();
+      await page.mouse.click(...above);
+      await page.locator(".plainTip").waitFor({ state: "hidden" });
+      await to(entry);
+      await seen();
+      await away();
+      // The strip opens with a pen armed.
+      const strip = page.getByRole("button", { name: "Handwriting tools", exact: true });
+      await strip.click();
+      await page.locator(".pdfInkBar .inkToolBtn.modeActive").waitFor();
+      await to(entry);
+      await sleep(RESTED);
+      assert(!(await card()), "with a pen armed, resting on a link opens nothing");
+      await strip.click();
+      await page.locator(".pdfInkBar").waitFor({ state: "hidden" });
+      await to(entry);
+      await seen();
+      await away();
+      // Zoom in from the keys: a press or a wheel would end the card itself.
+      const zoomIn = page.getByRole("button", { name: "Zoom in", exact: true });
+      await zoomIn.focus();
+      const width = () => page.locator('[data-page="1"]').evaluate((el) => el.getBoundingClientRect().width);
+      const before = await width();
+      await to(entry);
+      await seen();
+      await page.keyboard.press("Enter");
+      await gone("a zoom ends it");
+      await until(async () => (await width()) > before + 1, { what: "the page zoomed in" });
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
   });
 }

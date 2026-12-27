@@ -218,10 +218,10 @@ export const RULES = [
   ["sites/test/d1.mjs", ["extensions"]],
   ["sites/site/site.js", ["extensions"]],
   ["frontend/src/shared/lib/usePanelHistory.js", ["extensions", "help"]],
-  // a PDF link's preview, and where its click goes
+  // a PDF link's preview, and where its click goes (LinkPreview.jsx, mounted
+  // in every viewer with listeners on the window, is the viewer's, below)
   ["frontend/src/pdf/linkTarget.js", ["link-preview"]],
   ["frontend/src/pdf/linkPreview*", ["link-preview"]], // linkPreviews.js, linkPreview.css
-  ["frontend/src/pdf/LinkPreview.jsx", ["link-preview"]],
   ["frontend/src/pdf/**", PDF_VIEW],
   // (a text box's editor and read mode are the notes')
   // the "N pages inside" panel and the crumbs over a sub-page's title (/page makes one in notes)

@@ -50,20 +50,20 @@ function sameLink(card, dest, el) {
 }
 
 // `handle` is given {move(e, dest), leave(), pin(e, dest)}, for a link box's
-// pointermove, pointerleave and menuPress. `enabled` is false while a press
+// pointermove, pointerleave and menuPress. `isNear(pageNumber)` says whether
+// a page is by the one in view: one that is not lets its resources go once
+// the loader has read it. `enabled` is false while a press
 // on the page means something else (a tool is armed, a passage is being
 // picked); `penWrites`, a pen writes on the page with no tool armed;
 // `opensOnHover` false leaves a card to a right-click or a held finger.
 // `onGo(dest)` jumps.
-export function LinkPreview({ handle, doc, viewerRef, scale, page, annotationMode, darkPage, enabled, penWrites, opensOnHover = true, onGo }) {
+export function LinkPreview({ handle, doc, viewerRef, scale, isNear, annotationMode, darkPage, enabled, penWrites, opensOnHover = true, onGo }) {
   const [card, setCard] = useState(null);
   const cardEl = useRef(null);
   const now = useRef(null);
-  now.current = { scale, page, enabled, penWrites, opensOnHover };
+  now.current = { scale, enabled, penWrites, opensOnHover };
   const aim = useMenuAim({ graceMs: LEAVE_MS, active: !!card });
-  const previews = useMemo(() => (doc ? createLinkPreviews(doc, {
-    annotationMode, isNear: (n) => Math.abs(n - now.current.page) <= 2,
-  }) : null), [doc, annotationMode]);
+  const previews = useMemo(() => (doc ? createLinkPreviews(doc, { annotationMode, isNear }) : null), [doc, annotationMode, isNear]);
 
   const hover = useMemo(() => {
     let want = null;   // the link rested on, its card not open yet: {dest, el, picture}

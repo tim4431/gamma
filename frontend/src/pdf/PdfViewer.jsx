@@ -1003,7 +1003,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           // Telling a scan may have read the page's operator list, its
           // pictures decoded with it: a page away from the view lets them go,
           // as a translation job's segmenting does.
-          if (Math.abs(p - curPageRef.current) > 2) page.cleanup();
+          if (!nearView(p)) page.cleanup();
           if (gen !== searchGenRef.current) return Object.assign([], { stale: true });
           text = {
             items: tc.items, ...pageSearchText(tc.items),
@@ -1777,6 +1777,9 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   translateParallelRef.current = translateParallel;
   const curPageRef = useRef(1);
   curPageRef.current = curPage;
+  // A page near the one in view: what a translation's segmenting, the search's
+  // reading and a link's preview keep their pages' resources for.
+  const nearView = useCallback((pn) => Math.abs(pn - curPageRef.current) <= 2, []);
   const numPagesRef = useRef(0);
   numPagesRef.current = numPages;
 
@@ -1832,7 +1835,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       || !sameModel(translateRecallRef.current?.keyOf(file), key)) return Promise.resolve();
     return translateState.seedPages(url, {
       doc, key, pages, lookup: (texts, signal) => lookup({ pageId, texts }, signal),
-      near: (pn) => transUrlRef.current === url && Math.abs(pn - curPageRef.current) <= 2,
+      near: (pn) => transUrlRef.current === url && nearView(pn),
     });
   }
   // The page being read and those beside it, as the reader moves; the rest
@@ -1872,7 +1875,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       focus, fresh: !!focus,
       brief: cbRef.current.onTranslateBrief || null,
       scope: translateScopeRef.current,
-      near: (pn) => transUrlRef.current === url && Math.abs(pn - curPageRef.current) <= 2,
+      near: (pn) => transUrlRef.current === url && nearView(pn),
       released: trimDocs,
     });
   }
@@ -2008,14 +2011,9 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   // What pdf.js draws of the PDF's own annotations, for the pages' copies on
   // a card and in the zoom window as for the pages (PdfPage).
   const annotationMode = pdfjsLib ? (hideEmbeddedAnnots ? pdfjsLib.AnnotationMode.DISABLE : pdfjsLib.AnnotationMode.ENABLE) : undefined;
-  // The preview a link opens under the pointer (LinkPreview.jsx): what its
-  // link boxes tell, the same object for the viewer's life.
+  // The preview a link opens under the pointer (LinkPreview.jsx), which the
+  // link boxes tell what they meet through this ref.
   const linkHoverRef = useRef(null);
-  const linkHover = useMemo(() => ({
-    move: (e, dest) => linkHoverRef.current?.move(e, dest),
-    leave: () => linkHoverRef.current?.leave(),
-    pin: (e, dest) => linkHoverRef.current?.pin(e, dest),
-  }), []);
 
   // Document outline (table of contents). Loaded per document; the toggle
   // button only appears when the PDF actually has one.
@@ -2537,7 +2535,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           transShown={transShown}
           transSpan={transSpan}
           onParaMenu={onParagraphContext && onTranslate ? openParaMenu : null}
-          onInternalLink={goToDestStable} linkHover={linkHover}
+          onInternalLink={goToDestStable} linkHover={linkHoverRef}
           onExternalLink={onExternalLink ? stableCbs.onExternalLink : undefined}
           onLinkContext={stableCbs.onLinkContext}
           onPainted={onPagePainted}
@@ -2608,7 +2606,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
             onUndo={onUndoReview} onOpen={openReview} onShow={showClosest} />
         </LazyBoundary>
       ) : null}
-      <LinkPreview handle={linkHoverRef} doc={pdfDoc} viewerRef={viewerRef} scale={scale} page={curPage}
+      <LinkPreview handle={linkHoverRef} doc={pdfDoc} viewerRef={viewerRef} scale={scale} isNear={nearView}
         annotationMode={annotationMode} darkPage={darkPage} onGo={goToDestStable} penWrites={!!penToolOn(canSelect, ink)}
         opensOnHover={linkPreviewHover}
         enabled={!selPopup && !areaMode && !areaCursor && !moveMode && !extendId && !ink.tool && !text.armed} />
@@ -3144,13 +3142,13 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
             if (l.url) onExternalLink(l.url);
             else onInternalLink?.(l.dest);
           }}
-          onPointerMove={l.url ? undefined : (e) => linkHover?.move(e, l.dest)}
-          onPointerLeave={l.url ? undefined : linkHover?.leave}
+          onPointerMove={l.url ? undefined : (e) => linkHover?.current?.move(e, l.dest)}
+          onPointerLeave={l.url ? undefined : () => linkHover?.current?.leave()}
           {...menuPress(l.url ? (e) => {
             e.preventDefault();
             e.stopPropagation();
             onLinkContext?.(l.url);
-          } : (e) => linkHover?.pin(e, l.dest))}
+          } : (e) => linkHover?.current?.pin(e, l.dest))}
         />
       ))}
       {/* A hit in a translated paragraph marks the paragraph: an outline,

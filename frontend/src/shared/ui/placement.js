@@ -40,20 +40,21 @@ export const growFrom = (x, y, { left, top }) => `${x - left}px ${y - top}px`;
 // one with `anchorBottom` (it opens upward). `flipY` is the other side of
 // what it opens from — the top edge for a surface that opens downward, the
 // bottom for one that opens upward — taken when its own side has no room
-// and that one has. Then it is kept inside the window, and vertically
-// inside `bounds` ({top, bottom}; the window's by default).
+// and that one has. Then it is kept inside `bounds` ({top, bottom, left,
+// right}, each the window's edge where it is not given).
 export function placeFloating({ width, height }, { x, y, anchorRight = false, anchorBottom = false, flipY, bounds },
   view = { width: window.innerWidth, height: window.innerHeight }) {
   const pad = VIEWPORT_PAD;
   const lo = (bounds?.top ?? 0) + pad, hi = (bounds?.bottom ?? view.height) - pad;
+  const start = (bounds?.left ?? 0) + pad, end = (bounds?.right ?? view.width) - pad;
   let left = anchorRight ? x - width : x;
   let top = anchorBottom ? y - height : y;
   if (flipY != null) {
     if (anchorBottom && top < lo && flipY + height <= hi) top = flipY;
     else if (!anchorBottom && top + height > hi && flipY - height >= lo) top = flipY - height;
   }
-  if (left + width > view.width - pad) left = view.width - width - pad;
-  if (left < pad) left = pad;
+  if (left + width > end) left = end - width;
+  if (left < start) left = start;
   if (top + height > hi) top = hi - height;
   if (top < lo) top = lo;
   return { left, top };

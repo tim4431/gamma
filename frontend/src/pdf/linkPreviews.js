@@ -8,7 +8,7 @@ import { basePlan, renderRegion, ROOMY } from "./pageRaster.js";
 import { pageText } from "./pageText.js";
 import { textRuns } from "./pdfTranslate.js";
 import { CANVAS_MAX_PIXELS } from "../shared/lib/canvasSize.js";
-import { VIEWPORT_PAD } from "../shared/ui/placement.js";
+import { VIEWPORT_PAD, placeFloating } from "../shared/ui/placement.js";
 import { linkTarget, readTargets, resolveDest } from "./linkTarget.js";
 
 // The pages whose text is kept, and the canvas pixels kept beyond what is on
@@ -81,6 +81,10 @@ export function createLinkPreviews(doc, { annotationMode, isNear = () => true } 
         if (!at) return null;
         const { width, height } = at.page.getViewport({ scale: 1 }), size = { width, height };
         const entry = entryOf(at.pageNumber);
+        // Kept with the page's picture: reading a page's text took 2 to 14 ms
+        // on average and up to 33 ms (docs/research/pdf-link-previews.md), a
+        // third of the time between LinkPreview.jsx's WARM_MS and OPEN_MS, and a pointer going
+        // down a reference list asks for the same page link after link.
         const reading = (entry.text ||= readPage(at.page).catch(() => null));
         const text = await reading;
         // A scan's words may still be on their way: read again next time.
@@ -148,29 +152,28 @@ const LEAST = { text: 0.8, figure: 0.4 };
 export const readingScale = (zoom) => Math.min(READING[1], Math.max(READING[0], zoom || 1));
 
 // Where the card of a target (`view`, `fit`: linkTarget's) goes and how large
-// its page is drawn: under the link (`anchor`, its rect) where it fits, else
-// on the side with more room, never over it, centred on it. It stays in the
-// viewer (`viewer`, its rect) when that is wide enough, else in the window
-// (`win`, {width, height}). `foot` is the height of the card's own line.
-// {left, top, width, height, scale}: width and height are the picture's.
+// its page is drawn. It is sized for the side of the link (`anchor`, its
+// rect) with more room and placed as every hover card is (placeFloating):
+// under the link where it fits, else over it, never on it, centred on it. It
+// stays in the viewer (`viewer`, its rect) when that is wide enough, else in
+// the window (`win`, {width, height}). `foot` is the height of the card's own
+// line. {left, top, width, height, scale}: width and height are the picture's.
 export function previewBox({ anchor, viewer, win, view, fit, scale, foot = 0 }) {
-  const top = Math.max(0, viewer.top) + VIEWPORT_PAD, bottom = Math.min(win.height, viewer.bottom) - VIEWPORT_PAD;
-  const above = anchor.top - GAP - top, below = bottom - anchor.bottom - GAP;
   const chrome = foot + 2 * BORDER;
   const wanted = Math.min(MAX_WIDTH, view.width * scale + 2 * BORDER);
   const inViewer = Math.min(win.width, viewer.right) - Math.max(0, viewer.left) - 2 * VIEWPORT_PAD >= wanted;
-  const left = (inViewer ? Math.max(0, viewer.left) : 0) + VIEWPORT_PAD;
-  const right = (inViewer ? Math.min(win.width, viewer.right) : win.width) - VIEWPORT_PAD;
-  const maxW = Math.min(MAX_WIDTH, right - left) - 2 * BORDER;
+  const bounds = {
+    top: Math.max(0, viewer.top), bottom: Math.min(win.height, viewer.bottom),
+    left: inViewer ? Math.max(0, viewer.left) : 0, right: inViewer ? Math.min(win.width, viewer.right) : win.width,
+  };
+  const above = anchor.top - GAP - bounds.top - VIEWPORT_PAD, below = bounds.bottom - VIEWPORT_PAD - anchor.bottom - GAP;
+  const maxW = Math.min(MAX_WIDTH, bounds.right - bounds.left - 2 * VIEWPORT_PAD) - 2 * BORDER;
   const maxH = Math.max(0, Math.min(win.height * MAX_HEIGHT, Math.max(above, below)) - chrome);
   const whole = Math.min(scale, maxW / view.width, fit ? maxH / view.height : Infinity);
   const k = Math.max(whole, fit ? LEAST.figure : LEAST.text);
   const width = Math.floor(Math.min(maxW, view.width * k)), height = Math.floor(Math.min(maxH, view.height * k));
-  const under = height + chrome <= below || below >= above;
-  const x = (anchor.left + anchor.right) / 2 - width / 2 - BORDER;
-  return {
-    left: Math.round(Math.max(left, Math.min(x, right - width - 2 * BORDER))),
-    top: Math.round(under ? anchor.bottom + GAP : anchor.top - GAP - height - chrome),
-    width, height, scale: k,
-  };
+  const { left, top } = placeFloating({ width: width + 2 * BORDER, height: height + chrome }, {
+    x: (anchor.left + anchor.right) / 2 - width / 2 - BORDER, y: anchor.bottom + GAP, flipY: anchor.top - GAP, bounds,
+  }, win);
+  return { left: Math.round(left), top: Math.round(top), width, height, scale: k };
 }

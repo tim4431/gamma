@@ -1141,7 +1141,9 @@ to place it:
 - `placeFloating(size, {x, y, anchorRight, anchorBottom, flipY, bounds})`
   is the pure geometry (`tests/placement.test.mjs`): its own side of the
   point, the other side (`flipY`) when its own has no room and that one
-  has, then inside the window and the `bounds` band.
+  has, then inside the window and `bounds` (a band from `top` to
+  `bottom`, and from `left` to `right` where given: the PDF link preview
+  stays inside its viewer).
 - `menuAnchor(rect, {side})` is where a menu that opens from a button
   goes, as `ContextMenu`'s anchor, from the button's rect: its left edge
   on the button's, 4 px under it (`side: "below"`) or over it (`"above"`,
