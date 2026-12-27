@@ -2747,6 +2747,36 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     }
   });
 
+  await step("notes: a slow hover reaches the table's add strips and a small image's toolbar clears its grips", async () => {
+    const doc = await alice2.api("/api/pages", { method: "POST", body: { title: "Hover targets" } });
+    const up = await alice2.upload("/api/upload-image", PNG_1PX, "small.png", "image/png");
+    const content = `| a | b |\n|---|---|\n| 1 | 2 |\n\nafter\n\n![|80](${up.url})`;
+    await alice2.api("/api/blocks", { method: "POST", body: { parent_id: doc.id, content } });
+    const context = await alice2.context(browser);
+    try {
+      const p = await openPage(context, `${server.base}/?ws=${second.id}&page=${doc.id}`);
+      const table = p.locator(".mdTableEditable");
+      await table.waitFor();
+      for (const side of ["Col", "Row"]) {
+        await table.hover();
+        const add = table.locator(`.mdTableAdd${side}`);
+        const r = await add.boundingBox();
+        // Cross the gap, then the full width of the strip, a pixel at a time.
+        for (let d = -3; d < (side === "Col" ? r.width : r.height) - 1; d++) {
+          await p.mouse.move(r.x + (side === "Col" ? d : r.width / 2), r.y + (side === "Row" ? d : r.height / 2));
+        }
+        assert(await add.evaluate((el) => el.matches(":hover")), `Add ${side} stays reachable`);
+      }
+      await p.locator(".mdImgFrame").hover();
+      const controls = p.locator(".mdImgTools .ctlBtn, .mdImgFrame .mdResizeGrip");
+      assert(await controls.evaluateAll((buttons) => buttons.every((button) => {
+        const r = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      })), "the toolbar buttons and both grips take their own presses");
+      assertNoProblems(p);
+    } finally { await context.close(); }
+  });
+
   await step("notes: images and tables are objects — a press selects, a drag lands between or inside blocks, right-click edits the source", async () => {
     const up = await alice2.upload("/api/upload-image", PNG_1PX, "dot4.png", "image/png");
     const table = "| a | b |\n|---|---|\n| 1 | two words |";

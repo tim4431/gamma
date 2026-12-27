@@ -390,9 +390,10 @@ header at `--layout-pane-top` (`scroll-margin-top`, block start).
   of `--layout-form-label` (160) on S1, the controls from S1 + 160 + 12.
   A tray inside a widget's card (the configurator's hidden items) has an
   inset of its own: its head on the tray's S1.
-- Hit areas: a row's switch, and a lone small button in a row's control
-  cell, take a 44 × 44 hit area (a pseudo-element), their look unchanged
-  and no pointer media query ([Sizes and reveals](#sizes-and-reveals-css-asks-capability)).
+- A row's switch and its lone small button respond across the whole control.
+  Smaller controls get a 44 × 44 px target at normal and larger interface
+  sizes. Below 100% that target scales down with the row to keep adjacent
+  controls separate ([Sizes and reveals](#sizes-and-reveals-css-asks-capability)).
 
 **Logical properties.** A rule on the grid is written with logical
 properties (`padding-inline`, `inset-inline-start`, `margin-inline-start`,
@@ -1489,7 +1490,9 @@ written back to Zotero, a transcript, a failed load with Retry. A Details / JSON
 `Segmented` (remembered in `gamma-props-view`) and Copy JSON make the
 bar. Details is built from the metadata popover's parts: a `.popoverSection`
 label over a `.metaTable.propsTable` of rows, one per key. The label is the
-key's name, with the raw key path as its title. Copy is a `ctlBtn` that
+key's name, with the raw key path as its title. Each action can extend
+halfway into the gap between rows, so a press along its edge still acts
+on the same property. Copy is a `ctlBtn` that
 turns into a check in place (`IconSwap`, no toast). The row buttons show on
 hover and focus where a pointer hovers (`[data-hover=hover]`) and stay
 shown where none does;
@@ -1797,11 +1800,14 @@ card's PDF, the note's `/image` and the markup strip's Picture button. No
   - A code block's Copy sits beside its language badge. A chat message's
     Copy and Edit, and a chat code block's Copy, are always there.
   - A selected picture or diagram shows its toolbar, its grips and its
-    "⋯". A diagram no object frame selects (a chat reply's, a read-only
-    note's: `DiagramFigure` without `selectable`) has its toolbar at rest,
+    "⋯". On a short picture the toolbar moves up to leave the centre of
+    each grip reachable. A diagram no object frame selects (a chat reply's,
+    a read-only note's: `DiagramFigure` without `selectable`) has its toolbar at rest,
     in a row of its own over the drawing. A table's "+" strips and handles
     show while a cell is edited or the table is selected, and a touch
-    places the handles as a hover does (`pointerover`).
+    places the handles as a hover does (`pointerover`). The narrow gap
+    between a table and its "+" strips keeps them visible as the mouse
+    crosses it.
   - The desktop shell's bar ([desktop/docs/architecture.md](../../desktop/docs/architecture.md#clones)):
     a remote workspace row's *clone* chip and the chooser's *sync…* chip.
     `bar.html` cannot load the bundle, so it keeps `html[data-hover]` with
@@ -1941,6 +1947,12 @@ on the right, Files first on the left, which is empty by default).
 
 ### The PDF viewer
 
+- **Navigation.** The whole page counter focuses the page number. In
+  the outline, the chevron and the title highlight separately. A leaf's
+  indent is part of its title, and a heading with no destination stays
+  plain.
+- **Colour swatches.** As in Settings and tab groups, the border changes
+  on hover so the colour and the selection ring stay visible.
 - **What a drag does.** A mouse draws an area note with Ctrl held. A
   finger has no Ctrl, so on any touch screen (`touchScreen()`, in either
   layout) the zoom column carries a sticky text / rectangle toggle

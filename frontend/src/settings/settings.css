@@ -106,7 +106,7 @@
    unfolds nested rows (Reading's Custom) is looked through. A media row
    (PersonRow) has its 32 px mark on S1, its words on S2m. */
 :is(.setGroup, .setRows) { --set-pad-x: calc(var(--layout-inset) - 1px); }
-.setRow { --set-rule-at: calc(var(--layout-text) - 1px); --set-hit: calc(44px / var(--ui-scale, 1)); }
+.setRow { --set-rule-at: calc(var(--layout-text) - 1px); }
 .setRow.noIcon { --set-rule-at: var(--set-pad-x); }
 .aiProvRow { --set-rule-at: calc(var(--layout-text-media) - 1px); }
 :is(.setGroup, .setRows) > :is(.setRow, .aiProvRow),
@@ -247,11 +247,17 @@
    room), so what it draws ends on E1 with the framed controls above and
    below it. */
 :where(.setGroup, .setRows) .setRow > .uiBtn.ghost:last-child { position: relative; inset-inline-end: calc(-1 * (var(--space-5) + 1px)); }
-/* A row's switch and its lone small button take a press 44 px square, their
-   look unchanged (--set-hit: 44 px on screen, through a control's zoom). */
-.setRow > .switch > input { inset: calc((100% - var(--set-hit)) / 2); width: auto; height: auto; }
+/* Grow small controls to a 44px target without shrinking a larger switch.
+   Below 100% the target scales down with the row so neighbours stay clear. */
+.setRow > .switch > input, .aiProvRow.backupTask .switch > input, .setRow.btnRow > :last-child::before {
+  --set-hit: calc(44px / max(1, var(--ui-scale, 1)));
+  position: absolute;
+  inset: min(0px, calc((100% - var(--set-hit)) / 2));
+  width: auto;
+  height: auto;
+}
 .setRow.btnRow > :last-child { position: relative; }
-.setRow.btnRow > :last-child::before { content: ""; position: absolute; inset: min(0px, calc((100% - var(--set-hit)) / 2)); }
+.setRow.btnRow > :last-child::before { content: ""; }
 
 /* --- controls sitting in the right-hand cell of a row --- */
 /* Number box, alone or paired with a slider / Save button. */

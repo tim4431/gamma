@@ -170,6 +170,8 @@
   position: absolute;
   top: 4px;
   right: 4px;
+  /* Keep clear of the menu on the left, even at the largest interface size. */
+  max-width: calc(100% - var(--ctl-icon-btn) * var(--ui-scale, 1) - var(--space-5));
   display: flex;
   align-items: center;
   gap: 2px;
@@ -177,6 +179,7 @@
 :is(.pageCardClose, .tilePinBtn) { transition: opacity var(--dur-fast); }
 .pageCardCorner :is(.pageCardClose, .tilePinBtn, .flagSlotBtn), .pageCard > .pageCardMenu { background: var(--bg-card); }
 .pageCard > .pageCardMenu, .pageCardCorner .tilePinBtn {
+  flex-shrink: 0;
   width: var(--ctl-close-sm);
   height: var(--ctl-close-sm);
   border-radius: var(--radius-full);
@@ -632,7 +635,7 @@
 }
 .flagSlotBtn:hover { background: var(--bg-active); }
 .flagSlotMore { font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; color: var(--text-muted); }
-.pageCardCorner .flagSlot { min-width: 0; }
+.pageCardCorner .flagSlot { min-width: 0; flex-shrink: 1; flex-wrap: wrap; }
 .pageFlags { min-width: 0; }
 .pageFlags .flagSlotBtn { min-width: var(--ctl-icon-btn); min-height: var(--ctl-icon-btn); }
 /* An empty slot's outline: with its row where a pointer hovers

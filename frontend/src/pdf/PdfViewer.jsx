@@ -2437,7 +2437,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
         </div>
       ) : null}
       {numPages > 0 ? (
-        <div className="pdfPageWidget" title={t("Type a page number and press Enter to jump")}>
+        <label className="pdfPageWidget" title={t("Type a page number and press Enter to jump")}>
           <input
             type="text"
             inputMode="numeric"
@@ -2460,12 +2460,12 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
             aria-label={t("Current page")}
           />
           <span className="pdfPageTotal">/ {numPages}</span>
-        </div>
+        </label>
       ) : null}
       {outline && outlineOpen ? (
         <div className="pdfOutlinePanel">
           {outline.map((it, i) => (
-            <OutlineNode key={i} item={it} depth={0} onDest={goToDestStable} onUrl={stableCbs.onExternalLink} />
+            <OutlineNode key={i} item={it} depth={0} onDest={goToDestStable} onUrl={onExternalLink ? stableCbs.onExternalLink : undefined} />
           ))}
         </div>
       ) : null}
@@ -2620,6 +2620,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
 function OutlineNode({ item, depth, onDest, onUrl }) {
   const [open, setOpen] = useState(depth === 0);
   const kids = item.items || [];
+  const jump = item.dest ? () => onDest(item.dest) : item.url && onUrl ? () => onUrl(item.url) : null;
   return (
     <div className="pdfOutlineNode">
       <div className="pdfOutlineRow">
@@ -2632,19 +2633,10 @@ function OutlineNode({ item, depth, onDest, onUrl }) {
           >
             <Chevron open={open} dir="right" size={10} />
           </button>
-        ) : (
-          <span className="pdfOutlineChevron" />
-        )}
-        <span
-          className="pdfOutlineTitle"
-          title={item.title}
-          onClick={() => {
-            if (item.dest) onDest(item.dest);
-            else if (item.url) onUrl?.(item.url);
-          }}
-        >
-          {item.title}
-        </span>
+        ) : null}
+        {jump ? (
+          <button type="button" className="pdfOutlineTitle" title={item.title} onClick={jump}>{item.title}</button>
+        ) : <span className="pdfOutlineTitle">{item.title}</span>}
       </div>
       {kids.length ? (
         <Collapse open={open}>

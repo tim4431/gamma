@@ -669,7 +669,13 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
       const name = editor.getByRole("textbox", { name: "Group name" });
       await until(() => name.evaluate((el) => el === document.activeElement), { what: "the name field focused" });
       await name.fill("Reading");
-      await editor.getByRole("button", { name: "Green" }).click();
+      const green = editor.getByRole("button", { name: "Green" });
+      const border = () => green.evaluate((el) => getComputedStyle(el).borderColor);
+      await name.hover();
+      const resting = await border();
+      await green.hover();
+      assert((await border()) !== resting, "the swatch highlights before it is selected");
+      await green.click();
       assertEq(await editor.getByRole("button", { name: "Green" }).getAttribute("aria-pressed"), "true");
       await name.press("Enter");
       await editor.waitFor({ state: "detached" });
