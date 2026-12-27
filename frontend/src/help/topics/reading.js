@@ -15,7 +15,7 @@ export default {
   parts: [
     { clip: "links", title: T("Follow a citation"),
       steps: [
-        { beat: 0, text: T("Click a citation to jump to its reference") },
+        { beat: 0, text: T("Rest on a citation to preview its reference; click to jump there") },
         { beat: 1, text: T("A paper's link opens it, or offers **Fetch into Gamma** if it's new") },
         { beat: 2, text: T("The fetched paper opens in a tab of its own") },
         { beat: 3, text: T("**Back** ({key:app.back}) returns you to each place you were") },

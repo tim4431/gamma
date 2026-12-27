@@ -49,8 +49,9 @@ one small `main.tex` in the server's temporary directory.
   character coordinates; commit with `.plainTip .colorBtn` before clearing the
   selection. A tiny reference number can use an exact DOM Range when dragging
   would select surrounding text. Dismiss its color popup before clicking Fetch.
-- Native citation overlays are `.pdfLinkBox`, with titles such as `Jump to
-  reference` or the target URL. Scroll the citation and its destination into a
+- Native citation overlays are `.pdfLinkBox`: one inside the PDF has the
+  `aria-label` `Jump to reference` and opens its preview under a resting
+  pointer, an outside one has its address as `title`. Scroll the citation and its destination into a
   consistent part of the frame before choosing a detail crop.
 - PDF pages are virtualized. After fetching, check the new URL's `page` or `block`
   ID, then wait for text to paint. An old page-1 selector can remain absent when

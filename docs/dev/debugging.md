@@ -2081,6 +2081,15 @@ The scenarios live in `tests/e2e/scenarios/`:
   `role="menu"` around its items, with no role between them but a group.
   A flyout sits inside its parent, and a menu a control opens is named by
   it. `--group touch`.
+- `linkPreview.mjs`: the preview of a link inside a PDF
+  ([pdf_citations.md](pdf_citations.md#links-inside-the-pdf)): a rested
+  pointer's card with the entry drawn and in view, none for a passing one, the
+  way into the card and its scroll, what ends it, the next link's card in one
+  move, a link of two boxes, a menu opened from the keys taking the card's
+  place and its Escape, the jump from the link and from the card, a pinned one
+  by right-click and by a held finger, and Preview links on hover turned off
+  in Settings (no card for a rest, one for a right-click).
+  `--group link-preview`.
 - `pdfTouch.mjs`: 400% rendering under an emulated canvas limit, distant-page
   release/repaint, live ink, native touch swipes, and a Ctrl+wheel train that
   renders no page until it rests, counted through a stand-in React DevTools

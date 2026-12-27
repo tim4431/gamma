@@ -94,7 +94,7 @@ export function notesPlaceOf(list) {
 
 // `shared`: what App lends every view, {refCache, onFetchRefs, onCacheRef,
 // libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pages,
-// textScaleStyle, darkPage, hideEmbeddedAnnots, canWrite, labels, review,
+// textScaleStyle, darkPage, hideEmbeddedAnnots, pageFlow, linkPreviewHover, canWrite, labels, review,
 // pageHeader (the page header's layout in effect, app/pageHeaderItems.js)};
 // `canWrite`, the workspace's (the page's own Reading,
 // editor/pageReading.js, is the view's to know: such a page shows as a
@@ -272,7 +272,8 @@ function PdfView({ pageId, url, fileId, children_, marks, zoomIn, scroll, startP
     <div className="viewerWrap pagePaneViewer" ref={wrapRef}>
       <PdfViewer url={url} highlights={highlights} marks={marks} pdfScaleValue={zoom}
         onEffectiveScale={(s) => { effRef.current = s; }} onZoomTo={zoomTo} onLoadState={onLoadState}
-        darkPage={shared?.darkPage} hideEmbeddedAnnots={shared?.hideEmbeddedAnnots} pageFlow={shared?.pageFlow} pageId={pageId} fileId={fileId} />
+        darkPage={shared?.darkPage} hideEmbeddedAnnots={shared?.hideEmbeddedAnnots} pageFlow={shared?.pageFlow}
+        linkPreviewHover={shared?.linkPreviewHover} pageId={pageId} fileId={fileId} />
     </div>
   );
 }

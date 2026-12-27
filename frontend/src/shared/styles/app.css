@@ -57,7 +57,7 @@
 
 /* Shared visual primitives. Components keep their layout and sizing rules,
    while these groups own the recurring surface, field, and hover language. */
-:is(.plainTip, .popover, .ctxMenu, .refPopup, .pdfNoteTip, .hlReviewCard, .mathPreviewTip, .latexAcPopup, .slashMenu, .chatMentionPicker, .citePreview, .selTools) {
+:is(.plainTip, .popover, .ctxMenu, .refPopup, .pdfNoteTip, .hlReviewCard, .linkPreview, .mathPreviewTip, .latexAcPopup, .slashMenu, .chatMentionPicker, .citePreview, .selTools) {
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -6620,7 +6620,9 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
   cursor: pointer;
   border-radius: 2px;
 }
-.pdfLinkBox:hover {
+/* and the place it leads to, on the page its preview shows (pdf/LinkPreview.jsx) */
+.pdfLinkBox:hover,
+.linkPreviewMark {
   background: rgba(80, 140, 255, 0.14);
   outline: 1px solid rgba(80, 140, 255, 0.55);
 }
@@ -6753,16 +6755,19 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
 .hlReviewShot img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .hlReviewShot:not(.loaded) img { visibility: hidden; }
 .hlReviewRect { position: absolute; border-radius: 1px; background: var(--hl); mix-blend-mode: multiply; pointer-events: none; }
-/* ds-allow-start: the page's paper and the themes' treatment of it, as .pdfViewer's pages take them */
-.hlReviewShot.loaded { background: #fff; }
-.hlReviewShot.loaded.pdfDark { background: #0f0f0f; }
-.hlReviewShot.pdfDark img { filter: invert(0.94) hue-rotate(180deg); }
+/* A picture of a page on a card (a review card's before picture, a link's
+   preview): the page's paper once the picture is in (`loaded`), and the
+   themes' treatment of it, as .pdfViewer's pages take them. */
+/* ds-allow-start: the page's paper */
+.paperShot.loaded { background: #fff; }
+.paperShot.loaded.pdfDark { background: #0f0f0f; }
+.paperShot.pdfDark :is(img, canvas) { filter: invert(0.94) hue-rotate(180deg); }
 /* ds-allow-end */
-[data-theme="gamma-dark"] .hlReviewShot.loaded { background: var(--pdf-paper); isolation: isolate; }
-[data-theme="gamma-dark"] .hlReviewShot img { filter: invert(1) hue-rotate(180deg); mix-blend-mode: screen; opacity: 0.9; }
-:is([data-theme="sepia"], [data-theme="solarized"], [data-theme="gray"], [data-theme="gamma-light"]) .hlReviewShot.loaded:not(.pdfDark) { background: var(--pdf-paper); isolation: isolate; }
-:is([data-theme="sepia"], [data-theme="solarized"], [data-theme="gray"]) .hlReviewShot:not(.pdfDark) img { mix-blend-mode: multiply; opacity: 0.82; }
-[data-theme="gamma-light"] .hlReviewShot:not(.pdfDark) img { mix-blend-mode: multiply; }
+[data-theme="gamma-dark"] .paperShot.loaded { background: var(--pdf-paper); isolation: isolate; }
+[data-theme="gamma-dark"] .paperShot :is(img, canvas) { filter: invert(1) hue-rotate(180deg); mix-blend-mode: screen; opacity: 0.9; }
+:is([data-theme="sepia"], [data-theme="solarized"], [data-theme="gray"], [data-theme="gamma-light"]) .paperShot.loaded:not(.pdfDark) { background: var(--pdf-paper); isolation: isolate; }
+:is([data-theme="sepia"], [data-theme="solarized"], [data-theme="gray"]) .paperShot:not(.pdfDark) :is(img, canvas) { mix-blend-mode: multiply; opacity: 0.82; }
+[data-theme="gamma-light"] .paperShot:not(.pdfDark) :is(img, canvas) { mix-blend-mode: multiply; }
 :is(.hlReviewShot.pdfDark, [data-theme="gamma-dark"] .hlReviewShot) .hlReviewRect { mix-blend-mode: normal; --hl: var(--hl-dark) !important; }
 .hlReviewDiff {
   max-height: 8em;

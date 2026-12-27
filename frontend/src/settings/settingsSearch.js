@@ -72,6 +72,8 @@ const entries = [
   e("diagnostics", t("Show tips again"), t("Support"), t("Tips you have seen or dismissed come back"), "reset tips hints again restore dismissed seen tours onboarding"),
   e("reading", t("Page direction"), t("Viewing PDFs"), t("Pages one under another, or side by side"), "page direction horizontal vertical scroll scrolling across down side by side layout spread book flip PDF"),
   e("reading", t("Smooth wheel scrolling"), t("Viewing PDFs"), t("Glide one mouse-wheel notch at a time instead of jumping"), "smooth scroll scrolling mouse wheel animation glide PDF"),
+  e("reading", t("Preview links on hover"), t("Viewing PDFs"), t("Resting on a citation or a figure's number shows where it leads"),
+    "link links preview previews hover popup popover card peek tooltip citation reference figure table equation footnote cross-reference internal Zotero PDF"),
   // no row: the search panel's own arrow sets it, and the next search opens
   // the way the last was left; the entry says so where a reader looks
   e("reading", t("How search opens"), t("Viewing PDFs"), t("The arrow before the search box; it opens as you left it"),

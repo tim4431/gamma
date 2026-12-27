@@ -87,6 +87,8 @@ export const GROUPS = [
   { id: "contextual-guide", files: ["contextualGuide.mjs"], s: 18 },
   { id: "note-mentions", files: ["noteMentions.mjs"], s: 17 },
   { id: "mirror", files: ["mirror.mjs"], s: 15 },
+  // measured alone (one worker), not yet from CI
+  { id: "link-preview", files: ["linkPreview.mjs"], s: 10 },
   { id: "trash", files: ["trash.mjs"], s: 14 },
   { id: "standby", files: ["standby.mjs"], s: 8 },
   { id: "i18n", files: ["i18n.mjs"], s: 7 },
@@ -111,7 +113,7 @@ const ALL = "all";
 const GUIDES = ["guide", "contextual-guide", "triggered-guide"];
 const CHAT = ["chat-navigation", "mentions", "chat-skills", "contextual-guide", "triggered-guide", "notes-pdf-share", "touch"];
 // every group that opens a PDF in the viewer
-const PDF_VIEW = ["notes-pdf-share", "translation", "scan-layer", "pdf-load", "pdf-touch", "ink", "ink-editing", "ink-shapes", "ink-zoom", "pen", "textbox", "pictures", "collab", "comments", "files", "transfers", "touch", "zotero-link", "citations", ...GUIDES];
+const PDF_VIEW = ["notes-pdf-share", "link-preview", "translation", "scan-layer", "pdf-load", "pdf-touch", "ink", "ink-editing", "ink-shapes", "ink-zoom", "pen", "textbox", "pictures", "collab", "comments", "files", "transfers", "touch", "zotero-link", "citations", ...GUIDES];
 const EXPORTS = ["transfers", "files", "ink", "diagrams"];
 // what a change to the handwriting (src/ink/) can break: a text box's menu and a
 // picture's are placed and labelled by the ink layer's helpers; ipad, android: the host
@@ -216,6 +218,10 @@ export const RULES = [
   ["sites/test/d1.mjs", ["extensions"]],
   ["sites/site/site.js", ["extensions"]],
   ["frontend/src/shared/lib/usePanelHistory.js", ["extensions", "help"]],
+  // a PDF link's preview, and where its click goes
+  ["frontend/src/pdf/linkTarget.js", ["link-preview"]],
+  ["frontend/src/pdf/linkPreview*", ["link-preview"]], // linkPreviews.js, linkPreview.css
+  ["frontend/src/pdf/LinkPreview.jsx", ["link-preview"]],
   ["frontend/src/pdf/**", PDF_VIEW],
   // (a text box's editor and read mode are the notes')
   // the "N pages inside" panel and the crumbs over a sub-page's title (/page makes one in notes)

@@ -1,5 +1,83 @@
 # Clickable PDF citations
 
+## Links inside the PDF
+
+A PDF's own links to a place in itself (a citation, "Fig. 3", "Eq. (2)", a
+section, a footnote, a line of the contents) are link boxes over the page
+(`PdfViewer.jsx` `.pdfLinkBox`, from pdf.js's annotations). A click jumps
+there (`goToDest`, and Back returns), and resting the pointer on one shows
+the place on a card by the link. Only links the file holds work so: a PDF
+whose references are plain text has none, and Gamma does not guess them.
+How Zotero does the same, and what its users ask for, is in
+[research/pdf-link-previews.md](../research/pdf-link-previews.md).
+
+Three modules, all in the browser over the open pdf.js document, so a shared
+or read-only page previews as an own one does:
+
+- `pdf/linkTarget.js`: `resolveDest` turns a destination (a name or an
+  explicit one of any kind) into a page and a point on it as shown, turned
+  pages included; the jump and the preview both ask it. `linkTarget` (pure)
+  says what of the page to show. A destination names a point a little above
+  what it is about, so the page's text decides: the whole reference entry or
+  footnote, the equation, the heading with what follows it, or, for a caption,
+  the figure or table with it. The view is as wide as the text's column (the
+  column a destination stands in, or the nearer of two it stands left of), and
+  the target is marked in the link box's blue. Running heads and page numbers
+  are no part of it. A hyperref name (`cite.…`, `figure.…`, `subsection.…`)
+  settles the kind where there is one, and finds a caption that is not in
+  English. A figure is over its caption unless text stands right over the
+  caption; a table is on the side of its rows, which end at the next
+  paragraph or caption. A slide, a landscape page and a float whose words
+  cannot be read (turned sideways) are shown whole.
+- `pdf/linkPreviews.js`: the loader. It keeps the text of the last twelve
+  pages asked for and their pictures, one whole-page canvas each through
+  `pageRaster.js`'s `basePlan`, up to one full canvas of pixels beyond what is
+  on screen (none on a touch device or WebKit). A page no card shows is drawn
+  on only until another is wanted, its card goes, or 200 ms after the pointer
+  left its link, and a scroll, a zoom or a press ends it. `previewBox` sizes
+  and places the card.
+- `pdf/LinkPreview.jsx`: the hover's rules and the card. It holds all the
+  state, and the link boxes reach it through one stable object, so neither the
+  viewer nor a page renders for a preview.
+
+**When it opens and goes.** 150 ms after the pointer came to the link, once
+the page is drawn; its page is asked for 100 ms before. A page that takes
+longer than 300 ms more opens blank and fills in. Only a move of the pointer
+itself counts, with no button held: not a drag, nor the page scrolling under a
+pointer at rest. The card holds while the pointer is on the link, on the card
+or on its way there (`menuAim.js`), and goes 200 ms after it has left both;
+on another link, that one's card takes its place 80 ms after the pointer
+rested. A link's boxes on one line or the next (an author and a year, a link
+broken over two lines) are one link. Escape, a press elsewhere, a scroll, a
+zoom, the window's resize or loss of focus end it at once, and so does the
+pointer moving on once the link box is gone (a translation drew over it). So
+does the focus moving: a menu, a dialog or the palette opened from the keys
+takes it, and the Escape that closes that surface would otherwise go to the
+card first. A press on the link, a mouse released over it (a passage picked
+up to it), Escape or the focus moving keeps it quiet until the pointer has
+left, so a click never leaves a
+card over the place it jumped to. It stays away while a press on the page
+means something else: a tool is armed, an area or a highlight's new place is
+being picked, the selection popup is up, and for a pen that writes on the
+page with no tool armed. A right-click or a held finger pins the card
+(`menuPress`): it stays until a press elsewhere, and is a finger's way to
+one. Settings › Reading & editing › Viewing PDFs › Preview links on hover
+(`linkPreviewHover`, the account's, on by default) turns the hover off, in
+the live page's viewer and a tab group's alike; the right-click and the held
+finger still open a card.
+
+**What it looks like.** The page's picture at the viewer's zoom, kept between
+1.25 and 1.8 px a point so that it reads at any zoom, at most 680 px wide and
+60% of the window high; a figure is made as small as it takes to be seen
+whole. It scrolls to the rest of the page, its foot names the page, and a
+press on it jumps as the link does. It stands under the link, or over it when
+that side has more room, and never covers it. The page's paper follows the
+theme and Flip page colors (`.paperShot`, app.css, the review card's picture
+too).
+
+Tests: `frontend/tests/linkTarget.test.mjs` (what is shown, through pdf.js;
+the loader; the card's place) and the browser suite's `link-preview` group.
+
 ## Manual reference links
 
 A highlight block can make a PDF region clickable through

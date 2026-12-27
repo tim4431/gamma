@@ -305,6 +305,9 @@ export const PREFS = {
   // Ease each notch of a mouse wheel over the PDF instead of jumping
   // (shared/lib/smoothWheel.js). Touchpads are smooth either way.
   smoothWheel: flag("gamma-smooth-wheel", ACCOUNT, false),
+  // Whether resting the pointer on a link inside a PDF opens its preview
+  // (pdf/LinkPreview.jsx). Off, a right-click or a held finger still does.
+  linkPreviewHover: flag("gamma-link-preview-hover", ACCOUNT, true),
   // Which way a PDF's pages run (pdf/pageLayout.js): down, one under
   // another, or across, side by side and scrolled sideways.
   pdfFlow: pref("gamma-pdf-flow", ACCOUNT, "down", oneOf(["down", "across"])),
