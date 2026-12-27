@@ -12,6 +12,7 @@ import { DialogOverlay, useHeldFocus } from "../shared/ui/Surfaces";
 import { Field } from "../settings/DialogKit";
 import { useJobEnd } from "../tasks/useTasks";
 import Boundary from "./Boundary";
+import { statePollMs } from "./client";
 import { extensionIcon } from "./ExtensionButton";
 import PermissionSheet from "./PermissionSheet";
 
@@ -205,9 +206,7 @@ function Runtime({ client, host }) {
   }, [client, open, revision]);
   useEffect(() => {
     if (!open || !state || pending || error) return undefined;
-    // The shared job listing signals completions. A slow read catches
-    // another device's writes and jobs missed while this tab was asleep.
-    const timer = setTimeout(client.reload, state.running ? 5000 : 60000);
+    const timer = setTimeout(client.reload, statePollMs(state));
     return () => clearTimeout(timer);
   }, [client, open, state, pending, error]);
   return <>

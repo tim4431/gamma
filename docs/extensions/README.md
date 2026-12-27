@@ -122,6 +122,7 @@ for shared installations.
 | Classify or score a text | `ctx.ai.decide` | [Decisions](../dev/extensions.md#decisions) (API 2.4.0) |
 | Let the chat's assistant use the extension | `chat` on an action | [Actions for the assistant](../dev/extensions.md#actions-for-the-assistant) |
 | Run work while the browser is closed | A background action and an optional trigger | [Jobs and recovery](../dev/extensions.md#jobs-and-recovery) |
+| Split long work into steps, or go on later | `ctx.queue` and `ctx.progress` | [Follow-ups](../dev/extensions.md#follow-ups) (API 2.6.0) |
 | Store a preference or a result | `gamma.configure`, `gamma.storage` or `ctx.storage` | [Storage and conflicts](../dev/extensions.md#storage) |
 | Keep each finished piece of a long action | `ctx.save` | [Save during a long action](../dev/extensions.md#save-during-a-long-action) |
 | Send a link to an extension view | `ctx.notify` and `navigation.target` | [Daily arXiv server](https://github.com/tim4431/gamma-daily-arxiv/blob/main/server.py) and [view](https://github.com/tim4431/gamma-daily-arxiv/blob/main/ui.js) |
@@ -136,7 +137,8 @@ for shared installations.
 | An edit seems to do nothing | Check which copy the server loaded. Restart the server and reload the browser after editing the installed copy. |
 | `ctx.ai` is never available | The manifest has `permissions`, the person allowed it under **Options → Permissions**, and a model is set up in **Settings → AI**. An action with `"changes": false` cannot use it. |
 | The assistant doesn't see an action | The action has `chat`, and the extension is attached to the chat with `@`. Look at **Read from extensions** and **Use extensions** in **Settings → AI**. |
-| A stale write returns 409 | Read current settings and data again. Recompute the change before retrying. |
+| A stale write returns 409 | Read current settings and data again. Recompute the change before retrying. The error's `data.kind` says what changed: `settings`, `build` or `storage` ([conflicts](../dev/extensions.md#storage)). |
+| A background action seems not to start | It may wait its turn behind another call of the package: see `state.waiting` and the task tray ([the line](../dev/extensions.md#what-the-page-sees)). `state.last.reason` says how the last call ended, and `state.last.followUp` why its follow-up didn't enter the line. |
 | A broken view interferes with startup | Open Gamma with `?extensions=off` in that browser. For server-side recovery start with `GAMMA_EXTENSIONS_DIR=""`. |
 
 When an extension exposes a reusable need, [improve the shared system in

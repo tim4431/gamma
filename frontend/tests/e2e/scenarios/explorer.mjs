@@ -399,6 +399,9 @@ export async function explorerScenarios(env) {
       const page = await openPage(ctx, at(ids.method));
       try {
         await page.locator(".app.phoneUI .phoneBottomBar").waitFor({ timeout: 15000 });
+        // The page open first: its arrival closes a panel opened before it (App.jsx's phone panel reset)
+        await until(async () => (await page.locator(".phoneTabBar .phoneTab").allInnerTexts()).some((s) => s.trim() === "Text"),
+          { timeout: 20000, what: "method.tex open on its Text view" });
         const more = page.getByRole("button", { name: "More", exact: true });
         await more.tap();
         await page.locator(".userPopover").getByRole("menuitemcheckbox", { name: "Files", exact: true }).tap();

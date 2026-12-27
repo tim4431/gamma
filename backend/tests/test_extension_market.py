@@ -499,7 +499,7 @@ def test_turning_installs_off_cancels_running_work_and_leaves_operator_folders(a
 
     extension, account = registry.installed[KEY], store.get(account_of(ADMIN), KEY)
     monkeypatch.setitem(extension.server.actions, "read", read)
-    job = runner.start(extension, account, {"id": "read", "title": "Read"}, {})
+    job = runner.admit(extension, account, {"id": "read", "title": "Read"}, {})
     try:
         assert started.wait(10)
         assert switch(admin, False).is_success

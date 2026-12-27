@@ -88,7 +88,8 @@ has every step.
   Settings and storage live outside the package. Other open views can
   refresh when `state.storageVersion` changes. The increment command saves
   against the state it read before counting. Another browser's update can
-  produce a conflict. Refresh the value before trying again.
+  produce a conflict, an error with `status` 409 and `data.kind` `"storage"`.
+  Refresh the value before trying again.
 - `apiVersion` is `"^2.1.0"`, since `permissions` and `chat` need it. Without
   them, `ctx.ai` and `ctx.save`, set it to `2`, which works on every Gamma
   from 0.5.2 on. A server older
@@ -108,7 +109,10 @@ Gamma's [API reference](https://github.com/tim4431/Gamma/blob/main/docs/dev/exte
 
 From a view, `await gamma.backend.call("list", { limit: 5 })` returns what the
 Python function returned. A background action returns `{ job }` at once and
-goes on after the view closes, so it stores its result. For a server-only
+goes on after the view closes, so it stores its result. Since API 2.6.0 the
+answer also has `queued`, true when the call waits its turn behind another
+of the extension's calls, and `state.job` and `state.waiting` show what runs
+and waits. `ctx.progress(done, total, message)` puts a line in the task tray. For a server-only
 extension, drop the browser contributions and `ui.js`. Gamma then supplies a
 dialog with a button for each action, which calls it without arguments. Add `"schedule": true` to a background
 action to offer an optional cron field there.

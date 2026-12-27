@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { addLocalRow, afterFollow, followed, fmtElapsed, isActive, LOCAL_LIMIT, localRow, mergeTasks, newlyFinished,
-  progressFraction, remainingMs, sortTasks, trayBadge, waitsForYou } from "../src/tasks/taskModel.js";
-import { TASK_KINDS, byteProgress, bytesInfo, canOpen, exportAgain, fmtRemaining, kindOf, ocrAutoSummary,
+  pollMs, progressFraction, remainingMs, sortTasks, trayBadge, waitsForTime, waitsForYou } from "../src/tasks/taskModel.js";
+import { TASK_KINDS, byteProgress, bytesInfo, canOpen, exportAgain, fmtFinished, fmtRemaining, kindOf, ocrAutoSummary,
   ocrDropSummary, ocrEnding, ocrSummary, progressCounts, progressText, quietKinds, relocationSummary, relocationSuperseded, retryOf,
   stopPath, taskActions, taskInfo, taskTime, taskTitle, turnShown } from "../src/tasks/taskKinds.js";
 import { hiddenSince, noteHidden } from "../src/pdf/ocrRuns.js";
@@ -501,4 +501,24 @@ test("a computer turn's row opens its conversation: its thread's, a co-author's,
   assert.equal(taskTitle(turn({ person: "bob" })), "Codex on this computer, for bob: Draft");
   assert.equal(taskTitle(turn({ person: "bob", computer: "TIM-PC" })), "Codex on TIM-PC, for bob: Draft");
   assert.equal(taskTitle(turn({ person: "" })), "Codex on this computer, for Someone: Draft", "an account gone");
+});
+
+test("an extension's call set for later: when it starts, no spinner for its wait, and the next listing at that time", () => {
+  const now = Date.parse(at(0));
+  const later = job({ kind: "extension", state: "queued", params: { after: at(65) } });
+  const due = job({ kind: "extension", state: "queued", params: { after: at(-1) } });
+  assert.ok(waitsForTime(later, now) && !waitsForTime(due, now) && !waitsForTime(job({ state: "queued" }), now));
+  assert.equal(taskInfo(later, now), `Starts at ${fmtFinished(at(65), new Date(now))}`);
+  assert.equal(taskInfo(due, now), "Waiting for its turn…", "its time came: it waits for its turn");
+  assert.equal(trayBadge([later], quietKinds, now), "", "a wait until later spins nothing");
+  assert.equal(trayBadge([later, due], quietKinds, now), "running");
+  const times = { fast: 1500, slow: 30000, now };
+  assert.equal(pollMs([], times), 30000);
+  assert.equal(pollMs([later], times), 30000, "never slower than the slow poll");
+  assert.equal(pollMs([job({ kind: "extension", state: "queued", params: { after: new Date(now + 6000).toISOString() } })], times), 6000);
+  assert.equal(pollMs([job({ kind: "extension", state: "queued", params: { after: new Date(now + 200).toISOString() } })],
+    times), 1500, "never faster than the fast poll");
+  assert.equal(pollMs([later, job({})], times), 1500);
+  assert.equal(pollMs([later], { ...times, watching: true }), 1500);
+  assert.equal(pollMs([job({})], { ...times, active: followed }), 30000, "the share view follows its own jobs alone");
 });

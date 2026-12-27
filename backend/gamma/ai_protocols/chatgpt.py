@@ -85,6 +85,7 @@ class ChatGPT(ResponsesWire):
     oauth = chatgpt_oauth
     entry_name = "ChatGPT"
     has_account_usage = True
+    sends_reply_cap = False  # the Codex backend takes no output cap
 
     def request(self, conf, messages, system, model, pdf_b64s=None, effort="",
                 max_tokens=8192, images=None, stream=False, tools=None, cache_key="", speed=""):

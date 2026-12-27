@@ -376,6 +376,8 @@ export async function blockPropertiesScenarios({ server, browser, makePdf, step,
     try {
       const p = await openPage(phone, pageUrl(A.id));
       await p.waitForSelector(".app.phoneUI .phoneBottomBar");
+      // The page open first: its arrival closes a panel opened before it (App.jsx's phone panel reset)
+      await waitForPdf(p);
       await p.getByRole("button", { name: "Notes", exact: true }).tap();
       await wrapOf(p, note.id).waitFor();
       await handleMenu(p, note.id, { finger: true });

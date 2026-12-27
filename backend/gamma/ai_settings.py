@@ -874,7 +874,7 @@ def _registry(user_id: str, refresh: bool = True) -> tuple[dict, list, list, int
     return providers, models, decisions, limit
 
 
-def ai_runtime(user_id: str) -> dict:
+def ai_runtime(user_id: str, refresh: bool = True) -> dict:
     """The effective AI config for a request, built from the provider entries
     of the account ``user_id`` (an id) followed by the server's shared ones
     (``_registry``):
@@ -893,8 +893,9 @@ def ai_runtime(user_id: str) -> dict:
     (limit 0 = unlimited). Under a limit every shared provider conf carries
     ``"allowance": {"user", "limit"}``, which ai_client.open_ai checks
     before each call. The shared models stay listed once it is used up; a
-    refused call says why."""
-    providers, models, decisions, limit = _registry(user_id)
+    refused call says why. ``refresh=False`` renews no sign-in (a view that
+    only reports what is set up: _registry)."""
+    providers, models, decisions, limit = _registry(user_id, refresh)
     allowance = None
     shared_ids = [pid for pid in providers if is_server_id(pid)]
     if shared_ids:

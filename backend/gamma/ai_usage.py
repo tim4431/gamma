@@ -161,6 +161,40 @@ def shared_used(user_id: str) -> int:
     return int(row[0] or 0)
 
 
+def unpriced(billing: str, cost: float | None) -> bool:
+    """Whether a call counts as unpriced, in the Usage pane and an
+    extension's day alike: paid per token, and no price named its model. A
+    subscription, shared or local call spends nothing per token."""
+    return billing == "api" and cost is None
+
+
+def today(user_id: str) -> dict:
+    """``{kind: {"calls", "input", "output", "cost", "unpriced"}}`` for each
+    extension kind (EXTENSION + a package id) the account used since 00:00
+    UTC, the day extensions count their requests by
+    (gamma/extensions/ai.py ``today``), in one query. ``cost`` is the sum of
+    the calls that had one (USD), None when none had; ``unpriced`` counts
+    the calls ``unpriced`` names, so a day with any reads as at least
+    ``cost``."""
+    if not user_id:
+        return {}
+    start = datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00")
+    try:
+        with connect_users_db() as conn:
+            rows = conn.execute(
+                "SELECT kind, COUNT(*), COALESCE(SUM(input), 0), COALESCE(SUM(output), 0), SUM(cost), COUNT(cost), "
+                # unpriced(), in SQL
+                "SUM(billing = 'api' AND cost IS NULL) "
+                "FROM ai_usage WHERE user_id = ? AND at >= ? AND substr(kind, 1, ?) = ? GROUP BY kind",
+                (user_id, start, len(EXTENSION), EXTENSION)).fetchall()
+    except sqlite3.Error as e:
+        log.warning(f"[ai_usage] could not read today's usage: {e}")
+        return {}
+    return {kind: {"calls": calls, "input": int(tokens_in), "output": int(tokens_out),
+                   "cost": round(cost, 8) if priced else None, "unpriced": int(unpriced_calls or 0)}
+            for kind, calls, tokens_in, tokens_out, cost, priced, unpriced_calls in rows}
+
+
 def _empty() -> dict:
     return {"calls": 0, "input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
 
@@ -177,11 +211,10 @@ def _add(counts: dict, row) -> None:
     counts["calls"] += 1
     for f in _FIELDS:
         counts[f] += row[f]
-    if row["billing"] == "api":
-        if cost is None:
-            counts["unpriced_calls"] += 1
-        else:
-            counts["priced_calls"] += 1
+    if unpriced(row["billing"], cost):
+        counts["unpriced_calls"] += 1
+    elif row["billing"] == "api":
+        counts["priced_calls"] += 1
     split = counts["billing"].setdefault(row["billing"], {**_empty(), "cost": 0.0})
     split["calls"] += 1
     for f in _FIELDS:

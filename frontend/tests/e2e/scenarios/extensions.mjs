@@ -1033,6 +1033,33 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         assertNoProblems(page);
       } finally { await ctx.close(); }
     });
+    await step("extensions: a package names its decision model, and Options shows the tokens its decisions took", async () => {
+      await server.manage("create-user", "ext-look", "reader-password");
+      const account = await new Account(server, "ext-look", "reader-password").login();
+      const provider = await account.api("/api/ai/providers", { method: "POST", body: { protocol: "openai", name: "Test connection",
+        api_key: "test-extensions-only", base_url: server.base, models: "test-model-a", decision_models: "rank" } });
+      await account.api("/api/ai/models/roles", { method: "PUT", body: { decision: `${provider.providers[0].id}:rank` } });
+      const endpoint = "/api/extensions/example.digest";
+      await account.api(endpoint, { method: "PUT", body: { enabled: true, revision: "", grants: { ai: true } } });
+      const label = (await account.api(endpoint)).ai.decision.model?.label;
+      assert(label?.includes("rank"), `the page's decision model: ${label}`);
+      const ctx = await account.context(browser);
+      try {
+        const page = await openPage(ctx, server.base);
+        await (await launcherRow(page, "Reading digest")).click();
+        const view = page.getByRole("region", { name: "Reading digest" });
+        await view.getByText("Decisions by " + label, { exact: true }).waitFor();
+        await view.getByRole("button", { name: "Pick a topic", exact: true }).click();
+        await view.getByText("Topic: optics", { exact: true }).waitFor();
+        await (await launcherRow(page, "Reading digest")).click({ button: "right" });
+        await page.getByRole("menuitem", { name: "Extension details…" }).click();
+        const market = page.getByRole("dialog", { name: "Extension marketplace" });
+        await market.getByRole("button", { name: "Options", exact: true }).click();
+        await market.locator('[data-setting="Requests today"]').getByText("1", { exact: true }).waitFor();
+        await market.locator('[data-setting="Tokens today"]').getByText("900 in · 12 out", { exact: true }).waitFor();
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
     await step("extensions: a Python-only package offers manual actions and optional triggers without a view", async () => {
       await server.manage("create-user", "ext-server", "reader-password");
       const account = await new Account(server, "ext-server", "reader-password").login();
@@ -1072,6 +1099,32 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         const task = page.locator(".taskRow", { hasText: "Totals · Wait for stop" });
         await task.getByRole("button", { name: /Stop/ }).click({ timeout: 5000 });
         await page.locator(".taskRow.cancelled", { hasText: "Wait for stop" }).waitFor();
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+    await step("extensions: a background call's next step set for later shows when it starts, and its Stop ends it", async () => {
+      await server.manage("create-user", "ext-chain", "reader-password");
+      const account = await new Account(server, "ext-chain", "reader-password").login();
+      const endpoint = "/api/extensions/example.reading-list";
+      await account.api(endpoint, { method: "PUT", body: { enabled: true, revision: "" } });
+      const ctx = await account.context(browser);
+      try {
+        const page = await openPage(ctx, server.base);
+        // Reading list's "again" with `left: 1` lines up its next step an
+        // hour later, so the step still waits when Stop is pressed.
+        const { revision } = await account.api(endpoint);
+        const first = await account.api(endpoint + "/actions/again", { method: "POST", body: { revision, args: { left: 1 } } });
+        const ended = await until(async () => {
+          const job = await account.api("/api/jobs/" + first.job);
+          return ["done", "failed", "cancelled"].includes(job.state) && job;
+        }, { timeout: 15000, what: "the first step ends" });
+        assertEq(ended.state, "done", ended.error);
+        await page.getByRole("button", { name: "Background tasks", exact: true }).click();
+        const waiting = page.locator(".taskRow", { hasText: "Reading list · Count down" }).filter({ hasText: /Starts at \S/ });
+        await waiting.waitFor();
+        await waiting.getByRole("button", { name: /Stop/ }).click();
+        await page.locator(".taskRow.cancelled", { hasText: "Count down" }).waitFor();
+        assertEq((await account.api(endpoint)).waiting.length, 0, "Stop on the waiting step ends the chain");
         assertNoProblems(page);
       } finally { await ctx.close(); }
     });

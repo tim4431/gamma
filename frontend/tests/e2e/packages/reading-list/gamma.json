@@ -3,8 +3,11 @@
   "name": "Reading list",
   "description": "Keep a list of papers for each day.",
   "version": "1.0.0",
-  "apiVersion": 2,
+  "apiVersion": "^2.6.0",
   "icon": "book",
   "views": [{ "id": "list", "location": "tab" }],
-  "actions": [{ "id": "find", "title": "Find papers", "background": true, "schedule": true }]
+  "actions": [
+    { "id": "find", "title": "Find papers", "background": true, "schedule": true },
+    { "id": "again", "title": "Count down", "background": true }
+  ]
 }

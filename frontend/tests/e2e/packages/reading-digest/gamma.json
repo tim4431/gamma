@@ -3,12 +3,13 @@
   "name": "Reading digest",
   "description": "Count what you read and sum it up.",
   "version": "1.0.0",
-  "apiVersion": "^2.1.0",
+  "apiVersion": "^2.6.0",
   "icon": "book",
   "permissions": { "ai": "Writes a short digest of what you read." },
   "views": [{ "id": "digest", "location": "tab" }],
   "actions": [
     { "id": "write", "title": "Write a digest" },
+    { "id": "pick", "title": "Pick a topic" },
     {
       "id": "list", "title": "List what you read",
       "chat": {

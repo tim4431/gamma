@@ -413,6 +413,8 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
     try {
       const page = await openPage(ctx, paperUrl);
       await page.waitForSelector(".app.phoneUI .phoneBottomBar");
+      // The page open first: its arrival closes a panel opened before it (App.jsx's phone panel reset)
+      await waitForPdf(page);
       await page.getByRole("button", { name: "Notes", exact: true }).tap();
       const grip = page.locator(".phonePanel:not(.phonePanelHidden) .dockGrip");
       await grip.waitFor();

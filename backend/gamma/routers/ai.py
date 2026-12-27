@@ -59,7 +59,7 @@ from ..ai_context import (
     render_selection_crop,
     request_note_selections,
 )
-from ..ai_decisions import DecisionRequest, InvalidAnswers, decide
+from ..ai_decisions import DecisionRequest, InvalidAnswers, NetworkDecisionRequest, decide
 from ..ai_permissions import permission_state
 from ..ai_protocols import DEFAULT_MAX_TOKENS
 from ..ai_protocols.base import reasoning_text, truncated_stop
@@ -1997,7 +1997,7 @@ def ai_chat_context(payload: AIChatContextRequest, request: Request):
 # Sync endpoint on purpose: the AI call can take minutes; FastAPI's threadpool
 # keeps the event loop free for other requests meanwhile.
 @router.post("/ai/decisions")
-def ai_decisions(payload: DecisionRequest, request: Request):
+def ai_decisions(payload: NetworkDecisionRequest, request: Request):
     """Answer typed questions about supplied evidence. Like chat, available
     to a workspace token without giving it access to provider settings."""
     require_ws(request)

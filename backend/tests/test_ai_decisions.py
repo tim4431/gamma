@@ -257,3 +257,27 @@ def test_login_probe_and_usage_distinguish_long_dedicated_model_names(account, s
         assert sent.requests[-1].full_url.endswith("/decisions")
     rows = c.get("/api/ai/usage?kind=test").json()["models"]
     assert set(names) <= {row["model"] for row in rows}
+
+
+def test_the_protocols_bounds_pass_and_the_route_keeps_its_request_cap(account, sent):
+    c, _ = account
+    add(c, models=LUNA)
+    # Past what Gamma took before API 2.6.0 (1,024-character labels,
+    # 200,000-character texts, 256 messages, 128 parts), within the protocol's.
+    wide = {"name": "n" * 2000, "type": "choice", "instructions": "i" * 250_000,
+            "choices": [{"value": "v" * 2000}, {"value": "w", "description": "d" * 250_000}]}
+    messages = [{"role": "user", "content": [{"type": "input_text", "text": f"part {i}"} for i in range(200)]}] * 300
+    sent.response = reply(answers=[{"type": "choice", "name": wide["name"], "choice": "w"}])
+    r = c.post(URL, json={"input": messages, "questions": [wide]})
+    assert r.status_code == 200, r.text[:300]
+    assert json.loads(sent.requests[-1].data)["questions"] == [wide]
+    # The route reads a request from a network body: at most 12 million characters of it.
+    big = [{"role": "user", "content": [{"type": "input_text", "text": "x" * 7_000_000}] * 2}]
+    r = c.post(URL, json={"input": big, "questions": [PREDICATE]})
+    assert r.status_code == 422 and "too large" in r.text
+    # A picture is sent as given: at most 10 million base64 characters of it.
+    huge = [{"role": "user", "content": [{"type": "input_image",
+                                          "image_url": "data:image/png;base64," + "A" * 10_000_000}]}]
+    r = c.post(URL, json={"input": huge, "questions": [PREDICATE]})
+    assert r.status_code == 422 and "String should have at most 10000000 characters" in r.text
+    assert len(sent.requests) == 1
