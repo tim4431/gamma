@@ -164,7 +164,9 @@ Send to back, Opacity, Lock and Show note, and stays open for the session.
     page at the same scale, and the frame shrinks or grows to it, so a
     stretch is kept.
   - Escape, the cross or a press outside cancels.
-  - The crop's handles are 12 px with a 28 px hit area, on every device.
+  - The crop's handles are 12 px with a hit area up to 28 px across.
+    On a narrow crop, the extra reach stops halfway to the next handle
+    so the centre stays available for moving the crop.
 
 ### Lock
 

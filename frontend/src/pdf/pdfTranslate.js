@@ -602,8 +602,10 @@ export function segmentPage(runs) {
       out.push({
         x1, x2, y1, y2, size: b.size, nLines: lines.length, text, src, spans,
         // Per-line rects: the overlay masks exactly these, so a box that
-        // (still) brushes a figure never paints over it.
-        lines: lines.map(({ x1, x2, y1, y2 }) => ({ x1, x2, y1, y2 })),
+        // (still) brushes a figure never paints over it. What each line opens
+        // with tells a list's entries and a page's notes apart
+        // (pdf/linkTarget.js).
+        lines: lines.map(({ x1, x2, y1, y2, text, runs }) => ({ x1, x2, y1, y2, text, raised: runs[0].script === "sup" })),
         // The first line's left edge against the next line's: a paragraph
         // opener sits deeper than its wrapped lines (pdf/translatePlan.js
         // reads it to tell a new paragraph from a continued one).

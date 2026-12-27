@@ -4095,6 +4095,12 @@ export async function settingsScenarios(env) {
       await page.setViewportSize({ width: 320, height: 844 });
       for (let i = 0; i < 6; i++) await row(page, "Interface size").getByRole("button", { name: "Larger", exact: true }).click();
       assert(!(await page.locator(".settingsPane").evaluate((el) => el.scrollWidth > el.clientWidth + 1)), "appearance fits a small phone at maximum interface size");
+      const thumbnails = page.getByRole("checkbox", { name: "Thumbnails", exact: true });
+      await thumbnails.scrollIntoViewIfNeeded();
+      assert(await thumbnails.evaluate((input) => {
+        const r = input.nextElementSibling.getBoundingClientRect();
+        return [r.left + 2, r.right - 2].every((x) => document.elementFromPoint(x, r.top + r.height / 2) === input);
+      }), "both ends of the enlarged switch respond");
       await row(page, "Interface size").getByRole("button", { name: "Reset", exact: true }).click();
       await page.setViewportSize({ width: 390, height: 844 });
       // the bars' miniatures fit the phone too, the top bar's opening on its

@@ -235,6 +235,14 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       }));
       assertEq(starts.length, 5, "five lines");
       assert(Math.max(...starts) - Math.min(...starts) < 0.5, `the items' text lines up: ${starts.join(", ")}`);
+      // Insert in the middle. Check the saved source as well as the editor:
+      // the rendered <ol> would hide a duplicate number.
+      await p2.keyboard.press("ArrowUp");
+      await p2.keyboard.press("End");
+      for (const word of ["five", "six"]) { await p2.keyboard.press("Shift+Enter"); await p2.keyboard.type(word); }
+      const numbered = "1. one\n2. two\n3. three\n4. four\n5. five\n6. six\n7. seven";
+      assertEq((await p2.locator(".blockEditorCm .cm-line").allTextContents()).join("\n"), numbered, "the editor renumbers the last item");
+      await until(async () => (await tree(alice2, src.id))[0]?.content === numbered, { what: "the renumbered list saved" });
       assertNoProblems(p2);
     } finally { await p2.close(); }
   });
@@ -726,21 +734,40 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     assertNoProblems(page);
   });
 
-  await step("notes: a fenced code block colours once its highlighter is in, in the rendered note and in the editor's code card, a tex one too", async () => {
+  await step("notes: a fenced code block wraps long tokens and colours JS and TeX in the rendered note and the editor's code card", async () => {
     // highlight.js is a chunk of its own, loaded on first use (editor/codeHighlight.js): the code shows, then colours in place;
     // the chunk carries highlight.js's LaTeX beside lib/common (editor/highlighter.js), so a tex fence colours as well
     const host = await alice2.api("/api/pages", { method: "POST", body: { title: "Code colours" } });
+    const token = "abcd1234".repeat(64);
     await alice2.api("/api/blocks", { method: "POST", body: { parent_id: host.id,
-      content: "Intro line\n\n```js\nconst answer = 42;\n```\n\n```tex\n\\section{Results} % the numbers\n```" } });
+      content: "Intro line\n\n```\n" + token + "\n```\n\n```js\nconst answer = 42;\n```\n\n```tex\n\\section{Results} % the numbers\n```" } });
     const ctx2 = await alice2.context(browser);
     const page2 = await openPage(ctx2, `${server.base}/?ws=${second.id}&page=${host.id}`);
+    const wrapped = async (selector) => {
+      const card = page2.locator(selector, { hasText: token });
+      const code = card.locator("code");
+      assertEq(await code.textContent(), token, "wrapping leaves the single source line intact");
+      const layout = await code.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const lines = [...range.getClientRects()];
+        const pre = el.parentElement;
+        return { rows: lines.length, right: lines[0].right, height: el.clientHeight,
+          overflow: Math.max(el.scrollWidth - el.clientWidth, pre.scrollWidth - pre.clientWidth) };
+      });
+      assert(layout.rows > 1 && layout.overflow <= 1, `${selector} wraps inside the card: ${JSON.stringify(layout)}`);
+      assert(layout.right <= (await card.locator(".codeCopyBtn").boundingBox()).x, `${selector} leaves room for Copy`);
+      return layout.height;
+    };
     try {
       await page2.locator(".blockBody pre code .hljs-keyword").first().waitFor();
       await page2.locator(".blockBody pre.codeBlock", { hasText: "\\section" }).locator(".hljs-keyword").first().waitFor();
+      const height = await wrapped(".blockBody pre.codeBlock");
       // in the editor, with the caret on the intro, the fence is a code card, coloured too
       await page2.locator(".blockBody").getByText("Intro line").click();
       await page2.locator(".blockEditorCm .cmCodeWidget code .hljs-keyword").first().waitFor();
       await page2.locator(".blockEditorCm .cmCodeWidget", { hasText: "\\section" }).locator("code .hljs-keyword").first().waitFor();
+      assertEq(await wrapped(".blockEditorCm .cmCodeWidget"), height, "the wrapped card keeps its height on opening the editor");
       assertNoProblems(page2);
     } finally {
       await ctx2.close();
@@ -2745,6 +2772,36 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       // Workers reuse Alice in later groups; Enter must keep its default meaning.
       await alice.api("/api/prefs/profile", { method: "PUT", body: { value: profile || {} } });
     }
+  });
+
+  await step("notes: a slow hover reaches the table's add strips and a small image's toolbar clears its grips", async () => {
+    const doc = await alice2.api("/api/pages", { method: "POST", body: { title: "Hover targets" } });
+    const up = await alice2.upload("/api/upload-image", PNG_1PX, "small.png", "image/png");
+    const content = `| a | b |\n|---|---|\n| 1 | 2 |\n\nafter\n\n![|80](${up.url})`;
+    await alice2.api("/api/blocks", { method: "POST", body: { parent_id: doc.id, content } });
+    const context = await alice2.context(browser);
+    try {
+      const p = await openPage(context, `${server.base}/?ws=${second.id}&page=${doc.id}`);
+      const table = p.locator(".mdTableEditable");
+      await table.waitFor();
+      for (const side of ["Col", "Row"]) {
+        await table.hover();
+        const add = table.locator(`.mdTableAdd${side}`);
+        const r = await add.boundingBox();
+        // Cross the gap, then the full width of the strip, a pixel at a time.
+        for (let d = -3; d < (side === "Col" ? r.width : r.height) - 1; d++) {
+          await p.mouse.move(r.x + (side === "Col" ? d : r.width / 2), r.y + (side === "Row" ? d : r.height / 2));
+        }
+        assert(await add.evaluate((el) => el.matches(":hover")), `Add ${side} stays reachable`);
+      }
+      await p.locator(".mdImgFrame").hover();
+      const controls = p.locator(".mdImgTools .ctlBtn, .mdImgFrame .mdResizeGrip");
+      assert(await controls.evaluateAll((buttons) => buttons.every((button) => {
+        const r = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      })), "the toolbar buttons and both grips take their own presses");
+      assertNoProblems(p);
+    } finally { await context.close(); }
   });
 
   await step("notes: images and tables are objects — a press selects, a drag lands between or inside blocks, right-click edits the source", async () => {

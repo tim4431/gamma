@@ -390,9 +390,10 @@ header at `--layout-pane-top` (`scroll-margin-top`, block start).
   of `--layout-form-label` (160) on S1, the controls from S1 + 160 + 12.
   A tray inside a widget's card (the configurator's hidden items) has an
   inset of its own: its head on the tray's S1.
-- Hit areas: a row's switch, and a lone small button in a row's control
-  cell, take a 44 × 44 hit area (a pseudo-element), their look unchanged
-  and no pointer media query ([Sizes and reveals](#sizes-and-reveals-css-asks-capability)).
+- A row's switch and its lone small button respond across the whole control.
+  Smaller controls get a 44 × 44 px target at normal and larger interface
+  sizes. Below 100% that target scales down with the row to keep adjacent
+  controls separate ([Sizes and reveals](#sizes-and-reveals-css-asks-capability)).
 
 **Logical properties.** A rule on the grid is written with logical
 properties (`padding-inline`, `inset-inline-start`, `margin-inline-start`,
@@ -1122,8 +1123,10 @@ edge for a hover card under or over its anchor. A link's card
 (`LinkHover`, shared/ui/LinkCard.jsx: a citation pill's, a page link's, a
 web link's) is such a card: leaving the link for it holds the close while
 the pointer heads into the card, so the card's buttons can be clicked.
-So is a (?)'s hover card (`HelpCard`, help/HelpCard.jsx, under or over its
-button, [help.md](help.md#the-hover-card-helpcardjsx)). A move that lands inside the panel keeps it, and `active: false` stops the
+So are a (?)'s hover card (`HelpCard`, help/HelpCard.jsx, under or over its
+button, [help.md](help.md#the-hover-card-helpcardjsx)) and the preview of a
+link inside a PDF (`pdf/LinkPreview.jsx`,
+[pdf_citations.md](pdf_citations.md#links-inside-the-pdf)). A move that lands inside the panel keeps it, and `active: false` stops the
 hook from tracking the pointer while nothing is open.
 
 ### Menus and popups open in place
@@ -1138,7 +1141,9 @@ to place it:
 - `placeFloating(size, {x, y, anchorRight, anchorBottom, flipY, bounds})`
   is the pure geometry (`tests/placement.test.mjs`): its own side of the
   point, the other side (`flipY`) when its own has no room and that one
-  has, then inside the window and the `bounds` band.
+  has, then inside the window and `bounds` (a band from `top` to
+  `bottom`, and from `left` to `right` where given: the PDF link preview
+  stays inside its viewer).
 - `menuAnchor(rect, {side})` is where a menu that opens from a button
   goes, as `ContextMenu`'s anchor, from the button's rect: its left edge
   on the button's, 4 px under it (`side: "below"`) or over it (`"above"`,
@@ -1489,7 +1494,9 @@ written back to Zotero, a transcript, a failed load with Retry. A Details / JSON
 `Segmented` (remembered in `gamma-props-view`) and Copy JSON make the
 bar. Details is built from the metadata popover's parts: a `.popoverSection`
 label over a `.metaTable.propsTable` of rows, one per key. The label is the
-key's name, with the raw key path as its title. Copy is a `ctlBtn` that
+key's name, with the raw key path as its title. Each action can extend
+halfway into the gap between rows, so a press along its edge still acts
+on the same property. Copy is a `ctlBtn` that
 turns into a check in place (`IconSwap`, no toast). The row buttons show on
 hover and focus where a pointer hovers (`[data-hover=hover]`) and stay
 shown where none does;
@@ -1744,11 +1751,11 @@ reading `pointerType`, `matchMedia` or `navigator` itself:
 - **`html[data-scrollbar="room"]`**: scroll bars take room in their
   scroller (Windows, Linux, a Mac with a mouse) rather than lie over it,
   measured once as pointer.js loads, before the first render. app.css
-  draws the bar there itself: 10 px, a round thumb on a clear track, no
-  arrows. Elsewhere, and in a browser without `::-webkit-scrollbar`, the
-  bar is the browser's thin one in the theme's colours. A scroller sets no
-  `scrollbar-width` or `scrollbar-color` of its own, which would turn the
-  drawn bar off, unless it hides its bar.
+  draws a 10 px bar there with a round thumb that highlights on hover,
+  a clear track and no arrows. Elsewhere, and in a browser without
+  `::-webkit-scrollbar`, the bar is the browser's thin one in the theme's
+  colours. Only scrollers that hide their bar set their own `scrollbar-width`
+  or `scrollbar-color`, since either property disables the custom bar.
 
 Where a pointer's kind is the point, the code reads it where it is: the ink
 layer, where a pen draws and a finger scrolls ([handwriting.md](handwriting.md));
@@ -1797,11 +1804,14 @@ card's PDF, the note's `/image` and the markup strip's Picture button. No
   - A code block's Copy sits beside its language badge. A chat message's
     Copy and Edit, and a chat code block's Copy, are always there.
   - A selected picture or diagram shows its toolbar, its grips and its
-    "⋯". A diagram no object frame selects (a chat reply's, a read-only
-    note's: `DiagramFigure` without `selectable`) has its toolbar at rest,
+    "⋯". On a short picture the toolbar moves up to leave the centre of
+    each grip reachable. A diagram no object frame selects (a chat reply's,
+    a read-only note's: `DiagramFigure` without `selectable`) has its toolbar at rest,
     in a row of its own over the drawing. A table's "+" strips and handles
     show while a cell is edited or the table is selected, and a touch
-    places the handles as a hover does (`pointerover`).
+    places the handles as a hover does (`pointerover`). The narrow gap
+    between a table and its "+" strips keeps them visible as the mouse
+    crosses it.
   - The desktop shell's bar ([desktop/docs/architecture.md](../../desktop/docs/architecture.md#clones)):
     a remote workspace row's *clone* chip and the chooser's *sync…* chip.
     `bar.html` cannot load the bundle, so it keeps `html[data-hover]` with
@@ -1912,11 +1922,11 @@ on the right, Files first on the left, which is empty by default).
   keeps a saved layout for each set of folded windows.
 - **Close.** A closed window forgets its fold: shown again, from the View
   menu or anywhere, it comes back whole.
-- **Splitters.** Each `PanelResizeHandle` between docks takes a press
-  6 px past its 5 px on each side, for a mouse and a finger alike
-  (`SASH_MARGINS` in App.jsx). react-resizable-panels' own 15 px for a
-  coarse pointer reached over half a window header, grip and close button
-  included.
+- **Splitters.** Dock and tab group splitters take mouse hover and presses
+  within their visible 5 px so the adjoining scrollbar keeps its full
+  width. For a coarse pointer, `SASH_MARGINS` in App.jsx adds 6 px on
+  each side. The library's default 15 px covered the header grip and close
+  button.
 - **Scrollbars.** The Library and Notes share a full-width `.blockList`.
   Its scrollbar sits at the pane edge like the PDF viewer's, even after
   resizing. The list pads its content by 12 px on every side, inside the
@@ -1941,6 +1951,12 @@ on the right, Files first on the left, which is empty by default).
 
 ### The PDF viewer
 
+- **Navigation.** The whole page counter focuses the page number. In
+  the outline, the chevron and the title highlight separately. A leaf's
+  indent is part of its title, and a heading with no destination stays
+  plain.
+- **Colour swatches.** As in Settings and tab groups, the border changes
+  on hover so the colour and the selection ring stay visible.
 - **What a drag does.** A mouse draws an area note with Ctrl held. A
   finger has no Ctrl, so on any touch screen (`touchScreen()`, in either
   layout) the zoom column carries a sticky text / rectangle toggle
@@ -1959,8 +1975,11 @@ on the right, Files first on the left, which is empty by default).
   mouse's as any (the popup, the highlighter, the chat). A click on a mark
   is still the mark's; a drag from one is not. That drag does not autoscroll
   at the viewer's edge, as a pen's does not.
-- **Menus.** A highlight, its note badge, a link and the translate button
-  open their menus through `menuPress`. A strip tool hidden in the ⋯ menu
+- **Links.** One inside the PDF shows where it leads on a card: under a
+  resting pointer, or pinned by a right-click or a held finger
+  ([pdf_citations.md](pdf_citations.md#links-inside-the-pdf)).
+- **Menus.** A highlight, its note badge, an outside link and the translate
+  button open their menus through `menuPress`. A strip tool hidden in the ⋯ menu
   keeps its menu: the Translate row opens the translate button's menu beside
   itself rather than as a flyout, since that menu has a flyout of its own
   (the language) and a menu's flyouts share one open state. A translated paragraph's menu
@@ -2886,7 +2905,11 @@ the pane's own margin in a pane as narrow as a dock (its title row under
 `.blockEditorCm`) next to it in app.css, and opening a note may not change its
 height by more than 1 px (`tests/e2e/scenarios/notes.mjs`), except by the blank
 lines its source has. The first three heading sizes, inline code, a code card
-and a rule share one rule between the two. Headings are 1.3, 1.15 and 1.05 em,
+and a rule share one rule between the two. A code card wraps even a single
+long token, preserving spaces, tabs and line breaks. The language badge
+reserves the Copy corner even without a language, so lines below the controls
+use the full width. Copy keeps the original line breaks. In a Markdown file
+the card follows the code view's Wrap setting. Headings are 1.3, 1.15 and 1.05 em,
 all under the page's title, with more room above than below, in a row of their own (`data-line`) and
 inside a note alike. A quote has a 3 px bar at its left; a callout is a tinted
 box with its bar and its title in the type's colour, an embedded note a hairline
@@ -2910,9 +2933,9 @@ The gutter is 36 px wide and starts 6 px left of the row's box, so it stays
 inside the row's own span whatever the depth: at depth, over the indent and
 the parent's guide line, which they cover while they show. At the top level it
 sits over the left padding of `.blockList`, which keeps the "+" visible and
-clear of the 6 px hit margin of the sash beside the pane, which would take the
-press. A row's text therefore stands 12 px further right than the drag/menu
-handle alone needed. A read-only row has no handles. `onBlockDragOver` counts
+clear of the adjacent sash's 6 px touch margin. A row's text therefore
+stands 12 px further right than the drag/menu handle alone needed.
+A read-only row has no handles. `onBlockDragOver` counts
 in the same 12 px: a drop nests past the row's text edge, 62 px from the row's
 box, and `BlockDropIndicator`'s line starts 40 px in, 22 px short of that edge.
 
@@ -3322,5 +3345,5 @@ whole paste back as they were" drives it.
 | `shared/ui/DiagramFigure.jsx`, `shared/ui/ResizeGrip.jsx` | the diagram figure (a Mermaid diagram inline, or a sanitized SVG drawing shown as an image) with its toolbar of `ctlBtn`s, ended by a note's object "⋯" (`tools`) ([diagrams.md](diagrams.md)); the two-sided drag grips (`ResizeGrips`) + `useDragResize` hook that size centred note images and diagrams alike, a double-click or double tap on a grip restoring the natural size |
 | `shared/ui/press.js`, `shared/lib/pointer.js`, `shared/lib/pickFiles.js` | one behaviour for mouse and finger (above): `menuPress` / `doublePress` / `pressAt` / `triggerPress` / `tipPress`, the three device questions, and the system file picker opened from code |
 | `app/CommandMenuItem.jsx` | a catalog command as a menu row (the View menu's Undo, Redo, Go to page, Command palette; [Menus and submenus](#menus-and-submenus)) |
-| `shared/ui/menuAim.js` | pointer-trajectory ("safe triangle") hover intent for hierarchical menus and hover cards — UI-agnostic, consumed by `shared/ui/Menus.jsx`, `LinkHover` and the (?)'s `HelpCard` |
+| `shared/ui/menuAim.js` | pointer-trajectory ("safe triangle") hover intent for hierarchical menus and hover cards — UI-agnostic, consumed by `shared/ui/Menus.jsx`, `LinkHover`, the (?)'s `HelpCard` and a PDF link's `LinkPreview` |
 | `shared/ui/LinkCard.jsx`, `shared/lib/webLinks.js`, `editor/linkEdit.js`, `editor/editorLinks.jsx`, `editor/linkCardHost.js` | the link card ([mentions.md](mentions.md#the-link-card)): `describeLink` (what a card shows for any link), `LinkCardSurface` (the card and its Text / Link form, placed by `placement.js`), `LinkHover` (a rendered link's: hover or focus previews, `menuPress` pins), `LinkCardContext` / `useLinkCardValue` (App's pages, labels and navigation, read through getters); `webLinks.js` a web address's chip label, icon and short line, and its page's title from `/api/link-preview`, asked once per address; `linkEdit.js` the pure part (the links of a note's text, the Markdown a change writes, a paste over words); `editorLinks.jsx` a note editor's links (the chip widget, a paste over words, the card under the caret's link and its form: `useEditorLinkCard`); `linkCardHost.js` how Ctrl+K reaches a note editor's card |

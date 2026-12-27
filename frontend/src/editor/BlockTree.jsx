@@ -484,7 +484,7 @@ function HighlightedCodePre({ children }) {
   }, []);
   return (
     <pre className="codeBlock" ref={preRef}>
-      {lang ? <span className="codeLangBadge">{lang}</span> : null}
+      <span className="codeLangBadge">{lang}</span>
       <code className="hljs" dangerouslySetInnerHTML={{ __html: html }} />
     </pre>
   );
@@ -2118,11 +2118,7 @@ const BlockRow = React.memo(function BlockRow({
                     // Atomic CM dispatch (change + caret together) — the
                     // onChangeText round-trip with a deferred caret would
                     // race with the next keystrokes.
-                    ta.view?.dispatch({
-                      changes: { from: plan.from, to: plan.to, insert: plan.insert },
-                      selection: { anchor: plan.pos },
-                      userEvent: plan.insert.startsWith("\n") ? "input" : "delete",
-                    });
+                    ta.view?.dispatch(plan);
                   }
                 } else if (e.key === "Tab" && !e.shiftKey) {
                   e.preventDefault();
@@ -2160,11 +2156,7 @@ const BlockRow = React.memo(function BlockRow({
                     const plan = backspacePlan(ta.value, pos);
                     if (plan) {
                       e.preventDefault();
-                      ta.view?.dispatch({
-                        changes: { from: plan.from, to: plan.to },
-                        selection: { anchor: plan.pos },
-                        userEvent: "delete.backward",
-                      });
+                      ta.view?.dispatch(plan);
                     }
                   }
                 }

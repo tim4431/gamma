@@ -225,15 +225,15 @@
 /* Crop mode: the whole image dimmed, placed, flipped and turned as the
    picture is, the part kept bright (a second copy clipped to it) inside a
    frame with a handle at each corner and side, which keep their screen
-   size, 12 px on every device, each taking presses 28 px across as the
-   picture's other handles do. The frame moves the crop, its handles move
+   size, 12 px on every device, each taking presses up to 28 px across.
+   The frame moves the crop, its handles move
    its edges. */
 .pictureCrop { position: absolute; z-index: 7; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; }
 .pictureCropFlip { position: absolute; inset: 0; }
 .pictureCropImage { position: absolute; }
 .pictureCropImage img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-width: none; pointer-events: none; }
 .pictureCropDim { filter: brightness(0.45); }
-.pictureCropBox { position: absolute; box-sizing: border-box; outline: 1.5px solid var(--accent); cursor: move; touch-action: none; }
+.pictureCropBox { position: absolute; container-type: size; box-sizing: border-box; outline: 1.5px solid var(--accent); cursor: move; touch-action: none; }
 .pictureCropHandle {
   position: absolute;
   width: 12px;
@@ -245,8 +245,17 @@
   transform: translate(-50%, -50%);
   touch-action: none;
 }
-/* the hit area: 28 px across the 9 px inside the border */
-.pictureCropHandle::before { content: ""; position: absolute; inset: -9.5px; }
+/* Stop the extra reach halfway to the next handle. The centre of a
+   narrow crop stays available for moving the frame. */
+.pictureCropHandle::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(28px, 50cqw);
+  height: min(28px, 50cqh);
+}
 .pictureCrop-nw { left: 0; top: 0; cursor: nwse-resize; }
 .pictureCrop-n { left: 50%; top: 0; cursor: ns-resize; }
 .pictureCrop-ne { left: 100%; top: 0; cursor: nesw-resize; }

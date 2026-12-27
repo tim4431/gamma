@@ -91,7 +91,7 @@ def _items(owner, registry):
         item = {**extension.manifest, "revision": account.revision, "enabled": bool(account.enabled)}
         if item["permissions"]:
             item.update(grants=json.loads(account.grants), aiModel=account.ai_model,
-                        aiToday={"used": ai.used(account), "limit": ai.DAILY_LIMIT})
+                        aiToday={"used": ai.used(account)})
         items.append(item)
     for key, info in registry.incompatible.items():
         account = saved.pop(key, None) or Account(owner, key)

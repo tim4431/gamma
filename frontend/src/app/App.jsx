@@ -572,11 +572,10 @@ const SNAP_QUALITY = 0.55;
 // snapshot cache prunes to the same count. The server-side snapshot store
 // keeps a few spares above this (PAGE_SNAPS_CAP = 30 in gamma/db.py).
 const RECENTS_CAP = 24;
-// How far past its 5 px a splitter takes a press, each side, for a mouse
-// and a finger alike. The library's default for a finger (15 px) reached
-// over half a window header, grip and close button included; 6 keeps the
-// splitter grabbable and leaves the header its own.
-const SASH_MARGINS = { coarse: 6, fine: 6 };
+// Keep the mouse target within the 5 px splitter so it doesn't steal
+// hover or presses from the adjacent scrollbar. For touch, 6 px extra
+// per side keeps it grabbable without covering the header controls.
+const SASH_MARGINS = { coarse: 6, fine: 0 };
 // The Settings panes of the AI group (old pane names resolve first): entering
 // one loads the masked key list and the prompt drafts. Local agents is one
 // for the pane shown in its place where it has nothing to show: Models.
@@ -11171,12 +11170,18 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const pageHeaderBar = toolbars.bars["page-header"];
   const paneFnsRef = useRef(null);
   paneFnsRef.current = { onFetchRefs, onCacheRef };
+  // How a PDF is read, the same in the live page's viewer and in a tab
+  // group's (PagePane): one bag, so a setting reaches both.
+  const pdfReading = useMemo(() => ({
+    darkPage: pdfDarkShown, hideEmbeddedAnnots: embAnnots === "hide", pageFlow: pdfFlow, smoothWheel,
+    linkPreviewHover: appPrefs.linkPreviewHover,
+  }), [pdfDarkShown, embAnnots, pdfFlow, smoothWheel, appPrefs.linkPreviewHover]);
   const paneShared = useMemo(() => ({
     refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pages: pageBlocks,
-    textScaleStyle: notesTextScale.style, darkPage: pdfDarkShown, hideEmbeddedAnnots: embAnnots === "hide", pageFlow: pdfFlow,
+    textScaleStyle: notesTextScale.style, pdfReading,
     canWrite: !viewOnly, labels: !shareMode, review: viewOnly || shareMode ? null : "decide", pageHeader: pageHeaderBar.value, openBarMenu,
     onFetchRefs: (...a) => paneFnsRef.current.onFetchRefs(...a), onCacheRef: (...a) => paneFnsRef.current.onCacheRef(...a),
-  }), [refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pageBlocks, notesTextScale.style, pdfDarkShown, embAnnots, pdfFlow, viewOnly, shareMode, pageHeaderBar.value, openBarMenu]);
+  }), [refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pageBlocks, notesTextScale.style, pdfReading, viewOnly, shareMode, pageHeaderBar.value, openBarMenu]);
 
   // A share link that can't open yet: sign in (signed-in / specific-people
   // shares), or explain why not. "signin" is the blocked page's own sign-in,
@@ -14117,12 +14122,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           <DocumentPane key={ownPane ? focusedBlockId : "host"} view={docView} surface={viewerSurface} render={{ pdf: () => (
             <PdfViewer url={pdfUrl} highlights={highlights} anchors={anchors}
               citation={pageTarget?.kind === "citation" && pageTarget.pageId === focusedBlockId ? pageTarget : null}
-              hideEmbeddedAnnots={embAnnots === "hide"}
-              smoothWheel={smoothWheel}
-              pageFlow={pdfFlow}
+              {...pdfReading}
               onPageInView={onPageInView}
               zoomHeight={appPrefs.inkZoomHeight} onZoomHeight={appPrefs.setInkZoomHeight} onZoomChange={changeInkZoom}
-              darkPage={pdfDarkShown}
               translateKey={paperKey}
               translateScope={pdfTransScope}
               translateParallel={translateParallel}
@@ -14641,6 +14643,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           setEmbAnnots,
           smoothWheel,
           setSmoothWheel,
+          linkPreviewHover: appPrefs.linkPreviewHover,
+          setLinkPreviewHover: appPrefs.setLinkPreviewHover,
           pdfFlow,
           setPdfFlow,
           fileDiffLayout: appPrefs.fileDiffLayout,

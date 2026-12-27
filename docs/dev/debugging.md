@@ -972,6 +972,24 @@ instead of fixing; the fix removes its entry.
   before it, and in a rerun of `test_mcp.py` and every file after it
   (9,923 passed). Seen on a branch (link-edit) that changes no workspace,
   token or MCP code.
+- **folders: a flag is set in one click from a row … edited from the Flag
+  menu** (`frontend/tests/e2e/scenarios/folders.mjs:552`, this machine,
+  2026-12-26): in a CI-shaped run (`tools/ci_local.sh e2e`, shard e2e-2) it
+  timed out on "Good paper moved before Starred". The screenshot has the
+  flag editor open on Starred with its name field focused: the step focuses
+  the Good paper button as soon as the editor is there and presses
+  ArrowLeft, so the editor's own focus most likely came after the step's
+  and the key moved the caret, not the flag. The group passed twice alone at
+  CI pace. Seen on a merge of hover-preview and dev that changes no folder,
+  label or flag code.
+- **transfer: a review reopened from its row is dropped by its Cancel …**
+  (`frontend/tests/e2e/scenarios/transfers.mjs:789`, this machine,
+  2026-12-26): the same run's shard e2e-1 timed out on "1 of 2 items · Held
+  review note" in `pick("Pill review")`. The screenshot has that review
+  already finished, its file listed to import: the step holds a review
+  "running" only in `/api/jobs`' answers (`page.route`), and the finished
+  state reached the dialog without one. The group passed twice alone at CI
+  pace. Seen on the same merge, which changes no import or jobs code.
 
 ### What a run leaves behind
 
@@ -2081,6 +2099,19 @@ The scenarios live in `tests/e2e/scenarios/`:
   `role="menu"` around its items, with no role between them but a group.
   A flyout sits inside its parent, and a menu a control opens is named by
   it. `--group touch`.
+- `linkPreview.mjs`: the preview of a link inside a PDF
+  ([pdf_citations.md](pdf_citations.md#links-inside-the-pdf)): a rested
+  pointer's card with the entry drawn and in view, none for a passing one, the
+  way into the card and its scroll, what ends it (a zoom among them), the next
+  link's card in one move, a link of two boxes, a menu opened from the keys
+  taking the card's place and its Escape, the jump from the link and from the
+  card, a pinned one by right-click and by a held finger, Preview links on
+  hover turned off in Settings (no card for a rest, one for a right-click),
+  none for a hovering pen that writes on the page (the mouse still opens one,
+  and so does a pen that does not write), none on the release of a passage
+  picked up to a link until the pointer has left it, and none with a pen
+  armed.
+  `--group link-preview`.
 - `pdfTouch.mjs`: 400% rendering under an emulated canvas limit, distant-page
   release/repaint, live ink, native touch swipes, and a Ctrl+wheel train that
   renders no page until it rests, counted through a stand-in React DevTools

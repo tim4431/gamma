@@ -1,8 +1,10 @@
 """``ctx.ai``: an extension's requests to the person's own AI model.
 
-Three things stand between a package and a request, checked again before
-each one: the person allowed it (``store.allowed``), it has requests left
-today, and a place among the account's open calls is free."""
+Two things stand between a package and a request, checked again before
+each one: the person allowed it (``store.allowed``), and a place among the
+account's open calls is free. Gamma counts the requests of each day and
+sets no cap on them (docs/dev/README.md, "No hard limits"): the provider's
+own rate limits and the server's AI allowance still apply."""
 
 import json
 import re
@@ -23,7 +25,6 @@ from ..db import connect_users_db
 from ..logbuf import log
 from . import store
 
-DAILY_LIMIT = 200            # requests of one package for one account in a UTC day
 AT_ONCE = 3                  # half of what an account may have open (ai_client.MAX_OPEN_CALLS)
 MAX_PROMPT = 200_000         # characters, including the system text or decision questions
 PATIENCE = 60                # seconds a background action waits for a free place
@@ -34,7 +35,6 @@ _BRACKET = re.compile(r"[\[{]")
 
 _SENTENCES = {
     "permission": "This extension may not use your AI. You can allow it in Settings → Extensions.",
-    "limit": f"This extension has used its {DAILY_LIMIT} AI requests for today.",
     "not_configured": "Set up an AI model in Settings → AI first.",
     "model_unavailable": "Your decision model is no longer offered. Choose another in Settings → AI.",
     "auth": "The AI provider refused the key or sign-in. Check it in Settings → AI.",
@@ -96,21 +96,17 @@ def used(account):
 
 
 def _count(account):
-    """Take one of today's requests. One statement decides, so neither two
-    calls at once nor an answer changed a moment ago can slip past it."""
+    """Count one of today's requests. One statement checks and counts, so an
+    answer changed a moment ago can't slip past it: a change of the
+    permission gives the account a new revision."""
     day = today()
     with connect_users_db() as conn:
-        taken = conn.execute(
+        counted = conn.execute(
             "UPDATE extension_accounts SET ai_calls = CASE WHEN ai_day = ? THEN ai_calls + 1 ELSE 1 END, ai_day = ? "
-            "WHERE user_id = ? AND extension_id = ? AND revision = ? AND enabled AND json_extract(grants, '$.ai') "
-            "AND (ai_day != ? OR ai_calls < ?)",
-            (day, day, *account.identity, account.revision, day, DAILY_LIMIT))
-    if taken.rowcount:
-        return
-    current = store.get(*account.identity)
-    if not current.enabled or current.revision != account.revision:
+            "WHERE user_id = ? AND extension_id = ? AND revision = ? AND enabled AND json_extract(grants, '$.ai')",
+            (day, day, *account.identity, account.revision))
+    if not counted.rowcount:
         raise jobs.Cancelled()
-    raise Error("limit")
 
 
 def _entry(runtime, picked, role):
@@ -149,7 +145,7 @@ class AI:
             return Error("permission")
         if hosted.read_only():
             return Error("read_only", hosted.read_only())
-        return Error("limit") if used(account) >= DAILY_LIMIT else None
+        return None
 
     @property
     def available(self):

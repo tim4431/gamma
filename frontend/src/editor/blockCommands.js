@@ -104,11 +104,11 @@ export function codeBreak(text, from, to = from) {
 
 // The line-break key's edit, for block.lineBreak: what the row's keydown
 // does, in its order: codeBreak, and anywhere else a list or quote goes on
-// (mdLines.enterPlan). {from, to, insert, pos}, or null where the keydown
+// (mdLines.enterPlan). One transaction, or null where the keydown
 // leaves the key to CodeMirror's Enter.
 function lineBreakAt(text, from, to = from) {
   const insert = codeBreak(text, from, to);
-  if (insert) return { from, to, insert, pos: from + insert.length };
+  if (insert) return { changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: "input" };
   return from === to ? enterPlan(text, from) : null;
 }
 
@@ -219,12 +219,7 @@ export const BLOCK_COMMANDS = [
       const { from, to } = view.state.selection.main;
       const plan = lineBreakAt(view.state.doc.toString(), from, to);
       if (!plan) return insertNewlineAndIndent(view);
-      view.dispatch({
-        changes: { from: plan.from, to: plan.to, insert: plan.insert },
-        selection: { anchor: plan.pos },
-        scrollIntoView: true,
-        userEvent: plan.insert.startsWith("\n") ? "input" : "delete",
-      });
+      view.dispatch({ ...plan, scrollIntoView: true });
       return true;
     },
   },

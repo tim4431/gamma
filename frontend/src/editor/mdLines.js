@@ -11,8 +11,9 @@
 // (pastePlacements) and the "/" menu's line commands (retypeLine, through
 // slashInserts.js) all work on it. Every line of a quote carries its
 // marks, a blank one a bare ">", so a quote stays one box here, in
-// Obsidian and on GitHub. Pure string functions with no imports, like
-// toggleTodoLine (mdMarks.js); the iPad app bundles them too.
+// Obsidian and on GitHub. Pure string functions, like toggleTodoLine
+// (mdMarks.js); the iPad app bundles them too.
+import { findMathAtCursor } from "./latexCompletion.js";
 
 const QUOTE_RE = /^(?: {0,3}> ?)*/;
 const LEVEL_RE = / {0,3}> ?/y;
@@ -49,11 +50,71 @@ export function parseLine(line) {
 
 const uncheckedMarker = (p) => p.marker.replace(/\[[xX]\]/, "[ ]");
 
+// Keep explicit zero padding, but let an ordinary 10. shrink back to 9.
+function digits(marker, n) {
+  return String(n).padStart(marker.startsWith("0") ? marker.length - 2 : 0, "0");
+}
+
 // The marker of the item after this one: a number counted on, a checked
 // box unchecked.
 function nextMarker(p) {
-  const num = /^(\d+)([.)]) $/.exec(p.marker);
-  return num ? `${Number(num[1]) + 1}${num[2]} ` : uncheckedMarker(p);
+  if (p.kind !== "number") return uncheckedMarker(p);
+  return digits(p.marker, Number.parseInt(p.marker, 10) + 1) + p.marker.slice(-2);
+}
+
+// Inserting or removing one item changes only the following siblings in
+// this block. Keep separate edits in the original offsets so other carets
+// in the items' text map through the change. A nested list keeps its own
+// numbers, but its indent follows the parent when 9. becomes 10. or back.
+function followingNumbers(text, line, p, added) {
+  const changes = [];
+  if (p.kind !== "number") return changes;
+  let n = Number.parseInt(p.marker, 10) + (added ? 1 : -1);
+  let width = p.marker.length;
+  let shift = added ? nextMarker(p).length - width : 0;
+  while (line.to < text.length) {
+    // Display math can open after an item's text and contain unindented
+    // lines that look like siblings. Leave the formula itself alone.
+    if (line.text.includes("$$")) {
+      const math = findMathAtCursor(text, line.to);
+      if (math?.display) line = lineAt(text, math.end);
+      if (line.to === text.length) break;
+    }
+    line = lineAt(text, line.to + 1);
+    const item = parseLine(line.text);
+    if (item.depth < p.depth) break;
+    const rest = cutLevels(line.text, p.depth);
+    if (!rest.trim() || !rest.startsWith(p.indent)) break;
+    const from = line.to - rest.length + p.indent.length;
+    if (/[ \t]/.test(text[from])) {
+      if (shift && text.startsWith(" ".repeat(width), from)) {
+        changes.push({ from, to: from + width, insert: " ".repeat(width + shift) });
+      }
+      continue;
+    }
+    if (item.depth !== p.depth || item.kind !== "number" || item.marker.at(-2) !== p.marker.at(-2)) break;
+    const insert = digits(item.marker, ++n);
+    width = item.marker.length;
+    shift = insert.length + 2 - width;
+    if (insert !== item.marker.slice(0, -2)) changes.push({ from, to: from + width - 2, insert });
+  }
+  return changes;
+}
+
+function lineEdit(text, line, p, change, userEvent) {
+  const rest = followingNumbers(text, line, p, change.from === change.to);
+  const changes = rest.length ? [change, ...rest] : change;
+  return { changes, selection: { anchor: change.from + change.insert.length }, userEvent };
+}
+
+// A block split needs the new block's actual text instead of a transaction.
+function numberedTail(text, from, line, p, added) {
+  let out = "";
+  for (const change of followingNumbers(text, line, p, added)) {
+    out += text.slice(from, change.from) + change.insert;
+    from = change.to;
+  }
+  return out + text.slice(from);
 }
 
 // What an empty item leaves when the innermost thing ends: "> - " keeps the
@@ -104,8 +165,8 @@ export function marksBefore(text, pos) {
 // continues on the next line with the same marks, a checked box unchecked
 // and a number counted on. On an empty item the innermost thing ends
 // instead: "> - " keeps the quote and drops the list, "> > " drops a level,
-// "> " or "- " leaves an empty line. {from, to, insert, pos} for one
-// change and the caret after it, or null for a plain newline.
+// "> " or "- " leaves an empty line. One transaction including any
+// renumbering and the caret after the new marker, or null for a plain newline.
 export function enterPlan(text, pos) {
   const line = lineAt(text, pos);
   const p = parseLine(line.text);
@@ -114,10 +175,10 @@ export function enterPlan(text, pos) {
   if (!prefix || pos - line.from < prefix.length) return null;
   if (!line.text.slice(prefix.length).trim()) {
     const keep = endedItem(p);
-    return { from: line.from, to: line.to, insert: keep, pos: line.from + keep.length };
+    return lineEdit(text, line, p, { from: line.from, to: line.to, insert: keep }, "delete");
   }
   const next = p.quote + (list ? p.indent + nextMarker(p) : "");
-  return { from: pos, to: pos, insert: "\n" + next, pos: pos + 1 + next.length };
+  return lineEdit(text, line, p, { from: pos, to: pos, insert: "\n" + next }, "input");
 }
 
 // Where a block's text starts: past the first line's quote marks and marker,
@@ -132,7 +193,7 @@ function textStart(text) {
 // where enterPlan works in lines. The selection goes, then the block splits
 // at the caret: a list goes on with the next item, the text after the caret
 // taking that marker; a quote's text keeps its marks; a heading's goes on
-// plain. Lines after the caret's go along as they are, and a table row, a
+// plain. Later items count on when the split adds an item. A table row, a
 // divider or a delimiter is not cut. Before the block's text the new block
 // is made above it, and the caret stays. An empty item is dropped, and the
 // block splits where it was; one that is the whole block ends the innermost
@@ -154,7 +215,7 @@ export function newBlockPlan(text, from, to = from) {
     return { keep, next, caret: textStart(next) };
   };
   if ((list || (p.depth && !p.kind)) && !p.body.trim() && at >= lead) {
-    if (line.from || line.to < t.length) return split(t.slice(0, line.from), t.slice(line.to));
+    if (line.from || line.to < t.length) return split(t.slice(0, line.from), numberedTail(t, line.to, line, p, false));
     const keep = endedItem(p);
     return { keep, stay: true, caret: keep.length };
   }
@@ -164,14 +225,15 @@ export function newBlockPlan(text, from, to = from) {
   if (isWholeLine(line.text)) return { keep: t, next: "", caret: 0 };
   if (line.from && at <= lead) return split(t.slice(0, line.from), t.slice(line.from));
   const marks = p.quote + (list ? nextMarker(p) : "");
-  const head = t.slice(0, from), tail = t.slice(from);
+  const head = t.slice(0, from);
   if (from === t.length) return { keep: head, next: list ? marks : "", caret: list ? marks.length : 0 };
-  return tail.startsWith("\n") ? split(head, tail) : { keep: head, next: marks + tail, caret: marks.length };
+  if (t[from] === "\n") return split(head, t.slice(from));
+  return { keep: head, next: marks + numberedTail(t, from, line, p, true), caret: marks.length };
 }
 
 // Backspace right after a list marker, on any line of the block: the marker
 // goes in one press, and whatever holds the line (quote marks, indentation)
-// stays. {from, to, pos}, the range to delete and the caret after it, or
+// stays. One transaction with the caret where the marker stood, or
 // null with no marker just before the caret. A heading or a quote stays raw
 // Markdown: there Backspace takes one character.
 export function backspacePlan(text, pos) {
@@ -180,7 +242,7 @@ export function backspacePlan(text, pos) {
   if (!LIST_KINDS.has(p.kind)) return null;
   const from = line.from + p.quote.length + p.indent.length;
   const to = from + p.marker.length;
-  return pos === to ? { from, to, pos: from } : null;
+  return pos === to ? lineEdit(text, line, p, { from, to, insert: "" }, "delete.backward") : null;
 }
 
 // The first line of a block merged into the text above: its list or heading

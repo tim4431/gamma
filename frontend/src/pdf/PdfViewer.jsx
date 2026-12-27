@@ -56,6 +56,9 @@ import { isLineStyle } from "../shared/model/markStyle.js";
 import { TipMarks } from "./MarkTools.jsx";
 import { closestPlace, placeToReview, placedToCheck } from "../shared/model/blockModel.js";
 import { stampLabel } from "../chat/agents.js";
+import { LinkPreview } from "./LinkPreview.jsx";
+import { penToolOn } from "../ink/pencilActions.js";
+import { resolveDest } from "./linkTarget.js";
 import { useHighlightReview } from "./useHighlightReview.js";
 import { pastLastPage, reviewList, waitingForAccept } from "./highlightReview.js";
 import { TipFrame } from "../shared/ui/TipFrame.jsx";
@@ -671,7 +674,7 @@ export async function openPdfDocument(url, { ranged = false } = {}) {
 // pageNumber), hint (its title)}, or null for none (a share view);
 // labelsRef.current() then answers the document's {labels, pageCount},
 // the page a quote is cited at (docs/dev/citations.md).
-function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef, onJump, onHighlightJump, onLinkHighlight, onSelectionFinished, onAreaSelection, onPenSelection, onHighlightContext, onHighlightThread, searchRef, captureRef, onEffectiveScale, onZoomTo, findMarks, onExternalLink, onLinkContext, onBeforeLinkJump, onLoadState, retryRef, areaMode, areaKey = "Mod", peekKey = "Alt", hideEmbeddedAnnots, darkPage = false, translateKey = "", translateScope = null, translateParallel = 3, onTranslate, onTranslateSelection = null, onTranslateBrief, onTranslateLookup, translateRecall = null, translateKeeps = true, onAddTerm = null, translateCtlRef, onTranslateState, onParagraphContext, selTranslate = "", translateLangLabel = "", selComment = false, highlighter = "", onHighlightAction, moveMode = false, extendId = "", onJoinHighlight, marks, flashHighlightId = null, smoothWheel = false, commentMargin = null, anchors = null, marginRef = null, onMarginLost, onPageInView, pageFlow = "down", zoomHeight = 200, onZoomHeight, onZoomChange, onAcceptHighlight, onPlaceHighlight, onMoveHighlight, onDiscardHighlight, discardOf, onUndoReview, reviewPosition = null, reviewNote = null, onReviewFollow, onReviewWaiting, fileId = "", pageId = "", reviewRef = null,
+function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef, onJump, onHighlightJump, onLinkHighlight, onSelectionFinished, onAreaSelection, onPenSelection, onHighlightContext, onHighlightThread, searchRef, captureRef, onEffectiveScale, onZoomTo, findMarks, onExternalLink, onLinkContext, onBeforeLinkJump, onLoadState, retryRef, areaMode, areaKey = "Mod", peekKey = "Alt", hideEmbeddedAnnots, darkPage = false, translateKey = "", translateScope = null, translateParallel = 3, onTranslate, onTranslateSelection = null, onTranslateBrief, onTranslateLookup, translateRecall = null, translateKeeps = true, onAddTerm = null, translateCtlRef, onTranslateState, onParagraphContext, selTranslate = "", translateLangLabel = "", selComment = false, highlighter = "", onHighlightAction, moveMode = false, extendId = "", onJoinHighlight, marks, flashHighlightId = null, smoothWheel = false, linkPreviewHover = true, commentMargin = null, anchors = null, marginRef = null, onMarginLost, onPageInView, pageFlow = "down", zoomHeight = 200, onZoomHeight, onZoomChange, onAcceptHighlight, onPlaceHighlight, onMoveHighlight, onDiscardHighlight, discardOf, onUndoReview, reviewPosition = null, reviewNote = null, onReviewFollow, onReviewWaiting, fileId = "", pageId = "", reviewRef = null,
   citeQuote = null, labelsRef = null, selectable = false }) {
   const tools = usePageTools(), { ink, text } = tools;
   const viewerRef = useRef(null);
@@ -1000,7 +1003,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           // Telling a scan may have read the page's operator list, its
           // pictures decoded with it: a page away from the view lets them go,
           // as a translation job's segmenting does.
-          if (Math.abs(p - curPageRef.current) > 2) page.cleanup();
+          if (!nearView(p)) page.cleanup();
           if (gen !== searchGenRef.current) return Object.assign([], { stale: true });
           text = {
             items: tc.items, ...pageSearchText(tc.items),
@@ -1774,6 +1777,9 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   translateParallelRef.current = translateParallel;
   const curPageRef = useRef(1);
   curPageRef.current = curPage;
+  // A page near the one in view: what a translation's segmenting, the search's
+  // reading and a link's preview keep their pages' resources for.
+  const nearView = useCallback((pn) => Math.abs(pn - curPageRef.current) <= 2, []);
   const numPagesRef = useRef(0);
   numPagesRef.current = numPages;
 
@@ -1829,7 +1835,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       || !sameModel(translateRecallRef.current?.keyOf(file), key)) return Promise.resolve();
     return translateState.seedPages(url, {
       doc, key, pages, lookup: (texts, signal) => lookup({ pageId, texts }, signal),
-      near: (pn) => transUrlRef.current === url && Math.abs(pn - curPageRef.current) <= 2,
+      near: (pn) => transUrlRef.current === url && nearView(pn),
     });
   }
   // The page being read and those beside it, as the reader moves; the rest
@@ -1869,7 +1875,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       focus, fresh: !!focus,
       brief: cbRef.current.onTranslateBrief || null,
       scope: translateScopeRef.current,
-      near: (pn) => transUrlRef.current === url && Math.abs(pn - curPageRef.current) <= 2,
+      near: (pn) => transUrlRef.current === url && nearView(pn),
       released: trimDocs,
     });
   }
@@ -1990,26 +1996,24 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   async function goToDest(dest) {
     if (!pdfDoc) return;
     try {
-      const d = typeof dest === "string" ? await pdfDoc.getDestination(dest) : dest;
-      if (!d || d[0] == null) return;
-      const pageIdx = typeof d[0] === "object" ? await pdfDoc.getPageIndex(d[0]) : Number(d[0]);
-      const pn = pageIdx + 1;
+      const at = await resolveDest(pdfDoc, dest);
+      if (!at) return;
       onBeforeLinkJump?.(); // let the app capture "where I was" for global Back
-      const page = await pdfDoc.getPage(pn);
-      const vp = page.getViewport({ scale: 1 });
-      // Destination y is in PDF user space (origin bottom-left); flip to top-down.
-      let destY = 0;
-      const kind = d[1]?.name;
-      const rawY = kind === "XYZ" ? d[3] : (kind === "FitH" || kind === "FitBH") ? d[2] : null;
-      if (typeof rawY === "number") destY = Math.max(0, vp.height - rawY);
+      const { width, height } = at.page.getViewport({ scale: 1 }), y = at.spot.y ?? 0;
       scrollToPositionRef.current?.({
-        position: { pageNumber: pn, width: vp.width, height: vp.height, boundingRect: { x1: 0, y1: destY, x2: 0, y2: destY } },
+        position: { pageNumber: at.pageNumber, width, height, boundingRect: { x1: 0, y1: y, x2: 0, y2: y } },
       });
     } catch {}
   }
   const goToDestRef = useRef(null);
   goToDestRef.current = goToDest;
   const goToDestStable = useMemo(() => (d) => goToDestRef.current?.(d), []);
+  // What pdf.js draws of the PDF's own annotations, for the pages' copies on
+  // a card and in the zoom window as for the pages (PdfPage).
+  const annotationMode = pdfjsLib ? (hideEmbeddedAnnots ? pdfjsLib.AnnotationMode.DISABLE : pdfjsLib.AnnotationMode.ENABLE) : undefined;
+  // The preview a link opens under the pointer (LinkPreview.jsx), which the
+  // link boxes tell what they meet through this ref.
+  const linkHoverRef = useRef(null);
 
   // Document outline (table of contents). Loaded per document; the toggle
   // button only appears when the PDF actually has one.
@@ -2437,7 +2441,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
         </div>
       ) : null}
       {numPages > 0 ? (
-        <div className="pdfPageWidget" title={t("Type a page number and press Enter to jump")}>
+        <label className="pdfPageWidget" title={t("Type a page number and press Enter to jump")}>
           <input
             type="text"
             inputMode="numeric"
@@ -2460,12 +2464,12 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
             aria-label={t("Current page")}
           />
           <span className="pdfPageTotal">/ {numPages}</span>
-        </div>
+        </label>
       ) : null}
       {outline && outlineOpen ? (
         <div className="pdfOutlinePanel">
           {outline.map((it, i) => (
-            <OutlineNode key={i} item={it} depth={0} onDest={goToDestStable} onUrl={stableCbs.onExternalLink} />
+            <OutlineNode key={i} item={it} depth={0} onDest={goToDestStable} onUrl={onExternalLink ? stableCbs.onExternalLink : undefined} />
           ))}
         </div>
       ) : null}
@@ -2531,7 +2535,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           transShown={transShown}
           transSpan={transSpan}
           onParaMenu={onParagraphContext && onTranslate ? openParaMenu : null}
-          onInternalLink={goToDestStable}
+          onInternalLink={goToDestStable} linkHover={linkHoverRef}
           onExternalLink={onExternalLink ? stableCbs.onExternalLink : undefined}
           onLinkContext={stableCbs.onLinkContext}
           onPainted={onPagePainted}
@@ -2602,12 +2606,16 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
             onUndo={onUndoReview} onOpen={openReview} onShow={showClosest} />
         </LazyBoundary>
       ) : null}
+      <LinkPreview handle={linkHoverRef} doc={pdfDoc} viewerRef={viewerRef} scale={scale} isNear={nearView}
+        annotationMode={annotationMode} darkPage={darkPage} onGo={goToDestStable} penWrites={!!penToolOn(canSelect, ink)}
+        opensOnHover={linkPreviewHover}
+        enabled={!selPopup && !areaMode && !areaCursor && !moveMode && !extendId && !ink.tool && !text.armed} />
       {zoom ? (
         <ZoomWindow zoom={zoom} size={{ width: pageWidths[zoom.page - 1] || FALLBACK_W, height: pageHeights[zoom.page - 1] || FALLBACK_H }}
           page={zoomPage?.doc === pdfDoc && zoomPage.n === zoom.page ? zoomPage.page : null}
           marks={(displayedUrl === url && marks.get(zoom.page)) || NO_MARKS}
           height={zoomHeight} onHeight={(px) => onZoomHeight?.(px)} onChange={onZoomChange} onClose={() => onZoomChange(() => null)}
-          annotationMode={pdfjsLib ? (hideEmbeddedAnnots ? pdfjsLib.AnnotationMode.DISABLE : pdfjsLib.AnnotationMode.ENABLE) : undefined}
+          annotationMode={annotationMode}
           isCancel={(err) => !!pdfjsLib && err instanceof pdfjsLib.RenderingCancelledException} dark={darkPage} />
       ) : null}
     </div>
@@ -2620,6 +2628,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
 function OutlineNode({ item, depth, onDest, onUrl }) {
   const [open, setOpen] = useState(depth === 0);
   const kids = item.items || [];
+  const jump = item.dest ? () => onDest(item.dest) : item.url && onUrl ? () => onUrl(item.url) : null;
   return (
     <div className="pdfOutlineNode">
       <div className="pdfOutlineRow">
@@ -2632,19 +2641,10 @@ function OutlineNode({ item, depth, onDest, onUrl }) {
           >
             <Chevron open={open} dir="right" size={10} />
           </button>
-        ) : (
-          <span className="pdfOutlineChevron" />
-        )}
-        <span
-          className="pdfOutlineTitle"
-          title={item.title}
-          onClick={() => {
-            if (item.dest) onDest(item.dest);
-            else if (item.url) onUrl?.(item.url);
-          }}
-        >
-          {item.title}
-        </span>
+        ) : null}
+        {jump ? (
+          <button type="button" className="pdfOutlineTitle" title={item.title} onClick={jump}>{item.title}</button>
+        ) : <span className="pdfOutlineTitle">{item.title}</span>}
       </div>
       {kids.length ? (
         <Collapse open={open}>
@@ -2744,7 +2744,7 @@ function fitSpans(wrap, pageWidth, items, spans) {
 // (pdf/ocrState.js pageRevision), under which its text layer is built.
 // selectable: its text may be selected (PdfViewer's canSelect): else the
 // text layer, a translation, a pen's drag and an area drag take no pointer.
-const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom, textRev = 0, highlights, anchors, flashId, onJump, onHighlightJump, onLinkHighlight, onHighlightContext, onHighlightThread, onReview, reviewGhost = null, selectable, forceRender, baseWidth = 0, baseHeight = 0, findMarks, onInternalLink, onExternalLink, onLinkContext, onPainted, onAreaSelected, onPenPress, onTextDrag, pendingArea, areaMode, areaKey, hideEmbeddedAnnots, trans, transKey, transShown, transSpan, onParaMenu = null, toolArmed, marks, across = false, marginLeft = null, pageTop = 0, marginScale = 0, activeHl = null, extendId = "" }) {
+const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom, textRev = 0, highlights, anchors, flashId, onJump, onHighlightJump, onLinkHighlight, onHighlightContext, onHighlightThread, onReview, reviewGhost = null, selectable, forceRender, baseWidth = 0, baseHeight = 0, findMarks, onInternalLink, linkHover, onExternalLink, onLinkContext, onPainted, onAreaSelected, onPenPress, onTextDrag, pendingArea, areaMode, areaKey, hideEmbeddedAnnots, trans, transKey, transShown, transSpan, onParaMenu = null, toolArmed, marks, across = false, marginLeft = null, pageTop = 0, marginScale = 0, activeHl = null, extendId = "" }) {
   const wrapRef = useRef(null);
   const baseRef = useRef(null);
   const detailRef = useRef(null);
@@ -3125,7 +3125,9 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
         <div
           key={`lnk-${i}`}
           className="pdfLinkBox"
-          title={l.url || t("Jump to reference")}
+          role="link"
+          title={l.url || undefined} // one inside the PDF shows its preview instead
+          aria-label={l.url ? undefined : t("Jump to reference")}
           style={{
             left: pctX(l.left),
             top: pctY(l.top),
@@ -3140,11 +3142,13 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
             if (l.url) onExternalLink(l.url);
             else onInternalLink?.(l.dest);
           }}
+          onPointerMove={l.url ? undefined : (e) => linkHover?.current?.move(e, l.dest)}
+          onPointerLeave={l.url ? undefined : () => linkHover?.current?.leave()}
           {...menuPress(l.url ? (e) => {
             e.preventDefault();
             e.stopPropagation();
             onLinkContext?.(l.url);
-          } : null)}
+          } : (e) => linkHover?.current?.pin(e, l.dest))}
         />
       ))}
       {/* A hit in a translated paragraph marks the paragraph: an outline,

@@ -507,7 +507,7 @@ function Before({ prev, area, color, darkPage, pageAspect, quoteToo = false }) {
         </>
       ) : (
         <>
-          <div className={`hlReviewShot${darkPage ? " pdfDark" : ""}${state === "loaded" ? " loaded" : ""}`}
+          <div className={`hlReviewShot paperShot${darkPage ? " pdfDark" : ""}${state === "loaded" ? " loaded" : ""}`}
             style={{ aspectRatio: String(ratio), width: `min(100%, ${Math.round(SHOT_MAX_H * ratio)}px)` }}>
             <img src={src} alt={t("The highlight in the previous version of the PDF")} draggable={false}
               onLoad={(e) => setShot({ src, state: "loaded", ratio: e.currentTarget.naturalWidth / e.currentTarget.naturalHeight || 0 })}

@@ -156,7 +156,7 @@ Follow links, translate pages and check a paper's details.
 
 **Follow a citation**
 
-1. Click a citation to jump to its reference
+1. Rest on a citation to preview its reference; click to jump there
 2. A paper's link opens it, or offers **Fetch into Gamma** if it's new
 3. The fetched paper opens in a tab of its own
 4. **Back** (<kbd>Alt+←</kbd>) returns you to each place you were

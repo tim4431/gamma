@@ -76,11 +76,13 @@
    the caret's popups ("/", [[, @, the LaTeX completion and preview, and
    the chat composer's "@" and "/" pickers) fade
    in quickly, so typing never waits on one. A highlight's review card
-   (.hlReviewCard) opens on a hover too. */
+   (.hlReviewCard) and a PDF link's preview (.linkPreview) open on a hover
+   too. */
 .inkTooltip,
 .citePreview,
 .pdfNoteTip,
-.hlReviewCard {
+.hlReviewCard,
+.linkPreview {
   animation: fade-in var(--dur-base);
 }
 .plainTip,

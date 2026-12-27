@@ -162,7 +162,7 @@ A notebook is a page with sheets of paper to write on, and any page can hold the
 
 <img alt="A citation jumps to its reference, a paper you lack is fetched, and Back takes you back" src="clips/links.svg" width="640">
 
-- **Citations are clickable**: a citation jumps to its entry in the paper's reference list. A link there (a DOI, an arXiv id, a web address) opens the paper when it is already in your library; otherwise a dialog offers **Fetch into Gamma** or **Open in browser**.
+- **Citations are clickable**: rest the pointer on a citation, a figure number, an equation number or a section number to see where it leads without leaving the page; click it to go there. On a touch screen, hold it for the preview and tap it to go. The preview scrolls, and a click on it goes there too. To have it open only when you ask, turn off **Preview links on hover** in Settings → Reading & editing › Viewing PDFs; a right-click still shows it. This works for the links the PDF itself holds. A link in the reference list (a DOI, an arXiv id, a web address) opens the paper when it is already in your library; otherwise a dialog offers **Fetch into Gamma** or **Open in browser**.
 - **Back** (**Alt+←**) unwinds jumps with their exact scroll positions, across papers too. The mouse's back button does the same, and once there is no jump left it goes to the library; it never takes you out of Gamma.
 
 <img alt="Translate redraws the page in your language in place; holding Alt shows the original" src="clips/translate.svg" width="640">

@@ -63,7 +63,7 @@ Open a paper by pasting any link — arXiv, DOI, or a publisher page; Gamma find
 - **Highlight** — select text or drag a box around a figure, pick a color, add a note. Each highlight becomes a block in your notes. Highlights already saved in the file by Acrobat, Preview or SumatraPDF come in as blocks too.
 - **Draw** — with a stylus or the mouse: circle a claim, sketch an arrow, highlight freely. Lasso strokes to move, resize, rotate or recolor them; erase whole strokes or part of one. Ink is a note block linked to its place on the page. Notes from Notability come in with their handwriting as live ink you can keep writing on.
 - **Type on the page** — the Text tool puts a text box on a PDF page or a notebook sheet, like Acrobat's, with Markdown and math inside. Boxes are notes too, and export as real text boxes in the annotated PDF.
-- **Follow citations** — references in the PDF are clickable; a global **← Back** unwinds jumps across documents, and a cited arXiv/DOI paper is one click from your library.
+- **Follow citations** — rest the pointer on a citation, a figure or an equation number to preview it, click to go there; a global **← Back** unwinds jumps across documents, and a cited arXiv/DOI paper is one click from your library.
 - **Translate** — redraw a page in your language in place, figures untouched, or translate just a selected sentence. Microsoft's free service works with no setup; a chat model, Google or Youdao are one setting away.
 
 → Guide: [Highlight and annotate](./docs/user_guide/user_guide.md#highlight-and-annotate) · [Draw and type on the page](./docs/user_guide/user_guide.md#draw-and-type-on-the-page) · [Follow links and translate](./docs/user_guide/user_guide.md#follow-links-and-translate)

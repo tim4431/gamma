@@ -44,7 +44,6 @@ function ModelRow({ item, busy, save }) {
 export default function PermissionOptions({ item, busy, save, reload }) {
   useEffect(() => { reload(); }, [reload]);
   const open = unanswered(item);
-  const { used, limit } = item.aiToday;
   return <Section title={t("Permissions")}>
     {Object.keys(item.permissions).map((name) => <Toggle key={name} {...permissionRow(item, name)} checked={item.grants[name] === true} disabled={busy}
       tag={open.includes(name) ? <span className="uiTag warn">{t("New permission")}</span> : null}
@@ -52,7 +51,7 @@ export default function PermissionOptions({ item, busy, save, reload }) {
     {item.grants.ai && <>
       <ModelRow item={item} busy={busy} save={save} />
       <Row icon={ActivityIcon} label={t("Requests today")} hint={t("Counted from midnight UTC")}>
-        <span className="marketValue">{t("{used} of {limit}", { used, limit })}</span>
+        <span className="marketValue">{item.aiToday.used}</span>
       </Row>
     </>}
   </Section>;

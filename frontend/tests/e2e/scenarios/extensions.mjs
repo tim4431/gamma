@@ -960,7 +960,7 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await market.getByRole("button", { name: "Options", exact: true }).click();
         const allow = market.getByRole("checkbox", { name: "Use your AI" });
         assert(await allow.isChecked());
-        await market.locator('[data-setting="Requests today"]').getByText("1 of 200").waitFor();
+        await market.locator('[data-setting="Requests today"]').getByText("1", { exact: true }).waitFor();
         const model = market.getByRole("button", { name: "Model", exact: true });
         await market.getByText(/test-model-a.*rank/).waitFor();
         await model.click();
@@ -976,7 +976,7 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await (await launcherRow(page, "Reading digest")).click({ button: "right" });
         await page.getByRole("menuitem", { name: "Extension details…" }).click();
         await market.getByRole("button", { name: "Options", exact: true }).click();
-        await market.locator('[data-setting="Requests today"]').getByText("2 of 200").waitFor();
+        await market.locator('[data-setting="Requests today"]').getByText("2", { exact: true }).waitFor();
         await allow.click();
         await model.waitFor({ state: "detached" });
         await market.getByRole("button", { name: "Close extensions" }).click();
