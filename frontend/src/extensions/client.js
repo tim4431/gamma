@@ -3,9 +3,23 @@
 import { API, apiJson, jsonInit } from "../shared/lib/utils";
 import { makeId } from "../shared/model/blockModel.js";
 import { t } from "../shared/i18n/i18n.js";
+import { pollMs } from "../tasks/taskModel.js";
 import { libraryPapers } from "./papers.js";
 
 export const base = API + "/extensions";
+
+// How long an open view waits before it reads the package's state again,
+// by the tasks store's rule (taskModel's pollMs): five seconds while a call
+// runs or waits its turn; while its calls wait only for their `after`, until
+// the soonest; else a minute, which catches another device's writes and
+// ends this tab missed while it slept. An end seen here is read at once
+// (ExtensionWindow's useJobEnd).
+export function statePollMs(state, now = Date.now()) {
+  const calls = (state.waiting || []).map((call) =>
+    ({ state: "queued", params: { after: call.waitsFor === "time" ? call.after : null } }));
+  if (state.running) calls.push({ state: "running" });
+  return pollMs(calls, { fast: 5000, slow: 60000, now });
+}
 
 export function createClient(item, host) {
   const scope = host.context().scope;
@@ -135,11 +149,16 @@ export function createClient(item, host) {
       update: write,
     },
     backend: {
+      // A background action answers its job, `queued` when it waits its turn.
       call: (name, args = {}) => change(async (state) => {
         const action = check(item.actions, name);
         const answer = await request("/actions/" + name, jsonInit("POST", { revision: state.revision, args }));
         if (action.background && answer.task && !disposed && scope === host.context().scope) host.adopt(answer.task);
-        return action.background ? { job: answer.job } : answer.result;
+        return action.background ? { job: answer.job, queued: answer.queued } : answer.result;
+      }),
+      // One of this package's own calls, waiting or running.
+      stop: (id) => change(async () => {
+        await request("/jobs/" + encodeURIComponent(String(id)) + "/stop", jsonInit("POST", {}));
       }),
     },
     commands: {

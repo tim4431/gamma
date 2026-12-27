@@ -566,3 +566,15 @@ def test_a_listing_is_the_newest_jobs_first(alice, cara):
     listed = [j["id"] for j in jobs.for_account(account_of("jb_cara")) if j["id"] in ids]
     assert listed == ids[::-1]
     assert json.loads(json.dumps(jobs.for_account(account_of("jb_cara"))))  # plain JSON
+
+
+def test_a_listing_keeps_an_active_job_however_many_ended_after_it(cara, monkeypatch):
+    from gamma import jobs
+    monkeypatch.setattr(jobs, "LIST_LIMIT", 3)
+    gate = Gate()
+    old = _start("jb_cara", gate)
+    assert gate.started.wait(10)
+    newer = [_finished(_start("jb_cara", lambda job, n=n: n)["id"])["id"] for n in range(3)]
+    assert [j["id"] for j in jobs.for_account(account_of("jb_cara"))] == [old["id"], newer[2], newer[1]]
+    gate.release()
+    _finished(old["id"])

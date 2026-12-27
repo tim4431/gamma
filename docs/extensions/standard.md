@@ -1,6 +1,6 @@
 # Gamma extension compatibility and release standard
 
-**Current extension API 2.5.0** · [Build](README.md) · [Publish](publishing.md) ·
+**Current extension API 2.6.0** · [Build](README.md) · [Publish](publishing.md) ·
 [API reference](../dev/extensions.md) · [The directory](#the-directory)
 
 This standard applies to official, community and personal extensions.
@@ -47,12 +47,13 @@ Detect an optional capability at the point of use. For example, check
 library. A workspace can also withhold that capability because of its
 permissions.
 
-| Manifest value | Meaning | Host 2.0.0 | Host 2.1.0 to 2.3.0 | Host 2.4.0 or 2.5.0 | Host offering only 3.0.0 |
-|---|---|---|---|---|---|
-| `2` | Any API 2 host, equivalent to `"^2.0.0"` | Yes | Yes | Yes | No |
-| `"^2.1.0"` | At least 2.1.0 within major 2 | No | Yes | Yes | No |
-| `"^2.4.0"` | At least 2.4.0 within major 2 | No | No | Yes | No |
-| `3` | Any API 3 host | No | No | No | Yes |
+| Manifest value | Meaning | Host 2.0.0 | Host 2.1.0 to 2.3.0 | Host 2.4.0 or 2.5.0 | Host 2.6.0 | Host offering only 3.0.0 |
+|---|---|---|---|---|---|---|
+| `2` | Any API 2 host, equivalent to `"^2.0.0"` | Yes | Yes | Yes | Yes | No |
+| `"^2.1.0"` | At least 2.1.0 within major 2 | No | Yes | Yes | Yes | No |
+| `"^2.4.0"` | At least 2.4.0 within major 2 | No | No | Yes | Yes | No |
+| `"^2.6.0"` | At least 2.6.0 within major 2 | No | No | No | Yes | No |
+| `3` | Any API 3 host | No | No | No | No | Yes |
 
 There is no API 3 yet. Use a positive JSON
 integer or a caret followed by three numeric components. Bare strings
@@ -69,7 +70,8 @@ and ranges spanning majors are unsupported. Package releases use
 | 2.2.0 | 0.5.7 | [`gamma.workspace.papers`](../dev/extensions.md#browser-entry-point), which lists the papers in the library. An optional service: a package that checks for it can go on asking for an earlier version |
 | 2.3.0 | 0.5.8 | No size limits on [what a package stores](../dev/extensions.md#storage), nor on arguments and results. A package for an older Gamma has to live with 32 KiB of settings, 1 MiB per value, argument object and interactive result, 512 values and 32 MiB in all there |
 | 2.4.0 | 0.5.8 | [`ctx.ai.decide` and `ctx.ai.decisions_available`](../dev/extensions.md#decisions) for questions about a text using the existing `ai` permission. |
-| 2.5.0 | In development | No daily cap on a package's [AI requests](../dev/extensions.md#ask-the-persons-ai-model). Gamma still counts them, and the error kind `limit` is gone. A package for an older Gamma has to live with 200 requests a day for each person there |
+| 2.5.0 | 0.5.9 | No daily cap on a package's [AI requests](../dev/extensions.md#ask-the-persons-ai-model). Gamma still counts them, and the error kind `limit` is gone. A package for an older Gamma has to live with 200 requests a day for each person there |
+| 2.6.0 | In development | [A line of calls](../dev/extensions.md#jobs-and-recovery) for each account and package: a background call that finds the package busy waits its turn and answers `queued: true`, where it got a 409 "Another action is running", and calls no longer share a running job. [`ctx.queue`](../dev/extensions.md#follow-ups) for a follow-up, `ctx.progress(done, total, message)` shown in the tray (Gamma's own keywords are gone), `ctx.action`, `ctx.queued_by` and `ctx.api_version`. `state.job`, `state.waiting`, `state.last` with the reason a call ended and why a follow-up didn't line up, `state.host`, `state.ai`, `gamma.backend.stop` and a `kind` on every 409. [`ctx.ai.status`, `limits`, `usage` and `today`](../dev/extensions.md#ask-the-persons-ai-model), `decide` with messages and pictures, the error kinds `images` and `invalid`, and `cut_off` for a cut decision. The decision bounds of the protocol, and no prompt cap of Gamma's own. [`ctx.FetchError`](../dev/extensions.md#fetch-errors) with a `kind` for each failure. No new manifest field: a package that checks for these can go on asking for an earlier version, and there meets the 409 and the old limits |
 
 **A manifest with `permissions` or `chat` must require at least API 2.1.0**,
 also when the package works without them. An older Gamma refuses a field it
@@ -85,7 +87,10 @@ so `ctx.ai` is never available to it.
 `apiVersion` is about the server. The app in the browser can be older, such as
 a window that was open during an update or a phone's app that connects to the
 server. Check for what the browser API gained later, as with
-`gamma.permissions?.request("ai")`.
+`gamma.permissions?.request("ai")`. In a window older than API 2.6.0, the
+answer of `gamma.backend.call` has no `queued` and `gamma.backend.stop` is
+missing: call it as `gamma.backend.stop?.(id)`. The state comes from the
+server, so `state.job` and the other new fields are there.
 
 **On a mismatch**, Gamma skips the package before importing Python or
 serving browser assets. Settings shows the requirement and the server API.

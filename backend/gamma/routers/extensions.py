@@ -36,8 +36,10 @@ def _installed(request, key, *, active=True):
 
 
 def _check(account, revision):
+    """A 409 ``store.Changed``, which says what changed in a word beside the
+    sentence (``{"detail", "kind"}``, app.py), for a package's page to test."""
     if account.revision != revision:
-        raise HTTPException(409, "Extension settings changed. Reopen the extension and try again.")
+        raise store.Changed("settings", store.STALE)
 
 
 @router.get("")
@@ -171,7 +173,7 @@ class Configuration(Revision):
 
 
 def _changed():
-    return HTTPException(409, "This extension changed. Review the new version and try again.")
+    return store.Changed("build", "This extension changed. Review the new version and try again.")
 
 
 @contextmanager
@@ -218,6 +220,8 @@ class Invocation(Revision):
 
 @router.post("/{key}/actions/{name}")
 def invoke(key: str, name: str, payload: Invocation, request: Request):
+    """A background action answers its job at once: ``queued`` when it
+    waits its turn in the package's line."""
     extension, account = _installed(request, key)
     _check(account, payload.revision)
     action = extension.action(name)
@@ -225,15 +229,29 @@ def invoke(key: str, name: str, payload: Invocation, request: Request):
         raise HTTPException(404, "This action is not installed.")
     try:
         if action["background"]:
-            job = runner.start(extension, account, action, payload.args)
-            return {"job": job["id"], "task": job}
+            job = runner.admit(extension, account, action, payload.args)
+            return {"job": job["id"], "task": job, "queued": job["state"] == "queued"}
         return {"result": runner.invoke(extension, account, name, payload.args)}
     except jobs.Cancelled as exc:
-        raise HTTPException(409, "Extension settings changed. Reopen the extension and try again.") from exc
+        raise store.Changed("settings", store.STALE) from exc
     except store.Conflict as exc:
-        raise HTTPException(409, str(exc)) from exc
+        raise store.Changed("storage", str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/{key}/jobs/{job_id}/stop")
+def stop(key: str, job_id: str, request: Request):
+    """Stop one of the account's calls of this package: at once while it
+    waits, at its next report while it runs. Answers the call as it reads
+    then: one storing its results already goes on, no longer stoppable.
+    It reaches no further than /api/jobs/{id}/cancel."""
+    _, account = _installed(request, key, active=False)
+    job = jobs.get(job_id)
+    if (not job or job["kind"] != store.KIND or job["owner"] != account.owner
+            or job["params"].get("extension") != key):
+        raise HTTPException(404, "This extension has no such task.")
+    return {"task": store.cancel(job_id)}
 
 
 @router.get("/{key}/storage")
@@ -270,6 +288,6 @@ def write(key: str, payload: Write, request: Request):
         with connect_users_db() as conn:
             return {"version": storage.commit(conn)}
     except store.Conflict as exc:
-        raise HTTPException(409, str(exc)) from exc
+        raise store.Changed("storage", str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc

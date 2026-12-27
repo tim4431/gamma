@@ -34,6 +34,10 @@ recognized) runs in a lane of its own instead (``KIND_LIMITS``): so many of
 it at once on the server, whoever starts them, the others of it queued, and
 none of them holds a place of those limits, so it never holds up an export.
 So does ``extension``, whose run is code Gamma does not know.
+A ``serial`` key is a line instead of ``Busy``: its jobs run one at a time
+in the order they were started (an in-process counter), and one started
+``after`` some seconds waits for its time without holding up those behind
+it (an extension's calls, docs/dev/extensions.md "Jobs and recovery").
 A lane job started ``yields`` (an automatic recognition nobody asked for)
 gives way to one that does not: it is asked to stop at its next report
 when such a job waits for the lane (``Yield``). A kind whose work is done
@@ -47,6 +51,7 @@ stopped process left queued or running are failed as interrupted
 (``recover``).
 """
 
+import itertools
 import json
 import re
 import secrets
@@ -54,7 +59,7 @@ import shutil
 import threading
 import time
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -68,7 +73,12 @@ WORKSPACE = ""                   # the owner of a workspace's own work (the sear
 SHARE_OWNER = "share:"           # + a share token: the owner of the exports a share view starts
 MAX_RUNNING = 4                  # account jobs running at once on the server
 MAX_RUNNING_PER_ACCOUNT = 2      # one account's; the others wait queued
-MAX_ACTIVE_PER_ACCOUNT = 20      # queued + running: past it, starting another is refused
+# Queued + running: past it, starting another is refused, so one account
+# can't fill the server's memory and threads with waiting work. A kind of
+# OWN_COUNT counts only its own jobs, and the other kinds don't count it: a
+# line of a package's calls can't block a relocation, an export or OCR.
+MAX_ACTIVE_PER_ACCOUNT = 20
+OWN_COUNT = frozenset({"extension"})
 # The kinds that run in a lane of their own, each to the limit its function
 # reads when asked: a text recognition (gamma/ocr_run.py) keeps a core busy
 # for seconds a page, hours for a book, so the server runs as many at once
@@ -116,12 +126,22 @@ def share_owner(token: str) -> str:
 class Cancelled(BaseException):
     """Raised in a job's run by ``Job.progress`` once the job was stopped.
     A BaseException, like KeyboardInterrupt, so a run's own ``except
-    Exception`` (an import skipping one bad item) never swallows it."""
+    Exception`` (an import skipping one bad item) never swallows it.
+    ``cause``: a word for why, kept as the cancelled row's ``result``
+    (``{"cause": …}``), and ``sentence``, its ``error``; both empty for a
+    person's Stop."""
+
+    def __init__(self, cause: str = "", sentence: str = ""):
+        super().__init__(sentence or cause)
+        self.cause, self.sentence = cause, sentence
 
 
 class Refused(Cancelled):
     """Raised in a job's run by ``Job.progress`` once ``refuse_writers``
     stopped it: the job ends failed, saying why (its message)."""
+
+    def __init__(self, why: str = ""):
+        super().__init__(sentence=why)
 
 
 class Yield(Cancelled):
@@ -199,11 +219,17 @@ class _Live:
     ``progress`` (always a new dict) and ``artifact``; ``state`` and
     ``started_at`` change under ``_lock``."""
 
-    def __init__(self, row: dict, run, ended=None, writes: bool = False, yields: bool = False):
+    def __init__(self, row: dict, run, ended=None, writes: bool = False, yields: bool = False,
+                 serial: bool = False, seq: int = 0, not_before: float = 0.0):
         self.id = row["id"]
         self.kind = row["kind"]
         self.owner = row["owner"]
         self.ws = row["workspace_id"]
+        self.params = json.loads(row["params"])
+        self.serial = serial        # one of its owner, kind and key runs at a time, in ``seq`` order
+        self.seq = seq              # its place in the order of starts (this process's)
+        self.not_before = not_before  # time.monotonic() before which it doesn't start (``after``)
+        self.cause = self.sentence = ""  # why it was stopped (``cancel``), for its row
         self.writes = writes
         self.yields = yields        # gives way to a job of its lane that does not (``promote`` clears it)
         self.giving_way = False     # asked to: ``Yield`` at its next report (under ``_lock``, as the next two)
@@ -270,6 +296,7 @@ class Job:
             current = {"phase": phase}
         if unit is not None and unit != current.get("unit"):
             current = {k: current[k] for k in ("phase",) if k in current}
+        # ``item`` is one line of the tray: 200 characters fill it
         update = {"done": done, "total": total, "unit": unit,
                   "item": item[:200] if isinstance(item, str) else item, **extra}
         live.progress = {**current, **{k: v for k, v in update.items() if v is not None}}
@@ -278,10 +305,10 @@ class Job:
             # point or is refused, never accepted and then ignored
             with _lock:
                 if live.stoppable and live.cancel.is_set():
-                    raise Refused(live.refused) if live.refused else Cancelled()
+                    raise Refused(live.refused) if live.refused else Cancelled(live.cause, live.sentence)
                 live.stoppable = False
         if live.stoppable and live.cancel.is_set():
-            raise Refused(live.refused) if live.refused else Cancelled()
+            raise Refused(live.refused) if live.refused else Cancelled(live.cause, live.sentence)
         if live.stoppable and live.giving_way:
             # under the lock: a promote lands before the give-way, which it
             # then withdraws, or after it, which it then knows (``yielded``)
@@ -298,6 +325,11 @@ def no_progress(**_) -> None:
 _lock = threading.RLock()
 _live: dict[str, _Live] = {}
 _ending: set[str] = set()  # jobs of this process that read as ended, their ``ended`` hook still running
+_seq = itertools.count()   # the order of starts, for a serial key's line (under ``_lock``)
+# One wake-up for the earliest job started ``after`` some seconds (``_rearm``):
+# the timer and the time.monotonic() it is set for (under ``_lock``).
+_wakeup: threading.Timer | None = None
+_wakeup_at = 0.0
 
 
 # --- rows ------------------------------------------------------------------------
@@ -417,22 +449,69 @@ def live_count(kind: str) -> int:
 
 
 def for_account(owner: str, ws: str = "") -> list[dict]:
-    """The account's jobs, newest first, plus the own jobs of workspace
-    ``ws`` (the caller passes a workspace the account is a member of, or
-    ""). Without results."""
+    """The account's jobs, plus the own jobs of workspace ``ws`` (the
+    caller passes a workspace the account is a member of, or ""): those
+    queued or running first, then the newest ended, so a long line of
+    short jobs never pushes an old running one, or an export that just
+    ended, out of the ``LIST_LIMIT``. Without results."""
     live = _live_views()
     with connect_users_db() as conn:
         rows = conn.execute(
             f"{_SELECT} WHERE owner = ? OR (owner = '' AND ? != '' AND workspace_id = ?) "
-            "ORDER BY created_at DESC LIMIT ?", (owner, ws, ws, LIST_LIMIT)).fetchall()
+            "ORDER BY state IN ('queued', 'running') DESC, COALESCE(NULLIF(finished_at, ''), created_at) DESC "
+            "LIMIT ?", (owner, ws, ws, LIST_LIMIT)).fetchall()
     return [_public(_row(r), live.get(r[0])) for r in rows]
+
+
+def _waits_for(lives: list[_Live], now: float) -> dict[str, str]:
+    """Why each queued job of ``lives`` (one owner, kind and key, in their
+    line's order; ``_lock`` held) hasn't started, by the rules ``_pump``
+    follows: "time" (its ``after`` hasn't come), "line" (one of its key
+    runs, or one due is ahead of it), else "server" (its limits are full)."""
+    ahead = any(live.state == "running" for live in lives)
+    why = {}
+    for live in lives:
+        if live.state != "queued":
+            continue
+        if live.not_before > now:
+            why[live.id] = "time"
+            continue
+        why[live.id] = "line" if ahead else "server"
+        ahead = ahead or live.serial
+    return why
+
+
+def line(owner: str, kind: str, key: str) -> dict:
+    """The jobs of one owner, kind and key in one picture: ``active``, those
+    queued or running in this process in their line's order, each with
+    ``waitsFor`` ("" for a running one, see ``_waits_for``), and ``last``,
+    the newest ended one (with its result) that is not among them, so no
+    job reads as both running and ended. The live views are taken before
+    the rows are read, as ``_live_views`` says why."""
+    with _lock:
+        lives = sorted((live for live in _live.values() if live.owner == owner and live.kind == kind
+                        and live.key == key), key=lambda live: live.seq)
+        views = {live.id: _snapshot(live) for live in lives}
+        waits = _waits_for(lives, time.monotonic())
+    ids = [live.id for live in lives]
+    marks = ", ".join("?" for _ in ids)
+    with connect_users_db() as conn:
+        rows = {r[0]: _row(r) for r in conn.execute(f"{_SELECT} WHERE id IN ({marks})", ids)} if ids else {}
+        found = conn.execute(
+            f"{_SELECT} WHERE owner = ? AND kind = ? AND key = ? AND state IN {_FINISHED_SQL}"
+            + (f" AND id NOT IN ({marks})" if ids else "")
+            + " ORDER BY COALESCE(NULLIF(finished_at, ''), created_at) DESC LIMIT 1",
+            (owner, kind, key, *ids)).fetchone()
+    active = [{**_public(rows[i], views[i]), "waitsFor": waits.get(i, "")} for i in ids if i in rows]
+    return {"active": active, "last": _public(_row(found), full=True) if found else None}
 
 
 # --- starting and running -------------------------------------------------------------
 
 def start(kind: str, *, owner: str, run, ws: str = "", title: str = "", params: dict | None = None,
           key: str = "", artifact: bool = False, ended=None, kept: dict[str, bytes] | None = None,
-          writes: bool = False, exclusive: bool | tuple = False, yields: bool = False) -> dict:
+          writes: bool = False, exclusive: bool | tuple = False, yields: bool = False,
+          serial: bool = False, after: float = 0, capped: bool = True) -> dict:
     """Queue ``run(job)`` as a job of ``kind`` for ``owner`` (an account's
     id, or ``WORKSPACE`` for a workspace's own work) and return it. ``key``: work
     already queued or running for the same owner, kind and key raises
@@ -466,9 +545,16 @@ def start(kind: str, *, owner: str, run, ws: str = "", title: str = "", params: 
     way to one of them waiting for the lane: ``Yield`` at its next report,
     until ``promote`` makes it a job someone asked for. A job that gave way
     and is still ending raises no ``Busy``: the start beside it is a job of
-    its own."""
+    its own. ``serial``: work of the same owner, kind and key raises no
+    ``Busy`` but waits its turn, in the order of the starts. ``after``:
+    seconds before the job may start, the time it may (UTC, as the rows
+    write times) kept as its ``params.after``, which the tray shows.
+    ``capped=False``: the start is never refused for
+    ``MAX_ACTIVE_PER_ACCOUNT``, for work its caller bounds otherwise (an
+    extension's scheduled calls, one per schedule, and follow-ups, one per
+    run that ended)."""
     with _lock:
-        if key:
+        if key and not serial:
             kinds = {kind, *exclusive} if isinstance(exclusive, tuple) else {kind}
             for other in _live.values():
                 # one that gave way does nothing more but end: this start is its work's
@@ -476,12 +562,16 @@ def start(kind: str, *, owner: str, run, ws: str = "", title: str = "", params: 
                         and not other.yielded):
                     view = _snapshot(other)
                     raise Busy(_public(_read(other.id), view))
-        if owner != WORKSPACE and sum(1 for other in _live.values() if other.owner == owner) >= MAX_ACTIVE_PER_ACCOUNT:
+        own = kind in OWN_COUNT
+        if capped and owner != WORKSPACE and sum(1 for other in _live.values() if other.owner == owner
+                                                 and (other.kind in OWN_COUNT) == own) >= MAX_ACTIVE_PER_ACCOUNT:
             raise HTTPException(status_code=429, detail=(
                 f"you already have {MAX_ACTIVE_PER_ACCOUNT} background tasks waiting or running — "
                 "let some of them finish first"))
         if artifact or kept:
             _check_room(owner, sum(len(data) for data in (kept or {}).values()))
+        if after > 0:
+            params = {**(params or {}), "after": _stamp_after(after)}
         row = {"id": secrets.token_hex(12), "owner": owner, "workspace_id": ws or "", "kind": kind,
                "key": key, "title": title[:300], "params": json.dumps(params or {}), "state": "queued",
                "progress": "{}", "instance": INSTANCE, "created_at": page_now()}
@@ -498,10 +588,45 @@ def start(kind: str, *, owner: str, run, ws: str = "", title: str = "", params: 
             conn.execute(f"INSERT INTO jobs ({', '.join(row)}) VALUES ({', '.join('?' for _ in row)})",
                          tuple(row.values()))
             conn.commit()
-        live = _Live(row, run, ended, writes, yields and kind in KIND_LIMITS)
+        live = _Live(row, run, ended, writes, yields and kind in KIND_LIMITS, serial, next(_seq),
+                     time.monotonic() + after if after > 0 else 0.0)
         _live[live.id] = live
         _pump()
     return get(live.id)
+
+
+def _stamp_after(after: float) -> str:
+    """The time ``after`` seconds from now, as the rows write times."""
+    try:
+        return format_stamp(datetime.now(timezone.utc) + timedelta(seconds=after))
+    except OverflowError:   # past year 9999: it never comes
+        return format_stamp(datetime.max)
+
+
+def _rearm(now: float) -> None:
+    """Set the one wake-up for the earliest queued job still waiting for its
+    time (``_lock`` held, at the end of ``_pump``). The wait is cut to
+    ``threading.TIMEOUT_MAX``, the longest a timer takes: a wake-up that
+    comes early finds nothing due and sets the next one."""
+    global _wakeup, _wakeup_at
+    due = min((live.not_before for live in _live.values() if live.state == "queued" and live.not_before > now),
+              default=None)
+    if _wakeup is not None and (due is None or due < _wakeup_at):
+        _wakeup.cancel()
+        _wakeup = None
+    if due is not None and _wakeup is None:
+        _wakeup_at = due
+        _wakeup = threading.Timer(min(due - now, threading.TIMEOUT_MAX), _wake)
+        _wakeup.daemon = True
+        _wakeup.start()
+
+
+def _wake() -> None:
+    global _wakeup
+    with _lock:
+        if _wakeup is threading.current_thread():  # not one cancelled as it fired
+            _wakeup = None
+        _pump()
 
 
 def _kept_size(job_id: str) -> int:
@@ -544,7 +669,10 @@ def _pump() -> None:
     a give-way nobody waits for any more (the job that waited stopped, or
     started) is withdrawn from one that has not given way yet: called
     wherever a lane's jobs change."""
+    now = time.monotonic()
     running = [live for live in _live.values() if live.state == "running"]
+    # the keys with a job running or started in this pass: a serial job of one waits
+    taken = {(live.owner, live.kind, live.key) for live in running}
     lanes = Counter(live.kind for live in running if live.kind in KIND_LIMITS)
     shared = [live for live in running
               if live.owner != WORKSPACE and live.kind not in KIND_LIMITS and live.kind not in AT_ONCE]
@@ -552,8 +680,10 @@ def _pump() -> None:
     total = len(shared)
     limits: dict = {}  # a lane's limit, read once a pass when a job of it waits
     waiting = Counter()  # a lane's jobs that do not yield and could not start
-    for live in sorted(_live.values(), key=lambda live: (live.yields, live.created_at)):
-        if live.state != "queued":
+    for live in sorted(_live.values(), key=lambda live: (live.yields, live.seq)):
+        if live.state != "queued" or live.not_before > now:
+            continue
+        if live.serial and (live.owner, live.kind, live.key) in taken:
             continue
         if live.kind in KIND_LIMITS:
             if live.kind not in limits:
@@ -569,7 +699,9 @@ def _pump() -> None:
             per_owner[live.owner] += 1
         live.state = "running"
         live.started_at = page_now()
+        taken.add((live.owner, live.kind, live.key))
         threading.Thread(target=_work, args=(live,), daemon=True, name=f"job-{live.kind}-{live.id[:6]}").start()
+    _rearm(now)
     for kind in KIND_LIMITS:
         yielding = [live for live in running if live.kind == kind and live.yields and live.stoppable]
         asked = sum(1 for live in yielding if live.giving_way)
@@ -614,6 +746,7 @@ def _work(live: _Live) -> None:
     job = Job(live)
     state, result, encoded, error, artifact = "done", None, None, "", {}
     told = ""  # what the ended hook is told when it is not the state: "yielded", "refused"
+    cause = ""  # why it was cancelled, kept as its result
     try:
         _update(live.id, state="running", started_at=live.started_at)
         result = live.run(job)
@@ -631,8 +764,9 @@ def _work(live: _Live) -> None:
         log.warning(f"[jobs] {live.kind} {live.id} refused: {exc}")
     except Yield:
         state, told = "cancelled", "yielded"
-    except Cancelled:
-        state = "cancelled"
+    except Cancelled as exc:
+        # the stop's own cause first: a sweep says why before the run notices
+        state, cause, error = "cancelled", live.cause or exc.cause, (live.sentence or exc.sentence)[:500]
     except Exception as exc:  # noqa: BLE001 — every failure ends the job with its message
         state, error = "failed", _message(live, exc)
     finally:
@@ -640,6 +774,8 @@ def _work(live: _Live) -> None:
             result = encoded = None
             artifact = {}
             _clear_run_files(live.id)
+            if cause:
+                encoded = json.dumps({"cause": cause})
         # The row first, then out of the live set: a read in between still
         # sees the job running, never ended without its result or its file
         # (the readers take the live view before the row, _live_views).
@@ -678,6 +814,25 @@ def _tell_ended(live: _Live, state: str) -> None:
 
 # --- control ------------------------------------------------------------------------------
 
+def _cancel_queued(live: _Live, cause: str, sentence: str) -> None:
+    """End a queued job at once (``_lock`` held): the row first, as in
+    ``_work``, then out of the live set, its ``ended`` hook still to tell."""
+    _update(live.id, state="cancelled", finished_at=page_now(), error=sentence[:500],
+            result=json.dumps({"cause": cause}) if cause else None)
+    live.state = "cancelled"
+    _live.pop(live.id, None)
+    if live.ended is not None:
+        _ending.add(live.id)
+
+
+def _stop_running(live: _Live, cause: str, sentence: str) -> None:
+    """Ask a running job to stop at its next report (``_lock`` held); the
+    first stop's cause is the one its row keeps."""
+    if not live.cancel.is_set():
+        live.cause, live.sentence = cause, sentence
+    live.cancel.set()
+
+
 def cancel(job_id: str) -> dict | None:
     """Stop a job: a queued one ends at once, its ``ended`` hook told
     "cancelled" before this returns, a running one at its next progress
@@ -687,20 +842,37 @@ def cancel(job_id: str) -> dict | None:
     with _lock:
         live = _live.get(job_id)
         if live is not None and live.state == "queued":
-            _update(job_id, state="cancelled", finished_at=page_now())  # the row first, as in _work
-            live.state = "cancelled"
-            _live.pop(job_id, None)
-            if live.ended is not None:
-                _ending.add(job_id)
+            _cancel_queued(live, "", "")
             stopped = live
             _pump()  # a give-way it asked for is withdrawn
         elif live is not None:
             if not live.stoppable:
                 raise HTTPException(status_code=409, detail="this task can no longer be stopped")
-            live.cancel.set()
+            _stop_running(live, "", "")
     if stopped is not None:
         _tell_ended(stopped, "cancelled")
     return get(job_id)
+
+
+def cancel_all(kind: str, key: str, owner: str, revision: str, *, cause: str, sentence: str) -> None:
+    """Stop every job of this kind, key and owner of ``params.revision``
+    ``revision``, as ``cancel`` does, without its 409: one past its last
+    stop is left to end as it will. ``cause`` and ``sentence``: why, for
+    their rows (``Cancelled``); a job already stopped keeps its first.
+    Their ``ended`` hooks are told before this returns, outside ``_lock``."""
+    stopped = []
+    with _lock:
+        found = [live for live in _live.values() if live.kind == kind and live.key == key and live.owner == owner
+                 and live.params.get("revision") == revision]
+        for live in found:
+            if live.state == "queued":
+                _cancel_queued(live, cause, sentence)
+                stopped.append(live)
+            elif live.stoppable:
+                _stop_running(live, cause, sentence)
+        _pump()
+    for live in stopped:
+        _tell_ended(live, "cancelled")
 
 
 def promote(job_id: str) -> bool:
@@ -766,6 +938,12 @@ def clear(owner: str, ws: str = "") -> int:
     ""). Returns how many went."""
     return len(_drop(f"state IN {_FINISHED_SQL} AND (owner = ? OR (owner = '' AND ? != '' AND workspace_id = ?))",
                      (owner, ws, ws)))
+
+
+def drop_finished(owner: str, kind: str, key: str) -> None:
+    """Remove the ended jobs of one owner, kind and key with their files
+    (an extension's Clear data: no earlier install's call reads as its last)."""
+    _drop(f"owner = ? AND kind = ? AND key = ? AND state IN {_FINISHED_SQL}", (owner, kind, key))
 
 
 def prune(owner: str, kind: str, ws: str, keep: str = "") -> None:

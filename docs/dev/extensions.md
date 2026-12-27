@@ -1,6 +1,6 @@
 # In-app extensions
 
-**Extension API 2.5.0** · [Build an extension](../extensions/README.md)
+**Extension API 2.6.0** · [Build an extension](../extensions/README.md)
 · [Publish it](../extensions/publishing.md)
 · [Compatibility and release standard](../extensions/standard.md)
 · [Manifest schema](../extensions/gamma.schema.json)
@@ -47,6 +47,22 @@ applies to first-party packages, personal tools and community contributions.
 5. Update this guide, the starter or examples and the affected topic docs.
    Preserve existing data with a numbered migration. Document incompatible
    API changes and how to upgrade an independently installed checkout.
+6. **A package author should be able to predict and debug what Gamma does
+   with their package without knowing Gamma's internals:** plain data in
+   and out, rules the docs state in a sentence, what Gamma does visible in
+   the page's state and the task tray, errors with a kind and a sentence,
+   and new pieces a package's unit tests can fake in a few lines. Hold each
+   new piece of the API to five tests.
+   - **Explicit over implicit.** What Gamma does with a call follows a rule
+     this guide states in a sentence. Gamma never preempts, restarts,
+     merges or removes a package's call where the package can't see it.
+   - **Plain data.** Dicts, lists, numbers and strings go in and out.
+   - **Visible.** What Gamma does with an action is in the page's state and
+     in the [task tray](tasks.md).
+   - **Errors say what happened** in a sentence, plus a one-word `kind` a
+     program can test.
+   - **Fakeable.** A package's unit tests can fake each new piece in a few
+     lines, as a `SimpleNamespace` fakes `ctx` ([an example](#a-fake-for-unit-tests)).
 
 A single extension's unusual algorithm can stay in that extension. Add
 a shared capability when a second, unrelated use can be explained.
@@ -255,7 +271,7 @@ are discovered separately. A folder wins a duplicate id.
 | Operation | Effect |
 |---|---|
 | Disable | Removes launchers and open views for the account, disposes listeners, stops scheduling, invalidates pending writes and archives Inbox items. Keeps preferences, [permissions](#permissions) and storage. |
-| Clear data | After disabling or removing a package, deletes preferences, permissions, storage and related Inbox entries. Existing workspace pages remain. Task summaries follow normal job retention. |
+| Clear data | After disabling or removing a package, deletes preferences, permissions, storage and related Inbox entries. Existing workspace pages remain. The package's ended calls leave the task tray, so `state.last` starts afresh. |
 | Uninstall… | Removes managed code for everyone, turns off all account switches, cancels work and prevents late writes. Settings, private storage and schedules remain available after an explicit re-enable. Everybody's permissions are forgotten, since another package may come under the same id. |
 | Remove a folder and restart | Stops discovery for everyone. Stored accounts appear as unavailable. Reinstalling with the same id restores access to the data. |
 | Open with `?extensions=off` | Skips extension code in this browser tab. Server schedules continue. |
@@ -414,9 +430,10 @@ across the package's views and commands in the current workspace.
 
 | API | Contract |
 |---|---|
-| `gamma.getState()` | Reads the same state views receive. Fields are `settings`, `permissions`, `revision`, `storageVersion`, `zone`, `schedules`, `running` and `error`. `permissions.ai` says whether this person [allows it now](#permissions). |
+| `gamma.getState()` | Reads the same state views receive. Fields are `settings`, `permissions`, `revision`, `storageVersion`, `zone`, `schedules`, `running` and `error`. `permissions.ai` says whether this person [allows it now](#permissions). Since API 2.6.0 also `job`, `waiting` and `last` ([what runs, waits and ended](#what-the-page-sees)), `host: {apiVersion}`, and `ai` ([the model and today's use](#before-a-request)) for a package that asks for `ai`. `running` is true while a call of the current settings runs or waits and is due, and `error` is the newest such call's error, as before. |
 | `gamma.configure({ settings, zone, schedules }, expected?)` | Each field is optional. Pass the state at the start of an edit as `expected` to check its revision. A supplied settings object or schedule map replaces the previous one. Other fields are ignored. Await completion before invoking an action with the new settings. |
-| `gamma.backend.call(name, args = {})` | Resolves to the action's JSON value or `{job}` for background work. A rejected request throws. The state is read again either way, since a failed action keeps what it [saved](#save-during-a-long-action). |
+| `gamma.backend.call(name, args = {})` | Resolves to the action's JSON value or `{job, queued}` for background work. `queued` is true when the call [waits its turn](#jobs-and-recovery) behind another of the package's calls. A rejected request throws an error with `status` and, for a JSON answer, `data`: a 409 has `data.kind`, `settings`, `build` or `storage` ([conflicts](#storage)). The state is read again either way, since a failed action keeps what it [saved](#save-during-a-long-action). In an app older than API 2.6.0 `queued` is undefined. |
+| `gamma.backend.stop(id)` | Stops one of this package's own calls by its job id, from `{job}`, `state.job.id` or `state.waiting[].id`: a waiting one at once, a running one at its next [checkpoint](#stop). Another job id is refused. New in API 2.6.0, and missing in an older app: call it as `gamma.backend.stop?.(id)`. |
 | `gamma.permissions.request(name)` | Asks the person for a declared [permission](#permissions) and resolves to whether they allow it. New in API 2.1.0, and missing in an older app: call it as `gamma.permissions?.request("ai")`. |
 | `gamma.storage.list()`, `get(key)` | List `{key, updated}` records in key order or read a value. A missing key yields `undefined`. Watch `state.storageVersion` to refresh data. |
 | `gamma.storage.set(key, value, expected?)`, `delete(key, expected?)`, `update({set, delete}, expected?)` | Write a key, remove it, or atomically apply an object of writes and a list of removals. |
@@ -479,9 +496,8 @@ actions = {"add": add, "snapshot": snapshot}
 `ctx.settings` is a copy. Optional `validate(settings)` normalizes the
 settings object or raises `ValueError` with a correction. It must accept
 an empty object on initial activation. `ctx.now` is a timezone-aware
-datetime. `ctx.scheduled` identifies a scheduled invocation. `ctx.progress()`
-reports progress in a background job. It also ends the action there once the
-person stopped it: a background job, or anything the assistant started.
+datetime: for a scheduled run, the time of its occurrence, also when it
+waited its turn. `ctx.scheduled` identifies a scheduled invocation.
 
 `ctx.storage` is a mutable mapping. Assign values back after changing them.
 `ctx.notify(message, target="")` creates a private Inbox item. Its opaque
@@ -495,6 +511,39 @@ fetches bytes from a public registry using Gamma's online services setting,
 network guard and shared cache. Since API 2.2.0 the request carries Gamma's name,
 without which some providers, such as Wikidata, answer 403. Use a common rate
 group for provider hosts sharing a request limit. Never cache private requests or credentials here.
+A failure raises [`ctx.FetchError`](#fetch-errors).
+
+| Member | Contract |
+|---|---|
+| `ctx.progress(done=None, total=None, message=None)` | Shows how far a background action got in the [task tray](tasks.md) and in `state.job.progress`, such as `ctx.progress(12, 40, "12 of 40 names")`. `done` and `total` are finite numbers, not `True` or `False`. `message` is one line of text: newlines become spaces, and the tray shows its first 200 characters, one line of the tray. A field left out keeps its last value. Anything else raises `ValueError("ctx.progress takes numbers for done and total and one line of text for message.")`. It is also where the action [stops](#stop), in an interactive one too. Before API 2.6.0 it took Gamma's own keywords; there `message` is stored and never shown. |
+| `ctx.queue(action, args=None, *, after=0)` | Lines up one [follow-up](#follow-ups) of this package's background `action`, which enters the line once this run's results are stored, `after` seconds later. Background actions only. New in API 2.6.0: `getattr(ctx, "queue", None)`. |
+| `ctx.action` | This run's action id. New in API 2.6.0. |
+| `ctx.queued_by` | The action whose `ctx.queue` lined this run up, `""` for a call from the page, the chat or a schedule. New in API 2.6.0. |
+| `ctx.api_version` | The extension API of the server that runs the action, such as `"2.6.0"`: for behaviour `getattr` can't tell apart, such as 2.3.0's sizes or 2.5.0's AI cap, and for a log line. The page has it as `state.host.apiVersion`. New in API 2.6.0: `getattr(ctx, "api_version", "")`. |
+| `ctx.FetchError` | The class of what `ctx.fetch_metadata` raises. New in API 2.6.0. |
+
+#### Fetch errors
+
+`ctx.fetch_metadata` raises `FetchError`, a `ValueError`, so an action that
+lets it escape fails with its sentence (an interactive one answers 400), and
+`except ValueError` keeps working. Its fields are `kind`, `host` (the host the
+URL names, which Gamma paces by, not a redirect's), `status` (the HTTP status
+or `None`) and `retry_after` (the seconds of a numeric `Retry-After` header, else
+`None`). The original exception is its `__cause__`.
+
+| `kind` | Sentence, for `export.arxiv.org` | When |
+|---|---|---|
+| `off` | Paper lookups are off in Settings → Server → Online services. | The server option is off. Nothing is sent. |
+| `status` | export.arxiv.org answered 503. | Any HTTP error status, with `status` and `retry_after`. |
+| `timeout` | export.arxiv.org didn't answer within 20 seconds. | 20 seconds without an answer: a silent server holds the provider's turn, and so every other caller of that provider. |
+| `unreachable` | Could not reach export.arxiv.org. Check the server's connection. | The name doesn't resolve, or the connection failed or was reset. |
+| `broken` | export.arxiv.org broke off its answer. | The answer ended before its stated length or was malformed. It is never cached. |
+| `too_large` | The answer of export.arxiv.org is larger than 12 MB. | The body is held whole in server memory and may be cached there. |
+| `invalid` | Gamma fetches only http and https addresses. | An address Gamma doesn't fetch: another scheme, an internal address ("… is not a public address, so Gamma doesn't fetch it."), a path that isn't ASCII or a malformed host. Nothing is sent. |
+
+Before API 2.6.0 every failure read "Could not read
+{host}. Check your connection and try again.", with the cause only in
+`__cause__`, and a broken answer could escape as itself.
 
 `ctx.configure(settings)` (API 2.1.0) replaces the account's settings from an
 action, for example to keep a choice the person made in the chat. It runs
@@ -520,7 +569,8 @@ An unknown name is an error.
   answer yet. Nothing is allowed before. They can turn it on without
   allowing anything, so the package has to work without.
 - **Changing the answer.** **Options → Permissions** on the extension's page
-  has the switch, the model its requests go to and today's requests.
+  has the switch, the model its requests go to, and today's requests,
+  tokens and, where the model has a public price, estimated cost.
   A model picked here handles all three methods. With no pick or when it
   disappears, `text` and `json` use the account's chat model and `decide`
   uses its decision model. A change acts at once and never runs the package's
@@ -569,15 +619,67 @@ result also when something else was stored in the meantime.
 
 | Call | Result |
 |---|---|
-| `ctx.ai.available` | Whether `text` or `json` can run now. The action needs permission, a chat model and a writable server. |
-| `ctx.ai.decisions_available` | The same check for `decide`. A decision model or a chat model can answer (API 2.4.0). |
+| `ctx.ai.available` | Whether `text` or `json` can run now: `ctx.ai.status("chat")["ready"]`. The action needs permission, a chat model and a writable server. |
+| `ctx.ai.decisions_available` | The same for `decide`: `ctx.ai.status("decision")["ready"]`. A decision model or a chat model can answer (API 2.4.0). |
+| `ctx.ai.status(task)` | Whether a request of `task`, `"chat"` (`text` and `json`) or `"decision"`, has a chance now, why not, and on which model. See [before a request](#before-a-request) (API 2.6.0). |
 | `ctx.ai.text(prompt, system="")` | The answer as text. |
 | `ctx.ai.json(prompt, system="")` | The object or array in the answer, also when it stands in a code fence or between sentences. Without one it asks a second time, for JSON only. Describe the shape in the prompt and check what comes back. |
-| `ctx.ai.decide(input, questions)` | One typed answer per question about the text, including any refusals. See [Decisions](#decisions) (API 2.4.0). |
+| `ctx.ai.decide(input, questions)` | One typed answer per question about a text or a list of messages with text, JSON and pictures, including any refusals. See [Decisions](#decisions) (API 2.4.0; messages and pictures since 2.6.0). |
+| `ctx.ai.limits` | A dict of what one decision request may hold. See [limits](#limits) (API 2.6.0). |
+| `ctx.ai.usage` | A dict of this run's requests, tokens and cost so far. See [what counts](#what-counts) (API 2.6.0). |
+| `ctx.ai.today` | The same dict for this package and account since 00:00 UTC (API 2.6.0). |
 | `ctx.ai.Error` | What the methods raise when a request fails. |
 
-A prompt is text only. Gamma keeps no answers and no conversation, so each
-request says everything it needs.
+`text` and `json` take text only. Gamma keeps no answers and no
+conversation, so each request says everything it needs. The new members are
+missing on an older server: `getattr(ctx.ai, "status", None)`,
+`getattr(ctx.ai, "limits", None)`.
+
+#### Before a request
+
+`ctx.ai.status(task)` is a dict, and the page has the same for both tasks as
+`state.ai`, so a view can explain a switch before any run.
+
+```python
+ctx.ai.status("decision")
+# {"ready": False, "why": "not_configured", "message": "Set up an AI model in Settings → AI first.", "model": None}
+# {"ready": True, "why": "", "message": "",
+#  "model": {"label": "gpt-6-luna", "provider": "OpenAI", "mode": "native",
+#            "images": True, "context": 400000, "reply": None}}
+```
+
+- **`why`** is `""` when ready, else the [kind](#errors) a request would
+  raise now: `permission`, `read_only`, `not_configured`,
+  `model_unavailable` or `allowance`, or `changes_nothing` for an action
+  with `"changes": false`, which can't use `ctx.ai`. `message` is that
+  error's sentence.
+- **`model`** is `None` until the person allows the package and a model
+  answers the task. `label` is the model's name as Settings shows it,
+  `provider` the connection's name, `mode` `native` (a Decisions API) or
+  `chat`. `images` says whether the model reads pictures, `context` its
+  context window and `reply` the reply cap Gamma sends, in tokens. `reply`
+  is `None` for a native decision and where Gamma sends no cap, as with
+  ChatGPT sign-in.
+- **`None` means unknown, never "no".** The facts come from Gamma's model
+  catalog, and reading the state never waits on the network: a fact the
+  catalog doesn't have yet is `None`, and a later read has it once Gamma
+  looked it up.
+- **Never a key, a base URL, an account id or a price**, nor the figures of
+  the server's shared allowance. `allowance` is the one of the connection the
+  request would go to, so an extension model with its own key is ready when
+  the shared allowance is used up.
+- **Read when asked.** The account's own Chat and Decisions picks can change
+  without a new [revision](#jobs-and-recovery), and each request reads the
+  current pick again. Read `status` where the request is made, not once a run.
+
+`state.ai` is `{chat, decision, today}` for a package whose manifest asks for
+`ai`, with `chat` and `decision` as `status` gives them and `today` as
+`ctx.ai.today`. Without the permission both read `why: "permission"`, and
+`model` and `today` are `null`: a package learns neither the model nor the
+spending without it. An older server has no `state.ai`: read
+`state.ai?.decision`.
+
+#### Errors
 
 `ctx.ai.Error` is a `ValueError`. Its text is a sentence for the person, so an
 action that doesn't catch it fails with a message they understand. The
@@ -590,40 +692,94 @@ provider's own words are only in the server log. `exc.kind` is one of these.
 | `read_only` | The server takes no changes at the moment. |
 | `not_configured`, `auth`, `blocked`, `bad_endpoint` | No model is set up, or its connection has to be corrected in Settings → AI. |
 | `model_unavailable` | The account's selected decision model is missing and the extension has no available override. Choose another model before trying again. |
-| `allowance` | The server's shared AI allowance is used up. |
+| `allowance` | The server's shared AI allowance is used up for the connection the request goes to. The sentence gives no figures. |
 | `rate` | Too many requests at once, at the provider or here. |
 | `overloaded`, `unreachable` | The provider has a problem or did not answer. |
-| `too_long` | The prompt is too long, for Gamma or for the model. |
-| `cut_off` | The answer reached its length limit. A part of an answer is never returned. |
+| `too_long` | The prompt is too long for the model. Before API 2.6.0 Gamma also refused one past 200,000 characters. |
+| `cut_off` | The answer reached its length limit, also when nothing came before the cut. A part of an answer is never returned. Since API 2.6.0 `decide` on a chat model raises it too, where it raised `unreadable`, and `text` where it raised `other` for an empty answer. |
+| `images` | The model doesn't read pictures, so `decide` sent nothing and counted nothing. Ask without them, or let the person choose another model (API 2.6.0). |
+| `invalid` | The questions or the input of `decide` break a [rule](#limits), and the sentence names the place, as in "Decision question 3 ('fit'): at most 255 choices.". Nothing is sent or counted. Before API 2.6.0 a plain `ValueError`. |
 | `unreadable` | `ctx.ai.json` found no JSON in the second answer either, or a decision response failed validation. |
 | `other` | Anything else. |
-
-Gamma sets no cap on how many requests a package makes. It counts them for
-each person and package, and **Options → Permissions** shows today's number.
-The day begins at midnight UTC.
-[Before API 2.5.0](../extensions/standard.md#what-each-version-added) a
-package had 200 a day. The provider's own rate limits and the server's
-shared AI allowance still apply, as `rate` and `allowance`.
-
-| Limit | |
-|---|---|
-| At once | 3 for each person and package, so that their chat still gets through. An interactive action is refused when no place is free. A background one waits up to a minute |
-| Prompt | 200,000 characters including the system text or the questions encoded as JSON |
-| Chat answer | As many tokens as the chat allows for that model, usually 8,192 or more |
-| Waiting for the provider | 60 seconds in an interactive action, 120 in a background one. Use a background action for anything long |
-
-**What counts** is every request that Gamma sends, a failed one too. The
-second try of `ctx.ai.json` is one more. So is the one repetition that a
-background action makes about five seconds after `rate`, `overloaded` or
-`unreachable`. A request without permission, refused by the server's AI
-allowance or without a free place doesn't count. The tokens are the
-person's own use, and appear under the extension's name in **Settings → AI →
-Usage**.
 
 Before each request Gamma checks that the package is still on and allowed. If
 the person stops the job, or changes the package's settings or permissions
 meanwhile, the action ends there and stores nothing more. `except Exception`
 doesn't catch that.
+
+#### What counts
+
+Gamma sets no cap on how many requests a package makes. It counts them for
+each person and package, and **Options → Permissions** shows today's
+requests, tokens and estimated cost.
+[Before API 2.5.0](../extensions/standard.md#what-each-version-added) a
+package had 200 requests a day. The provider's own rate limits and the server's
+shared AI allowance still apply, as `rate` and `allowance`.
+
+`ctx.ai.usage` (this run) and `ctx.ai.today` (this package and account since
+00:00 UTC) are dicts of the same shape, and a new one at each read:
+
+```python
+{"requests": 3, "input": 5120, "output": 410, "cost": 0.0123, "unpriced": 0}
+```
+
+- **`requests`** is every request that Gamma sends, a failed one too. The
+  second try of `ctx.ai.json` is one more, and so is a repetition (below). A
+  request without permission, refused by the server's AI allowance, refused
+  for pictures or invalid, or without a free place doesn't count.
+- **`input` and `output`** are the tokens the provider reported. **`cost`** is
+  their estimate in US dollars at the model's public price, `None` when no
+  request had a price. **`unpriced`** counts the requests paid per token
+  whose model has no known price, so a day with any costs at least `cost`.
+  A request under a subscription, through the server's shared connection or
+  to a local model spends nothing per token: it adds tokens, and neither
+  cost nor `unpriced`. **Settings → AI → Usage** counts them the same way.
+- **Both need the permission now**, read when asked: without it they raise
+  `ctx.ai.Error` with kind `permission`.
+- **The day** begins at midnight UTC for both. `requests` is
+  the package's own counter, which **Clear data** resets. Tokens and cost
+  come from the person's usage in **Settings → AI → Usage**, under the
+  extension's name, which **Reset token usage** there clears.
+
+A background action repeats a request once, about five seconds later, after
+`rate` or `overloaded`, and after `unreachable` only when the request was
+never delivered (the connection failed before it was sent). A request that
+timed out after it was sent isn't repeated, since the provider may have
+answered and billed it. An interactive action repeats nothing.
+
+#### Limits
+
+Read `ctx.ai.limits` rather than copying its numbers. A package that needs
+to split work reads it, and the model's `context` and `reply` from
+[`status`](#before-a-request).
+
+```python
+{"questions": 400, "choices": 255, "levels": 10, "label": 1048576, "text": 10485760,
+ "messages": 131072, "parts": 16384, "json": {"depth": 32, "values": 10000, "bytes": 262144},
+ "image": {"formats": ["image/png", "image/jpeg", "image/gif", "image/webp"], "side": 1568, "chars": 10000000},
+ "prompt": None}
+```
+
+| Field | What it bounds, and why |
+|---|---|
+| `questions`, `choices`, `levels` | Questions a request, choices a question, levels a score: the Decisions protocol's own bounds ([OpenAI's reference](../research/decision-models.md#the-protocols-bounds)), so a request fits whichever decision model the person picks. |
+| `label` | Characters of instructions, a name, a choice value, a level label or a description. The protocol's bound. |
+| `text` | Characters of an input string or an `input_text` part. The protocol's bound. |
+| `messages`, `parts` | Input messages, and parts of one message. The protocol's bounds. |
+| `json` | What the protocol takes in one `input_json` part: container levels, values and bytes of compact UTF-8 JSON. Gamma doesn't check them, since a chat model has no such bound; a native provider refuses past them. |
+| `image.formats`, `image.chars` | The formats providers take inline, and the base64 characters of a picture as Gamma sends it: Anthropic takes 10 MB of it. That is the scaled copy, or the picture as given with `"detail": "original"`, so a larger photo is fine as long as its scaled copy fits. |
+| `image.side` | The long side, in pixels, Gamma scales a picture to, as the chat does: every provider scales down past it. `"detail": "original"` keeps a picture as it is. |
+| `prompt` | `None`: Gamma sets no total. The model's context window decides, and the provider answers `too_long` past it. |
+
+Before API 2.6.0 the bounds were stricter: 1,024 characters a label, 200,000
+a text, 256 messages and 128 parts, and 200,000 characters a prompt for
+extensions.
+
+| Other limit | |
+|---|---|
+| At once | 3 for each person and package, so that their chat still gets through. An interactive action is refused when no place is free. A background one waits up to a minute |
+| Chat answer | The reply cap Gamma sends for that model, as many tokens as the chat allows, usually 8,192 or more: `status("chat")["model"]["reply"]` |
+| Waiting for the provider | 60 seconds in an interactive action, 120 in a background one. Use a background action for anything long |
 
 #### Decisions
 
@@ -650,9 +806,10 @@ def classify(ctx, args):
     return {a["name"]: a for a in answers if a["type"] != "refusal"}
 ```
 
-Pass a string as `input` and a list of 1 to 400 question dictionaries.
-Each has a `type`, text `instructions` and an optional unique `name`.
-Invalid input raises `ValueError` before spending a request.
+Pass a string or a list of messages as `input`, and a list of question
+dictionaries, at most `ctx.ai.limits["questions"]`. Each has a `type`, text
+`instructions` and an optional unique `name`. Input that breaks a rule raises
+`ctx.ai.Error` with kind `invalid` before spending a request.
 
 | Question type | Additional fields | Answer |
 |---|---|---|
@@ -664,6 +821,38 @@ The answer list follows question order. Every answer has the question's
 `name` (`None` if omitted) and its `type` or `"refusal"`. Check the type
 before using the answer. Additional fields like `confidence` and
 `probabilities` depend on the model.
+
+**Messages and pictures** (API 2.6.0). A list takes OpenAI's Decisions input
+shape. Each message has a `role` (`user`, `assistant`, `system` or
+`developer`) and `content`, text or, in a user message only, a list of parts:
+`input_text` with `text`, `input_json` with `data` (an object or a list of
+objects), and `input_image` with an `image_url` and an optional `detail`
+(`low`, `high`, `auto` or `original`).
+
+```python
+model = ctx.ai.status("decision")["model"]
+if model and model["images"] is not False:
+    answers = ctx.ai.decide([{"role": "user", "content": [
+        {"type": "input_text", "text": "Paper 1: " + title},
+        {"type": "input_json", "data": {"figures": captions}},
+        {"type": "input_image", "image_url": "data:image/png;base64," + b64}]}], questions)
+```
+
+- **A picture is an inline base64 data URL** of a PNG, JPEG, GIF or WebP,
+  and the type it declares must match its bytes. Gamma never fetches a URL
+  for the model: fetch the bytes with `ctx.fetch_metadata`.
+- **Gamma checks each part as you gave it**, a picture's size apart. Then,
+  once the permission and the model are checked, it scales a copy of each
+  picture to 1,568 pixels on its long side, as the chat does, and checks
+  each picture it sends against `image.chars`. Your list stays as it was.
+- **`detail`** steers that scaling on both paths: `"original"` keeps the
+  picture as it is. A native Decisions model also gets it, while a chat model
+  reads every picture at its provider's default detail.
+- **A model that doesn't read pictures** gets nothing: `decide` raises kind
+  `images` and counts nothing. When the catalog doesn't know (`images` is
+  `None`), the pictures are sent.
+- **On API 2.5.0 and older**, a message list raises a plain `ValueError`
+  before anything is spent. Look for `getattr(ctx.ai, "limits", None)` first.
 
 ### Actions for the assistant
 
@@ -770,7 +959,8 @@ writable package filesystem. Keep credentials out of preferences and code.
 An action stages its writes. Success commits storage, settings, Inbox changes and any
 schedule advancement together. Errors leave the previous data intact,
 apart from what [`ctx.save`](#save-during-a-long-action) stored.
-A settings change invalidates pending invocations. A concurrent storage
+A settings change ends the package's calls, running and waiting
+([how](#settings-disabling-and-the-server)). A concurrent storage
 write also invalidates a stale action that only sends a notification.
 Reload and recompute from current values after a conflict.
 
@@ -790,7 +980,18 @@ For a settings form, keep `before` from when editing began and call
 `await gamma.configure({ settings }, before)`. This checks the configuration
 revision alone. Without an explicit state the client uses its current
 snapshot. A stale request returns HTTP 409. Preserve the draft, show the
-conflict and let the user reload before saving. A successful action
+conflict and let the user reload before saving.
+
+Since API 2.6.0 every 409 of the extension routes says what changed in a
+word, beside its sentence: the body is `{detail, kind}`, and in the browser
+the thrown error has `status` 409 and `data.kind`.
+
+| `kind` | What changed since the page read the state |
+|---|---|
+| `settings` | The account's settings, zone, schedules, permissions or AI model: a new revision. Read the state again, then call for the new settings. |
+| `build` | The extension was updated before its first activation. Review the new version. |
+| `storage` | Another write changed the package's storage. Read the values again and recompute. |
+ A successful action
 remains successful if the subsequent read fails. Retry the read to avoid
 repeating side effects. The client also reads the state again after an
 action that failed, because `ctx.save` may have kept part of its work.
@@ -832,18 +1033,153 @@ Actions are interactive by default. Use `"background": true` for a long
 operation. Its job details contain the action name and status. Store any
 durable output explicitly through `ctx.storage`. A package can use
 multiple independent actions in the same minute without overwriting an
-earlier result. One background job can run per account and package.
-Two manual calls with empty arguments to the same action and revision
-can share a job. A manual call that conflicts with a scheduled run or
-another action returns 409. The [task tray](tasks.md) shows background
-actions and lets the user stop them. Stop works at the next `ctx.progress()`,
-`ctx.save` or AI request. An action that goes on for five seconds after Stop
+earlier result. An interactive action runs at once, in its request, and
+takes no part in the line below.
+
+> Each account has one line per package, and one background action of a package runs at a time.
+> - **Calls.** A background call that finds the package busy goes to the end of the line, and its
+>   answer says `queued: true`. Every call is its own entry: two identical calls run twice.
+> - **Schedules.** A due action that already has a scheduled call running or waiting adds nothing;
+>   a later tick picks up the newest occurrence.
+> - **Follow-ups.** A background run can line up one follow-up with
+>   `ctx.queue(action, args, after=seconds)`. It enters the line only when this run's results are
+>   stored. One with `after` waits until its time without holding up the calls behind it.
+> - **Settings.** A call belongs to the settings it was made under. Changing them (settings, zone,
+>   schedules, a permission, the extension's AI model) stops the package's calls, running and waiting,
+>   with the reason "settings". Call again for the new settings.
+> - **Stopping.** Stop ends one call. Disabling, updating or removing the package ends them all.
+> - **Restart.** The line lives in the server process. A restart ends it; those calls read
+>   "interrupted".
+> - **What the page sees.** `state.job` (what runs, and its progress line), `state.waiting` (what
+>   waits, and for what) and `state.last` (the newest finished call the task tray still keeps: how it
+>   ended, and why).
+
+Gamma joins no calls, preempts none, restarts none and has no priorities.
+Each call, a waiting one too, is a row of the [task tray](tasks.md) with its
+own Stop, and waits there as "Waiting for its turn…", or "Starts at 14:05"
+for a follow-up set for later.
+
+- **How many.** The server runs a few extension calls at once, of all
+  accounts, since a package's action may hang ([how many](tasks.md#jobs-on-the-server-gammajobspy)).
+  A call that waits for a place reads `waitsFor: "server"`. An account may
+  have 20 calls from pages and the chat running or waiting, so one account
+  can't fill the server's memory and threads with waiting work; past that a
+  call answers 429. Scheduled calls and follow-ups don't count, so a busy
+  account never loses an occurrence.
+- **Before API 2.6.0** a call that found the package busy got a 409,
+  "Another action is running. Try again shortly.", except a call with empty
+  arguments to the same action, which shared the running job. Since 2.6.0
+  it waits its turn and runs on its own.
+- **The chat's assistant** waits up to 90 seconds for a background call,
+  its wait in the line included.
+
+#### Follow-ups
+
+`ctx.queue(action, args=None, *, after=0)` lines up one more call of this
+package's background `action`, as plain data that a test can record.
+
+```python
+def match(ctx, args):
+    names = args.get("names") or ctx.storage.get("pending", [])
+    batch, rest = names[:20], names[20:]
+    for i, name in enumerate(batch):
+        ctx.progress(i, len(batch), f"{i} of {len(batch)} names")
+        found = look_up(ctx, name)
+        ctx.save("match:" + name, lambda old: found)
+    if rest:
+        ctx.queue("match", {"names": rest})
+```
+
+- **Checked at once.** It works in a background action only, else
+  `ValueError("ctx.queue works in background actions; call the action from
+  the page instead.")`. `action` is
+  one of this package's background actions, `args` a dict (`None` is `{}`)
+  and `after` a number of seconds, 0 or more. `args` are copied as JSON now,
+  so a later change to the dict doesn't reach the follow-up.
+- **One a run.** A second call replaces the first, and `ctx.queue(None)`
+  withdraws it.
+- **Only after success.** The follow-up enters the line when this run's
+  results are stored. An error, a Stop or a settings change before that
+  drops it. If it can't enter then (the package was disabled meanwhile, the
+  server turned read-only), the run still succeeded, and its
+  `state.last.followUp` says why, as in "The follow-up match was not lined
+  up. The extension was disabled.".
+- **`after`** counts from then. Calls made meanwhile go ahead of it, and it
+  holds up none of them.
+- **Nothing is copied** from this run, `ctx.scheduled` included: the
+  follow-up has `ctx.scheduled` false and `ctx.queued_by` set to this run's
+  action. Pass what it needs to know of the chain's origin in `args`.
+- **A chain** has no count limit. Each link is its own row of the tray,
+  kept 24 hours, so make a link a matter of minutes, not seconds. A chain
+  ends where it is stopped.
+
+#### Stop
+
+Stop in the tray, or `gamma.backend.stop(id)` from the page, ends one call.
+A waiting call leaves the line at once. A running call ends at its next
+checkpoint: `ctx.progress()`, `ctx.save`, an AI request or
+`ctx.fetch_metadata`. An action that goes on for five seconds after Stop
 is left behind: its job ends, and what it stores or sends to the Inbox later
 is discarded. Its thread, with any other effect it has, lasts until it
-returns or Gamma restarts. The server runs four extension jobs at once,
-apart from exports and other tasks. When a due action finds the package
-busy, Gamma checks the blocked time again as the active job ends. This
-lets simultaneous triggers run in sequence, including at the end of a day.
+returns or Gamma restarts. A call made during those five seconds waits
+behind the stopping one. A stopped call lines up no follow-up. A call that
+is already storing its results can't stop any more: Stop leaves it to end
+as it will, and `state.job` shows it running until then.
+
+#### What the page sees
+
+```js
+state.job = { id, action, state: "running" | "stopping", started, scheduled, queuedBy,
+              progress: { done, total, message } } | null
+state.waiting = [ { id, action, scheduled, queuedBy, after /* ISO time in UTC, or null */,
+                    waitsFor: "line" | "server" | "time" } ]          // in line order
+state.last = { id, action, state: "done" | "failed" | "cancelled",
+               reason: "" | "error" | "stopped" | "settings" | "disabled" | "updated" | "read_only" | "interrupted",
+               error, finished, followUp } | null
+```
+
+- **`state.job`** is the call that runs, also while it stops after a
+  settings change, with the progress its `ctx.progress` reported. A call
+  that waits is in `state.waiting`, the first one too.
+- **`waitsFor`** says why a call hasn't started: `line` (a call of this
+  package runs, or one that is due is ahead of it), `server` (the server's
+  limit of extension calls running at once is reached) or `time` (its
+  `after` hasn't come).
+- **`state.last`** is the newest call that ended and that the tray still
+  keeps, of any action. `reason` says how: `""` (done), `error` (its error
+  is `error`), `stopped` (a person's Stop), `settings`, `disabled`,
+  `updated`, `read_only` (below) or `interrupted` (a restart). **Clear data**
+  removes the package's ended calls, so it never shows an earlier install's.
+  `followUp` is `""`, or why the [follow-up](#follow-ups) that call lined up
+  didn't enter the line.
+- **Arguments** show nowhere, since they may be private.
+
+The view reads the state every five seconds while a call runs or waits its
+turn. A call that waits only for its `after` is read again at that time, at
+most a minute apart, and the state is read again when a call ends. In an app older than API 2.6.0 `queued` and
+`gamma.backend.stop` are missing, while the state, which comes from the
+server, has every field.
+
+#### Settings, disabling and the server
+
+| What happens | Calls of the package, running and waiting | Their `reason`, and the tray's sentence |
+|---|---|---|
+| A change of the settings, zone, schedules, a permission or the extension's AI model, by hand or with `ctx.configure` | End | `settings`: "Stopped because the extension's settings changed." |
+| Disable | End | `disabled`: "The extension was disabled." |
+| Update, uninstall, a switch of the managed installs | End | `updated`: "The extension was updated or removed." |
+| The account's own Chat or Decisions pick | Go on: no new revision, and each AI request reads the current pick | |
+| A read-only server | Nothing is admitted (423). A waiting call that reaches its start ends | `read_only`: "Stopped because this server is read-only." |
+| A restart | End | `interrupted` |
+
+A run that calls `ctx.configure` and `ctx.queue` ends the calls waiting
+behind it, made under the old settings, and its follow-up runs under the
+new ones. A call that arrives with an older revision than the account's
+gets a 409 with `kind: "settings"`. The line lives in the server process,
+so a restart loses waiting calls and follow-ups, and a follow-up's
+`after`. Storage and schedules stay. Design external side effects to
+tolerate a restart or a retry.
+
+#### Schedules and retries
 
 Only background actions marked `"schedule": true` can be scheduled. Each
 can have its own trigger. Set `schedules` to a map of action ids to
@@ -863,24 +1199,71 @@ feature owns its own limits and clock. The [extension runner](../../backend/gamm
 checks at startup and every minute. Enabling or changing a trigger waits
 for the next occurrence. A restart catches up the latest missed occurrence
 today. A skipped daylight saving time runs at the first later minute and
-a repeated time runs once. A failed occurrence can retry at 15-minute
-intervals up to three attempts. A newer occurrence supersedes retries.
-Stopping a scheduled job skips that occurrence. Design external side
-effects to tolerate retries after a server crash.
+a repeated time runs once.
+
+- **A due occurrence enters the line**, unless a scheduled call of the
+  same action runs or waits; then a later tick picks up the newest
+  occurrence. Simultaneous triggers, such as several at midnight, run one
+  after another.
+- **`ctx.now`** of a scheduled run is the time of its occurrence, the day it
+  was meant for, also when it waited its turn.
+- **A failed occurrence** can retry at 15-minute intervals up to three
+  attempts, counted from when its run began, not from its tick. A newer
+  occurrence supersedes retries.
+- **Stopping a scheduled call** skips that occurrence, a waiting one too.
+  One that a settings change ended, or that a read-only server didn't start,
+  isn't marked done.
+
+#### A fake for unit tests
+
+Every piece is plain data, so a package's tests need no Gamma. A
+`SimpleNamespace` stands in for `ctx`, and a list records what it lined up.
+
+```python
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+
+class Ctx(SimpleNamespace):
+    def __init__(self, **given):
+        super().__init__(**{"storage": {}, "settings": {}, "scheduled": False, "action": "", "queued_by": "",
+                            "api_version": "2.6.0", "now": datetime.now(timezone.utc), "ai": None,
+                            "queued": [], "reports": [], **given})
+
+    def progress(self, done=None, total=None, message=None):
+        self.reports.append((done, total, message))
+
+    def queue(self, action, args=None, *, after=0):
+        self.queued[:] = [] if action is None else [(action, dict(args or {}), after)]
+
+    def save(self, key, change):
+        self.storage[key] = change(self.storage.get(key))
+
+
+ctx = Ctx(action="match")
+match(ctx, {"names": names})
+assert ctx.queued == [("match", {"names": names[20:]}, 0)]
+```
+
+A Stop is a `progress` that raises, and a page's test hands its view
+`{job: null, waiting: [], last: null}` or a `waiting` list of its own.
 
 ## HTTP interface
 
 Use the signed-in account's session. Guests, bearer tokens and share
 links have no access. Writes supply the current configuration `revision`
-(empty before first activation). Stale writes return 409.
+(empty before first activation). Stale writes return 409 with
+`{detail, kind}` ([the kinds](#storage)): the routes raise `store.Changed`,
+which one exception handler in `app.py` answers.
 
 | Method and path | Purpose |
 |---|---|
-| `GET /api/extensions` | Manifest summaries and this account's activation state. A package that asks for a permission also has `grants` (the answers, without a name that was never asked), `aiModel` (`""` follows the account's chat and decision models) and `aiToday: {used}`, the requests since midnight UTC. Before API 2.5.0 `aiToday` also had `limit`, 200. An incompatible entry includes `incompatible: true`, `apiVersion` and `hostApiVersion`. |
+| `GET /api/extensions` | Manifest summaries and this account's activation state. A package that asks for a permission also has `grants` (the answers, without a name that was never asked), `aiModel` (`""` follows the account's chat and decision models) and `aiToday: {used, input, output, cost, unpriced}`: since midnight UTC the requests, the reported tokens, the estimated cost in USD (`null` when no request had a price) and the requests paid per token without a price, as [`ctx.ai.today`](#what-counts) counts them. Before API 2.6.0 `aiToday` had only `used`, and before API 2.5.0 also `limit`, 200. An incompatible entry includes `incompatible: true`, `apiVersion` and `hostApiVersion`. |
 | `PUT /api/extensions/{id}` | Set `enabled`, optionally update `settings`, `zone`, `schedules`, `grants` or `aiModel`. What is left out stays. With only `grants` or `aiModel` on an enabled package, none of its code runs. Returns the catalog. |
-| `GET /api/extensions/{id}` | Settings, `permissions` (what is allowed now), time zone, schedules, storage version and job status. |
+| `GET /api/extensions/{id}` | The state: settings, `permissions` (what is allowed now), time zone, schedules, storage version, `running`, `error`, and since API 2.6.0 `job`, `waiting`, `last` ([the line](#what-the-page-sees)), `host` and `ai` ([before a request](#before-a-request)). |
 | `GET /api/extensions/{id}/assets/{file}?build=…` | Read an enabled browser module or stylesheet. |
-| `POST /api/extensions/{id}/actions/{name}` | Invoke with `{revision, args}`. Returns `{result}` or `{job, task}` for the host. The browser API exposes the job id as `{job}`. |
+| `POST /api/extensions/{id}/actions/{name}` | Invoke with `{revision, args}`. Returns `{result}`, or for a background action `{job, task, queued}`: `queued` is true when the call waits its turn. The browser API exposes `{job, queued}`. 429 past 20 calls of the account waiting or running. |
+| `POST /api/extensions/{id}/jobs/{job}/stop` | Stop one of this account's calls of this package (API 2.6.0): a waiting one at once, a running one at its next checkpoint. Returns `{task}`, the call as it reads then: one already storing its results answers 200 with `state: "running"` and `stoppable: false`, and ends as it will. 404 for any other job, another package's or an export. |
 | `GET /api/extensions/{id}/storage` | List keys and timestamps. Add `?name=…` for a single value. |
 | `PATCH /api/extensions/{id}/storage` | Atomically update `{revision, version, set, delete}`. Use the latest `storageVersion` as `version`. |
 | `DELETE /api/extensions/{id}` | Clear a disabled or missing package's data. |

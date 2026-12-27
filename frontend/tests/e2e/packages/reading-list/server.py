@@ -1,6 +1,7 @@
 """A sample for the browser suite. A job keeps one list of papers per day,
 and a scheduled one leaves a link to it in the Inbox. The suite answers the
-request (backend/tests/extensions_e2e.py)."""
+request (backend/tests/extensions_e2e.py). A countdown lines up its next
+step an hour later, a run of its own."""
 
 import json
 
@@ -20,4 +21,10 @@ def find(ctx, args):
         ctx.notify(f"{len(titles)} new papers", target=day)
 
 
-actions = {"find": find}
+def again(ctx, args):
+    left = args.get("left", 0)
+    if left > 0:
+        ctx.queue("again", {"left": left - 1}, after=3600)
+
+
+actions = {"find": find, "again": again}

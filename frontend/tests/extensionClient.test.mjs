@@ -3,7 +3,7 @@ import { test } from "node:test";
 import "./fixtures/apiWindow.mjs";
 import { commands } from "../../examples/gamma-extension/ui.js";
 
-const { createClient } = await import("../src/extensions/client.js");
+const { createClient, statePollMs } = await import("../src/extensions/client.js");
 
 function client(overrides = {}) {
   const host = { context: () => ({ scope: "reader" }), ...overrides };
@@ -159,4 +159,40 @@ test("a refused answer keeps the question open, and an extension that goes away 
   await question();
   instance.dispose();
   assert.equal(await late, false);
+});
+
+test("a background call says whether it waits its turn, a package stops its own call, and a 409 names its kind", async (t) => {
+  const adopted = [];
+  const instance = createClient({ id: "sample", actions: [{ id: "refresh", background: true }] },
+    { context: () => ({ scope: "reader" }), adopt: (task) => adopted.push(task.id) });
+  const posted = [];
+  let stale = false;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (init?.method === "POST") posted.push(url.replace(/^.*\/extensions\/sample/, ""));
+    if (url.endsWith("/actions/refresh")) {
+      if (stale) return Response.json({ detail: "Extension settings changed.", kind: "settings" }, { status: 409 });
+      return Response.json({ job: "j2", task: { id: "j2", state: "queued" }, queued: true });
+    }
+    if (url.endsWith("/jobs/j2/stop")) return Response.json({ task: { id: "j2", state: "cancelled" } });
+    return Response.json({ revision: "same", storageVersion: 1, waiting: [] });
+  });
+  assert.deepEqual(await instance.gamma.backend.call("refresh"), { job: "j2", queued: true });
+  assert.deepEqual(adopted, ["j2"]);
+  await instance.gamma.backend.stop("j2");
+  assert.deepEqual(posted, ["/actions/refresh", "/jobs/j2/stop"]);
+  stale = true;
+  await assert.rejects(instance.gamma.backend.call("refresh"), (err) => err.status === 409 && err.data.kind === "settings"
+    && err.message === "Extension settings changed.");
+});
+
+test("an open view reads its state every five seconds while a call is due, and at the start of one set for later", () => {
+  const now = Date.parse("2026-01-05T10:00:00Z");
+  const at = (seconds) => new Date(now + seconds * 1000).toISOString();
+  const waits = (...calls) => ({ running: false, waiting: calls.map(([waitsFor, after]) => ({ waitsFor, after })) });
+  assert.equal(statePollMs(waits(), now), 60000, "nothing waits: once a minute");
+  assert.equal(statePollMs(waits(["time", at(3600)]), now), 60000, "an hour's wait: still once a minute");
+  assert.equal(statePollMs(waits(["time", at(20)]), now), 20000, "at its start");
+  assert.equal(statePollMs(waits(["time", at(1)]), now), 5000);
+  assert.equal(statePollMs(waits(["time", at(3600)], ["server", null]), now), 5000, "one that waits its turn");
+  assert.equal(statePollMs({ ...waits(["time", at(3600)]), running: true }, now), 5000);
 });

@@ -209,8 +209,8 @@ class OpenAIChat(Protocol):
         choices = data.get("choices") or [{}]
         text = (choices[0].get("message") or {}).get("content") or ""
         if not text.strip():
-            reason = choices[0].get("finish_reason", "unknown")
-            raise EmptyReply(f"empty response (finish_reason={reason} — {EMPTY_REPLY_HINT})")
+            reason = choices[0].get("finish_reason") or ""
+            raise EmptyReply(f"empty response (finish_reason={reason or 'unknown'} — {EMPTY_REPLY_HINT})", stop=reason)
         return text
 
     def stop_reason(self, data):

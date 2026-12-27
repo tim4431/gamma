@@ -426,13 +426,19 @@ def test_a_background_action_answers_the_chat(client, package, monkeypatch):
     monkeypatch.setattr(runner, "call", lambda *args, **options: real(*args, **options, timeout=0.2))
     text, chip = run(scope, name, *call("write"))
     assert "still runs in the background" in text and "Still running" in chip["result"] and not chip.get("error")
-    # Stop leaves a job this call only joined, and cancels its own.
-    first, stopped = chip["job"], threading.Event()
+    first = chip["job"]
+    # The next call waits its turn in the package's line, past the chat's patience too.
+    text, chip = run(scope, name, *call("write"))
+    second = chip["job"]
+    assert "still runs in the background" in text and second != first and jobs.get(second)["state"] == "queued"
+    # A stop ends the call it made, waiting, and leaves the others alone.
+    stopped = threading.Event()
     stopped.set()
     text, chip = run({**scope, "stopped": stopped}, name, *call("write"))
-    assert text.startswith("error: ") and chip["job"] == first and not jobs.get(first)["stopping"]
+    assert text.startswith("error: ") and chip["job"] not in (first, second)
+    assert jobs.get(chip["job"])["state"] == "cancelled" and not jobs.get(first)["stopping"]
     go.set()
-    assert jobs.wait(first)["state"] == "done"
+    assert jobs.wait(first)["state"] == "done" and jobs.wait(second)["state"] == "done"
     go.clear()
     _, chip = run({**scope, "stopped": stopped}, name, *call("write"))
     assert chip["job"] != first and jobs.wait(chip["job"])["state"] == "cancelled"

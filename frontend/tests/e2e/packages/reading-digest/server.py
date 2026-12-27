@@ -1,5 +1,6 @@
-"""A sample for the browser suite: chat actions, and an action that asks the
-person's AI. The suite answers for the AI (backend/tests/extensions_e2e.py)."""
+"""A sample for the browser suite: chat actions, and actions that ask the
+person's AI for a text and for a decision. The suite answers for the AI
+(backend/tests/extensions_e2e.py)."""
 
 
 def listed(ctx, args):
@@ -17,4 +18,10 @@ def write(ctx, args):
     ctx.save("digest", lambda _: text)
 
 
-actions = {"list": listed, "count": count, "write": write}
+def pick(ctx, args):
+    answers = ctx.ai.decide("A paper on optical tweezers.", [{"type": "choice", "name": "topic",
+        "instructions": "Which topic is it?", "choices": [{"value": "optics"}, {"value": "biology"}]}])
+    return answers[0]["choice"]
+
+
+actions = {"list": listed, "count": count, "write": write, "pick": pick}

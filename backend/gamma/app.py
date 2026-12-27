@@ -17,6 +17,7 @@ from . import spa, standby, sync_engine, trash, upload_gc, version, workspaces, 
 from .annotations import listeners as annotation_listeners
 from .computers import channel as computer_channel
 from .extensions import discover as discover_extensions, market as extension_market, runner as extension_runner
+from .extensions import store as extension_store
 from . import local_agents
 from .local_agents import runner as local_agents_runner
 from .publish import check_config as check_publish_config
@@ -288,7 +289,7 @@ async def account_tasks(app):
     async with every(inbox.SWEEP_INTERVAL_S, inbox.sweep, "[inbox] sweep failed"), \
             every(60, lambda: extension_market.follow_saved_switch(app.state.extensions),
                   "[extensions] cannot follow the install switch"), \
-            every(60, lambda: extension_runner.tick(app.state.extensions.installed), "[extensions] round failed"):
+            every(60, lambda: extension_runner.tick(app.state.extensions), "[extensions] round failed"):
         yield
 
 
@@ -375,6 +376,12 @@ def create_app() -> FastAPI:
         # A request naming a model no longer offered (ai_roles.resolve_model),
         # from whichever route: the 400 with its kind beside the sentence, the
         # shape the chat's error card and the translator read.
+        return JSONResponse({"detail": exc.detail, "kind": exc.kind}, status_code=exc.status_code)
+
+    @app.exception_handler(extension_store.Changed)
+    async def extension_changed(request: Request, exc: extension_store.Changed):
+        # An extension route's 409 that names what changed since the page
+        # read it ("settings", "build", "storage"), for the package's page.
         return JSONResponse({"detail": exc.detail, "kind": exc.kind}, status_code=exc.status_code)
 
     @app.exception_handler(workspaces.WorkspaceDeleting)

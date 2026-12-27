@@ -3,10 +3,12 @@
 // AI lookup), as one list. One instance, in App.jsx; the tray, the dialogs
 // that show a job and the Settings panes that start one all get it.
 //
-// Polling is fast while a job runs or waits, or while something watches
-// (the tray open, a dialog on a job — `watch()`), slow otherwise so work
-// started elsewhere (another tab, a scheduled backup) still turns up; a
-// hidden tab asks nothing and catches up when it is shown again.
+// Polling is fast while a job runs or waits its turn, or while something
+// watches (the tray open, a dialog on a job — `watch()`), slow otherwise so
+// work started elsewhere (another tab, a scheduled backup) still turns up;
+// while the only active jobs wait for a start time, the next listing comes
+// at the earliest of them (taskModel's `pollMs`). A hidden tab asks nothing
+// and catches up when it is shown again.
 //
 // `onFinished(job, started, jobs)` hears each job that ends while this tab
 // looks — `started` is what `start` / `upload` were given for a job started
@@ -24,8 +26,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { makeId } from "../shared/lib/utils";
 import { t } from "../shared/i18n/i18n.js";
 import { cancelJob, clearJobs, dismissJob, downloadJob, getJob, listJobs, startJob, stopAt, uploadJob } from "./tasksApi";
-import { addLocalRow, afterFollow, followed, isActive, isFinished, localRow, mergeTasks, newlyFinished, trayBadge }
-  from "./taskModel.js";
+import { addLocalRow, afterFollow, followed, isActive, isFinished, localRow, mergeTasks, newlyFinished, pollMs,
+  trayBadge } from "./taskModel.js";
 import { byteProgress, kindOf, quietKinds, stopPath } from "./taskKinds.js";
 import { guideEvents } from "../guide/events.js";
 
@@ -147,7 +149,7 @@ export function useTasks({ enabled, onFinished, follow = false }) {
     return job;
   }, [take, wake]);
 
-  const fast = jobs.some(follow ? followed : isActive) || watching > 0;
+  const watched = watching > 0;
   useEffect(() => {
     if (!enabled) {
       jobsRef.current = [];
@@ -155,15 +157,28 @@ export function useTasks({ enabled, onFinished, follow = false }) {
       setJobs([]);
       return undefined;
     }
-    const tick = () => { if (!document.hidden) refresh(); };
-    tick();
-    const timer = setInterval(tick, fast ? FAST_MS : SLOW_MS);
+    const tick = async () => { if (!document.hidden) await refresh(); };
+    // Each wait is measured from the listing just read, so a job that
+    // starts, ends or comes nearer its start time sets the next one. A
+    // listing that never answers (a connection dropped on the way) holds
+    // the next one up SLOW_MS at most.
+    let timer = 0;
+    let alive = true;
+    const round = () => Promise.race([tick(), new Promise((resolve) => { timer = setTimeout(resolve, SLOW_MS); })])
+      .then(() => {
+        if (!alive) return;
+        clearTimeout(timer);
+        timer = setTimeout(round, pollMs(jobsRef.current, { watching: watched, active: follow ? followed : isActive,
+          fast: FAST_MS, slow: SLOW_MS }));
+      });
+    round();
     document.addEventListener("visibilitychange", tick);
     return () => {
-      clearInterval(timer);
+      alive = false;
+      clearTimeout(timer);
       document.removeEventListener("visibilitychange", tick);
     };
-  }, [enabled, fast, wakeNonce, refresh]);
+  }, [enabled, follow, watched, wakeNonce, refresh]);
 
   // --- this tab's own rows ---------------------------------------------------------
   const setLocalRows = useCallback((change) => {

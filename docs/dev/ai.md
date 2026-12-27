@@ -537,6 +537,10 @@ quota reader reads it), `key_optional` and `versioned` for each one. An absent f
   output limit from models.dev and left at the default 8,192 when that
   limit is unknown. OpenAI, Anthropic, OpenRouter, the other presets and
   custom endpoints keep 8,192.
+  An extension's `ctx.ai.status` reads it with `wait=0`, never waiting:
+  `None` while the cap depends on a models.dev catalog not fetched since
+  the server started. It reads the model's facts as `/api/ai/models` does
+  (`ai_catalog.facts`), so the lookup that starts fills a later read.
 - `note`: a sentence shown under the plan. Plan labels and notes are a
   fixed vocabulary the browser translates (`SERVICE_WORDING` in
   `settings/providerEditor.js` names them for the catalog).
@@ -4117,15 +4121,34 @@ the following answers.
   labels, starting at index zero. Options and levels may include a text
   `description`. Some providers return `confidence` and a distribution in
   `probabilities` for choices and scores.
-- HTTP input can be text or up to 256 messages with `role` and text
+- HTTP input can be text or up to 131,072 messages with `role` and text
   `content` (user, assistant, system or developer). User content can also
-  be a list of up to 128 parts, each with `type` and its corresponding
+  be a list of up to 16,384 parts, each with `type` and its corresponding
   field. Use `input_text` with `text`, `input_json` with `data` (an object
   or list of objects), or `input_image` with an inline base64 `image_url`
   for a vision model. The declared PNG, JPEG, GIF or WebP type must
-  match the image signature. Gamma accepts up to 200,000 characters per text and
-  12 million characters across the serialized request. Providers may set
-  lower limits. Extensions take text only and retain their own limits.
+  match the image signature, and an image takes up to 10,000,000
+  characters (Anthropic's most base64 an image). Instructions, names,
+  values, labels and descriptions take up to 1,048,576 characters, an
+  input string or text part 10,485,760: these and the counts are the
+  Decisions protocol's own bounds ([provider notes](../research/decision-models.md#the-protocols-bounds)),
+  so a request fits whichever decision model the person picks. Gamma
+  doesn't check the protocol's `input_json` bounds, since a chat model has
+  none. The whole request takes 12 million characters serialized, since
+  the route holds the network body in memory while it checks it
+  (`NetworkDecisionRequest`, the route's body alone). Providers may set
+  lower limits. `ai_decisions.limits()` has the other bounds as data, which
+  extensions read as [`ctx.ai.limits`](extensions.md#limits).
+- Extensions also send messages and pictures. Their pictures are scaled to
+  1,568 px on the long side, as the chat's are (`ai_pictures.normalize`),
+  unless a part says `"detail": "original"`; the native path passes
+  `detail` to the provider, the chat path keeps only the type and data. A
+  model whose catalog entry says it reads no pictures is refused before
+  anything is sent (`images`). An extension's request has no total, and its
+  pictures' size is checked on what is sent: `decide` validates the parts
+  as given with `ai_decisions.UNSCALED`, which skips the image bound, then
+  validates the scaled copy, where a picture with `"detail": "original"`
+  stays as given.
 - Invalid requests return 422 before contacting the provider. An empty,
   truncated, mismatched or invalid answer set returns 502 with `kind: "unreadable"`.
   When a score includes probabilities, its weighted level index must agree
@@ -4290,6 +4313,14 @@ cost and Settings → AI → Usage what a month cost. Code: `gamma/ai_usage.py`,
   [handwriting_ai.md](handwriting_ai.md)), `test` (the Test button and the
   login test). Dictation has no token report. Rows older than `KEEP_DAYS`
   (400) go on the next write. Recording never raises.
+  `ai_usage.today(user_id)` sums each `extension:` kind since 00:00 UTC in
+  one grouped query (`calls`, `input`, `output`, `cost`, `None` when no
+  call had one, and `unpriced`, the calls paid per token without a price,
+  `ai_usage.unpriced`, the Usage pane's own rule), for an extension's
+  [`ctx.ai.today`](extensions.md#what-counts) and **Options → Permissions**.
+  A row is dated when its report came, so a request that spans midnight has
+  its tokens on the next day, while the extension's request counter has it
+  on the day it was sent.
 - **In the chat stream.** `/api/ai/chat` emits `{"usage": …}` lines, one per
   provider turn, so an agent reply with three tool rounds sends three; each
   carries the round's `billing` and `cost`. `ai_client.add_usage` sums
