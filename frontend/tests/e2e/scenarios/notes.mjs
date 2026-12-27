@@ -235,6 +235,14 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       }));
       assertEq(starts.length, 5, "five lines");
       assert(Math.max(...starts) - Math.min(...starts) < 0.5, `the items' text lines up: ${starts.join(", ")}`);
+      // Insert in the middle. Check the saved source as well as the editor:
+      // the rendered <ol> would hide a duplicate number.
+      await p2.keyboard.press("ArrowUp");
+      await p2.keyboard.press("End");
+      for (const word of ["five", "six"]) { await p2.keyboard.press("Shift+Enter"); await p2.keyboard.type(word); }
+      const numbered = "1. one\n2. two\n3. three\n4. four\n5. five\n6. six\n7. seven";
+      assertEq((await p2.locator(".blockEditorCm .cm-line").allTextContents()).join("\n"), numbered, "the editor renumbers the last item");
+      await until(async () => (await tree(alice2, src.id))[0]?.content === numbered, { what: "the renumbered list saved" });
       assertNoProblems(p2);
     } finally { await p2.close(); }
   });

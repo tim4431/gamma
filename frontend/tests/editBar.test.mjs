@@ -88,6 +88,7 @@ test("Line break is the row's line-break key: a list goes on, code and math take
   };
   assert.deepEqual(broken("plain", 2), ["pl\nain", "pl\n"]);
   assert.deepEqual(broken("- a", 3), ["- a\n- ", "- a\n- "], "the list goes on, in this block");
+  assert.deepEqual(broken("9. a\n10. b\n11. c", 4), ["9. a\n10. \n11. b\n12. c", "9. a\n10. "], "the caret stays on the inserted item");
   assert.deepEqual(broken("> a", 3), ["> a\n> ", "> a\n> "], "and a quote");
   assert.deepEqual(broken("- ", 2), ["", ""], "an empty item ends");
   assert.deepEqual(broken("plain", 1, 4), ["p\nn", "p\n"], "a selection goes");
