@@ -972,6 +972,24 @@ instead of fixing; the fix removes its entry.
   before it, and in a rerun of `test_mcp.py` and every file after it
   (9,923 passed). Seen on a branch (link-edit) that changes no workspace,
   token or MCP code.
+- **folders: a flag is set in one click from a row … edited from the Flag
+  menu** (`frontend/tests/e2e/scenarios/folders.mjs:552`, this machine,
+  2026-12-26): in a CI-shaped run (`tools/ci_local.sh e2e`, shard e2e-2) it
+  timed out on "Good paper moved before Starred". The screenshot has the
+  flag editor open on Starred with its name field focused: the step focuses
+  the Good paper button as soon as the editor is there and presses
+  ArrowLeft, so the editor's own focus most likely came after the step's
+  and the key moved the caret, not the flag. The group passed twice alone at
+  CI pace. Seen on a merge of hover-preview and dev that changes no folder,
+  label or flag code.
+- **transfer: a review reopened from its row is dropped by its Cancel …**
+  (`frontend/tests/e2e/scenarios/transfers.mjs:789`, this machine,
+  2026-12-26): the same run's shard e2e-1 timed out on "1 of 2 items · Held
+  review note" in `pick("Pill review")`. The screenshot has that review
+  already finished, its file listed to import: the step holds a review
+  "running" only in `/api/jobs`' answers (`page.route`), and the finished
+  state reached the dialog without one. The group passed twice alone at CI
+  pace. Seen on the same merge, which changes no import or jobs code.
 
 ### What a run leaves behind
 
