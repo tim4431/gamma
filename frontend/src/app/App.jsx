@@ -572,11 +572,10 @@ const SNAP_QUALITY = 0.55;
 // snapshot cache prunes to the same count. The server-side snapshot store
 // keeps a few spares above this (PAGE_SNAPS_CAP = 30 in gamma/db.py).
 const RECENTS_CAP = 24;
-// How far past its 5 px a splitter takes a press, each side, for a mouse
-// and a finger alike. The library's default for a finger (15 px) reached
-// over half a window header, grip and close button included; 6 keeps the
-// splitter grabbable and leaves the header its own.
-const SASH_MARGINS = { coarse: 6, fine: 6 };
+// Keep the mouse target within the 5 px splitter so it doesn't steal
+// hover or presses from the adjacent scrollbar. For touch, 6 px extra
+// per side keeps it grabbable without covering the header controls.
+const SASH_MARGINS = { coarse: 6, fine: 0 };
 // The Settings panes of the AI group (old pane names resolve first): entering
 // one loads the masked key list and the prompt drafts. Local agents is one
 // for the pane shown in its place where it has nothing to show: Models.

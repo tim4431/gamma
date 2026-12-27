@@ -1744,11 +1744,11 @@ reading `pointerType`, `matchMedia` or `navigator` itself:
 - **`html[data-scrollbar="room"]`**: scroll bars take room in their
   scroller (Windows, Linux, a Mac with a mouse) rather than lie over it,
   measured once as pointer.js loads, before the first render. app.css
-  draws the bar there itself: 10 px, a round thumb on a clear track, no
-  arrows. Elsewhere, and in a browser without `::-webkit-scrollbar`, the
-  bar is the browser's thin one in the theme's colours. A scroller sets no
-  `scrollbar-width` or `scrollbar-color` of its own, which would turn the
-  drawn bar off, unless it hides its bar.
+  draws a 10 px bar there with a round thumb that highlights on hover,
+  a clear track and no arrows. Elsewhere, and in a browser without
+  `::-webkit-scrollbar`, the bar is the browser's thin one in the theme's
+  colours. Only scrollers that hide their bar set their own `scrollbar-width`
+  or `scrollbar-color`, since either property disables the custom bar.
 
 Where a pointer's kind is the point, the code reads it where it is: the ink
 layer, where a pen draws and a finger scrolls ([handwriting.md](handwriting.md));
@@ -1912,11 +1912,11 @@ on the right, Files first on the left, which is empty by default).
   keeps a saved layout for each set of folded windows.
 - **Close.** A closed window forgets its fold: shown again, from the View
   menu or anywhere, it comes back whole.
-- **Splitters.** Each `PanelResizeHandle` between docks takes a press
-  6 px past its 5 px on each side, for a mouse and a finger alike
-  (`SASH_MARGINS` in App.jsx). react-resizable-panels' own 15 px for a
-  coarse pointer reached over half a window header, grip and close button
-  included.
+- **Splitters.** Dock and tab group splitters take mouse hover and presses
+  within their visible 5 px so the adjoining scrollbar keeps its full
+  width. For a coarse pointer, `SASH_MARGINS` in App.jsx adds 6 px on
+  each side. The library's default 15 px covered the header grip and close
+  button.
 - **Scrollbars.** The Library and Notes share a full-width `.blockList`.
   Its scrollbar sits at the pane edge like the PDF viewer's, even after
   resizing. The list pads its content by 12 px on every side, inside the
@@ -2910,9 +2910,9 @@ The gutter is 36 px wide and starts 6 px left of the row's box, so it stays
 inside the row's own span whatever the depth: at depth, over the indent and
 the parent's guide line, which they cover while they show. At the top level it
 sits over the left padding of `.blockList`, which keeps the "+" visible and
-clear of the 6 px hit margin of the sash beside the pane, which would take the
-press. A row's text therefore stands 12 px further right than the drag/menu
-handle alone needed. A read-only row has no handles. `onBlockDragOver` counts
+clear of the adjacent sash's 6 px touch margin. A row's text therefore
+stands 12 px further right than the drag/menu handle alone needed.
+A read-only row has no handles. `onBlockDragOver` counts
 in the same 12 px: a drop nests past the row's text edge, 62 px from the row's
 box, and `BlockDropIndicator`'s line starts 40 px in, 22 px short of that edge.
 

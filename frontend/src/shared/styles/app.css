@@ -51,7 +51,8 @@
     border: 2px solid transparent;
     border-radius: var(--radius-full);
   }
-  :where([data-scrollbar="room"]) ::-webkit-scrollbar-thumb:hover { background-color: var(--scrollbar-thumb-hover); }
+  /* Chromium skips the thumb's :hover when the ancestor is in :where(). */
+  [data-scrollbar="room"] ::-webkit-scrollbar-thumb:hover { background-color: var(--scrollbar-thumb-hover); }
 }
 
 /* Shared visual primitives. Components keep their layout and sizing rules,
@@ -2261,7 +2262,7 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
    then ⋮⋮ (drag / menu), then the row. Invisible at rest, appear on row hover,
    and get a rounded pill background when hovered themselves. They stand 6px
    left of the row's box, in the indent at depth and in .blockList's padding
-   at the top level. Further left is the sash's 6px hit margin, where a
+   at the top level. Further left is the sash's 6px touch margin, where a
    press would resize the pane. The drop rule in
    App's onBlockDragOver counts the 30px that stay inside the box. */
 .sortableBlockWrap > .rowHandles {

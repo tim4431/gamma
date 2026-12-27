@@ -579,10 +579,20 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
       if (!MAC) {
         const bar = await scroller.evaluate((el) => {
           const r = el.getBoundingClientRect();
-          return { width: el.offsetWidth - el.clientLeft - el.clientWidth, x: r.left + el.clientLeft + el.clientWidth, y: r.top + r.height * 0.8,
-            overflows: el.scrollHeight > el.clientHeight, top: el.scrollTop };
+          return { width: el.offsetWidth - el.clientLeft - el.clientWidth, x: r.left + el.clientLeft + el.clientWidth,
+            y: r.top + r.height * 0.8, thumbY: r.top + 24, overflows: el.scrollHeight > el.clientHeight, top: el.scrollTop };
         });
         assert(bar.overflows && bar.width >= 4, `the read view shows a scrollbar: ${JSON.stringify(bar)}`);
+        // The divider's mouse margin used to reach over the thumb. Sample the
+        // painted thumb itself, since its :hover colour isn't exposed in the DOM.
+        const sash = page.locator('[data-panel-id="slot-center"] + .sash');
+        await sash.hover();
+        await until(async () => (await sash.getAttribute("data-resize-handle-state")) === "hover", { what: "the divider highlights" });
+        const thumbPixel = () => page.screenshot({ clip: { x: Math.floor(bar.x + bar.width / 2), y: Math.floor(bar.thumbY), width: 1, height: 1 } });
+        const resting = shown.browserType().name() === "chromium" ? await thumbPixel() : null;
+        await page.mouse.move(bar.x + bar.width - 3, bar.thumbY);
+        await until(async () => (await sash.getAttribute("data-resize-handle-state")) === "inactive", { what: "the scrollbar thumb clears the divider highlight" });
+        if (resting) assert(!resting.equals(await thumbPixel()), "the thumb highlights on hover");
         await page.mouse.click(bar.x + bar.width / 2, bar.y);
         await until(async () => (await scroller.evaluate((el) => el.scrollTop)) > bar.top, { what: "the track press scrolls the view" });
         await page.waitForTimeout(400);
