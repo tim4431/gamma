@@ -13,7 +13,7 @@
 // from a right-click, and the split's rows in the tab and bar menus.
 import { Account, MAC, launchBrowser, live } from "../harness.mjs";
 import { closeEditor } from "./notes.mjs";
-import { waitForPdf } from "./pdf.mjs";
+import { waitForPdf, wheelNotch } from "./pdf.mjs";
 
 export async function tabGroupScenarios({ server, browser, makePdf, step, until, assert, assertEq, assertNoProblems, openPage }) {
   await server.manage("create-user", "tabgroups-user", "tabgroups-pw");
@@ -149,6 +149,93 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
       await readGroup(page).locator(".pagePane .blockRow", { hasText: "Lecture notes body line" }).waitFor();
       assertNoProblems(page);
     } finally { await ctx.close(); }
+  });
+
+  // Settings › Reading & editing › Viewing PDFs › Smooth wheel scrolling
+  // (shared/lib/smoothWheel.js), which the read view's viewer takes from App
+  // as the live page's does (PagePane's `shared`); pdf.mjs's step is the
+  // live page's.
+  await step("tab groups: with Smooth wheel scrolling on, a notch over a read view's PDF glides as it does on the live page", async () => {
+    await freshWorkspace();
+    await user.api("/api/prefs/profile", { method: "PATCH", body: { set: { smoothWheel: true } } });
+    const ctx = await user.context(browser);
+    await ctx.addInitScript(() => localStorage.setItem("gamma-smooth-wheel", "1"));
+    try {
+      const page = await openBoth(ctx);
+      await tabIn(page.locator(".topbar"), "Split paper").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Split right" }).click();
+      const viewer = readGroup(page).locator(".pagePane .pdfViewer");
+      await viewer.locator('[data-page="2"] .textLayer span').first().waitFor({ timeout: 30000 });
+      const { trail, frames } = await wheelNotch(page, viewer, 200);
+      assertEq(Math.round(trail.at(-1) - trail[0]), 200, "one notch scrolls its 200 px");
+      assert(trail.length >= 5, `several positions on the way: ${trail.join(" ")}; frames ${frames.join(" ")} ms`);
+      assertEq(blockOf(page), notes.id, "the wheel leaves the notes the page on screen");
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      await user.api("/api/prefs/profile", { method: "PATCH", body: { set: { smoothWheel: false } } });
+    }
+  });
+
+  // A link's preview in a read view's PDF (pdf/linkPreviews.js previewBox):
+  // the card keeps inside its viewer rather than spilling over the other
+  // group, and Preview links on hover reaches that viewer as it does the
+  // live page's (App's pdfReading, PagePane's `shared`). One link at each
+  // side of the page, so one card meets the edge the two groups share. The
+  // entries are short, so their card at its reading size fits the view (a
+  // wider one goes over the window instead: tests/linkTarget.test.mjs).
+  await step("tab groups: a link's preview in a read view's PDF stays inside its viewer; with Preview links on hover off a rest there opens nothing and a right-click still does", async () => {
+    await freshWorkspace();
+    const TOP = 792, at = (text, x, y) => ({ text, x, y: TOP - y, size: 10 });
+    const entry = (n, y) => at(`[${n}] A. Writer. Tests, 2026.`, 72, y);
+    const up = await user.upload("/api/uploads", makePdf([
+      { runs: [at("[1] The states of the array were measured in turn.", 72, 168), at("And once more, as in [2]", 400, 200)],
+        links: [{ x: 72, y: TOP - 172, w: 14, h: 14, to: [2, 72, TOP - 130] }, { x: 512, y: TOP - 204, w: 14, h: 14, to: [2, 72, TOP - 160] }] },
+      { runs: [at("References", 72, 100), entry(1, 140), entry(2, 170)] },
+    ]), "linked.pdf", "application/pdf");
+    paper = await user.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Split paper with links", source_url: up.source_url } });
+    const ctx = await user.context(browser);
+    try {
+      const page = await openBoth(ctx);
+      await tabIn(page.locator(".topbar"), "Split paper").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Split right" }).click();
+      const viewer = readGroup(page).locator(".pagePane .pdfViewer");
+      const boxes = viewer.locator('[data-page="1"] .pdfLinkBox');
+      const card = page.locator(".linkPreview[data-drawn]");
+      const middle = (r) => [r.x + r.width / 2, r.y + r.height / 2];
+      const away = async (v) => {
+        await page.mouse.move(v.x + v.width / 2, v.y + v.height - 20, { steps: 4 });
+        await until(async () => (await page.locator(".linkPreview").count()) === 0, { what: "the card goes with the pointer" });
+      };
+      await until(async () => (await boxes.count()) === 2, { what: "the read view's two links" });
+      const v = await viewer.boundingBox();
+      let met = false;
+      for (const link of await boxes.all()) {
+        const [x, y] = middle(await link.boundingBox());
+        await page.mouse.move(x, y, { steps: 4 });
+        await card.waitFor({ timeout: 5000 });
+        const c = await card.boundingBox();
+        assert(c.x >= v.x - 1 && c.x + c.width <= v.x + v.width + 1, `the card inside its viewer: ${JSON.stringify(c)} in ${JSON.stringify(v)}`);
+        met ||= x - c.width / 2 < v.x || x + c.width / 2 > v.x + v.width;
+        await away(v);
+      }
+      assert(met, "a card centred on one of the links would have crossed its viewer's edge");
+      await user.api("/api/prefs/profile", { method: "PATCH", body: { set: { linkPreviewHover: false } } });
+      await page.evaluate(() => localStorage.setItem("gamma-link-preview-hover", "0"));
+      await page.reload();
+      await until(async () => (await groups(page).count()) === 2, { what: "two groups after the reload" });
+      await until(async () => (await boxes.count()) === 2, { what: "the read view's links after the reload" });
+      const [x, y] = middle(await boxes.first().boundingBox());
+      await page.mouse.move(x, y, { steps: 4 });
+      await page.waitForTimeout(700);
+      assertEq(await page.locator(".linkPreview").count(), 0, "resting on a link in the read view opens nothing");
+      await page.mouse.click(x, y, { button: "right" });
+      await card.waitFor({ timeout: 5000 });
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      await user.api("/api/prefs/profile", { method: "PATCH", body: { set: { linkPreviewHover: true } } });
+    }
   });
 
   await step("tab groups: a press on a group's view moves nothing on screen; a press on a note opens its editor where it was pressed", async () => {

@@ -13,7 +13,7 @@ import StopSlider from "../shared/ui/StopSlider.jsx";
 import { IS_DESKTOP } from "../shared/lib/connector.js";
 import { PREFS } from "../app/prefDefs.js";
 import {
-  ArrowUpDownIcon, ChevronRightIcon, CloudDownloadIcon, CornerDownLeftIcon, FolderPlusIcon, HardDriveIcon, HighlightIcon,
+  ArrowUpDownIcon, ChevronRightIcon, CloudDownloadIcon, CornerDownLeftIcon, EyeIcon, FolderPlusIcon, HardDriveIcon, HighlightIcon,
   HistoryIcon, LinkIcon, MicIcon, MoveHorizontalIcon, MoveVerticalIcon, PagesIcon, PaperIcon, TextCursorIcon, TextSearchIcon,
 } from "../shared/ui/Icons";
 import { DIFF_LAYOUTS } from "../documents/diffLayout.js";
@@ -102,6 +102,16 @@ export function ReadingPane({ value }) {
         title={t("In the PDF viewer, each notch of a mouse wheel scrolls in a short glide. Touchpads and precise wheels scroll smoothly either way and are left as they are.")}
         checked={value.smoothWheel}
         onChange={value.setSmoothWheel}
+      />
+      {/* Hover only: a right-click or a held finger opens the card either
+          way (pdf/LinkPreview.jsx), and a touch screen has no other way. */}
+      <Toggle
+        icon={EyeIcon}
+        label={t("Preview links on hover")}
+        hint={t("Resting on a citation or a figure's number shows where it leads")}
+        title={t("In the PDF viewer, resting the pointer on a link the paper holds (a citation, “Fig. 3”, an equation, a section, a footnote) opens a card with the place it leads to; a click still goes there. Off, the card opens only on a right-click or a held finger.")}
+        checked={value.linkPreviewHover}
+        onChange={value.setLinkPreviewHover}
       />
     </Section>
     <Section title={t("Opening & replacing PDFs")} help="add-papers" scope="account" prefs={SECTION_PREFS.reading["Opening & replacing PDFs"]}>

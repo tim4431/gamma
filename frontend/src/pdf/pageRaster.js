@@ -44,7 +44,7 @@ const MOTION_WINDOW_MS = 120;
 // Only on an engine with the roomy canvas limits: a touch-first device or
 // WebKit releases a page as soon as it leaves the look-ahead. Three viewport
 // lengths each way, whichever way the pages run (pdf/pageLayout.js).
-const ROOMY = CANVAS_MAX_PIXELS >= 16 * 1024 * 1024;
+export const ROOMY = CANVAS_MAX_PIXELS >= 16 * 1024 * 1024;
 export const KEEP_MARGIN = ROOMY ? "300%" : RENDER_MARGIN;
 const KEEP_BUDGET_BYTES = ROOMY ? 256 * 1024 * 1024 : 0;
 

@@ -94,7 +94,8 @@ export function notesPlaceOf(list) {
 
 // `shared`: what App lends every view, {refCache, onFetchRefs, onCacheRef,
 // libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pages,
-// textScaleStyle, darkPage, hideEmbeddedAnnots, canWrite, labels, review,
+// textScaleStyle, pdfReading (how a PDF is read: the live page's viewer's
+// darkPage, hideEmbeddedAnnots, pageFlow, smoothWheel, linkPreviewHover), canWrite, labels, review,
 // pageHeader (the page header's layout in effect, app/pageHeaderItems.js)};
 // `canWrite`, the workspace's (the page's own Reading,
 // editor/pageReading.js, is the view's to know: such a page shows as a
@@ -259,7 +260,7 @@ function PdfView({ pageId, url, fileId, children_, marks, zoomIn, scroll, startP
     const report = () => {
       const s = scroller();
       if (!s || restoreRef.current) return;
-      onScroll?.(pageId, { top: s.scrollTop, left: s.scrollLeft, scale: effRef.current, flow: shared?.pageFlow || "down" });
+      onScroll?.(pageId, { top: s.scrollTop, left: s.scrollLeft, scale: effRef.current, flow: shared?.pdfReading?.pageFlow || "down" });
     };
     reportRef.current = report;
     if (!el) return undefined;
@@ -267,12 +268,12 @@ function PdfView({ pageId, url, fileId, children_, marks, zoomIn, scroll, startP
     const onScrollEvent = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; report(); }); };
     el.addEventListener("scroll", onScrollEvent, { passive: true });
     return () => { el.removeEventListener("scroll", onScrollEvent); cancelAnimationFrame(raf); reportRef.current = noop; };
-  }, [url, pageId, onScroll, reportRef, shared?.pageFlow]);
+  }, [url, pageId, onScroll, reportRef, shared?.pdfReading?.pageFlow]);
   return (
     <div className="viewerWrap pagePaneViewer" ref={wrapRef}>
       <PdfViewer url={url} highlights={highlights} marks={marks} pdfScaleValue={zoom}
         onEffectiveScale={(s) => { effRef.current = s; }} onZoomTo={zoomTo} onLoadState={onLoadState}
-        darkPage={shared?.darkPage} hideEmbeddedAnnots={shared?.hideEmbeddedAnnots} pageFlow={shared?.pageFlow} pageId={pageId} fileId={fileId} />
+        {...shared?.pdfReading} pageId={pageId} fileId={fileId} />
     </div>
   );
 }

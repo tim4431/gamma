@@ -1123,8 +1123,10 @@ edge for a hover card under or over its anchor. A link's card
 (`LinkHover`, shared/ui/LinkCard.jsx: a citation pill's, a page link's, a
 web link's) is such a card: leaving the link for it holds the close while
 the pointer heads into the card, so the card's buttons can be clicked.
-So is a (?)'s hover card (`HelpCard`, help/HelpCard.jsx, under or over its
-button, [help.md](help.md#the-hover-card-helpcardjsx)). A move that lands inside the panel keeps it, and `active: false` stops the
+So are a (?)'s hover card (`HelpCard`, help/HelpCard.jsx, under or over its
+button, [help.md](help.md#the-hover-card-helpcardjsx)) and the preview of a
+link inside a PDF (`pdf/LinkPreview.jsx`,
+[pdf_citations.md](pdf_citations.md#links-inside-the-pdf)). A move that lands inside the panel keeps it, and `active: false` stops the
 hook from tracking the pointer while nothing is open.
 
 ### Menus and popups open in place
@@ -1139,7 +1141,9 @@ to place it:
 - `placeFloating(size, {x, y, anchorRight, anchorBottom, flipY, bounds})`
   is the pure geometry (`tests/placement.test.mjs`): its own side of the
   point, the other side (`flipY`) when its own has no room and that one
-  has, then inside the window and the `bounds` band.
+  has, then inside the window and `bounds` (a band from `top` to
+  `bottom`, and from `left` to `right` where given: the PDF link preview
+  stays inside its viewer).
 - `menuAnchor(rect, {side})` is where a menu that opens from a button
   goes, as `ContextMenu`'s anchor, from the button's rect: its left edge
   on the button's, 4 px under it (`side: "below"`) or over it (`"above"`,
@@ -1971,8 +1975,11 @@ on the right, Files first on the left, which is empty by default).
   mouse's as any (the popup, the highlighter, the chat). A click on a mark
   is still the mark's; a drag from one is not. That drag does not autoscroll
   at the viewer's edge, as a pen's does not.
-- **Menus.** A highlight, its note badge, a link and the translate button
-  open their menus through `menuPress`. A strip tool hidden in the ⋯ menu
+- **Links.** One inside the PDF shows where it leads on a card: under a
+  resting pointer, or pinned by a right-click or a held finger
+  ([pdf_citations.md](pdf_citations.md#links-inside-the-pdf)).
+- **Menus.** A highlight, its note badge, an outside link and the translate
+  button open their menus through `menuPress`. A strip tool hidden in the ⋯ menu
   keeps its menu: the Translate row opens the translate button's menu beside
   itself rather than as a flyout, since that menu has a flyout of its own
   (the language) and a menu's flyouts share one open state. A translated paragraph's menu
@@ -3338,5 +3345,5 @@ whole paste back as they were" drives it.
 | `shared/ui/DiagramFigure.jsx`, `shared/ui/ResizeGrip.jsx` | the diagram figure (a Mermaid diagram inline, or a sanitized SVG drawing shown as an image) with its toolbar of `ctlBtn`s, ended by a note's object "⋯" (`tools`) ([diagrams.md](diagrams.md)); the two-sided drag grips (`ResizeGrips`) + `useDragResize` hook that size centred note images and diagrams alike, a double-click or double tap on a grip restoring the natural size |
 | `shared/ui/press.js`, `shared/lib/pointer.js`, `shared/lib/pickFiles.js` | one behaviour for mouse and finger (above): `menuPress` / `doublePress` / `pressAt` / `triggerPress` / `tipPress`, the three device questions, and the system file picker opened from code |
 | `app/CommandMenuItem.jsx` | a catalog command as a menu row (the View menu's Undo, Redo, Go to page, Command palette; [Menus and submenus](#menus-and-submenus)) |
-| `shared/ui/menuAim.js` | pointer-trajectory ("safe triangle") hover intent for hierarchical menus and hover cards — UI-agnostic, consumed by `shared/ui/Menus.jsx`, `LinkHover` and the (?)'s `HelpCard` |
+| `shared/ui/menuAim.js` | pointer-trajectory ("safe triangle") hover intent for hierarchical menus and hover cards — UI-agnostic, consumed by `shared/ui/Menus.jsx`, `LinkHover`, the (?)'s `HelpCard` and a PDF link's `LinkPreview` |
 | `shared/ui/LinkCard.jsx`, `shared/lib/webLinks.js`, `editor/linkEdit.js`, `editor/editorLinks.jsx`, `editor/linkCardHost.js` | the link card ([mentions.md](mentions.md#the-link-card)): `describeLink` (what a card shows for any link), `LinkCardSurface` (the card and its Text / Link form, placed by `placement.js`), `LinkHover` (a rendered link's: hover or focus previews, `menuPress` pins), `LinkCardContext` / `useLinkCardValue` (App's pages, labels and navigation, read through getters); `webLinks.js` a web address's chip label, icon and short line, and its page's title from `/api/link-preview`, asked once per address; `linkEdit.js` the pure part (the links of a note's text, the Markdown a change writes, a paste over words); `editorLinks.jsx` a note editor's links (the chip widget, a paste over words, the card under the caret's link and its form: `useEditorLinkCard`); `linkCardHost.js` how Ctrl+K reaches a note editor's card |

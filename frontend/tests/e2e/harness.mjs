@@ -732,7 +732,10 @@ export async function assertMenuRoles(menu, what, around = 0) {
 // its text through the Adobe-GB1-UCS2 CMap, whose CIDs 1 to 95 are printable
 // ASCII (the run's text is written as those CIDs, each drawn with its glyph),
 // or "F8", Chinese text in STSong-Light with a full em per character;
-// `rgb` its colour (0 to 1), over `fills`: [{x, y, w, h, rgb}].
+// `rgb` its colour (0 to 1), over `fills`: [{x, y, w, h, rgb}]. `links` are
+// links to a place in the PDF, [{x, y, w, h, to: [page, left, top]}] (pages
+// from 1; the same coordinates, x and y the link's lower left corner), and
+// `rotate` is the page's /Rotate.
 // A page's own padBytes must be read to paint it. The file's need not be.
 export function makePdf(pages, { padBytes = 0 } = {}) {
   const esc = (s) => s.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
@@ -767,7 +770,7 @@ export function makePdf(pages, { padBytes = 0 } = {}) {
     : r.font === "F7"
     ? `<${[...r.text].map((c) => (c.charCodeAt(0) - 31).toString(16).padStart(4, "0")).join("")}>`
     : `(${esc(r.text)})`);
-  const kids = [];
+  const kids = [], linked = [];
   for (const pg of pages) {
     const [w, h] = (Array.isArray(pg) ? null : pg.box) || [612, 792];
     const colour = (r) => (r.rgb ? `${r.rgb.join(" ")} rg ` : "");
@@ -777,7 +780,13 @@ export function makePdf(pages, { padBytes = 0 } = {}) {
       : ["BT", "/F1 20 Tf", `72 ${h - 72} Td`, "26 TL", ...(Array.isArray(pg) ? pg : pg.lines).map((l) => `(${esc(l)}) Tj T*`), "ET"].join("\n");
     if (pg.padBytes) content += " ".repeat(pg.padBytes);
     const stream = add(`<< /Length ${Buffer.byteLength(content, "latin1")} >>\nstream\n${content}\nendstream`);
-    kids.push(add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /Font << ${fonts} >> >> /Contents ${stream} 0 R >>`));
+    const annots = pg.links ? add("") : 0;
+    if (annots) linked.push({ annots, links: pg.links });
+    kids.push(add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${w} ${h}]${pg.rotate ? ` /Rotate ${pg.rotate}` : ""}${pg.links ? ` /Annots ${annots} 0 R` : ""} /Resources << /Font << ${fonts} >> >> /Contents ${stream} 0 R >>`));
+  }
+  for (const { annots, links } of linked) {
+    objs[annots - 1] = `[${links.map(({ x, y, w, h, to: [n, left, top] }) =>
+      `<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [${x} ${y} ${x + w} ${y + h}] /Dest [${kids[n - 1]} 0 R /XYZ ${left} ${top} null] >>`).join(" ")}]`;
   }
   if (padBytes > 0) add(`<< /Length ${padBytes} >>
 stream

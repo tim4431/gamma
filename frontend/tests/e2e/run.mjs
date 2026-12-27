@@ -96,6 +96,7 @@ import { textSearchScenarios } from "./scenarios/textSearch.mjs";
 import { textAnchorScenarios } from "./scenarios/textAnchors.mjs";
 import { explorerScenarios } from "./scenarios/explorer.mjs";
 import { citationScenarios } from "./scenarios/citations.mjs";
+import { linkPreviewScenarios } from "./scenarios/linkPreview.mjs";
 import { helpScenarios } from "./scenarios/help.mjs";
 import { GROUPS, changedFromGit, selectGroups, shardOf } from "./select.mjs";
 
@@ -115,6 +116,7 @@ const RUNNERS = {
   "ink-zoom": inkZoomScenarios,
   "pen": penScenarios,
   "pdf-load": pdfLoadScenarios,
+  "link-preview": linkPreviewScenarios,
   "ink": inkScenarios,
   "notebooks": notebookScenarios,
   "recording": recordingScenarios,
