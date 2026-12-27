@@ -33,8 +33,7 @@ export default function PermissionSheet({ item, names, enable = false, answer, c
     {names.map((key) => enable
       ? <Toggle key={key} {...permissionRow(item, key)} checked={grants[key]} disabled={busy} onChange={(on) => setGrants({ ...grants, [key]: on })} />
       : <Row key={key} {...permissionRow(item, key)} />)}
-    <p className="reportModalHint">{t("Its requests use your own AI model and count as your own use, at most {n} a day. You can change this at any time in the extension's options.",
-      { n: item.aiToday.limit })}</p>
+    <p className="reportModalHint">{t("Its requests use your own AI model and count as your own use. You can change this at any time in the extension's options.")}</p>
     {error && <FormNotice>{error}</FormNotice>}
     <DialogButtons>
       {enable ? <button type="button" className="uiBtn" disabled={busy} onClick={close}>{t("Cancel")}</button>

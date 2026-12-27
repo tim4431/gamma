@@ -122,7 +122,7 @@ def test_ai_needs_the_persons_permission(client, package, model):
     assert user.get(URL).json()["permissions"] == {"ai": True}
     assert run(user, "ask", prompt="Hi").json()["result"] == "An answer"
     assert model.calls[-1]["system"] == "Be brief." and model.calls[-1]["model"] == first
-    assert listing(user)["aiToday"] == {"used": 1, "limit": ai.DAILY_LIMIT}
+    assert listing(user)["aiToday"] == {"used": 1}
 
     configure(user, aiModel=second)
     run(user, "ask", prompt="Hi")
@@ -171,22 +171,22 @@ def test_a_permission_taken_back_during_a_run_stops_it(package, model):
     assert not model.calls and not asking.available
 
 
-def test_daily_limit(package, model):
-    user, owner = account("ext_ai_limit")
+def test_requests_are_counted_by_day_with_no_cap(package, model):
+    user, owner = account("ext_ai_count")
     connect(user)
     configure(user, grants={"ai": True})
 
     def spent(day, calls):
         with connect_users_db() as conn:
             conn.execute("UPDATE extension_accounts SET ai_day = ?, ai_calls = ? WHERE user_id = ?", (day, calls, owner))
-    spent(ai.today(), ai.DAILY_LIMIT - 1)
-    assert run(user, "ask", prompt="Hi").status_code == 200
-    refused = run(user, "ask", prompt="Hi")
-    assert refused.status_code == 400 and "for today" in refused.json()["detail"]
-    with pytest.raises(ai.Error) as caught:
-        ai._count(store.get(owner, KEY))
-    assert caught.value.kind == "limit"
-    spent("2001-01-01", ai.DAILY_LIMIT)
+    # Far past the 200 a day of the servers before API 2.5.0, nothing is refused.
+    spent(ai.today(), 100_000)
+    assert run(user, "ask", prompt="Hi", quiet=True).json()["result"] == "An answer"
+    assert run(user, "ask", prompt="Hi").json()["result"] == "An answer"
+    ai._count(store.get(owner, KEY))
+    assert listing(user)["aiToday"] == {"used": 100_003}
+    # The count starts again each UTC day.
+    spent("2001-01-01", 100_000)
     assert listing(user)["aiToday"]["used"] == 0
     assert run(user, "ask", prompt="Hi").status_code == 200
     assert listing(user)["aiToday"]["used"] == 1

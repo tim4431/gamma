@@ -1,6 +1,6 @@
 # In-app extensions
 
-**Extension API 2.4.0** · [Build an extension](../extensions/README.md)
+**Extension API 2.5.0** · [Build an extension](../extensions/README.md)
 · [Publish it](../extensions/publishing.md)
 · [Compatibility and release standard](../extensions/standard.md)
 · [Manifest schema](../extensions/gamma.schema.json)
@@ -569,7 +569,7 @@ result also when something else was stored in the meantime.
 
 | Call | Result |
 |---|---|
-| `ctx.ai.available` | Whether `text` or `json` can run now. The action needs permission, a chat model, requests left today and a writable server. |
+| `ctx.ai.available` | Whether `text` or `json` can run now. The action needs permission, a chat model and a writable server. |
 | `ctx.ai.decisions_available` | The same check for `decide`. A decision model or a chat model can answer (API 2.4.0). |
 | `ctx.ai.text(prompt, system="")` | The answer as text. |
 | `ctx.ai.json(prompt, system="")` | The object or array in the answer, also when it stands in a code fence or between sentences. Without one it asks a second time, for JSON only. Describe the shape in the prompt and check what comes back. |
@@ -586,7 +586,7 @@ provider's own words are only in the server log. `exc.kind` is one of these.
 | `kind` | Why |
 |---|---|
 | `permission` | The person doesn't allow it. |
-| `limit` | The package has used its requests for today. |
+| `limit` | Only from a server before API 2.5.0: the package has used its 200 requests for today. |
 | `read_only` | The server takes no changes at the moment. |
 | `not_configured`, `auth`, `blocked`, `bad_endpoint` | No model is set up, or its connection has to be corrected in Settings → AI. |
 | `model_unavailable` | The account's selected decision model is missing and the extension has no available override. Choose another model before trying again. |
@@ -598,9 +598,15 @@ provider's own words are only in the server log. `exc.kind` is one of these.
 | `unreadable` | `ctx.ai.json` found no JSON in the second answer either, or a decision response failed validation. |
 | `other` | Anything else. |
 
+Gamma sets no cap on how many requests a package makes. It counts them for
+each person and package, and **Options → Permissions** shows today's number.
+The day begins at midnight UTC.
+[Before API 2.5.0](../extensions/standard.md#what-each-version-added) a
+package had 200 a day. The provider's own rate limits and the server's
+shared AI allowance still apply, as `rate` and `allowance`.
+
 | Limit | |
 |---|---|
-| Requests | 200 a day for each person and package. The day begins at midnight UTC |
 | At once | 3 for each person and package, so that their chat still gets through. An interactive action is refused when no place is free. A background one waits up to a minute |
 | Prompt | 200,000 characters including the system text or the questions encoded as JSON |
 | Chat answer | As many tokens as the chat allows for that model, usually 8,192 or more |
@@ -609,8 +615,8 @@ provider's own words are only in the server log. `exc.kind` is one of these.
 **What counts** is every request that Gamma sends, a failed one too. The
 second try of `ctx.ai.json` is one more. So is the one repetition that a
 background action makes about five seconds after `rate`, `overloaded` or
-`unreachable`. A request without permission, over the limit or without a free
-place doesn't count. The tokens are the
+`unreachable`. A request without permission, refused by the server's AI
+allowance or without a free place doesn't count. The tokens are the
 person's own use, and appear under the extension's name in **Settings → AI →
 Usage**.
 
@@ -870,7 +876,7 @@ links have no access. Writes supply the current configuration `revision`
 
 | Method and path | Purpose |
 |---|---|
-| `GET /api/extensions` | Manifest summaries and this account's activation state. A package that asks for a permission also has `grants` (the answers, without a name that was never asked), `aiModel` (`""` follows the account's chat and decision models) and `aiToday: {used, limit}`. An incompatible entry includes `incompatible: true`, `apiVersion` and `hostApiVersion`. |
+| `GET /api/extensions` | Manifest summaries and this account's activation state. A package that asks for a permission also has `grants` (the answers, without a name that was never asked), `aiModel` (`""` follows the account's chat and decision models) and `aiToday: {used}`, the requests since midnight UTC. Before API 2.5.0 `aiToday` also had `limit`, 200. An incompatible entry includes `incompatible: true`, `apiVersion` and `hostApiVersion`. |
 | `PUT /api/extensions/{id}` | Set `enabled`, optionally update `settings`, `zone`, `schedules`, `grants` or `aiModel`. What is left out stays. With only `grants` or `aiModel` on an enabled package, none of its code runs. Returns the catalog. |
 | `GET /api/extensions/{id}` | Settings, `permissions` (what is allowed now), time zone, schedules, storage version and job status. |
 | `GET /api/extensions/{id}/assets/{file}?build=…` | Read an enabled browser module or stylesheet. |

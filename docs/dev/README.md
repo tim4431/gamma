@@ -51,6 +51,15 @@ documentation with the code.
   [hotkeys](hotkeys.md), [settings](settings.md),
   [UI design](ui-design.md), [i18n](i18n.md), and the
   [source map](../../frontend/src/README.md).
+- **No hard limits:** Gamma sets no hard limit on what people enter, keep
+  or do, such as a length, a count, a size or a number a day, unless one is
+  very necessary: a protocol, a provider or another third party requires
+  it, or the system would break without it. Each limit that remains says
+  why next to it in the code. A limit an administrator chooses, such as the
+  shared AI allowance, is a setting and not a hard limit. Extensions follow
+  it too: what a package stores
+  ([API 2.3.0](../extensions/standard.md#what-each-version-added)) and how
+  many AI requests it makes (API 2.5.0) have no cap.
 - **In-app extensions** follow the [compatibility and release standard](../extensions/standard.md).
   Whenever an extension reveals a more general design, improve the
   [shared API](extensions.md#evolving-the-host) in the same change.
