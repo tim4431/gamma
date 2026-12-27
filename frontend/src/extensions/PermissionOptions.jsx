@@ -1,5 +1,5 @@
 // Options → Permissions of one package: the answers, which model its
-// requests go to and how many it made today.
+// requests go to, and how many it made today with their tokens and cost.
 import React, { useEffect, useState } from "react";
 import { ModelMenuList } from "../ai/ModelMenu.jsx";
 import { allModels, modelFor, modelName } from "../ai/aiModels.js";
@@ -9,6 +9,7 @@ import { t } from "../shared/i18n/i18n.js";
 import { API, apiJson } from "../shared/lib/utils";
 import { ActivityIcon, BotIcon } from "../shared/ui/Icons";
 import { MenuSelect } from "../shared/ui/Menus";
+import { costLabel, fmtTokens } from "../chat/tokenUsage.js";
 import { permissionRow } from "./PermissionSheet";
 import { unanswered } from "./permissions";
 
@@ -44,6 +45,13 @@ function ModelRow({ item, busy, save }) {
 export default function PermissionOptions({ item, busy, save, reload }) {
   useEffect(() => { reload(); }, [reload]);
   const open = unanswered(item);
+  // The catalog's `aiToday`: the tokens, and the cost where its requests had
+  // a price (the chat's costLabel, "~$0.02+" when some had none). An older
+  // server sends `used` alone, and then neither line shows.
+  const { used, input = null, output = null, cost = null, unpriced = 0 } = item.aiToday || {};
+  const tokens = input === null && output === null ? ""
+    : t("{input} in · {output} out", { input: fmtTokens(input), output: fmtTokens(output) });
+  const spent = costLabel({ cost, unpriced });
   return <Section title={t("Permissions")}>
     {Object.keys(item.permissions).map((name) => <Toggle key={name} {...permissionRow(item, name)} checked={item.grants[name] === true} disabled={busy}
       tag={open.includes(name) ? <span className="uiTag warn">{t("New permission")}</span> : null}
@@ -51,8 +59,14 @@ export default function PermissionOptions({ item, busy, save, reload }) {
     {item.grants.ai && <>
       <ModelRow item={item} busy={busy} save={save} />
       <Row icon={ActivityIcon} label={t("Requests today")} hint={t("Counted from midnight UTC")}>
-        <span className="marketValue">{item.aiToday.used}</span>
+        <span className="marketValue">{used}</span>
       </Row>
+      {tokens ? <Row icon={ActivityIcon} label={t("Tokens today")} hint={t("As the AI provider reported them")}>
+        <span className="marketValue">{tokens}</span>
+      </Row> : null}
+      {spent ? <Row icon={ActivityIcon} label={t("Cost today (estimate)")} hint={t("At the model's public price")}>
+        <span className="marketValue">{spent}</span>
+      </Row> : null}
     </>}
   </Section>;
 }

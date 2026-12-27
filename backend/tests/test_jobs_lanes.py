@@ -10,7 +10,12 @@ its lane starts first, until ``promote``, and goes on when the one that
 waited is stopped; once it gave way it is promoted no more and a start of
 its work is a job of its own. A job stopped while it waits tells its end
 hook. A kind whose work is done elsewhere (``AT_ONCE``, a window's
-recognition) starts at once."""
+recognition) starts at once. A ``serial`` key is a line: its jobs run one
+at a time in the order they were started, each owner's line beside the
+others', one started ``after`` some seconds waits for its time without
+holding up the jobs behind it, and its timer goes when it does; a stop
+may say why, which its row keeps; a start not ``capped`` passes the
+account's limit, and the kinds of ``OWN_COUNT`` count only their own."""
 
 import threading
 import time
@@ -312,3 +317,97 @@ def test_a_job_past_its_last_stop_does_not_give_way(owners, monkeypatch):
     manual.release()
     _ended(m["id"])
     assert jobs.live_count("ocr") == 0
+
+
+def test_a_serial_key_runs_its_jobs_one_at_a_time_in_the_order_they_were_started(owners):
+    alice, bob = owners
+    order, gates = [], [Gate(result=n) for n in range(3)]
+
+    def run(n):
+        def go(job):
+            order.append(n)
+            return gates[n](job)
+        return go
+
+    ids = [_start(alice, run(n), kind="test", key="line", serial=True)["id"] for n in range(3)]
+    assert gates[0].started.wait(10)
+    assert [jobs.get(job_id)["state"] for job_id in ids] == ["running", "queued", "queued"]
+    line = jobs.line(alice, "test", "line")
+    assert [job["waitsFor"] for job in line["active"]] == ["", "line", "line"]
+    beside = Gate()
+    other = _start(bob, beside, kind="test", key="line", serial=True)
+    assert beside.started.wait(10), "another owner's line runs beside it"
+    for gate in (*gates, beside):
+        gate.release()
+    assert [_ended(job_id)["result"] for job_id in ids] == [0, 1, 2] and order == [0, 1, 2]
+    _ended(other["id"])
+    line = jobs.line(alice, "test", "line")
+    assert line["active"] == [] and line["last"]["id"] == ids[2] and line["last"]["result"] == 2
+
+
+def test_a_job_set_for_later_holds_up_nobody_and_says_when_it_starts(owners, monkeypatch):
+    alice, _bob = owners
+    later = _start(alice, Gate(), kind="test", key="later", serial=True, after=60)
+    assert later["state"] == "queued" and later["params"]["after"] > later["created_at"]
+    soon = Gate()
+    behind = _start(alice, soon, kind="test", key="later", serial=True)
+    assert soon.started.wait(10), "a wait for its time holds up nobody behind it"
+    assert [job["waitsFor"] for job in jobs.line(alice, "test", "later")["active"]] == ["time", ""]
+    assert jobs.cancel(later["id"])["state"] == "cancelled"
+    soon.release()
+    _ended(behind["id"])
+    # The wake-up is cut to the longest a timer takes; one that comes early sets the next.
+    with monkeypatch.context() as patched:
+        patched.setattr(threading, "TIMEOUT_MAX", 0.05)
+        quick = Gate()
+        short = _start(alice, quick, kind="test", key="later", serial=True, after=0.3)
+        assert jobs.get(short["id"])["state"] == "queued"
+        assert quick.started.wait(10), "the wake-up starts it"
+    quick.release()
+    _ended(short["id"])
+    never = _start(alice, Gate(), kind="test", key="later", serial=True, after=threading.TIMEOUT_MAX * 2)
+    assert never["params"]["after"] > "2500"
+    assert jobs.cancel(never["id"])["state"] == "cancelled"
+
+
+def test_a_stop_can_say_why_and_the_row_keeps_it(owners):
+    alice, _bob = owners
+    first, third = Gate(), Gate()
+    a = _start(alice, first, kind="test", key="why", serial=True, params={"revision": "r0"})
+    assert first.started.wait(10)
+    b = _start(alice, Gate(), kind="test", key="why", serial=True, params={"revision": "r1"})
+    c = _start(alice, third, kind="test", key="why", serial=True, params={"revision": "r2"})
+    jobs.cancel_all("test", "why", alice, "r1", cause="settings", sentence="It changed.")
+    waited = jobs.get(b["id"], full=True)
+    assert (waited["state"], waited["error"], waited["result"]) == ("cancelled", "It changed.", {"cause": "settings"})
+    assert jobs.get(c["id"])["state"] == "queued", "another revision's"
+    jobs.cancel_all("test", "why", alice, "r0", cause="disabled", sentence="Turned off.")
+    jobs.cancel_all("test", "why", alice, "r0", cause="other", sentence="Not this one.")  # the first stop's stays
+    first.release()
+    ran = _ended(a["id"])
+    assert (ran["state"], ran["error"], ran["result"]) == ("cancelled", "Turned off.", {"cause": "disabled"})
+    assert third.started.wait(10)
+    jobs.cancel(c["id"])
+    third.release()
+    plain = _ended(c["id"])
+    assert (plain["state"], plain["error"], plain["result"]) == ("cancelled", "", None), "a person's Stop"
+
+
+def test_a_start_not_capped_passes_the_limit_and_a_line_never_blocks_other_kinds(owners, monkeypatch):
+    alice, _bob = owners
+    monkeypatch.setattr(jobs, "MAX_ACTIVE_PER_ACCOUNT", 1)
+    gate, export = Gate(), Gate()
+    a = _start(alice, gate, kind="extension", key="cap", serial=True)
+    with pytest.raises(HTTPException) as refused:
+        _start(alice, Gate(), kind="extension", key="cap", serial=True)
+    assert refused.value.status_code == 429
+    b = _start(alice, Gate(), kind="extension", key="cap", serial=True, capped=False)
+    e = _start(alice, export, kind="export")
+    assert export.started.wait(10), "the other kinds don't count an extension's line"
+    with pytest.raises(HTTPException):
+        _start(alice, Gate(), kind="export")
+    assert jobs.cancel(b["id"])["state"] == "cancelled"
+    gate.release()
+    export.release()
+    _ended(a["id"])
+    _ended(e["id"])

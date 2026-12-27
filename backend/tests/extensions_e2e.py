@@ -166,6 +166,16 @@ def answer(messages, system, entry, runtime, *, on_usage, **_):
 ai.call_ai = answer
 
 
+def decided(request, entry, runtime, *, on_usage, **_):
+    """The decision model: picks each question's first choice and reports its tokens."""
+    on_usage({"input": 900, "output": 12})
+    return [{"type": "choice", "name": question.name, "choice": question.choices[0].value}
+            for question in request.questions]
+
+
+ai.decide = decided
+
+
 def two_days():
     """Simulate the server running on two mornings with no browser open."""
     from datetime import datetime, timedelta, timezone
@@ -181,5 +191,5 @@ def two_days():
     store.save(package, store.get(owner, package.id), enabled=True, schedules={"find": "0 8 * * *"}, at=morning,
                settings={"topic": "optics"})
     for day in range(2):
-        runner.tick(app.state.extensions.installed, morning + timedelta(days=day, hours=2))
+        runner.tick(app.state.extensions, morning + timedelta(days=day, hours=2))
         assert jobs.wait(jobs.latest(owner, store.KIND, package.id)["id"])["state"] == "done"

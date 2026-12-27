@@ -1,7 +1,19 @@
-"""Private preferences, optional schedules and versioned key/value storage."""
+"""Private preferences, optional schedules and versioned key/value storage.
+
+A package's calls belong to the account's revision they were admitted
+under (runner.py). Lock order: the registry's ``lock``, then ``dispatch``,
+then the jobs' own lock, none of them taken inside a users.db write.
+``dispatch`` makes an admission's revision check and its ``jobs.start`` one
+step (``runner.admit``) against the stop that ends a revision's calls
+(``_stop``), which runs under it after the write that ended the revision:
+by then a call of the old revision is either refused or in the line, where
+the stop finds it. A job's ``ended`` hook never takes ``dispatch``: a stop
+tells the hooks of the calls it ends while it holds it.
+"""
 
 import json
 import secrets
+import threading
 from collections.abc import MutableMapping
 from contextlib import nullcontext
 from dataclasses import dataclass
@@ -10,7 +22,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import HTTPException
 
-from .. import collab, inbox, jobs
+from .. import ai_usage, collab, inbox, jobs
 from ..db import connect_users_db, page_now
 from . import Extension, schedules as timers
 from .manifest import API_VERSION
@@ -20,6 +32,47 @@ ATTEMPTS = 20         # of one ctx.save against other writes
 KIND = "extension"
 NUDGE = {"t": "extensions"}
 INSTALL = "extension.install:"
+STALE = "Extension settings changed. Reopen the extension and try again."
+# Why Gamma ended a package's call: the word its row keeps (``jobs.Cancelled``,
+# ``state.last.reason``) and the sentence that is its ``error``. The task tray
+# shows that sentence translated (``t(task.error)``), so
+# frontend/src/tasks/taskKinds.js names these four with ``T()`` for the catalog:
+# a change here changes them there.
+ENDED = {"settings": "Stopped because the extension's settings changed.",
+         "disabled": "The extension was disabled.",
+         "updated": "The extension was updated or removed.",
+         "read_only": "Stopped because this server is read-only."}
+dispatch = threading.Lock()   # the module's lock order
+
+
+def ended(cause):
+    """The ``jobs.Cancelled`` that ends a call for ``cause`` (``ENDED``)."""
+    return jobs.Cancelled(cause, ENDED[cause])
+
+
+def ending(extension, account, current):
+    """Why a call of ``account``'s revision may not run or store any more,
+    as the ``jobs.Cancelled`` to raise, from ``current``, the account read
+    now; None while it may. The runner and ``ctx.ai`` share it, so a row
+    never reads a bare "Stopped" for a change Gamma made."""
+    if extension.retired.is_set():
+        return ended("updated")
+    if not current.enabled:
+        return ended("disabled")
+    if current.revision != account.revision:
+        return ended("settings")
+    return None
+
+
+class Changed(HTTPException):
+    """A 409 of an extension route that names what changed since the page
+    read it, in a word a program can test beside the sentence: "settings"
+    (the account's revision), "build" (the package), "storage" (its data).
+    The app answers it as ``{"detail", "kind"}`` (app.py)."""
+
+    def __init__(self, kind, sentence):
+        super().__init__(409, sentence)
+        self.kind = kind
 
 
 @dataclass(frozen=True)
@@ -85,13 +138,15 @@ def _items(owner, registry):
             f"SELECT {FIELDS} FROM extension_accounts WHERE user_id = ?", (owner,))]
     saved = {account.key: account for account in rows}
     from . import ai     # it imports this module
+    usage = ai_usage.today(owner)   # one query for every package
     items = []
     for key, extension in registry.installed.items():
         account = saved.pop(key, None) or Account(owner, key)
         item = {**extension.manifest, "revision": account.revision, "enabled": bool(account.enabled)}
         if item["permissions"]:
+            day = ai.today(account, usage)
             item.update(grants=json.loads(account.grants), aiModel=account.ai_model,
-                        aiToday={"used": ai.used(account)})
+                        aiToday={"used": day.pop("requests"), **day})
         items.append(item)
     for key, info in registry.incompatible.items():
         account = saved.pop(key, None) or Account(owner, key)
@@ -133,7 +188,7 @@ def packages_switched(keys, publish):
         previous = [account for key in keys for account in _renew(conn, key, True)]
     publish()
     for account in previous:
-        _stop(account)
+        _stop(account, "updated")
     for owner in {account.owner for account in previous}:
         collab.publish_account(owner, NUDGE)
 
@@ -156,7 +211,7 @@ def package_changed(key, *, source, updating, publish):
     # The caller holds the registry lock until the in-memory switch is complete.
     publish()
     for account in previous:
-        _stop(account)
+        _stop(account, "updated")
         collab.publish_account(account.owner, NUDGE)
         if not updating:
             collab.publish_account(account.owner, inbox.NUDGE)
@@ -204,13 +259,13 @@ def save(extension: Extension, old: Account, *, enabled, settings=None, zone=Non
                 "grants, ai_model) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (*old.identity, revision, enabled, raw, zone, grants, ai_model))
         if not changes.rowcount:
-            raise HTTPException(409, "Extension settings changed. Reopen the extension and try again.")
+            raise Changed("settings", STALE)
         if enabled:
             timers.save(conn, old, schedules, local, reset=not old.enabled or zone != old.zone)
         else:
             conn.execute("UPDATE inbox_items SET archived_at = ? WHERE user_id = ? AND kind = 'extension' "
                          "AND block_id = ? AND archived_at IS NULL", (page_now(), *old.identity))
-    _stop(old)
+    _stop(old, "settings" if enabled else "disabled")
     collab.publish_account(old.owner, NUDGE)
     if not enabled:
         collab.publish_account(old.owner, inbox.NUDGE)
@@ -219,32 +274,38 @@ def save(extension: Extension, old: Account, *, enabled, settings=None, zone=Non
 def reconfigure(conn, account, raw):
     """An action's own change of the settings (``ctx.configure``), in the
     transaction that publishes it and after everything else in there, since
-    the account has a new revision from here on."""
+    the account has a new revision from here on. Returns that revision."""
+    revision = secrets.token_hex(12)
     conn.execute("UPDATE extension_accounts SET settings = ?, revision = ? "
                  "WHERE user_id = ? AND extension_id = ? AND revision = ?",
-                 (raw, secrets.token_hex(12), *account.identity, account.revision))
+                 (raw, revision, *account.identity, account.revision))
+    return revision
 
 
 def stopped(account):
     """Tell everybody that the revision ``account`` has is over."""
-    _stop(account)
+    _stop(account, "settings")
     collab.publish_account(account.owner, NUDGE)
 
 
-def _stop(account):
-    # Never acquire the job lock inside a users.db write transaction.
-    job = jobs.latest(account.owner, KIND, account.key)
-    if job and job["state"] in jobs.ACTIVE and job["params"].get("revision") == account.revision:
-        cancel(job["id"])
+def _stop(account, cause):
+    """End the calls of the revision ``account`` has, running and waiting,
+    for ``cause`` (``ENDED``), after the write that ended it, under
+    ``dispatch`` (the module's lock order)."""
+    with dispatch:
+        jobs.cancel_all(KIND, account.key, account.owner, account.revision, cause=cause, sentence=ENDED[cause])
 
 
 def cancel(job_id):
-    """Stop a job, unless it is storing its result already."""
+    """Stop a job, unless it is storing its result already, and return it as
+    it reads then: still running, no longer stoppable, for one past its last
+    stop."""
     try:
-        jobs.cancel(job_id)
+        return jobs.cancel(job_id)
     except HTTPException as exc:
         if exc.status_code != 409:
             raise
+    return jobs.get(job_id)
 
 
 def forget(account):
@@ -252,31 +313,77 @@ def forget(account):
         removed = conn.execute("DELETE FROM extension_accounts WHERE user_id = ? AND extension_id = ? "
                                "AND revision = ?", (*account.identity, account.revision))
         if not removed.rowcount:
-            raise HTTPException(409, "Extension settings changed. Reload and try again.")
+            raise Changed("settings", "Extension settings changed. Reload and try again.")
         conn.execute("DELETE FROM extension_storage WHERE user_id = ? AND extension_id = ?", account.identity)
         conn.execute("DELETE FROM extension_schedules WHERE user_id = ? AND extension_id = ?", account.identity)
         conn.execute("DELETE FROM inbox_items WHERE user_id = ? AND kind = 'extension' AND block_id = ?",
                      account.identity)
-    _stop(account)
+    _stop(account, "disabled")
+    # Allowed only while disabled, so nothing of it is running: its ended
+    # calls go too, so no earlier install's reads as the page's last.
+    jobs.drop_finished(account.owner, KIND, account.key)
     collab.publish_account(account.owner, NUDGE)
     collab.publish_account(account.owner, inbox.NUDGE)
 
 
+def _reason(job):
+    """How a call ended, in a word (``state.last.reason``)."""
+    if job["state"] == "done":
+        return ""
+    if job["state"] == "failed":
+        return "interrupted" if job["error"] == jobs.INTERRUPTED else "error"
+    result = job.get("result")
+    return (result.get("cause") if isinstance(result, dict) else "") or "stopped"
+
+
+def _follow_up(job):
+    """Why the follow-up a call lined up didn't enter the line
+    (``state.last.followUp``), "" when it did or there was none."""
+    result = job.get("result")
+    return (result.get("followUp") if isinstance(result, dict) else "") or ""
+
+
 def view(account, extension):
-    job = jobs.latest(account.owner, KIND, account.key)
-    if job and job["params"].get("revision") != account.revision:
-        job = None
-    if job and job["state"] == "done":
+    """The page's state. ``job``, ``waiting`` and ``last`` are the package's
+    line, whatever revision a call has: a call of an older one still shows
+    while it stops. ``running`` and ``error`` keep their first meaning for
+    released apps: the newest call of this revision runs, or waits and is
+    due (not only for its time), or it failed."""
+    from . import ai     # it imports this module
+    line = jobs.line(account.owner, KIND, account.key)
+    active, last = line["active"], line["last"]
+    current = [job for job in active if job["params"].get("revision") == account.revision]
+    if last and last["state"] == "done":
         # The job may have committed just after the route read the account.
         # Returning an idle state must include the published storage version.
         latest = get(*account.identity)
         if latest.revision == account.revision:
             account = latest
+    running = next((job for job in active if job["state"] == "running"), None)
+    failed = (last and not current and last["state"] == "failed"
+              and last["params"].get("revision") == account.revision)
     return {"revision": account.revision, "settings": json.loads(account.settings),
             "permissions": {name: allowed(account, extension, name) for name in extension.manifest["permissions"]},
             "zone": account.zone, "schedules": timers.configured(account, extension),
-            "storageVersion": account.storage_version, "running": bool(job and job["state"] in jobs.ACTIVE),
-            "error": job["error"] if job and job["state"] == "failed" else ""}
+            "storageVersion": account.storage_version,
+            "running": any(job["waitsFor"] != "time" for job in current),
+            "error": last["error"] if failed else "",
+            "job": running and {
+                "id": running["id"], "action": running["params"].get("action", ""),
+                "state": "stopping" if running["stopping"] else "running", "started": running["started_at"],
+                "scheduled": bool(running["params"].get("scheduled")),
+                "queuedBy": running["params"].get("queuedBy", ""),
+                "progress": {"done": running["progress"].get("done"), "total": running["progress"].get("total"),
+                             "message": running["progress"].get("item")}},
+            "waiting": [{"id": job["id"], "action": job["params"].get("action", ""),
+                         "scheduled": bool(job["params"].get("scheduled")),
+                         "queuedBy": job["params"].get("queuedBy", ""), "after": job["params"].get("after") or None,
+                         "waitsFor": job["waitsFor"]} for job in active if job["state"] == "queued"],
+            "last": last and {"id": last["id"], "action": last["params"].get("action", ""), "state": last["state"],
+                              "reason": _reason(last), "error": last["error"], "finished": last["finished_at"],
+                              "followUp": _follow_up(last)},
+            "host": {"apiVersion": API_VERSION},
+            **({"ai": ai.page_state(account, extension)} if "ai" in extension.manifest["permissions"] else {})}
 
 
 def check_key(key):
@@ -361,7 +468,7 @@ class Storage(MutableMapping):
         for _ in range(ATTEMPTS):
             now = get(*self.account.identity)
             if not now.enabled or now.revision != self.account.revision:
-                raise jobs.Cancelled()
+                raise ended("settings" if now.enabled else "disabled")
             one = Storage(now)
             value = change(one.get(key))
             if value is None:

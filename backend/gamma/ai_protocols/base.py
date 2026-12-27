@@ -44,7 +44,14 @@ EMPTY_REPLY_HINT = ("a reasoning model may have spent the whole token budget thi
 
 
 class EmptyReply(RuntimeError):
-    """The provider finished a call without any usable content."""
+    """The provider finished a call without any usable content. ``stop`` is
+    the stop reason it gave ("" for none): a truncated one
+    (``truncated_stop``) says the output cap ended the reply before anything
+    usable came, which a caller reports as cut off rather than unreadable."""
+
+    def __init__(self, message: str = "", stop: str = ""):
+        super().__init__(message)
+        self.stop = str(stop or "")
 
 
 class NotAnAIStream(RuntimeError):
@@ -421,6 +428,9 @@ class Protocol:
     entry = True         # an entry may name it (False: a variant another protocol switches to)
     native_pdf = True    # the provider takes the PDF file itself, not only extracted text
     streams_only = False # the reply always arrives as SSE, even for a caller that wants it whole
+    # Whether ``request`` sends the reply cap it is given (``max_tokens``);
+    # a backend that takes none lets the provider decide (ChatGPT).
+    sends_reply_cap = True
     # The connect form's API-key field: what the provider's keys look like
     # (the placeholder) and where to make one. Only for the provider's own
     # endpoint — a custom base URL on the same wire shows neither.
@@ -599,7 +609,8 @@ class Protocol:
         if not state["got"] and not seen:
             raise NotAnAIStream("the endpoint answered without any AI stream events — check the connection's base URL")
         if not state["got"]:
-            raise EmptyReply(f"empty response (stop reason={state['stop'] or 'unknown'} — {EMPTY_REPLY_HINT})")
+            raise EmptyReply(f"empty response (stop reason={state['stop'] or 'unknown'} — {EMPTY_REPLY_HINT})",
+                             stop=state["stop"])
 
     def stream_event(self, event, state):
         """The events one parsed SSE event yields; ``state`` is the stream's

@@ -169,7 +169,8 @@ class Anthropic(Protocol):
     def reply_text(self, data):
         text = "".join(item.get("text", "") for item in data.get("content", []) if item.get("type") == "text")
         if not text.strip():
-            raise EmptyReply(f"empty response (stop_reason={data.get('stop_reason', 'unknown')})")
+            raise EmptyReply(f"empty response (stop_reason={data.get('stop_reason', 'unknown')})",
+                             stop=self.stop_reason(data))
         return text
 
     def stop_reason(self, data):

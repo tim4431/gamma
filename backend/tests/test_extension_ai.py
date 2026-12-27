@@ -2,12 +2,20 @@
 AI with their permission, change its settings, and answer the chat."""
 
 import asyncio
+import base64
+import io
 import json
 import threading
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
 
 import pytest
+from PIL import Image
 
-from gamma import ai_client, extensions, jobs, migrations
+from ai_fixtures import FakeResp
+from gamma import ai_catalog, ai_client, ai_decisions, ai_settings, ai_usage, extensions, hosted, jobs, migrations
 from gamma.ai_client import AllowanceExhausted, UpstreamError
 from gamma.db import EXTENSION_SCHEMA, connect_users_db
 from gamma.extensions import ai, runner, store
@@ -122,7 +130,8 @@ def test_ai_needs_the_persons_permission(client, package, model):
     assert user.get(URL).json()["permissions"] == {"ai": True}
     assert run(user, "ask", prompt="Hi").json()["result"] == "An answer"
     assert model.calls[-1]["system"] == "Be brief." and model.calls[-1]["model"] == first
-    assert listing(user)["aiToday"] == {"used": 1}
+    # The fake model reports 5 in and 2 out, at no price.
+    assert listing(user)["aiToday"] == {"used": 1, "input": 5, "output": 2, "cost": None, "unpriced": 1}
 
     configure(user, aiModel=second)
     run(user, "ask", prompt="Hi")
@@ -164,10 +173,13 @@ def test_a_permission_taken_back_during_a_run_stops_it(package, model):
     before = store.get(owner, KEY)
     configure(user, grants={"ai": False})
     asking = ai.AI(package, before, progress=jobs.no_progress, background=False, reads=False)
-    with pytest.raises(jobs.Cancelled):
+    with pytest.raises(jobs.Cancelled) as asked:
         asking.text("Hi")
-    with pytest.raises(jobs.Cancelled):
-        ai._count(before)
+    with pytest.raises(jobs.Cancelled) as counted:
+        ai._count(before, package)
+    # The row says why it stopped, as the runner's own refusals do.
+    assert asked.value.cause == counted.value.cause == "settings"
+    assert str(asked.value) == store.ENDED["settings"]
     assert not model.calls and not asking.available
 
 
@@ -180,11 +192,11 @@ def test_requests_are_counted_by_day_with_no_cap(package, model):
         with connect_users_db() as conn:
             conn.execute("UPDATE extension_accounts SET ai_day = ?, ai_calls = ? WHERE user_id = ?", (day, calls, owner))
     # Far past the 200 a day of the servers before API 2.5.0, nothing is refused.
-    spent(ai.today(), 100_000)
+    spent(ai._day(), 100_000)
     assert run(user, "ask", prompt="Hi", quiet=True).json()["result"] == "An answer"
     assert run(user, "ask", prompt="Hi").json()["result"] == "An answer"
-    ai._count(store.get(owner, KEY))
-    assert listing(user)["aiToday"] == {"used": 100_003}
+    ai._count(store.get(owner, KEY), package)
+    assert listing(user)["aiToday"]["used"] == 100_003
     # The count starts again each UTC day.
     spent("2001-01-01", 100_000)
     assert listing(user)["aiToday"]["used"] == 0
@@ -207,7 +219,10 @@ def test_failures_are_one_plain_error(package, model):
     assert job["state"] == "done" and len(model.calls) == 3 and listing(user)["aiToday"]["used"] == 3
     model.answers, model.stop = ["Half an ans"], "max_tokens"
     assert "cut off" in run(user, "ask", prompt="Hi").json()["detail"]
-    assert "too long" in run(user, "ask", prompt="x" * (ai.MAX_PROMPT + 1)).json()["detail"]
+    # Gamma sets no length of its own: the provider says when it is too long.
+    model.stop = "end_turn"
+    assert run(user, "ask", prompt="x" * 300_000).json()["result"] == "Half an ans"
+    assert len(model.calls[-1]["prompt"]) == 300_000
 
 
 @pytest.mark.parametrize("reply, expected", [
@@ -270,10 +285,8 @@ def test_decisions_reject_bad_input_before_spending_and_bad_answers_after(packag
     questions = [{"type": "predicate", "name": "test", "instructions": "Does the paper report a test?"}]
 
     monkeypatch.setattr(ai_client, "call_ai", lambda *args, **options: "provider text")
-    for prompt, invalid in (([], questions), ("Title", []), ("Title", [{"type": "other"}])):
+    for prompt, invalid in (([], questions), ("Title", []), ("Title", [{"type": "other"}]), ({}, questions)):
         assert run(user, "ask", prompt=prompt, questions=invalid).status_code == 400
-    monkeypatch.setattr(ai, "MAX_PROMPT", 150)
-    assert "too long" in run(user, "ask", prompt="x" * 125, questions=questions).json()["detail"]
     assert listing(user)["aiToday"]["used"] == 0
     assert run(user, "ask", prompt="Title", questions=questions).json()["detail"] == ai._SENTENCES["unreadable"]
     assert listing(user)["aiToday"]["used"] == 1
@@ -420,14 +433,16 @@ def test_an_action_for_somebody_who_waits(package, monkeypatch):
     monkeypatch.setitem(package.server.actions, "build", wait)
     late = call(build, {}, timeout=0.2)
     assert late["running"]
-    # The same request again joins the job. Stopping this one leaves it.
-    with pytest.raises(ValueError):
+    # Another call waits its turn in the package's line, even the same
+    # request: each is its own. Stopping one that waits leaves the running one.
+    with pytest.raises(ValueError, match="stopped"):
         call(build, {}, stopped=lambda: True)
     assert not jobs.get(late["job"])["stopping"]
-    with pytest.raises(ValueError, match="Another action"):
-        call(build, {"n": 1})
+    waiting = call(build, {"n": 1}, timeout=0.2)
+    assert waiting["running"] and jobs.get(waiting["job"])["state"] == "queued"
     go.set()
     assert jobs.wait(late["job"])["state"] == "done"
+    assert jobs.wait(waiting["job"])["state"] == "done"
     assert call(build, {"n": 2})["result"] == {"found": 2}
     go.clear()
     with pytest.raises(ValueError, match="stopped"):
@@ -478,3 +493,380 @@ def test_migration_adds_permissions_and_keeps_accounts():
             fresh.execute(statement)
         columns = "PRAGMA table_info(extension_accounts)"
         assert conn.execute(columns).fetchall() == fresh.execute(columns).fetchall()
+
+
+# --- AI details (API 2.6.0): limits, status, usage, pictures -------------------
+
+def asking(package, owner, background=False):
+    return ai.AI(package, store.get(owner, KEY), progress=jobs.no_progress, background=background, reads=False)
+
+
+def listed(monkeypatch, owner, pick, **facts):
+    """The connection's model listing as the catalog would have cached it:
+    ``facts`` by listing field (windows, images, prices) for the model of
+    ``pick``. Nothing is fetched while it is fresh."""
+    provider, name = pick.split(":", 1)
+    conf = ai_settings.ai_runtime(owner)["providers"][provider]
+    entry = {**{field: {} for field in ai_catalog._LISTED}, "until": time.time() + 3600}
+    entry.update({field: {name: value} for field, value in facts.items()})
+    monkeypatch.setitem(ai_catalog._listings, f"{provider}|{conf['base_url']}", entry)
+
+
+def picture(width, height, kind="PNG"):
+    out = io.BytesIO()
+    Image.new("RGB", (width, height), (200, 30, 30)).save(out, kind)
+    return out.getvalue()
+
+
+def data_url(data, media="image/png"):
+    return f"data:{media};base64," + base64.b64encode(data).decode()
+
+
+def side(url):
+    with Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1]))) as opened:
+        return max(opened.size)
+
+
+PREDICATE = [{"type": "predicate", "name": "figure", "instructions": "Is this a figure?"}]
+
+
+def test_decision_input_is_checked_with_a_sentence_that_names_the_place(package, monkeypatch):
+    user, owner = account("ext_ai_invalid")
+    connect(user)
+    configure(user, grants={"ai": True})
+    sent = []
+    monkeypatch.setattr(ai, "decide", lambda request, entry, runtime, **options: sent.append(request) or [])
+    fit = {"type": "choice", "name": "fit", "instructions": "Fit?", "choices": [{"value": str(i)} for i in range(256)]}
+    for given, questions, sentence in (
+            ("Title", PREDICATE * 401, "Decision request: at most 400 questions."),
+            ("Title", PREDICATE[:1] + [{**PREDICATE[0], "name": "b"}, fit], "Decision question 3 ('fit'): at most 255 choices."),
+            ("Title", [{"type": "predicate", "name": "x"}], "Decision question 1 ('x'): 'instructions' is missing."),
+            ("Title", [{"type": "guess", "instructions": "?"}], "its type must be 'predicate', 'choice' or 'score'"),
+            ("  ", PREDICATE, "Decision input: needs some text."),
+            ([{"role": "assistant", "content": [{"type": "input_text", "text": "Hi"}]}], PREDICATE,
+             "Only user messages take a list of input parts."),
+            ([{"role": "user", "content": [{"type": "input_text", "text": "Hi"}, {"type": "input_json", "data": 5}]}],
+             PREDICATE, "Decision input message 1, part 2, data:"),
+    ):
+        with pytest.raises(ai.Error) as caught:
+            asking(package, owner).decide(given, questions)
+        assert caught.value.kind == "invalid" and sentence in str(caught.value), str(caught.value)
+    assert not sent and listing(user)["aiToday"]["used"] == 0
+    # Labels and text have the protocol's own room, far past the 1,024 and
+    # 200,000 characters of API 2.5.0.
+    long = [{"type": "choice", "name": "n" * 5000, "instructions": "i" * 300_000,
+             "choices": [{"value": "v" * 5000}, {"value": "w", "description": "d" * 300_000}]}]
+    asking(package, owner).decide("x" * 300_000, long)
+    assert sent[-1].questions[0].name == "n" * 5000 and listing(user)["aiToday"]["used"] == 1
+
+
+def test_pictures_reach_the_chat_model_scaled_unless_original(package, monkeypatch):
+    user, owner = account("ext_ai_pictures")
+    first, _ = connect(user)
+    configure(user, grants={"ai": True})
+    listed(monkeypatch, owner, first, images=True)
+    calls = []
+
+    def call(messages, system, entry, runtime, images=(), **options):
+        calls.append([url for url in images])
+        return json.dumps({"answers": [{"type": "predicate", "name": "figure", "probability": 0.5}]})
+    monkeypatch.setattr(ai_client, "call_ai", call)
+    wide, small = picture(3000, 200), picture(40, 30)
+    given = [{"role": "user", "content": [
+        {"type": "input_text", "text": "Figure 1"}, {"type": "input_json", "data": {"caption": "A laser"}},
+        {"type": "input_image", "image_url": data_url(wide)},
+        {"type": "input_image", "image_url": data_url(wide), "detail": "original"},
+        {"type": "input_image", "image_url": data_url(small, "image/png")}]}]
+    assert asking(package, owner).decide(given, PREDICATE)[0]["probability"] == 0.5
+    (scaled, original, kept), = calls
+    assert scaled[0] in ("image/jpeg", "image/png") and side(f"data:{scaled[0]};base64,{scaled[1]}") == 1568
+    assert original == ("image/png", data_url(wide).split(",", 1)[1])
+    assert side(f"data:{kept[0]};base64,{kept[1]}") == 40
+    assert given[0]["content"][2]["image_url"] == data_url(wide)     # the package's own list is left as it was
+
+
+def test_pictures_reach_a_native_decision_model_scaled(package, monkeypatch):
+    user, owner = account("ext_ai_native_pictures")
+    saved = user.post("/api/ai/providers", json={"protocol": "openai", "api_key": "sk-native-1234",
+                                                "models": "gpt-6-luna"})
+    pick = f"{saved.json()['providers'][0]['id']}:gpt-6-luna"
+    configure(user, grants={"ai": True})
+    listed(monkeypatch, owner, pick, images=True)
+    bodies = []
+
+    def send(request, timeout=None):
+        bodies.append(json.loads(request.data))
+        return io.BytesIO(json.dumps({"answers": [{"type": "predicate", "name": "figure", "probability": 1}],
+                                      "usage": {"input_tokens": 1000, "output_tokens": 0}}).encode())
+    monkeypatch.setattr(urllib.request, "urlopen", send)
+    wide = data_url(picture(2400, 600))
+    parts = [{"type": "input_image", "image_url": wide, "detail": "high"},
+             {"type": "input_image", "image_url": wide, "detail": "original"}]
+    run_ai = asking(package, owner)
+    assert run_ai.decide([{"role": "user", "content": parts}], PREDICATE)[0]["probability"] == 1
+    (body,) = bodies
+    scaled, original = body["input"][0]["content"]
+    assert side(scaled["image_url"]) == 1568 and scaled["detail"] == "high"
+    assert original == parts[1]
+    # A native decision is priced at the decision tariff: $0.10 per 1M input tokens.
+    assert run_ai.usage == {"requests": 1, "input": 1000, "output": 0, "cost": pytest.approx(0.0001), "unpriced": 0}
+
+
+def test_a_pictures_size_is_checked_as_it_is_sent(package, monkeypatch):
+    user, owner = account("ext_ai_large_pictures")
+    first, _ = connect(user)
+    configure(user, grants={"ai": True})
+    listed(monkeypatch, owner, first, images=True)
+    sent = []
+    monkeypatch.setattr(ai, "decide", lambda request, entry, runtime, **options: sent.append(request) or [])
+    out = io.BytesIO()
+    Image.new("RGB", (1800, 1500), (200, 30, 30)).save(out, "PNG", compress_level=0)
+    photo = data_url(out.getvalue())
+    assert len(photo) > ai_decisions.IMAGE_CHARS and 2 * len(photo) > ai_decisions.REQUEST_CHARS
+    # Past both of /api/ai/decisions' bounds as given, two photos go: scaled, they are small.
+    asking(package, owner).decide([{"role": "user", "content": [{"type": "input_image", "image_url": photo}] * 2}],
+                                  PREDICATE)
+    assert [side(part.image_url) for part in sent[-1].input[0].content] == [1568, 1568]
+    # Sent as it is, one is too large, and nothing is counted.
+    with pytest.raises(ai.Error) as caught:
+        asking(package, owner).decide([{"role": "user", "content": [
+            {"type": "input_text", "text": "Figure 1"},
+            {"type": "input_image", "image_url": photo, "detail": "original"}]}], PREDICATE)
+    assert caught.value.kind == "invalid", caught.value
+    assert str(caught.value).startswith("Decision input message 1, part 2") and "10,000,000 characters" in str(caught.value)
+    assert len(sent) == 1 and listing(user)["aiToday"]["used"] == 1
+
+
+def test_pictures_that_cannot_be_sent_are_refused_before_anything_counts(package, model, monkeypatch):
+    user, owner = account("ext_ai_bad_pictures")
+    first, _ = connect(user)
+    configure(user, grants={"ai": True})
+    listed(monkeypatch, owner, first, images=True)
+    jpeg = picture(20, 20, "JPEG")
+    for url in (data_url(jpeg, "image/png"),                          # a JPEG that says it is a PNG
+                data_url(b"\x89PNG\r\n\x1a\n" + b"not a picture" * 10)):    # a PNG's signature and nothing after
+        with pytest.raises(ai.Error) as caught:
+            asking(package, owner).decide([{"role": "user", "content": [{"type": "input_image", "image_url": url}]}],
+                                          PREDICATE)
+        assert caught.value.kind == "invalid" and "Decision input message 1, part 1" in str(caught.value)
+    # A model that reads no pictures is told apart from one nobody knows about.
+    listed(monkeypatch, owner, first, images=False)
+    assert asking(package, owner).status("decision")["model"]["images"] is False
+    with pytest.raises(ai.Error) as caught:
+        asking(package, owner).decide([{"role": "user", "content": [{"type": "input_image",
+                                                                    "image_url": data_url(jpeg, "image/jpeg")}]}],
+                                      PREDICATE)
+    assert caught.value.kind == "images" and "doesn't read pictures" in str(caught.value)
+    assert listing(user)["aiToday"]["used"] == 0 and not model.calls
+
+
+def test_usage_sums_a_runs_concurrent_requests(package, monkeypatch):
+    user, owner = account("ext_ai_usage")
+    first, _ = connect(user)
+    configure(user, grants={"ai": True})
+    listed(monkeypatch, owner, first, prices={"input": 1.0, "output": 2.0})
+    both = threading.Barrier(2, timeout=5)
+
+    def call(messages, system, entry, runtime, **options):
+        both.wait()     # the two requests are open at once
+        options["on_usage"]({"input": 5, "output": 2})
+        return "An answer"
+    monkeypatch.setattr(ai, "call_ai", call)
+    run_ai = asking(package, owner)
+    assert run_ai.usage == {"requests": 0, "input": 0, "output": 0, "cost": None, "unpriced": 0}
+    threads = [threading.Thread(target=run_ai.text, args=("Hi",)) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+    assert run_ai.usage == {"requests": 2, "input": 10, "output": 4, "cost": pytest.approx(1.8e-05), "unpriced": 0}
+    assert run_ai.today == {"requests": 2, "input": 10, "output": 4, "cost": pytest.approx(1.8e-05), "unpriced": 0}
+    run_ai.usage["requests"] = 99     # a copy
+    assert run_ai.usage["requests"] == 2
+    # Another run starts from nothing; a run's usage needs the permission as it is now.
+    assert asking(package, owner).usage["requests"] == 0
+    configure(user, grants={"ai": False})
+    for name in ("usage", "today"):
+        with pytest.raises(ai.Error) as caught:
+            getattr(run_ai, name)
+        assert caught.value.kind == "permission"
+
+
+def test_a_subscription_has_tokens_and_no_cost(package, monkeypatch):
+    user, owner = account("ext_ai_subscription")
+    ai_settings.save_provider_entries(owner, [{"protocol": "chatgpt", "id": "mine", "models": "gpt-sub",
+                                               "oauth": {"access_token": "fake", "expires_at": time.time() + 86400}}])
+    configure(user, grants={"ai": True})
+
+    def call(messages, system, entry, runtime, **options):
+        options["on_usage"]({"input": 7, "output": 3})
+        return "An answer"
+    monkeypatch.setattr(ai, "call_ai", call)
+    run_ai = asking(package, owner)
+    run_ai.text("Hi")
+    # Nothing is spent per token, so nothing is unpriced (ai_usage.unpriced).
+    assert run_ai.usage == {"requests": 1, "input": 7, "output": 3, "cost": None, "unpriced": 0}
+    # The ChatGPT backend takes no reply cap, so Gamma names none.
+    assert run_ai.status("chat")["model"]["reply"] is None
+
+
+def test_today_counts_this_package_only_and_needs_the_permission(package, model):
+    user, owner = account("ext_ai_today")
+    connect(user)
+    configure(user, grants={"ai": True})
+    run(user, "ask", prompt="Hi")
+    for kind, cost in ((ai_usage.EXTENSION + KEY, 0.5), ("chat", 1.0), (ai_usage.EXTENSION + "other.pkg", 2.0)):
+        ai_usage.record(owner, kind, "p", "P", "m", {"input": 100, "output": 10}, "api", cost)
+    yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%dT23:59:59.000000Z")
+    with connect_users_db() as conn:
+        conn.execute("INSERT INTO ai_usage (user_id, at, kind, provider_id, provider_name, model, input, output, "
+                     "cache_read, cache_write, billing, cost) VALUES (?, ?, ?, 'p', 'P', 'm', 1000, 0, 0, 0, 'api', 9)",
+                     (owner, yesterday, ai_usage.EXTENSION + KEY))
+    # The fake model's own report (5 in, 2 out) has no price: one request unpriced.
+    expected = {"requests": 1, "input": 105, "output": 12, "cost": 0.5, "unpriced": 1}
+    assert asking(package, owner).today == expected
+    # What Options → Permissions and the page read.
+    assert listing(user)["aiToday"] == {"used": 1, "input": 105, "output": 12, "cost": 0.5, "unpriced": 1}
+    assert user.get(URL).json()["ai"]["today"] == expected
+    configure(user, grants={"ai": False})
+    state = ai.page_state(store.get(owner, KEY), package)
+    assert state["today"] is None and user.get(URL).json()["ai"] == state
+    assert all(state[task] == {"ready": False, "why": "permission", "message": ai._SENTENCES["permission"],
+                               "model": None} for task in ("chat", "decision"))
+
+
+def test_today_counts_unpriced_calls_as_the_usage_pane_does(package):
+    user, owner = account("ext_ai_unpriced")
+    configure(user, grants={"ai": True})
+    # Only a call paid per token without a price is unpriced: a subscription,
+    # shared or local call spends nothing per token.
+    for billing, cost in (("api", 0.25), ("api", None), ("subscription", None), ("shared", None), ("local", None)):
+        ai_usage.record(owner, ai_usage.EXTENSION + KEY, "p", "P", "m", {"input": 1, "output": 1}, billing, cost)
+    pane = ai_usage.summary(owner)["kinds"][ai_usage.EXTENSION + KEY]
+    day = asking(package, owner).today
+    assert (day["cost"], day["unpriced"]) == (pane["cost"], pane["unpriced_calls"]) == (0.25, 1)
+
+
+def test_status_says_why_a_task_cannot_run(package, monkeypatch):
+    user, owner = account("ext_ai_status")
+    configure(user, grants={"ai": True})
+    state = ai.page_state(store.get(owner, KEY), package)
+    assert state["chat"]["why"] == state["decision"]["why"] == "not_configured"
+    assert state["chat"]["message"] == "Set up an AI model in Settings → AI first." and state["chat"]["model"] is None
+
+    first, second = connect(user)
+    listed(monkeypatch, owner, first, windows=200_000, images=True)
+    ready = asking(package, owner).status("chat")
+    assert ready == {"ready": True, "why": "", "message": "", "model": {
+        "label": "claude-one", "provider": "Anthropic Messages API", "mode": "chat", "images": True, "context": 200_000,
+        "reply": 8192}}
+    assert asking(package, owner).available and asking(package, owner).decisions_available
+    with pytest.raises(ValueError):
+        asking(package, owner).status("translate")
+    reads = ai.AI(package, store.get(owner, KEY), progress=jobs.no_progress, background=False, reads=True)
+    assert reads.status("chat")["why"] == "changes_nothing" and not reads.available
+
+    # A decision pick no longer offered is never replaced by another model.
+    assert user.put("/api/ai/models/roles", json={"decision": second}).status_code == 200
+    with connect_users_db() as conn:
+        conn.execute("UPDATE extension_accounts SET ai_model = '' WHERE user_id = ?", (owner,))
+    def unpick(entries):
+        for entry in entries:
+            entry["models"] = "claude-one"
+    ai_settings.update_provider_entries(owner, unpick)
+    assert asking(package, owner).status("decision")["why"] == "model_unavailable"
+    assert asking(package, owner).status("chat")["ready"]
+
+    monkeypatch.setattr(hosted, "read_only", lambda: "This server is read-only.")
+    assert asking(package, owner).status("chat") == {"ready": False, "why": "read_only",
+                                                     "message": "This server is read-only.", "model": None}
+
+
+def test_a_used_up_shared_allowance_leaves_an_own_key_ready(package, monkeypatch):
+    user, owner = account("ext_ai_shared")
+    first, _ = connect(user)
+    shared = {"id": "server:lab", "protocol": "openai", "api_key": "shared-secret-key",
+              "base_url": "https://lab.test/v1", "models": "lab-model"}
+    monkeypatch.setattr(ai_settings, "shared_access", lambda user_id: ([shared], 1000))
+    monkeypatch.setattr(ai_usage, "shared_used", lambda user_id: 1000)
+    assert user.put("/api/ai/models/roles", json={"chat": "server:lab:lab-model"}).status_code == 200
+    configure(user, grants={"ai": True})
+    state = ai.page_state(store.get(owner, KEY), package)
+    assert state["chat"]["why"] == "allowance" and state["chat"]["model"]["label"] == "lab-model"
+    view = json.dumps(state)
+    for secret in ("shared-secret-key", "sk-ant-key-5678", "lab.test", "api.anthropic.com", "1000", "server:lab"):
+        assert secret not in view, secret
+    with pytest.raises(ai.Error) as caught:
+        asking(package, owner).text("Hi")
+    assert str(caught.value) == ai._SENTENCES["allowance"] and listing(user)["aiToday"]["used"] == 0
+    # The extension's own model is on the person's own key.
+    configure(user, aiModel=first)
+    assert ai.page_state(store.get(owner, KEY), package)["chat"]["ready"]
+
+
+def test_a_native_decision_model_names_no_reply_cap(package):
+    user, owner = account("ext_ai_native")
+    saved = user.post("/api/ai/providers", json={"protocol": "openai", "api_key": "sk-native-5678",
+                                                "models": "writer, gpt-6-luna"})
+    provider = saved.json()["providers"][0]["id"]
+    assert user.put("/api/ai/models/roles", json={"decision": f"{provider}:gpt-6-luna"}).status_code == 200
+    configure(user, grants={"ai": True})
+    state = ai.page_state(store.get(owner, KEY), package)
+    assert state["decision"]["model"]["mode"] == "native" and state["decision"]["model"]["reply"] is None
+    assert state["chat"]["model"]["label"] == "writer" and state["chat"]["model"]["reply"] == 8192
+
+
+def test_a_view_with_a_cold_catalog_waits_for_nothing(package, monkeypatch):
+    user, owner = account("ext_ai_cold")
+    saved = user.post("/api/ai/providers", json={"protocol": "openai", "api_key": "sk-deep-1234",
+                                                "base_url": "https://api.deepseek.com", "models": "deepseek-chat"})
+    assert saved.status_code == 200, saved.text
+    configure(user, grants={"ai": True})
+    started = []
+    monkeypatch.setattr(ai_catalog, "_listings", {})
+    monkeypatch.setattr(ai_catalog, "_models_dev", {"index": None, "prices": None, "until": 0.0})
+    monkeypatch.setattr(ai_catalog, "_background", lambda key, run: started.append(key) or threading.Event())
+    options = ai_catalog.server_options.get
+    monkeypatch.setattr(ai_catalog.server_options, "get", lambda name: True if name == "model_catalog" else options(name))
+    model = ai.page_state(store.get(owner, KEY), package)["chat"]["model"]
+    # Unknown, not "no": the service's cap depends on models.dev, which the
+    # view starts fetching for the next one (as Settings does) and doesn't wait for.
+    assert (model["images"], model["context"], model["reply"]) == (None, None, None)
+    assert user.get(URL).json()["ai"]["chat"]["model"] == model
+    assert "models.dev" in started
+
+
+@pytest.mark.parametrize("streamed", [False, True])
+@pytest.mark.parametrize("text", ["", "Half an ans"])
+def test_an_answer_cut_off_at_the_reply_cap_says_so(package, monkeypatch, streamed, text):
+    user, owner = account(f"ext_ai_cut_{int(streamed)}_{len(text)}")
+    if streamed:     # the ChatGPT sign-in's Responses stream
+        ai_settings.save_provider_entries(owner, [{"protocol": "chatgpt", "id": "mine", "models": "gpt-sub",
+                                                   "oauth": {"access_token": "fake", "expires_at": time.time() + 86400}}])
+    else:
+        connect(user)
+    configure(user, grants={"ai": True})
+
+    def send(request, timeout=None):
+        if streamed:
+            return FakeResp([{"type": "response.output_text.delta", "delta": text}] * bool(text) + [
+                {"type": "response.incomplete", "response": {"status": "incomplete", "usage": {"input_tokens": 3}}}])
+        return io.BytesIO(json.dumps({"content": [{"type": "text", "text": text}] if text else [],
+                                      "stop_reason": "max_tokens", "usage": {"input_tokens": 3}}).encode())
+    monkeypatch.setattr(urllib.request, "urlopen", send)
+    for ask in (lambda: asking(package, owner).text("Hi"), lambda: asking(package, owner).decide("Title", PREDICATE)):
+        with pytest.raises(ai.Error) as caught:
+            ask()
+        assert caught.value.kind == "cut_off", caught.value
+
+
+def test_a_background_request_is_repeated_only_when_it_was_not_sent(package, model):
+    user, owner = account("ext_ai_repeat")
+    connect(user)
+    configure(user, grants={"ai": True})
+    model.answers = [TimeoutError("timed out waiting for the answer"), "Later"]
+    job = jobs.wait(run(user, "build", prompt="Hi").json()["job"])
+    assert job["state"] == "failed" and len(model.calls) == 1
+    model.answers = [urllib.error.URLError(ConnectionRefusedError("refused")), "Later"]
+    job = jobs.wait(run(user, "build", prompt="Hi").json()["job"])
+    assert job["state"] == "done" and len(model.calls) == 3
