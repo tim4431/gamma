@@ -151,6 +151,56 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
     } finally { await ctx.close(); }
   });
 
+  // Settings › Reading & editing › Viewing PDFs › Smooth wheel scrolling
+  // (shared/lib/smoothWheel.js), which the read view's viewer takes from App
+  // as the live page's does (PagePane's `shared`); pdf.mjs's step is the
+  // live page's.
+  await step("tab groups: with Smooth wheel scrolling on, a notch over a read view's PDF glides as it does on the live page", async () => {
+    await freshWorkspace();
+    await user.api("/api/prefs/profile", { method: "PATCH", body: { set: { smoothWheel: true } } });
+    const ctx = await user.context(browser);
+    await ctx.addInitScript(() => localStorage.setItem("gamma-smooth-wheel", "1"));
+    try {
+      const page = await openBoth(ctx);
+      await tabIn(page.locator(".topbar"), "Split paper").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Split right" }).click();
+      const viewer = readGroup(page).locator(".pagePane .pdfViewer");
+      await viewer.locator('[data-page="2"] .textLayer span').first().waitFor({ timeout: 30000 });
+      // ten steady frames first: a page drawn under the glide makes frames
+      // long enough to close most of a notch in one
+      await until(() => page.evaluate(() => new Promise((done) => {
+        let prev = 0, calm = 0;
+        const t0 = performance.now();
+        const tick = (now) => {
+          calm = prev && now - prev < 34 ? calm + 1 : 0;
+          prev = now;
+          if (calm >= 10) done(true);
+          else if (now - t0 > 2000) done(false);
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      })), { what: "ten steady frames before the notch" });
+      const box = await viewer.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      // the positions one notch passes through, one sample per frame
+      await viewer.evaluate((v) => {
+        window.wheelTrail = [v.scrollTop];
+        const tick = () => { window.wheelTrail.push(v.scrollTop); if (window.wheelTrail.length < 40) requestAnimationFrame(tick); };
+        requestAnimationFrame(tick);
+      });
+      await page.mouse.wheel(0, 200);
+      await until(() => page.evaluate(() => window.wheelTrail.length >= 40), { what: "40 frames sampled" });
+      const trail = await page.evaluate(() => [...new Set(window.wheelTrail)]);
+      assertEq(Math.round(trail.at(-1) - trail[0]), 200, "one notch scrolls its 200 px");
+      assert(trail.length >= 5, `several positions on the way: ${trail.join(" ")}`);
+      assertEq(blockOf(page), notes.id, "the wheel leaves the notes the page on screen");
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      await user.api("/api/prefs/profile", { method: "PATCH", body: { set: { smoothWheel: false } } });
+    }
+  });
+
   await step("tab groups: a press on a group's view moves nothing on screen; a press on a note opens its editor where it was pressed", async () => {
     await freshWorkspace();
     const ctx = await user.context(browser);

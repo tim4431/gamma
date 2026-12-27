@@ -424,7 +424,8 @@ from the tab menu beside notes being edited and finds the page covering
 its group's body with the dock beside the groups, makes the paper's group
 live with a press and finds the notes drawn in theirs, drags the sash
 between the groups and finds the paper on screen following its group
-with no resize observer loop, presses between the two and finds every
+with no resize observer loop, turns Smooth wheel scrolling on and finds a
+notch gliding over the paper's read view, presses between the two and finds every
 box where it was (the groups, the docked windows, the paper's first page
 and its place, the notes' row, list and title) and the Notes window on
 the paper's notes throughout, presses a note and finds its editor open,

@@ -11173,10 +11173,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const paneShared = useMemo(() => ({
     refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pages: pageBlocks,
     textScaleStyle: notesTextScale.style, darkPage: pdfDarkShown, hideEmbeddedAnnots: embAnnots === "hide", pageFlow: pdfFlow,
-    linkPreviewHover: appPrefs.linkPreviewHover,
+    smoothWheel, linkPreviewHover: appPrefs.linkPreviewHover,
     canWrite: !viewOnly, labels: !shareMode, review: viewOnly || shareMode ? null : "decide", pageHeader: pageHeaderBar.value, openBarMenu,
     onFetchRefs: (...a) => paneFnsRef.current.onFetchRefs(...a), onCacheRef: (...a) => paneFnsRef.current.onCacheRef(...a),
-  }), [refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pageBlocks, notesTextScale.style, pdfDarkShown, embAnnots, pdfFlow, appPrefs.linkPreviewHover, viewOnly, shareMode, pageHeaderBar.value, openBarMenu]);
+  }), [refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pageBlocks, notesTextScale.style, pdfDarkShown, embAnnots, pdfFlow, smoothWheel, appPrefs.linkPreviewHover, viewOnly, shareMode, pageHeaderBar.value, openBarMenu]);
 
   // A share link that can't open yet: sign in (signed-in / specific-people
   // shares), or explain why not. "signin" is the blocked page's own sign-in,

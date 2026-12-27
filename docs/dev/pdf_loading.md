@@ -535,7 +535,8 @@ offsets mid-gesture fights WebKit's native scroll animation
 
 `shared/lib/smoothWheel.js` is the opt-in smooth wheel (Settings → Reading &
 editing › Viewing PDFs › Smooth wheel scrolling, the account pref `smoothWheel`, off by
-default; `installSmoothWheel`, installed by the viewer while it is on), and
+default; `installSmoothWheel`, installed by the viewer while it is on, the
+live page's and a tab group's alike), and
 the wheel over pages that run across (`installWheelAcross`, installed
 while they do, after the smooth wheel). With nothing to scroll down, a
 wheel turned down or up moves pages that run across sideways, which it
