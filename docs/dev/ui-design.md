@@ -2898,7 +2898,11 @@ the pane's own margin in a pane as narrow as a dock (its title row under
 `.blockEditorCm`) next to it in app.css, and opening a note may not change its
 height by more than 1 px (`tests/e2e/scenarios/notes.mjs`), except by the blank
 lines its source has. The first three heading sizes, inline code, a code card
-and a rule share one rule between the two. Headings are 1.3, 1.15 and 1.05 em,
+and a rule share one rule between the two. A code card wraps even a single
+long token, preserving spaces, tabs and line breaks. The language badge
+reserves the Copy corner even without a language, so lines below the controls
+use the full width. Copy keeps the original line breaks. In a Markdown file
+the card follows the code view's Wrap setting. Headings are 1.3, 1.15 and 1.05 em,
 all under the page's title, with more room above than below, in a row of their own (`data-line`) and
 inside a note alike. A quote has a 3 px bar at its left; a callout is a tinted
 box with its bar and its title in the type's colour, an embedded note a hairline

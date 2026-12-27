@@ -863,6 +863,7 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 .cmCodeWidget { display: inline-block; width: 100%; vertical-align: top; position: relative; cursor: text; }
 .cmCodeWidget pre,
 .blockRendered pre.codeBlock {
+  display: flow-root;
   margin: var(--space-2) 0;
   background: var(--bg-code);
   border-radius: var(--radius-md);
@@ -873,12 +874,28 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   padding: var(--space-4) var(--space-5);
   line-height: 1.5;
 }
+/* Match CodeMirror's wrapped source, including indentation and tokens
+   longer than the card. A Markdown file with Wrap off keeps its <pre>. */
+.cm-lineWrapping .cmCodeWidget code,
+.blockRendered pre code {
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
 .cmCodeWidget pre { overflow-x: auto; }
-.cmCodeWidget code { font-family: var(--font-mono); font-size: 0.88em; white-space: pre; }
+.cmCodeWidget code { font-family: var(--font-mono); font-size: 0.88em; }
+/* Even with no language, reserve the Copy corner. A float lets the rest
+   of a long line wrap back to the full width below the controls. */
 .codeLangBadge {
-  position: absolute;
-  top: 5px;
-  right: 9px;
+  float: right;
+  margin: var(--space-2) var(--space-4) 0 var(--space-3);
+  min-width: var(--ctl-close);
+  min-height: var(--ctl-close);
+  max-width: 50%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: right;
   font-size: var(--fs-2xs);
   font-family: var(--font-sans);
   color: var(--text-muted);
@@ -901,7 +918,7 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 :where([data-hover=hover]) :is(.codeBlock, .cmCodeWidget):hover .codeCopyBtn,
 :where([data-hover=hover]) .codeCopyBtn:focus-visible { opacity: 1; pointer-events: auto; }
 :where([data-hover=hover]) :is(.codeBlock, .cmCodeWidget):is(:hover, :has(.codeCopyBtn:focus-visible)) .codeLangBadge { opacity: 0; }
-:where([data-hover=none]) .codeLangBadge { right: calc(var(--ctl-close) + 9px); }
+:where([data-hover=none]) .codeLangBadge:not(:empty) { margin-right: calc(var(--ctl-close) + var(--space-4)); }
 
 /* highlight.js token colors, theme-aware (dark: VSCode-ish, light: GitHub-ish).
    Applies to both the editor's code widget and the rendered view.
@@ -1046,7 +1063,7 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   border-radius: var(--radius-sm);
 }
 
-.blockRendered pre code { overflow: auto; background: none; }
+.blockRendered pre code { background: none; }
 /* Fenced code cards (CodePre): badge-labelled, hljs-colored. */
 .blockRendered pre.codeBlock { position: relative; }
 

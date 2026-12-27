@@ -101,13 +101,10 @@ export class CodeBlockWidget extends WidgetType {
     if (this.lang && !codeHighlightReady()) {
       loadCodeHighlight().then(() => { codeEl.innerHTML = highlightCode(this.code, this.lang); }, () => {});
     }
-    pre.appendChild(codeEl);
-    if (this.lang) {
-      const badge = document.createElement("span");
-      badge.className = "codeLangBadge";
-      badge.textContent = this.lang;
-      span.appendChild(badge);
-    }
+    const badge = document.createElement("span");
+    badge.className = "codeLangBadge";
+    badge.textContent = this.lang;
+    pre.append(badge, codeEl);
     span.appendChild(makeCopyButton(() => this.code));
     span.appendChild(pre);
     span.addEventListener("mousedown", (e) => {

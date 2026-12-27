@@ -484,7 +484,7 @@ function HighlightedCodePre({ children }) {
   }, []);
   return (
     <pre className="codeBlock" ref={preRef}>
-      {lang ? <span className="codeLangBadge">{lang}</span> : null}
+      <span className="codeLangBadge">{lang}</span>
       <code className="hljs" dangerouslySetInnerHTML={{ __html: html }} />
     </pre>
   );

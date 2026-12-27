@@ -726,21 +726,40 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     assertNoProblems(page);
   });
 
-  await step("notes: a fenced code block colours once its highlighter is in, in the rendered note and in the editor's code card, a tex one too", async () => {
+  await step("notes: a fenced code block wraps long tokens and colours JS and TeX in the rendered note and the editor's code card", async () => {
     // highlight.js is a chunk of its own, loaded on first use (editor/codeHighlight.js): the code shows, then colours in place;
     // the chunk carries highlight.js's LaTeX beside lib/common (editor/highlighter.js), so a tex fence colours as well
     const host = await alice2.api("/api/pages", { method: "POST", body: { title: "Code colours" } });
+    const token = "abcd1234".repeat(64);
     await alice2.api("/api/blocks", { method: "POST", body: { parent_id: host.id,
-      content: "Intro line\n\n```js\nconst answer = 42;\n```\n\n```tex\n\\section{Results} % the numbers\n```" } });
+      content: "Intro line\n\n```\n" + token + "\n```\n\n```js\nconst answer = 42;\n```\n\n```tex\n\\section{Results} % the numbers\n```" } });
     const ctx2 = await alice2.context(browser);
     const page2 = await openPage(ctx2, `${server.base}/?ws=${second.id}&page=${host.id}`);
+    const wrapped = async (selector) => {
+      const card = page2.locator(selector, { hasText: token });
+      const code = card.locator("code");
+      assertEq(await code.textContent(), token, "wrapping leaves the single source line intact");
+      const layout = await code.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const lines = [...range.getClientRects()];
+        const pre = el.parentElement;
+        return { rows: lines.length, right: lines[0].right, height: el.clientHeight,
+          overflow: Math.max(el.scrollWidth - el.clientWidth, pre.scrollWidth - pre.clientWidth) };
+      });
+      assert(layout.rows > 1 && layout.overflow <= 1, `${selector} wraps inside the card: ${JSON.stringify(layout)}`);
+      assert(layout.right <= (await card.locator(".codeCopyBtn").boundingBox()).x, `${selector} leaves room for Copy`);
+      return layout.height;
+    };
     try {
       await page2.locator(".blockBody pre code .hljs-keyword").first().waitFor();
       await page2.locator(".blockBody pre.codeBlock", { hasText: "\\section" }).locator(".hljs-keyword").first().waitFor();
+      const height = await wrapped(".blockBody pre.codeBlock");
       // in the editor, with the caret on the intro, the fence is a code card, coloured too
       await page2.locator(".blockBody").getByText("Intro line").click();
       await page2.locator(".blockEditorCm .cmCodeWidget code .hljs-keyword").first().waitFor();
       await page2.locator(".blockEditorCm .cmCodeWidget", { hasText: "\\section" }).locator("code .hljs-keyword").first().waitFor();
+      assertEq(await wrapped(".blockEditorCm .cmCodeWidget"), height, "the wrapped card keeps its height on opening the editor");
       assertNoProblems(page2);
     } finally {
       await ctx2.close();
