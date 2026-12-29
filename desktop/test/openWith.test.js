@@ -53,7 +53,9 @@ const under = (key, root) => key === root || key.startsWith(root + '\\');
 
 test('the committed files are what the generator writes', () => {
   for (const [rel, text] of Object.entries(openwith.generated())) {
-    assert.strictEqual(fs.readFileSync(path.join(DESKTOP, rel), 'utf8'), text, `${rel}: run npm run openwith`);
+    // A Windows checkout may expand the generator's LF to CRLF.
+    const checkedOut = fs.readFileSync(path.join(DESKTOP, rel), 'utf8');
+    assert.strictEqual(checkedOut.replace(/\r\n/g, '\n'), text, `${rel}: run npm run openwith`);
   }
 });
 
