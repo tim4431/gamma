@@ -155,6 +155,8 @@ These describe the implementation unless explicitly marked as plans.
 | The first tour, setup guides, tips, anchors, events and seeded welcome content | [Onboarding](onboarding.md) |
 | Browser connector | [Extension](extension.md) |
 | Build, version and publish in-app extensions | [Build](../extensions/README.md) · [Publish](../extensions/publishing.md) · [Release standard](../extensions/standard.md) |
+| Prototype and debug an extension | [SDK](../../tools/extension-sdk/README.md) · [Widgets](../extensions/widgets.md) · [Forms](../extensions/forms.md) · [Live preview](../extensions/development.md) |
+| Review an extension for the marketplace | [Review checklist](../extensions/review.md) · [Approval workflow](github_actions.md#extension-directoryyml) |
 | In-app views, actions, events, storage and optional schedules | [API reference](extensions.md) |
 | Electron shell, local servers, packaging, and QA | [Desktop](desktop.md) |
 | The iPad app (a shell over the web app, with a native Pencil layer and a Gamma server of its own on the device), the host contract and chrome pages it shares with the Android app, the home-screen web app, and the touch editing bar | [iPad](ipad.md) |

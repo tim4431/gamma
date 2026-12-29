@@ -35,8 +35,10 @@ Keep [gamma.d.ts](gamma.d.ts), [forms.d.ts](forms.d.ts) and [widgets.d.ts](widge
    the first version, since settings and stored data belong to it.
 3. Change the name, the description and the version in `gamma.json`.
 4. Add a `LICENSE` file, and write your own README. The marketplace shows it.
-   Say what the extension stores, which services it contacts and what it
-   needs installed.
+   Say what the extension stores, which services it contacts, what goes
+   to the user's AI model and what the server needs installed. For this
+   example, explain that the digest can send the recorded page titles to
+   the user's model when they allow it.
 
 ## Try it
 
@@ -54,6 +56,14 @@ titles. Turn the permission off under **Options → Permissions** of the
 extension: the digest is then the plain list.
 
 ## Publish it
+
+From the Gamma checkout, check the files Git would include. Replace the
+path and repository with your own. Add `--offline` to skip the directory
+lookup while you work.
+
+```sh
+python tools/extension_directory.py try ../reading-count --repository your-name/reading-count --ref v0.3.0
+```
 
 `.github/workflows/check.yml` runs the checks of the extension directory on
 every push. It lists everything that is missing. When it is green, tag the

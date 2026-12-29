@@ -252,7 +252,7 @@ the published index, checks a package and prints SQL. A maintainer who is
 logged in to Cloudflare can run it too, from `sites/`:
 
 ```bash
-python ../tools/extension_directory.py add owner/repo --ref v1.0.0 > /tmp/change.sql
+python ../tools/extension_directory.py add owner/repo --ref v1.0.0 --commit "<full reviewed SHA>" > /tmp/change.sql
 npx wrangler d1 execute DB --remote --command "$(cat /tmp/change.sql)"
 ```
 

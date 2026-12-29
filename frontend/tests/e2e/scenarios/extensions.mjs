@@ -4,7 +4,7 @@ import { buildExtensions } from "../../../../sites/extensions.mjs";
 import worker from "../../../../sites/src/index.js";
 import { openD1 } from "../../../../sites/test/d1.mjs";
 import { Account, ROOT, Server, makePdf, settingsPane, wanted } from "../harness.mjs";
-import { extensionUiScenarios, installUiFixtures } from "./extensionUI.mjs";
+import { extensionUiScenarios, installUiFixtures } from "../extensionUI.mjs";
 
 // Search must work with the first listing, even before the catalog grows.
 // Keep the browser on an intercepted origin until it visits the test server.
@@ -190,6 +190,11 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await page.getByText("Its <b>account</b> was taken over.").waitFor();
         assertEq(await page.getByRole("button", { name: "Open in your Gamma" }).count(), 0);
         await page.goto("https://directory.test/extensions/publish/");
+        await page.getByLabel("Repository").fill("https://github.com/sample/tools/releases/tag/1.2.0");
+        assertEq(await page.getByLabel("Version tag").inputValue(), "1.2.0");
+        await page.getByLabel("Version tag").fill("v1.02.0");
+        await page.getByRole("button", { name: "Continue on GitHub" }).click();
+        await page.locator("#publish-error").filter({ hasText: "without leading zeros" }).waitFor();
         await page.getByLabel("Repository").fill("https://github.com/sample/tools/releases/tag/v1.2.0");
         assertEq(await page.getByLabel("Version tag").inputValue(), "v1.2.0");
         await page.goto("https://directory.test/extensions/");
@@ -437,14 +442,17 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         const publish = page.getByRole("dialog", { name: "Publish an extension" });
         await publish.getByLabel("Repository").fill("https://github.com/sample/field-notes");
         assert(await publish.getByRole("button", { name: "Continue on GitHub" }).isDisabled(), "a version tag is required");
-        await publish.getByLabel("Repository").fill("https://github.com/sample/field-notes/releases/tag/v1.0.0");
-        assertEq(await publish.getByLabel("Version tag").inputValue(), "v1.0.0");
+        await publish.getByLabel("Version tag").fill("v01.0.0");
+        assert(await publish.getByRole("button", { name: "Continue on GitHub" }).isDisabled(), "the manifest rejects leading zeros");
+        await publish.getByLabel("Repository").fill("https://github.com/sample/field-notes/releases/tag/1.0.0");
+        assertEq(await publish.getByLabel("Version tag").inputValue(), "1.0.0");
         await ctx.route("https://github.com/**", (route) => route.fulfill({ body: "form" }));
         const form = ctx.waitForEvent("page");
         await publish.getByRole("button", { name: "Continue on GitHub" }).click();
         const address = new URL((await form).url());
         assertEq(address.searchParams.get("template"), "extension_submission.yml");
         assertEq(address.searchParams.get("repository"), "https://github.com/sample/field-notes");
+        assertEq(address.searchParams.get("ref"), "1.0.0");
         await (await ctx.pages().at(-1)).close();
         await button("Cancel").click();
         await button("Close extensions").click();

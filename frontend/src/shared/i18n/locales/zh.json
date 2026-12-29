@@ -2259,6 +2259,7 @@
   "Enter a code at github.com and allow Gamma once": "在 github.com 输入代码，并授权 Gamma 一次",
   "Enter a valid number.": "请输入有效数字。",
   "Enter a value.": "请输入一个值。",
+  "Enter a version tag such as 1.2.3 or v1.2.3, without leading zeros.": "请输入版本标签（如 1.2.3 或 v1.2.3），各段数字不要加前导零。",
   "Enter a whole number.": "请输入整数。",
   "Enter it at {where}": "在 {where} 输入",
   "Enter makes": "Enter 键用于",

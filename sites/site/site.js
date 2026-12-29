@@ -93,9 +93,10 @@
     function submit() {
       const repo = /^(?:https:\/\/github\.com\/)?([a-z0-9][a-z0-9-]{0,38}\/[a-z0-9._-]+?)(?:\.git)?\/?$/i.exec(repository.value.trim())?.[1];
       const tag = ref.value.trim();
-      const wrong = !repo ? repository : !/^v?\d+\.\d+\.\d+$/.test(tag) ? ref : null;
+      // Match manifest.version and isPublishTag in the app's marketplace.
+      const wrong = !repo ? repository : !/^v?(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/.test(tag) ? ref : null;
       if (wrong) {
-        error.textContent = wrong === ref ? 'Enter the version tag, such as v1.0.0.' : 'Enter owner/repo or the address of a GitHub repository.';
+        error.textContent = wrong === ref ? 'Enter a version tag such as 1.2.3 or v1.2.3, without leading zeros.' : 'Enter owner/repo or the address of a GitHub repository.';
         wrong.focus();
         return;
       }

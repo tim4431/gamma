@@ -117,6 +117,13 @@ export function githubInput(text) {
 // own_id). An id starts with a letter, a GitHub name may not.
 export const exampleId = (owner) => (/^\d/.test(owner) ? "github." : "") + owner.toLowerCase() + ".tool";
 
+// Match manifest.version and the publishing form in sites/site/site.js.
+export const isPublishTag = (tag) => /^v?(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/.test(tag);
+
+// Both 1.2.3 and v1.2.3 are valid, distinct tags. Keep the one installed
+// by the author. A branch or commit has no matching tag to prefill.
+export const publishTag = (version, ref) => ref === version ? ref : "v" + version;
+
 // The issue form's field ids are the query parameters
 // (.github/ISSUE_TEMPLATE/extension_submission.yml).
 export function publishUrl({ repository, ref }) {

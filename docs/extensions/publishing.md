@@ -1,28 +1,51 @@
 # Publish an extension
 
 Your GitHub repository is the package, and a version is a tag in it. There
-is nothing to upload. Anybody can already install it with **Add from
-GitHub…**. A listing in the [directory](https://gammapdf.com/extensions/)
-also puts it in the marketplace of every Gamma server.
+is nothing to upload. A server admin can already install a trusted package
+with **Add from GitHub…** when installation is allowed. A
+[directory listing](https://gammapdf.com/extensions/) helps other people
+discover it. Listing a version requires a maintainer's approval. It
+doesn't install or enable the extension on anyone's server.
 
 [Build an extension](README.md) · [Starter](../../examples/gamma-extension/)
 · [Compatibility and release standard](standard.md)
+· [How maintainers review it](review.md)
 
 | Step | What you do | What you get |
 |---|---|---|
 | [1. Prepare](#1-prepare-the-repository) | Put `gamma.json`, a README and a license at the top of a public repository | |
 | [2. Check](#2-check-it) | Push, with the check from the starter | A green run, or a list of everything that is missing |
-| [3. Tag](#3-tag-and-try-it) | `git tag v1.0.0`, `git push origin v1.0.0` | A run that ends with a link to the filled-in form |
+| [3. Tag](#3-tag-and-try-it) | `git tag v0.1.0`, `git push origin v0.1.0` | A run that ends with a link to the filled-in form |
 | [4. Submit](#4-submit-it) | Open the link, tick three boxes and submit | The result as a comment, within a few minutes |
-| [5. Approval](#5-approval) | Nothing | A maintainer reads that commit and lists it |
+| [5. Approval](#5-approval) | Answer questions on the issue | A maintainer reviews the exact commit and can approve it for listing |
 | [Later versions](#release-a-new-version) | Raise `version` and push its tag | An update for everyone who has it, once it is approved |
 
 ## 1. Prepare the repository
 
-The [starter](../../examples/gamma-extension/) has everything but your name
-and a license. A package that you wrote from scratch needs the following.
-The check applies exactly these rules. It reads the files and never runs
-them.
+Starting fresh with the [SDK](../../tools/extension-sdk/README.md#prepare-a-marketplace-submission)?
+From a Gamma checkout, replace `acme` with the owner of your planned
+GitHub repository. Use a new folder outside the checkout.
+
+```sh
+node tools/extension-sdk/create.mjs ../reading-tools --repository acme/reading-tools
+```
+
+The generator writes `acme.reading-tools` as the id, adds the check
+workflow and describes the example in a README. Update the description
+and README to match your code. Choose your license and put its text in
+`LICENSE`. The first version is `0.1.0`, so use `v0.1.0` in the steps
+below. For TypeScript or React, stop the watcher, run `npm run build`
+and commit the generated `ui.js`.
+
+The templates use API 2.7. Check the [version table](standard.md#what-each-version-added)
+before publishing. The shared GitHub check runs from Gamma's `main`
+branch. A feature in a development checkout may still be unavailable
+there. The [reading counter starter](../../examples/gamma-extension/)
+supports API 2.1 and later.
+
+Use this checklist for any project. The automated checks inspect files
+without running the extension. A maintainer checks the disclosures and
+the code during review.
 
 | What | Rule |
 |---|---|
@@ -30,9 +53,9 @@ them.
 | `gamma.json` | [Valid](../dev/extensions.md#author-a-package) for the current extension API, with a `description`, and at most 16 KiB |
 | `id` | Your GitHub name in lower case, then a dot, then a name: `your-name.reading-tools`. It does not end in `.json`. An id cannot start with a digit, so a GitHub name that does gets `github.` in front: `github.3d-lab.viewer` |
 | Entry files | `ui.js` for views, commands and `activate`, and `server.py` for actions. Gamma runs no build and installs no dependency, so commit the output of a bundler. Every `.py` file parses and is at most 1 MiB |
-| `README.md` | At the top. The marketplace shows it. Say what the extension stores, which services it contacts, what it sends to the person's AI and what the server needs installed |
-| License | A `LICENSE`, `LICENCE`, `COPYING` or `UNLICENSE` file at the top, with any extension |
-| Tag | `v1.2.3` or `1.2.3`, equal to `version` in `gamma.json`, among the repository's 100 newest tags |
+| `README.md` | A nonempty root file up to 256 KiB. The marketplace shows it. Say what the extension stores, which services it contacts, what it sends to the person's AI and what the server needs installed |
+| License | A nonempty `LICENSE`, `LICENCE`, `COPYING` or `UNLICENSE` file at the top, with any extension |
+| Tag | `v1.2.3` or `1.2.3`, equal to `version` in `gamma.json`, among the repository's 100 newest tags. Use the exact spelling you pushed. Avoid leading zeros such as `v01.2.3` |
 | Size | At most 8 MiB as GitHub's archive, 32 MiB unpacked and 512 entries, folders included. No links, compiled Python or names that Windows refuses or that differ only in case |
 | `.gitattributes` | GitHub's archive has every file as the commit has it, apart from line endings. No `export-subst`, `ident` or `working-tree-encoding`. `export-ignore` is fine |
 | Layouts | A window `ext:<id>:<view>` is a dock view of this package or of another listed one |
@@ -73,13 +96,23 @@ current directory, so it also says when an id is taken.
 [Gamma](https://github.com/tim4431/Gamma), with Python 3.12 and Git:
 
 ```sh
-python tools/extension_directory.py try ../my-extension
+python tools/extension_directory.py try ../reading-tools --repository acme/reading-tools --ref v0.1.0 --offline
+python tools/extension_directory.py try ../reading-tools --repository acme/reading-tools --ref v0.1.0
 ```
 
-This checks the folder as it is now, committed or not. A file that
+The first command works offline. The second also checks the published
+directory for name conflicts, versions and layout references. Both
+check the Git archive, including Python entry points. With Node installed,
+they also check JavaScript syntax and exports. Read any warnings about
+skipped checks. Neither command contacts your repository or verifies a
+remote tag. The submission check does that.
+
+The snapshot includes current edits, committed or not. A file that
 `.gitignore` names counts as missing unless you committed it anyway, since it
 does not reach GitHub. The owner comes from the folder's `origin`. Before it has one, add
-`--repository your-name/my-extension`.
+`--repository your-name/my-extension`. Omit `--ref` while developing to
+see the suggested tag. Specify it for a release so that an already
+listed version fails the check.
 
 The check does not try your extension. Test it in a
 [disposable server](README.md#open-it-in-a-disposable-gamma-server) and go
@@ -90,8 +123,8 @@ through the [release checklist](standard.md#release-checklist).
 Tag the commit that you tested with the version in `gamma.json`.
 
 ```sh
-git tag v1.0.0
-git push origin v1.0.0
+git tag v0.1.0
+git push origin v0.1.0
 ```
 
 Then install it once the way others will. On a
@@ -109,18 +142,23 @@ extension…** in the marketplace, or use
 All three open the same GitHub issue form with the repository and the tag
 filled in. You need a GitHub account, and the issue is public.
 
-The check reads the repository at that tag and comments on the issue: what
-the package adds, which actions the assistant can use, what it asks each
-person for, whether it runs code on the server, and the exact commit.
+Include the Gamma version, platform and steps you tested. Leave out
+credentials, private notes and server logs containing personal data.
+The check reads the repository at that tag and posts the exact commit,
+entry points, permissions and assistant actions. For an update it also
+links to the source diff and highlights changes in the manifest.
 [If it refuses the version](#if-the-check-refuses-it), the comment lists
 every problem.
 
 ## 5. Approval
 
-A maintainer reads the source at the commit in that comment. There is no
-fixed time for it. They may ask something on the issue. When they approve the
-version, it is on [gammapdf.com](https://gammapdf.com/extensions/) a minute
-later, and the issue closes with a link to the listing. A Gamma server fetches the directory when somebody opens the marketplace and its copy
+A maintainer [reviews the source](review.md) at the commit in the newest
+passing report. There is no fixed review time. Answer questions in a
+comment. Editing the submission triggers a fresh check. If the report
+is stale, close and reopen the issue and wait for the new result.
+After approval, the workflow checks that the published listing matches
+the reviewed release and closes the issue with a link to it.
+A Gamma server fetches the directory when somebody opens the marketplace and its copy
 is over six hours old. An admin's **Check for updates** fetches it at once.
 Gamma 0.5.3 and older don't get new listings. An admin of 0.5.3 can use
 **Add from GitHub…** instead.
@@ -135,8 +173,9 @@ changes nothing for anybody.
 2. If stored data changes shape, [migrate it](standard.md#migrate-package-data).
 3. Push the commit, then its tag.
 
-That is all. A daily check finds newer version tags of listed packages and
-opens the issue for you. Only the newest tag is looked at. If it does
+The daily check looks at the newest version tag of each listed package
+and opens an issue if the new version passes. Each update still needs
+approval, including updates to official extensions. If the tag does
 not pass, nobody is told except by the check in your own repository, so
 look at its result. Submitting the tag with the form is faster and answers you.
 

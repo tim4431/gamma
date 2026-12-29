@@ -7,7 +7,7 @@ import { Empty, FormNotice, Row, Section, Segmented, Toggle } from "../settings/
 import { ActionMenu, MenuSelect } from "../shared/ui/Menus";
 import { copyText } from "../shared/lib/utils";
 import { extensionIcon } from "./ExtensionButton";
-import { DIRECTORY, reviewOf } from "./market";
+import { DIRECTORY, publishTag, reviewOf } from "./market";
 import MarketReadme from "./MarketReadme";
 import { hasLauncher } from "./model";
 import PermissionOptions from "./PermissionOptions";
@@ -211,7 +211,7 @@ export default function MarketDetails({ host, market, item, page, turn, busy, to
   const menu = [
     listing && { icon: CopyIcon, label: t("Copy link"), onClick: () => copyText(DIRECTORY + item.id + "/") },
     repo && { icon: FlagIcon, label: t("Report an issue"), onClick: () => window.open(repo + "/issues", "_blank", "noreferrer") },
-    managed && !listing && item.version && { icon: UploadIcon, label: t("Publish to the directory…"), onClick: () => publish({ repository: item.repo, ref: "v" + item.version }) },
+    managed && !listing && item.version && { icon: UploadIcon, label: t("Publish to the directory…"), onClick: () => publish({ repository: item.repo, ref: publishTag(item.version, source.ref) }) },
     managed && { icon: TrashIcon, label: t("Uninstall…"), danger: true, onClick: () => edit({ remove: item }) },
   ].filter(Boolean);
   const options = !host.off && ((valid && item.enabled) || (!item.enabled && !!item.revision));

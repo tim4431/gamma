@@ -38,5 +38,10 @@ body:
           required: true
         - label: I installed this tag from GitHub on a test server and tried it.
           required: true
-        - label: The README says what the extension stores, which services it contacts and what it needs installed.
+        - label: The README explains what data the extension stores or sends, which services it contacts, what it sends to the user's AI (if anything), and what the server needs installed.
           required: true
+  - type: textarea
+    id: testing
+    attributes:
+      label: Test environment and steps (optional)
+      description: Help reviewers reproduce your test. Include the Gamma version, browser or desktop app, and any special setup. Leave out secrets and private data.

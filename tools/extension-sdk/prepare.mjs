@@ -8,3 +8,4 @@ for (const name of ["gamma.d.ts", "widgets.d.ts", "forms.d.ts"]) {
   writeFileSync(new URL(name, generated), source.replace(/from "(\.\/\w+)"/g, 'from "$1.js"'));
 }
 copyFileSync(new URL("../../docs/extensions/gamma.schema.json", import.meta.url), new URL("gamma.schema.json", generated));
+copyFileSync(new URL("../../examples/gamma-extension/.github/workflows/check.yml", import.meta.url), new URL("check.yml", generated));

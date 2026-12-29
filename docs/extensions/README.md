@@ -18,13 +18,20 @@ schedule is optional.
 | Look up a manifest field or a service | [API reference](../dev/extensions.md#author-a-package) |
 | Know which Gamma versions it works with, or change stored data | [Compatibility and release standard](standard.md) |
 | Install extensions on a server | [Install, update and recover](../dev/extensions.md#install-update-and-recover) |
-| Review a submission | [The directory](standard.md#the-directory), for Gamma's maintainers |
+| Review a submission | [Maintainer checklist](review.md) · [List or withdraw a release](standard.md#list-update-and-withdraw-an-extension) |
 
 ## Build your first tab
 
-For an editable starter, run `node tools/extension-sdk/create.mjs hello`
-at the root of a source checkout. You can also start from scratch by
-creating a directory named `hello` containing these two files.
+Choose one starting point. Both use a folder called `hello` at the root
+of a Gamma source checkout.
+
+- **Try the current UI.** Run `node tools/extension-sdk/create.mjs hello`
+  for a working input and message on API 2.7. Add `--repository your-name/hello`
+  if you plan to [publish](publishing.md). The [generator](../../tools/extension-sdk/README.md)
+  includes the manifest and entry files. Go straight to the
+  [preview](#open-it-in-a-disposable-gamma-server) using the source checkout.
+- **Try a minimal tab on API 2.** Create `hello` yourself and save the
+  two files below. This version shows the current workspace id.
 
 **`gamma.json`**
 
@@ -95,7 +102,13 @@ python -m gamma.extensions dev ../hello
 
 Open the printed URL (Docker uses `http://127.0.0.1:9107`). Sign in as `reader` with the temporary
 password printed on the first start. In **Settings → Extensions**, enable
-**Hello Gamma** and choose **Open**. A tab should show your workspace id.
+your extension and choose **Open**.
+
+| Project | What to try |
+|---|---|
+| Generated **hello** | Type a title under **Notebook** and choose **Preview**. Check that the message contains your title. Edit the label in `ui.js` and save. In the live preview your draft should still be there. |
+| Handwritten **Hello Gamma** | Check the workspace id, close the tab with its button and reopen it. |
+
 The account menu can reopen the tab. Turn on **Show on the top bar** to
 add a button, then right-click it to change how it looks and behaves.
 Hide it and verify that the tab stays open. Disable the extension and

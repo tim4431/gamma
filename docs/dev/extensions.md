@@ -2,6 +2,8 @@
 
 **Extension API 2.7.0** · [Build an extension](../extensions/README.md)
 · [Publish it](../extensions/publishing.md)
+· [Debug it](../extensions/development.md)
+· [Review a submission](../extensions/review.md)
 · [Compatibility and release standard](../extensions/standard.md)
 · [Manifest schema](../extensions/gamma.schema.json)
 
@@ -175,6 +177,12 @@ register: Gamma ships no list, so a server lists nothing until it has read
 the index once. After that it works from its own copy, also offline.
 [directory.py](../../backend/gamma/extensions/directory.py) reads the index
 and never downloads a package.
+
+Listing, installation and enabling are separate decisions. A maintainer
+[reviews a specific commit](../extensions/review.md) for the directory.
+A server admin decides which code to install. Each person decides which
+installed extensions to enable. A server module can already run during
+installation. Verify the source before installing, even for a listed package.
 
 - **When.** Opening the marketplace or **Settings → Extensions** shows the
   copy on this server and refreshes it once it is six hours old. After a

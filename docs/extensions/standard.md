@@ -272,12 +272,12 @@ The part an entry is in says what it is, so no field of a package can claim
 to be official. A daily job writes `stars` and `updated`, the last push, from
 GitHub.
 
-**The directory only grows.** An entry, a release, its commit and the
-`withdrawn` field never change or disappear, and an entry keeps its
-repository. Servers rely on it: a copy without something they have seen is
-an old or damaged one, and they keep what they had. The database refuses
-such a change, whoever writes it. A community entry may move to `official`
-with the same repository and releases.
+**The directory only grows.** An entry keeps its repository and every
+release keeps its commit. Once present, the `withdrawn` field stays even
+when its reason is cleared. Servers keep their last copy if a new one
+loses any of these. The database refuses such a change, whoever writes it.
+A community entry may move to `official` with the same repository and
+releases.
 
 ### Rules for a listing
 
@@ -297,32 +297,42 @@ the rules that need no network over every entry, and keeps the index within
 
 ### List, update and withdraw an extension
 
-A [submission](publishing.md#4-submit-it) is a GitHub issue. The
-[extension-directory workflow](../dev/github_actions.md#extension-directoryyml)
-posts the result of the check on it. To approve it, read the source at the
-commit in the newest result, then add the label `extension-approved`. That
-takes write access to this repository. It lists exactly this commit, at once,
-and closes the issue. Nothing asks again after the label, and the listing
-keeps the address of the issue. An edit of the issue removes the label, since the new text
-may name another version. To decline, close the issue without the label.
+A maintainer [reviews each version](review.md), official or community.
+The [extension-directory workflow](../dev/github_actions.md#extension-directoryyml)
+posts its check on the [submission issue](publishing.md#4-submit-it).
+For an update it summarizes changes since the newest listed version and
+links to the comparison between the two commits. A daily check can open
+the same issue for a newer tag. Neither check publishes a release.
 
-Later versions get the same issue without anybody submitting them: a daily
-check finds new version tags and opens it, with a link to what changed since
-the listed version.
+**Approve on the issue.** Wait for the newest check on the current
+request to pass and review that commit. With write access, add the
+label `extension-approved`. Publication starts at once. The workflow
+checks that the issue is still open, the request still matches and the
+label is still there. It lists the checked commit and keeps the address
+of the issue. An edit takes back approval. Wait for the new result and
+review it before adding the label again.
 
-To withdraw an extension, open the workflow under **Actions →
-extension-directory → Run workflow**, choose **withdraw**, and give the id and
-the reason. The reason is shown to everybody who has the extension, so write
-it for them. An empty reason lists the extension again and keeps the field.
-While an entry is withdrawn, submissions and the daily check leave it alone.
-The same form lists a version without an issue.
+**List by hand.** Under **Actions → extension-directory → Run workflow**,
+choose **list**. Give `owner/repo`, the version tag and the full
+40-character commit SHA you reviewed. If the tag has moved, check the
+new commit before trying again. The listing records the workflow run.
 
-All of it works for official and community extensions alike. The form runs
-the tool, which prints the change as SQL and has no access to the database.
-Try it from the repository's root with Python 3.12:
+**Withdraw.** In the same form choose **withdraw** and give the package
+id and a reason for the people who have it installed. Their servers keep
+the installed code. Submissions and the daily check leave the entry
+alone. An empty reason lists the extension again.
+
+The workflow reads back the listing or withdrawal from the published
+index. On success it closes a submission issue with a link to the
+listing. If the run stops after writing, check the index before retrying.
+An edit or a removed label cannot undo a published release.
+
+The tool prints the change as SQL and has no access to the database.
+To inspect a proposed change, run it from the repository's root with
+Python 3.12 and substitute the reviewed SHA.
 
 ```sh
-python tools/extension_directory.py add owner/repo --ref v1.0.0
+python tools/extension_directory.py add owner/repo --ref v1.0.0 --commit "<full commit SHA>"
 python tools/extension_directory.py withdraw owner.tool "Why it left"
 ```
 
@@ -331,13 +341,14 @@ maintainer runs a statement, keeps a copy and restores one.
 
 ### Add an official extension
 
-An official extension is one that Gamma's maintainers wrote or reviewed. It
-is registered like any other, from its own repository and a version tag.
-Review the package and its tests, then choose **list as official** in the
-workflow's form, with `owner/repo` and the tag. The same choice moves a
-community extension to the official ones. Add a row to the [official list](README.md#official-extensions).
-A package cannot declare itself official, and the issue form cannot make it
-so. Later versions need no command: the daily check proposes them.
+Gamma's maintainers write or review official extensions. Review the
+package and its tests, then choose **list as official** with `owner/repo`,
+the version tag and the full reviewed SHA. The same choice promotes a
+community entry. A promotion requires the newest version, since the
+designation applies to the whole entry, including older releases. Add a
+row to the [official list](README.md#official-extensions). Neither the
+package nor an issue can give it that designation. Later versions follow
+the usual review on an issue.
 
 Each key in the index is the stable package id. Its object contains
 `name`, an HTTPS GitHub `repository`, the `gamma.json` of the newest release

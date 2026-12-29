@@ -1,7 +1,7 @@
 import { deepStrictEqual } from "node:assert";
 import fs from "node:fs";
 import path from "node:path";
-import { Account } from "../harness.mjs";
+import { Account } from "./harness.mjs";
 
 // Load these through the installed package routes, without importing Gamma modules.
 export function installUiFixtures(root) {
