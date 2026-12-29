@@ -354,7 +354,7 @@ export default function ChatDock({
   // turn on). A computer's agent picked, the chat talks to it
   // through chat/computer/.
   agents = null, localAgents = null,
-  onGrip, onFold, collapsed, onClose,
+  onGrip, onFold, collapsed, onClose, active,
 }) {
   const [loadedMessages, setChatMessages] = useState(NO_MESSAGES);
   const [shownFor, setShownFor] = useState(null); // the bucket loadedMessages are of
@@ -700,7 +700,7 @@ export default function ChatDock({
   // next page, agent, or someone else's conversation.
   useLayoutEffect(() => {
     setVoice(false);
-  }, [session, chatKey, pdfFile, agent.id, collapsed, readOnly, shownChat, closed]);
+  }, [session, chatKey, pdfFile, agent.id, active, readOnly, shownChat, closed]);
   const [recSecs, setRecSecs] = useState(0);
   const recRef = useRef(null); // {recorder, blob, canceled, autoSend, baseText, analyser, amps}
   const waveCanvasRef = useRef(null);

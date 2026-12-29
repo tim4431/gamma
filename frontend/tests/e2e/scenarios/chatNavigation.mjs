@@ -3140,6 +3140,15 @@ export async function chatNavigationScenarios(env) {
       assert(await page.evaluate(() => !window.listening), "ending releases the mic");
       await page.evaluate(() => window.lastMic.say("Too late", true));
       assert(await page.evaluate(() => !window.listening && !window.chatStream), "late results cannot send a message or reopen the mic");
+      const grip = (id) => page.locator(`.dockGrip[data-guide="${id}.grip"]`);
+      await grip("chat").dragTo(grip("notes"));
+      const tab = (name) => page.getByRole("tab", { name, exact: true });
+      await tab("Chat").waitFor();
+      await button("Start voice mode").click();
+      await listening();
+      await tab("Notes").click();
+      await until(() => page.evaluate(() => !window.listening), { what: "hiding chat releases the microphone" });
+      await tab("Chat").click();
       await button("Start voice mode").click();
       await listening();
       await button("Close Chat").click();

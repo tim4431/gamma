@@ -12541,6 +12541,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         )}>
         <ChatDock
           {...common}
+          active={isDockActive(id)}
           session={chatSession}
           readOnly={shareMode}
           canSave={canWriteWorkspace}
