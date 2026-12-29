@@ -42,6 +42,24 @@
   gap: 0;
   outline: none;
 }
+@media (min-width: 40.01rem) {
+  .reportModal.extensionWindow[data-size="compact"] {
+    width: min(460px, calc(100vw - 48px));
+    height: auto;
+    max-height: calc(100dvh - 72px);
+    overflow: auto;
+  }
+  .reportModal.extensionWindow[data-size="wide"] { width: min(1180px, calc(100vw - 48px)); }
+}
+.extensionWindow[data-size] > .extensionHeader { flex-shrink: 0; }
+/* The action and dismiss buttons belong inside the dialog's Tab cycle. */
+body.dialogOpen .extensionWindow > .statusPill {
+  position: static;
+  transform: none;
+  align-self: center;
+  flex-shrink: 0;
+  margin-top: var(--space-3);
+}
 .extensionHeader {
   display: flex;
   align-items: center;

@@ -138,6 +138,7 @@ export const RULES = [
   ["frontend/tests/e2e/select.mjs", []],
   ["frontend/tests/e2e/latexEditor.mjs", []], // its own runner: npm run e2e:latex
   ["frontend/tests/e2e/harness.mjs", ALL],
+  ["frontend/tests/e2e/extensionUI.mjs", ["extensions"]],
   ["frontend/tests/e2e/webkit.mjs", ALL],
   ["frontend/tests/e2e/run.mjs", ALL],
   ["frontend/tests/e2e/packages/**", ["extensions", "mentions"]],

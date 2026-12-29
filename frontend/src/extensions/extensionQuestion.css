@@ -1,0 +1,44 @@
+/* SearchSelect and Menu place their own choices in the context-menu layer. */
+.reportOverlay.extensionQuestionOverlay { z-index: var(--z-confirm); }
+.extensionQuestion[data-size="compact"] { width: min(460px, calc(100vw - 32px)); }
+.extensionQuestion[data-size="regular"] { width: min(850px, calc(100vw - 32px)); }
+.extensionQuestion[data-size="wide"] { width: min(1180px, calc(100vw - 32px)); }
+.extensionQuestion .confirmHead .uiClose { margin-inline-start: auto; }
+.extensionForm { gap: var(--layout-gutter); }
+.extensionForm > :is(h3, p, .setField, .reportModalBtns) { margin: 0; }
+.extensionForm > h3 { font-size: var(--fs-md); line-height: var(--lh-label); }
+.extensionForm > .setField { min-width: 0; }
+.extensionQuestion {
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.extensionQuestion .confirmMessage { white-space: pre-wrap; }
+.extensionQuestion .confirmMessage > span { display: block; }
+.extensionQuestion .setField, .extensionQuestion .reportModalBtns { margin: 0; }
+.extensionQuestion textarea { resize: vertical; max-height: 40dvh; }
+.extensionQuestion .setFilter { flex: none; max-width: none; }
+.extensionQuestion .uiBtn { white-space: normal; overflow-wrap: anywhere; }
+.extensionChoices {
+  min-height: var(--layout-row-compact);
+  max-height: 45dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--space-2);
+}
+.extensionChoices > div {
+  display: flex;
+  align-items: center;
+  min-height: var(--layout-row-compact);
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+}
+.extensionChoices [role="option"]:not([aria-disabled]) { cursor: pointer; }
+.extensionChoices [aria-disabled] { color: var(--text-dim); }
+.extensionChoices [aria-selected="true"] { background: var(--bg-selected); color: var(--accent-text); }
+:where([data-hover=hover]) .extensionChoices [role="option"]:not([aria-disabled], [aria-selected="true"]):hover { background: var(--bg-hover); }

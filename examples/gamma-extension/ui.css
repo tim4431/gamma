@@ -1,4 +1,6 @@
 .readingCount {
+  min-height: 0;
+  overflow: auto;
   display: flex;
   gap: var(--space-4);
   flex-direction: column;
@@ -7,6 +9,7 @@
   color: var(--text-primary);
   font-size: var(--fs-md);
 }
+.readingCount > * { flex-shrink: 0; }
 .readingCount h2 {
   margin: 0;
   font-size: var(--fs-lg);

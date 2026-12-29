@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { applyPreset, isExtensionTab, pageTabs, viewsOf, withLocalTabs } from "../src/extensions/model.js";
 import { changeButton, extensionLaunchers, launchView, placeButtons, readExtensionButtons } from "../src/extensions/launchers.js";
 import { added, answerable, chatOffers, unanswered } from "../src/extensions/permissions.js";
-import { SORTS, channelIn, compareUrl, exampleId, githubInput, heldBack, inTab, matches, olderVersion, packages, publishUrl, readmeUrl, withChannel } from "../src/extensions/market.js";
+import { SORTS, channelIn, compareUrl, exampleId, githubInput, heldBack, inTab, isPublishTag, matches, olderVersion, packages, publishTag, publishUrl, readmeUrl, withChannel } from "../src/extensions/market.js";
 import { readProfile } from "../src/app/prefDefs.js";
 import { groupsOf, normalizeLayout, removeTab, singleLayout, splitGroup, tabOrder } from "../src/workspace/tabLayout.js";
 import { normalizeTabs } from "../src/workspace/stripGroups.js";
@@ -201,6 +201,19 @@ test("a README keeps its links at the commit it came from and loads pictures of 
   assert.deepEqual(readmeUrl("./docs/a%20b.png?raw=true", at, true), { path: "docs/a b.png" });
   assert.deepEqual(readmeUrl("https://github.com/Maker/Toolkit/raw/main/docs/a.png", at, true), { path: "docs/a.png" });
   assert.deepEqual(readmeUrl("https://img.shields.io/badge.svg", at, true), { href: "https://img.shields.io/badge.svg" });
+});
+
+test("publishing preserves the installed tag and accepts only stable numeric versions", () => {
+  for (const tag of ["1.0.0", "v1.0.0", "0.0.0", "v0.10.300"]) {
+    assert.ok(isPublishTag(tag), tag);
+    assert.equal(publishTag(tag.replace(/^v/, ""), tag), tag);
+  }
+  for (const tag of ["", "main", "v1", "1.0", "v01.2.3", "1.02.3", "1.2.00", "v1.2.3-beta", "V1.2.3"]) {
+    assert.equal(isPublishTag(tag), false, tag);
+  }
+  for (const ref of ["main", "", "1.2.2", "v1.2.2"]) {
+    assert.equal(publishTag("1.2.3", ref), "v1.2.3");
+  }
 });
 
 test("publishing opens the issue form with both fields filled", () => {

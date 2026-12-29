@@ -6,6 +6,20 @@ window, a summary dialog and a palette command. The chat's assistant can count
 a page and list them. A background action writes a short digest with your own
 AI model, or without one. It needs no build step.
 
+On an API 2.7 browser, try **Count with a title** in the command palette
+before opening the dock. Cancel once, then enter a title. Choose **Show
+summary** in the success message. The same command runs from a Gamma
+`AsyncButton` in the dock. Older clients keep the original counter and
+show an update hint for the new command.
+
+From a Gamma source checkout with the web app built, run
+`python -m gamma.extensions dev ../examples/gamma-extension` in the
+backend virtual environment from `backend/`. The terminal prints the
+preview URL and a temporary password. Save an edit to update the extension.
+Use **Settings → Extensions** to inspect the log or reload the client.
+Keep [gamma.d.ts](gamma.d.ts), [forms.d.ts](forms.d.ts) and [widgets.d.ts](widgets.d.ts) beside
+`ui.js` for editor completion with `@types/react` 19.
+
 [Build an extension](https://github.com/tim4431/Gamma/blob/main/docs/extensions/README.md)
 · [Publish it](https://github.com/tim4431/Gamma/blob/main/docs/extensions/publishing.md)
 · [API reference](https://github.com/tim4431/Gamma/blob/main/docs/dev/extensions.md#author-a-package)
@@ -21,8 +35,10 @@ AI model, or without one. It needs no build step.
    the first version, since settings and stored data belong to it.
 3. Change the name, the description and the version in `gamma.json`.
 4. Add a `LICENSE` file, and write your own README. The marketplace shows it.
-   Say what the extension stores, which services it contacts and what it
-   needs installed.
+   Say what the extension stores, which services it contacts, what goes
+   to the user's AI model and what the server needs installed. For this
+   example, explain that the digest can send the recorded page titles to
+   the user's model when they allow it.
 
 ## Try it
 
@@ -40,6 +56,14 @@ titles. Turn the permission off under **Options → Permissions** of the
 extension: the digest is then the plain list.
 
 ## Publish it
+
+From the Gamma checkout, check the files Git would include. Replace the
+path and repository with your own. Add `--offline` to skip the directory
+lookup while you work.
+
+```sh
+python tools/extension_directory.py try ../reading-count --repository your-name/reading-count --ref v0.3.0
+```
 
 `.github/workflows/check.yml` runs the checks of the extension directory on
 every push. It lists everything that is missing. When it is green, tag the

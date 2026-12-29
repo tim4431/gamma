@@ -1,0 +1,63 @@
+.reportModal.extPlay {
+  width: min(70rem, 96vw);
+  max-height: 92dvh;
+}
+.extPlay .settingsDialogContent { min-height: 0; overflow: auto; }
+.extPlayTools, .extPlayRule {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.extPlayTools { align-items: end; padding-bottom: var(--layout-gutter); }
+.extPlayTools > .setField { flex: 1 1 12rem; margin: 0; }
+.extPlayGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--layout-inset);
+}
+.extPlayColumn {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--layout-gutter);
+}
+.extPlayRule {
+  justify-content: space-between;
+  min-height: var(--layout-row-compact);
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+}
+.extPlayColumn > .setField { margin: 0; }
+.extPlay .extUiArea, .extPlayCode, .extPlayResult { font-family: var(--font-mono); font-size: var(--fs-xs); }
+.extPlay .extUiArea { max-height: 36dvh; }
+.extPlayStage, .extPlayCode {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  margin: 0;
+  overflow: auto;
+}
+.extPlayStage { display: flex; justify-content: center; padding: var(--space-3); }
+.extPlayFrame {
+  width: 100%;
+  min-width: 0;
+  background: var(--bg-page);
+  color: var(--text-primary);
+  padding: var(--layout-inset);
+  border-radius: var(--radius-md);
+  min-height: 10rem;
+  max-height: 38dvh;
+  overflow: auto;
+  container-type: inline-size;
+}
+.extPlayFrame[data-phone] { max-width: 360px; }
+.extPlayFrame[data-scheme=light] { color-scheme: light; }
+.extPlayFrame[data-scheme=dark] { color-scheme: dark; }
+.extPlayResult { display: block; margin-top: var(--layout-gutter); overflow-wrap: anywhere; }
+.extPlayCode { padding: var(--layout-gutter); max-height: 30dvh; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 44rem) {
+  .extPlayGrid { grid-template-columns: minmax(0, 1fr); }
+  .extPlayTools > .setField { flex-basis: 100%; }
+  .extPlay .extUiArea { max-height: 8rem; }
+}

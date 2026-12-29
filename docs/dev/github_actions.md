@@ -470,7 +470,7 @@ backend pytest (Python 3.12, `requirements.txt` + `requirements-dev.txt`,
 `-n auto` over pytest-xdist; the job is capped at 20 minutes and a single
 test at 300 s, after which it fails with every thread's stack instead of
 holding the job), the frontend lint, unit tests + build (Node 22,
-`npm run lint`, `npm test`, `npm run build`, then `npm run budget`: what the first screen downloads and the lazy boundaries, [frontend-refactor.md](frontend-refactor.md#the-startup-budget)) followed by the desktop shell's unit
+`npm run lint`, `npm test`, `npm run build`, then `npm run budget` for [startup size and lazy loading](frontend-refactor.md#the-startup-budget)), followed by the [extension SDK tests](../../tools/extension-sdk/tests/sdk.test.mjs) and the desktop shell's unit
 tests (`node --test desktop/test/*.test.js`: the modules of `desktop/lib/`,
 `main.js` under a stand-in for Electron and the one switch for test
 windows, Node's built-ins only, so no install), the browser suite
@@ -706,15 +706,22 @@ needs Python alone, reads a package without running it and prints SQL.
   approved loses `extension-approved` first. When the check itself breaks,
   the comment says that, links the log and counts as a check that did not
   pass. The job can comment and label.
-- `register` runs when `extension-approved` is added. It refuses a label by
-  somebody without write access, or by an app. It lists the commit of the newest result from before the label,
-  never what the issue says now or what a later check found: each result starts with a hidden marker naming the repository,
-  tag, commit and id, and only one at the start of a comment by
-  `github-actions[bot]` counts. The commit is checked again, written to the
-  database, read back from the published index, and the issue is closed with
-  a link to the listing. After a run that stopped, run it again or add the
-  label again: a version that is there already is no problem. The same job answers the choices **list**, **list as
-  official** and **withdraw** of the *Run workflow* form.
+- `register` starts when a [reviewer](../extensions/review.md) adds
+  `extension-approved`. It requires a user with write access. Only the
+  newest result at the start of a `github-actions[bot]` comment counts.
+  Its marker records the repository, tag, commit, id, a digest of the
+  request and the previous commit used for the comparison. A report
+  must have a timestamp at least one second before the label. An older report
+  without the digest needs a fresh check. Close and reopen the issue.
+  The workflow checks the pinned commit again and verifies the live
+  issue, label and update time before writing. If the issue changed,
+  review the newest report and reapply the label.
+- The [manual listing form](../extensions/standard.md#list-update-and-withdraw-an-extension)
+  requires the full reviewed SHA and a tag that resolves to it. Both
+  routes verify the repository, channel, id and release in the published
+  index. A withdrawal verifies the reason, including an empty reason
+  when restoring a listing. Check the public index before retrying a
+  failed run. Listing the same commit again is safe.
 - `update` runs daily and by hand. It exports the database as an artifact
   first, and writes the stars and last pushes. For the newest version tag of each listed
   package, official ones included, it opens the issue a submission would
@@ -728,8 +735,8 @@ A version is compared with the one
 before it in two dots (`old..new`): three would hide code that the older
 version had removed and the newer one brings back.
 
-Anybody can open an issue, so its text reaches the tool through the event
-file only, and no script of the workflow contains an expression. Text from
+Anybody can open an issue, so its text reaches the tool through JSON
+files and never becomes shell code. Text from
 a package is written into a comment with every mark as an entity, and into
 SQL as hex. Only the steps that hand the finished statements to Cloudflare
 get its token.

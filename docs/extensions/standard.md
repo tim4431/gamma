@@ -1,6 +1,6 @@
 # Gamma extension compatibility and release standard
 
-**Current extension API 2.6.0** · [Build](README.md) · [Publish](publishing.md) ·
+**Current extension API 2.7.0** · [Build](README.md) · [Publish](publishing.md) ·
 [API reference](../dev/extensions.md) · [The directory](#the-directory)
 
 This standard applies to official, community and personal extensions.
@@ -47,13 +47,14 @@ Detect an optional capability at the point of use. For example, check
 library. A workspace can also withhold that capability because of its
 permissions.
 
-| Manifest value | Meaning | Host 2.0.0 | Host 2.1.0 to 2.3.0 | Host 2.4.0 or 2.5.0 | Host 2.6.0 | Host offering only 3.0.0 |
-|---|---|---|---|---|---|---|
-| `2` | Any API 2 host, equivalent to `"^2.0.0"` | Yes | Yes | Yes | Yes | No |
-| `"^2.1.0"` | At least 2.1.0 within major 2 | No | Yes | Yes | Yes | No |
-| `"^2.4.0"` | At least 2.4.0 within major 2 | No | No | Yes | Yes | No |
-| `"^2.6.0"` | At least 2.6.0 within major 2 | No | No | No | Yes | No |
-| `3` | Any API 3 host | No | No | No | No | Yes |
+| Manifest value | Meaning | Host 2.0.0 | Host 2.1.0 to 2.3.0 | Host 2.4.0 or 2.5.0 | Host 2.6.0 | Host 2.7.0 | Host offering only 3.0.0 |
+|---|---|---|---|---|---|---|---|
+| `2` | Any API 2 host, equivalent to `"^2.0.0"` | Yes | Yes | Yes | Yes | Yes | No |
+| `"^2.1.0"` | At least 2.1.0 within major 2 | No | Yes | Yes | Yes | Yes | No |
+| `"^2.4.0"` | At least 2.4.0 within major 2 | No | No | Yes | Yes | Yes | No |
+| `"^2.6.0"` | At least 2.6.0 within major 2 | No | No | No | Yes | Yes | No |
+| `"^2.7.0"` | At least 2.7.0 within major 2 | No | No | No | No | Yes | No |
+| `3` | Any API 3 host | No | No | No | No | No | Yes |
 
 There is no API 3 yet. Use a positive JSON
 integer or a caret followed by three numeric components. Bare strings
@@ -72,6 +73,7 @@ and ranges spanning majors are unsupported. Package releases use
 | 2.4.0 | 0.5.8 | [`ctx.ai.decide` and `ctx.ai.decisions_available`](../dev/extensions.md#decisions) for questions about a text using the existing `ai` permission. |
 | 2.5.0 | 0.5.9 | No daily cap on a package's [AI requests](../dev/extensions.md#ask-the-persons-ai-model). Gamma still counts them, and the error kind `limit` is gone. A package for an older Gamma has to live with 200 requests a day for each person there |
 | 2.6.0 | In development | [A line of calls](../dev/extensions.md#jobs-and-recovery) for each account and package: a background call that finds the package busy waits its turn and answers `queued: true`, where it got a 409 "Another action is running", and calls no longer share a running job. [`ctx.queue`](../dev/extensions.md#follow-ups) for a follow-up, `ctx.progress(done, total, message)` shown in the tray (Gamma's own keywords are gone), `ctx.action`, `ctx.queued_by` and `ctx.api_version`. `state.job`, `state.waiting`, `state.last` with the reason a call ended and why a follow-up didn't line up, `state.host`, `state.ai`, `gamma.backend.stop` and a `kind` on every 409. [`ctx.ai.status`, `limits`, `usage` and `today`](../dev/extensions.md#ask-the-persons-ai-model), `decide` with messages and pictures, the error kinds `images` and `invalid`, and `cut_off` for a cut decision. The decision bounds of the protocol, and no prompt cap of Gamma's own. [`ctx.FetchError`](../dev/extensions.md#fetch-errors) with a `kind` for each failure. No new manifest field: a package that checks for these can go on asking for an earlier version, and there meets the 409 and the old limits |
+| 2.7.0 | In development | [Questions and feedback](../dev/extensions.md#questions-and-feedback), [forms and custom dialogs](forms.md), [view widgets](widgets.md), `actions`, `confirmClose` and `gamma.workspace.pages()`. New manifest fields for manual inputs, scoped styles and dialog sizes. [Live preview, playground and diagnostics](development.md). |
 
 **A manifest with `permissions` or `chat` must require at least API 2.1.0**,
 also when the package works without them. An older Gamma refuses a field it
@@ -83,6 +85,11 @@ To support older servers with the same release, leave both fields out, say
 `2`, and look for the rest when you need it, as with
 `getattr(ctx, "save", None)`. A package that declares no permission has none,
 so `ctx.ai` is never available to it.
+
+**A manifest with `actions[].inputs`, `views[].size` or `cssScope` must require at
+least API 2.7.0**. Check for `gamma.ui` and the `ui` prop in older clients.
+Validate manual arguments in Python too. A browser predating the form
+can still send an empty object to the action.
 
 `apiVersion` is about the server. The app in the browser can be older, such as
 a window that was open during an update or a phone's app that connects to the
@@ -192,7 +199,6 @@ def increment(ctx, args):
     ctx.storage["counter"] = {"dataVersion": 2, "count": value + 1}
     return value + 1
 
-
 actions = {"increment": increment}
 ```
 
@@ -266,12 +272,12 @@ The part an entry is in says what it is, so no field of a package can claim
 to be official. A daily job writes `stars` and `updated`, the last push, from
 GitHub.
 
-**The directory only grows.** An entry, a release, its commit and the
-`withdrawn` field never change or disappear, and an entry keeps its
-repository. Servers rely on it: a copy without something they have seen is
-an old or damaged one, and they keep what they had. The database refuses
-such a change, whoever writes it. A community entry may move to `official`
-with the same repository and releases.
+**The directory only grows.** An entry keeps its repository and every
+release keeps its commit. Once present, the `withdrawn` field stays even
+when its reason is cleared. Servers keep their last copy if a new one
+loses any of these. The database refuses such a change, whoever writes it.
+A community entry may move to `official` with the same repository and
+releases.
 
 ### Rules for a listing
 
@@ -291,32 +297,42 @@ the rules that need no network over every entry, and keeps the index within
 
 ### List, update and withdraw an extension
 
-A [submission](publishing.md#4-submit-it) is a GitHub issue. The
-[extension-directory workflow](../dev/github_actions.md#extension-directoryyml)
-posts the result of the check on it. To approve it, read the source at the
-commit in the newest result, then add the label `extension-approved`. That
-takes write access to this repository. It lists exactly this commit, at once,
-and closes the issue. Nothing asks again after the label, and the listing
-keeps the address of the issue. An edit of the issue removes the label, since the new text
-may name another version. To decline, close the issue without the label.
+A maintainer [reviews each version](review.md), official or community.
+The [extension-directory workflow](../dev/github_actions.md#extension-directoryyml)
+posts its check on the [submission issue](publishing.md#4-submit-it).
+For an update it summarizes changes since the newest listed version and
+links to the comparison between the two commits. A daily check can open
+the same issue for a newer tag. Neither check publishes a release.
 
-Later versions get the same issue without anybody submitting them: a daily
-check finds new version tags and opens it, with a link to what changed since
-the listed version.
+**Approve on the issue.** Wait for the newest check on the current
+request to pass and review that commit. With write access, add the
+label `extension-approved`. Publication starts at once. The workflow
+checks that the issue is still open, the request still matches and the
+label is still there. It lists the checked commit and keeps the address
+of the issue. An edit takes back approval. Wait for the new result and
+review it before adding the label again.
 
-To withdraw an extension, open the workflow under **Actions →
-extension-directory → Run workflow**, choose **withdraw**, and give the id and
-the reason. The reason is shown to everybody who has the extension, so write
-it for them. An empty reason lists the extension again and keeps the field.
-While an entry is withdrawn, submissions and the daily check leave it alone.
-The same form lists a version without an issue.
+**List by hand.** Under **Actions → extension-directory → Run workflow**,
+choose **list**. Give `owner/repo`, the version tag and the full
+40-character commit SHA you reviewed. If the tag has moved, check the
+new commit before trying again. The listing records the workflow run.
 
-All of it works for official and community extensions alike. The form runs
-the tool, which prints the change as SQL and has no access to the database.
-Try it from the repository's root with Python 3.12:
+**Withdraw.** In the same form choose **withdraw** and give the package
+id and a reason for the people who have it installed. Their servers keep
+the installed code. Submissions and the daily check leave the entry
+alone. An empty reason lists the extension again.
+
+The workflow reads back the listing or withdrawal from the published
+index. On success it closes a submission issue with a link to the
+listing. If the run stops after writing, check the index before retrying.
+An edit or a removed label cannot undo a published release.
+
+The tool prints the change as SQL and has no access to the database.
+To inspect a proposed change, run it from the repository's root with
+Python 3.12 and substitute the reviewed SHA.
 
 ```sh
-python tools/extension_directory.py add owner/repo --ref v1.0.0
+python tools/extension_directory.py add owner/repo --ref v1.0.0 --commit "<full commit SHA>"
 python tools/extension_directory.py withdraw owner.tool "Why it left"
 ```
 
@@ -325,13 +341,14 @@ maintainer runs a statement, keeps a copy and restores one.
 
 ### Add an official extension
 
-An official extension is one that Gamma's maintainers wrote or reviewed. It
-is registered like any other, from its own repository and a version tag.
-Review the package and its tests, then choose **list as official** in the
-workflow's form, with `owner/repo` and the tag. The same choice moves a
-community extension to the official ones. Add a row to the [official list](README.md#official-extensions).
-A package cannot declare itself official, and the issue form cannot make it
-so. Later versions need no command: the daily check proposes them.
+Gamma's maintainers write or review official extensions. Review the
+package and its tests, then choose **list as official** with `owner/repo`,
+the version tag and the full reviewed SHA. The same choice promotes a
+community entry. A promotion requires the newest version, since the
+designation applies to the whole entry, including older releases. Add a
+row to the [official list](README.md#official-extensions). Neither the
+package nor an issue can give it that designation. Later versions follow
+the usual review on an issue.
 
 Each key in the index is the stable package id. Its object contains
 `name`, an HTTPS GitHub `repository`, the `gamma.json` of the newest release

@@ -6,6 +6,13 @@ import { givenFirst, libraryTree, pageBlocksOf } from "../library/libraryUtils.j
 
 const text = (value) => (typeof value === "string" || typeof value === "number" ? String(value).trim() : "");
 
+export function libraryPages(listing) {
+  const rows = (listing.children || []).map((page) => ({ ...page, _parentPage: page.parent || "" }));
+  return pageBlocksOf(rows, libraryTree(listing)).map((page) => ({
+    id: page.id, title: page.content, folders: page._folderChips.map((folder) => folder.name),
+  }));
+}
+
 // `listing`: GET /blocks/root/children. A paper is a page with a record or
 // with a PDF of its own. Plain notes and files read in place are left out.
 export function libraryPapers(listing) {

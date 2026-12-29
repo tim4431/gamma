@@ -2491,7 +2491,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   }, []);
   useEffect(() => () => Object.values(pillTimersRef.current).forEach((ts) => ts.forEach(clearTimeout)), []);
   const pillShown = useMemo(() => {
-    const rank = (e) => (e.error ? 3 : e.final || e.question ? 2 : 1);
+    // A persistent extension error can be dismissed. Let a newer notice
+    // (in particular a time-limited Undo) take its place while it is live.
+    const rank = (e) => (e.error && !e.dismiss ? 3 : e.final || e.question ? 2 : 1);
     return Object.values(pillChannels).sort((a, b) => rank(b) - rank(a) || b.seq - a.seq)[0] || null;
   }, [pillChannels]);
   // Status messages: logged (Settings → Help & diagnostics), mirrored into the
@@ -2536,7 +2538,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       const group = groupOf(tabLayoutRef.current, id);
       if (group) activateTabGroup(group.id, id);
     },
-    onStatus: setStatus, onChat: showChat, onPage: openPage, onImport: openPdf, onCreate: (title) => createPage(folderFilter, title),
+    onStatus: setStatus, postPill, pillShown, onChat: showChat, onPage: openPage, onImport: openPdf, onCreate: (title) => createPage(folderFilter, title),
     ready: wsReady, onBrowse: () => setOpenPopover(null), confirm: (box) => setConfirmBox(box),
     onLaunch: (view) => {
       setOpenPopover(null);
@@ -13962,7 +13964,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         ))}
         live={(
       <div className={`main ${centerNotes ? "pdfHidden" : ""}`}>
-        <StatusPill pill={pillShown} overInkBar={!!(viewerInkStrip || notesInkStrip)} overPlayer={!!(playerBar || recordingNow)} />
+        <StatusPill pill={extensions.dialogNotice ? null : pillShown} overInkBar={!!(viewerInkStrip || notesInkStrip)} overPlayer={!!(playerBar || recordingNow)} />
         {!extensions.tab && <>
         <div className={`viewerWrap ${centerNotes ? "pdfHidden" : ""}${inkZoom && pdfUrl ? " inkZoomOpen" : ""}`} ref={viewerWrapRef} data-guide="pdf.pane"
           style={inkZoom && pdfUrl ? { "--ink-zoom-h": `${appPrefs.inkZoomHeight}px` } : undefined}>
