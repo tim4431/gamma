@@ -20,7 +20,7 @@ const { pathToFileURL } = require('url');
 const WINDOWS_SET = 'Set-Clipboard -LiteralPath $env:GAMMA_CLIPBOARD_FILE';
 
 function putFile(file, { clipboard, platform = process.platform, run = execFile } = {}) {
-  const url = pathToFileURL(file).href;
+  const url = pathToFileURL(file, { windows: platform === 'win32' }).href;
   if (platform === 'darwin') {
     clipboard.writeBuffer('public.file-url', Buffer.from(url, 'utf8'));
     return Promise.resolve();
