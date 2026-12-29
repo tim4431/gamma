@@ -4,13 +4,13 @@
 // step runner. Nothing here touches the developer's own data directory.
 import { spawn, execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { chromium, firefox, webkit } from "playwright";
 import { Agent, fetch as fetchThrough } from "undici";
+import sidecar from "../../../desktop/lib/sidecar.js";
 import headed from "../../../tools/headed.cjs";
 import { WEBKIT_TOUCH_NOTE, cancelledLoad, clickAfterCancelledTap, touchPoints } from "./webkit.mjs";
 import { chordLabel, chordParts } from "../../src/shared/lib/hotkeys.js";
@@ -176,7 +176,9 @@ export class Server {
       await this.manage("setup");
       await this.manage("set-option", ...Object.entries(this.options).flat().map(String));
     }
-    this.port = port || await freePort();
+    // As for the desktop server, pick a dynamic port. Asking the OS for
+    // port 0 can yield one that fetch and browsers block (e.g. 6667).
+    this.port = port || await sidecar.pickPort({}, []);
     this.agent = null;
     const log = fs.openSync(this.logPath, "a");
     this.proc = spawn(PYTHON, ["-c", SERVE, String(this.port), this.application, ...(this.tls ? [this.tls.cert, this.tls.key] : [])], {
@@ -211,14 +213,6 @@ export class Server {
     if (flags.keep || failed) console.log(`kept: ${this.dir}`);
     if (!flags.keep) { try { fs.rmSync(failed ? path.join(this.dir, "dist") : this.dir, { recursive: true, force: true }); } catch {} }
   }
-}
-
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const s = net.createServer();
-    s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
-    s.on("error", reject);
-  });
 }
 
 // ---------------------------------------------------------------------------
