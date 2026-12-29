@@ -101,7 +101,7 @@ const STAYS = [
   "agent", "made", "zotero_readonly", "zotero_author", "imported_annot", "annot_stripped",
   "meta", "cite_key", "bibtex", "ppt_cite", "meta_error", "auto_title", "folders", "labels", "parent_page", "pinned",
   "deleted_at", "deleted_by", "deleted_with", "web_url", "web_meta", "web_clips", "original_filename", "markdown_import",
-  "notion_id", "aliases", "notability_import", "goodnotes_import", "seeded", "zotero_key", "zotero_note", "zotero_pdf",
+  "markdown_head", "notion_id", "aliases", "notability_import", "goodnotes_import", "seeded", "zotero_key", "zotero_note", "zotero_pdf",
   "zotero_annotation", "zotero_attachments", "zotero_attachment", "zotero_rdf", "summary", "guide_demo",
 ];
 

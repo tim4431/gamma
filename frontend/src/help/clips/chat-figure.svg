@@ -93,7 +93,6 @@
       </g>
     </g>
   </g>
-  <circle class="m-chip" cx="200" cy="174" r="8" />
   <path class="m-glyph" d="M196.5 174h7M200 170.5v7" />
   <rect class="m-well" x="212" y="164" width="64" height="20" rx="6" />
   <rect class="m-line-dim m-leave" style="--m-at: 3.7" x="220" y="172" width="32" height="4" rx="2" />

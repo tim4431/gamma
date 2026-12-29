@@ -148,11 +148,10 @@ export function workspacePicker(button, menu, field, onChosen) {
 
 // ---------- the chip fields ----------
 
-// The name typed for something new, inside a menu (the app's .ctxMenuInput).
-// Enter or leaving the input commits it, Escape or an empty input cancels,
-// once. A blur with the input still the active element is the window losing
-// the focus, which ends nothing.
-function inlineName(placeholder, { commit, cancel }) {
+// Enter or leaving the input commits the name, Escape cancels. An empty
+// name cancels creation but can clear an optional name. A blur with the input
+// still active is the window losing focus, which ends nothing.
+export function inlineName(placeholder, { commit, cancel, allowEmpty = false }) {
   const input = document.createElement("input");
   input.type = "text";
   input.className = "field ctxMenuInput";
@@ -163,7 +162,7 @@ function inlineName(placeholder, { commit, cancel }) {
   const end = (finish) => { if (!done) { done = true; finish(); } };
   const submit = () => {
     const name = input.value.trim();
-    end(name ? () => commit(name) : cancel);
+    end(name || allowEmpty ? () => commit(name) : cancel);
   };
   input.addEventListener("keydown", (e) => {
     if (e.isComposing) return;

@@ -42,6 +42,7 @@ import { fenceInnerAt } from "../../editor/fences.js";
 import { findMathAtCursor } from "../../editor/latexCompletion.js";
 import { isWholeLine, parseLine, withoutFirstMarker } from "../../editor/mdLines.js";
 import { t } from "../i18n/i18n.js";
+import { sameJson } from "../lib/keepIfSame.js";
 import { blockStyle, withStyle } from "./markStyle.js";
 import { DEFAULT_HIGHLIGHT, normalizeColor } from "./palette.js";
 import { wallNow } from "./wallClock.js";
@@ -326,17 +327,6 @@ export function closestPlacement(pos, quote = "") {
   return c ? { position: c.position, quote: c.quote } : null;
 }
 
-// Deep equality of two JSON values, whatever their keys' order.
-export function sameJson(a, b) {
-  if (a === b) return true;
-  if (Array.isArray(a) || Array.isArray(b)) {
-    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameJson(v, b[i]));
-  }
-  if (!isObject(a) || !isObject(b)) return false;
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every((k) => k in b && sameJson(a[k], b[k]));
-}
-
 // A highlight's properties with a review step taken back (the step's
 // button on the review card pressed again: Accepted, Placed, Moved): `step` is
 // {before: {position, quote?}, after}, the position before the step and
@@ -360,7 +350,8 @@ export function reviewUndone(props, step) {
 export function findBlock(blocks, id) {
   for (const b of blocks) {
     if (b.id === id) return b;
-    const x = findBlock(b.children || [], id);
+    if (!b.children?.length) continue;
+    const x = findBlock(b.children, id);
     if (x) return x;
   }
   return null;
@@ -379,9 +370,9 @@ export function updateBlockTree(blocks, id, fn) {
     if (b.id === id) {
       next = fn(b);
     } else {
-      const kids = b.children || [];
-      const updated = updateBlockTree(kids, id, fn);
-      if (updated === kids) continue;
+      if (!b.children?.length) continue;
+      const updated = updateBlockTree(b.children, id, fn);
+      if (updated === b.children) continue;
       next = { ...b, children: updated };
     }
     const out = list.slice();
@@ -433,12 +424,11 @@ export function flattenBlocks(blocks) {
   return walkBlocks(blocks, null);
 }
 
-function walkBlocks(blocks, view, depth = 0, parentId = null) {
-  const out = [];
+function walkBlocks(blocks, view, depth = 0, parentId = null, out = []) {
   for (const b of blocks || []) {
     out.push({ ...b, depth, parentId });
-    if (!view || !isFolded(b, view)) {
-      out.push(...walkBlocks(b.children || [], view, depth + 1, b.id));
+    if (b.children?.length && (!view || !isFolded(b, view))) {
+      walkBlocks(b.children, view, depth + 1, b.id, out);
     }
   }
   return out;
@@ -662,7 +652,7 @@ export function blockAgent(b) {
 // The viewer's highlights (PdfViewer's `highlights`, the image view's
 // regions), one for each block placed under `key` (positionKeyOf) with a
 // position, in document order: {id, quote, note, hasNote, color, style,
-// position, agent}, `quote` blockQuote's, `note` the block's own text,
+// position, agent, linkTarget?}, `quote` blockQuote's, `note` the block's own text,
 // `agent` blockAgent's (null for a person's highlight), `color` blockColor's
 // (stored #rrggbbaa, or the default), `style` markStyle.js
 // blockStyle's and `position` blockPosition's. A region's position carries
@@ -705,6 +695,10 @@ export function blocksToHighlights(blocks, key = "pdf_position", hash = "") {
             position: shown(pos),
             agent: blockAgent(b),
           };
+          if (h && isLinkBlock(b)) {
+            const p = b.properties;
+            h.linkTarget = { url: p.link_url || "", pageId: p.link_page_id || "", blockId: p.link_block_id || "" };
+          }
           if (!kept) HIGHLIGHT_OF.set(b, (kept = new Map()));
           kept.set(keptAs, h);
         }

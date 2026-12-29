@@ -8,8 +8,8 @@ one keeps the plan before (an agent may clear its list as it finishes).
 Gamma AI keeps one with ``update_plan`` (``SPEC``), a tool of the chat's own
 that the loop answers itself (ai_agent.AgentLoop) and that only a reply
 streaming to an app that draws plans is given (``armed``); a computer's
-agent with its own (Codex's update_plan, Claude Code's TodoWrite:
-gamma/local_agents/codex.py, claude.py), which its driver gives as a plan
+agent with its own (Codex's update_plan, Claude Code's TodoWrite,
+Antigravity's update_steps: gamma/local_agents/), which its driver gives as a plan
 event. A step's words are read as an agent's line is anywhere
 (``events.one_line``); chat/plan.js reads a stored plan by the same rule,
 which tests/shared/plan.json holds the two to.

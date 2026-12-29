@@ -1,15 +1,17 @@
 // The design-token ratchet (docs/dev/ui-design.md, "Tokens"): the raw
 // colours, font sizes, corner radii, shadows, layers, durations, easings,
-// font families and spaces left in the stylesheets may only go down, and the
-// Settings stylesheets hold no raw space at all ("Grid and alignment").
-// tools/designTokens.mjs counts them; tests/design-baseline.json records the
+// font families and spaces left in the stylesheets, Gamma's and the desktop
+// shell's chrome, may only go down, and the Settings stylesheets hold no raw
+// space at all ("Grid and alignment"). tools/designTokens.mjs counts them;
+// tests/design-baseline.json and design-baseline-desktop.json record the
 // counts per file.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { BASELINE, KINDS, SPACE_ZERO, counts, cssFiles, declarations, offences, scan } from "../tools/designTokens.mjs";
+import { KINDS, SPACE_ZERO, TREES, counts, cssFiles, declarations, offences, scan, styleOf } from "../tools/designTokens.mjs";
 
 const FRONTEND = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => fs.readFileSync(path.join(FRONTEND, p), "utf8");
@@ -95,6 +97,15 @@ test("the scanner tells raw spacing from the grid", () => {
   assert.deepEqual(raw, [1], "a ds-allow line is exempt");
 });
 
+test("a page's <style> blocks are read at their own lines, and nothing else of it", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "designTokens-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const page = path.join(dir, "page.html");
+  fs.writeFileSync(page, ["<head>", "<style>", "  .a { padding: 7px; }", "</style>", "<script>const css = '.b { gap: 7px; }';</script>", "</head>"].join("\n"));
+  const raw = declarations(styleOf(page)).filter((d) => offences(d).includes("space")).map((d) => `${d.line}: ${d.prop}`);
+  assert.deepEqual(raw, ["3: padding"]);
+});
+
 test("a declaration knows its rule's selector and the at-rules around it", () => {
   const [a, b, c] = declarations(".a, .b:hover { color: red; }\n@media (hover: hover) { .c .d { opacity: 0; pointer-events: none; } }");
   assert.deepEqual([a.selector, a.media, a.rule], [".a, .b:hover", [], 0]);
@@ -118,19 +129,21 @@ test("allow comments exempt a line or a block", () => {
 });
 
 // A ratchet, not a bar: a file's count of a kind may fall but never rise, and
-// a new stylesheet starts at zero. After lowering counts, `node
-// tools/designTokens.mjs --baseline` records the new floor. The space of the
-// files under settings/ is the next test's bar instead.
+// a new stylesheet starts at zero, in each tree against its own baseline.
+// After lowering counts, `node tools/designTokens.mjs --baseline` records the
+// new floor. The space of the files under settings/ is the next test's bar
+// instead.
 test("no stylesheet gains raw design values", () => {
-  const base = JSON.parse(fs.readFileSync(BASELINE, "utf8"));
-  const found = scan();
-  const now = counts(found);
   const worse = [];
-  for (const [file, kinds] of Object.entries(now)) {
-    for (const kind of KINDS) {
-      if (kind === "space" && file.startsWith(SPACE_ZERO)) continue;
-      const n = kinds[kind] || 0, was = base[file]?.[kind] || 0;
-      if (n > was) worse.push(`${file}: ${n} raw ${kind}, baseline ${was}:\n${listed(file, kind, found[file][kind])}`);
+  for (const tree of TREES) {
+    const base = JSON.parse(fs.readFileSync(tree.baseline, "utf8"));
+    const found = scan(tree);
+    for (const [file, kinds] of Object.entries(counts(found))) {
+      for (const kind of KINDS) {
+        if (kind === "space" && file.startsWith(SPACE_ZERO)) continue;
+        const n = kinds[kind] || 0, was = base[file]?.[kind] || 0;
+        if (n > was) worse.push(`${file}: ${n} raw ${kind}, baseline ${was}:\n${listed(file, kind, found[file][kind])}`);
+      }
     }
   }
   if (worse.length) {
@@ -143,7 +156,7 @@ test("no stylesheet gains raw design values", () => {
 // --layout-* line or a calc() of them, with no baseline to lean on, and
 // --baseline never writes one for them.
 test("the Settings stylesheets hold no raw space, and the baseline grants them none", () => {
-  const granted = Object.entries(JSON.parse(fs.readFileSync(BASELINE, "utf8")))
+  const granted = Object.entries(JSON.parse(fs.readFileSync(TREES[0].baseline, "utf8")))
     .filter(([file, kinds]) => file.startsWith(SPACE_ZERO) && kinds.space).map(([file, kinds]) => `${file}: ${kinds.space}`);
   assert.deepEqual(granted, [], "tests/design-baseline.json records no space under settings/");
   const raw = Object.entries(scan()).filter(([file, kinds]) => file.startsWith(SPACE_ZERO) && kinds.space);

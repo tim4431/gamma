@@ -564,6 +564,20 @@ def test_the_guard_holds_a_round_that_removes_most_files_until_it_is_confirmed(v
     assert [v.state(p) for p in pages] == ["trashed"] * 7 + ["live"] * 5
 
 
+def test_the_guard_counts_both_files_of_a_deleted_paper(vault):
+    v = vault()
+    for n in range(6):
+        v.write(f"p{n}.pdf", _pdf(f"paper {n}"), age=10)
+        v.write(f"p{n}.md", f"notes {n}\n")
+    v.sync()
+    assert v.page_count() == 6
+    for n in range(4):
+        (v.root / f"p{n}.pdf").unlink()
+        (v.root / f"p{n}.md").unlink()
+    v.sync()
+    assert v.sync()["held"] == {"removals": 8, "total": 12}
+
+
 def test_a_file_put_back_brings_its_page_back_from_recently_deleted(vault):
     """A branch switched there and back finds its pages."""
     v = vault()

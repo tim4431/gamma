@@ -48,6 +48,14 @@ test("bounds: the band a menu stays in, such as a scroller under a tool strip", 
   assert.deepEqual(placeFloating({ width: 200, height: 400 }, { x: 100, y: 300, anchorBottom: true, flipY: 400, bounds }, view), { left: 100, top: 158 });
 });
 
+test("bounds' left and right: a card kept inside a pane narrower than the window", () => {
+  const bounds = { left: 300, right: 700 };
+  // Centred on a link near the pane's right edge: pulled back inside it.
+  assert.deepEqual(placeFloating(menu, { x: 600, y: 100, bounds }, view), { left: 492, top: 100 });
+  // Near its left edge: pushed inside it, not just inside the window.
+  assert.deepEqual(placeFloating(menu, { x: 250, y: 100, bounds }, view), { left: 308, top: 100 });
+});
+
 test("a menu from a button: 4 px under or over it, its left edge on the button's, the other side its flip", () => {
   const button = { left: 300, right: 332, top: 400, bottom: 432 };
   assert.deepEqual(menuAnchor(button), { x: 300, y: 436, anchorBottom: false, flipY: 396 });

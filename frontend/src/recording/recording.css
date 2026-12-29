@@ -56,7 +56,7 @@
 @keyframes recBreathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .recDot.live, .recordingPill.live .recDot { animation: none; } }
 /* the status pill moves up while the recording pill holds the bottom */
-.main:has(.recordingPill) > .statusPill, .main:has(.replayBar) > .statusPill { top: auto; bottom: 60px; }
+.statusPill.overPlayer { top: auto; bottom: 60px; }
 
 /* --- the card under a recording block's title ------------------------- */
 .recordingCard {

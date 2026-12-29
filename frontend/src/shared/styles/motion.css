@@ -57,8 +57,9 @@
   animation: surface-in var(--dur-slow) var(--ease-out);
 }
 /* A dialog opened as another closes takes its place on the dim that was
-   there (data-over, leave.js): only the dialog grows in. */
-.reportOverlay[data-over] { animation: none; }
+   there (data-over, leave.js): only the dialog grows in. Its own way out
+   fades that dim as any other's. */
+.reportOverlay[data-over]:not([data-leaving]) { animation: none; }
 /* One opened inside a dialog still arriving waits, unseen, for it to land
    (data-wait, DialogOverlay), then arrives itself. It can take the focus
    meanwhile, not a press. */
@@ -75,11 +76,13 @@
    the caret's popups ("/", [[, @, the LaTeX completion and preview, and
    the chat composer's "@" and "/" pickers) fade
    in quickly, so typing never waits on one. A highlight's review card
-   (.hlReviewCard) opens on a hover too. */
+   (.hlReviewCard) and a PDF link's preview (.linkPreview) open on a hover
+   too. */
 .inkTooltip,
 .citePreview,
 .pdfNoteTip,
-.hlReviewCard {
+.hlReviewCard,
+.linkPreview {
   animation: fade-in var(--dur-base);
 }
 .plainTip,
@@ -107,6 +110,8 @@
 .statusPill {
   animation: rise-in var(--dur-long) var(--ease-out);
 }
+/* Keep Undo and Retry in place from the first frame. */
+.statusPill.interactive { animation: fade-in var(--dur-base); }
 
 /* ---- Surfaces leave -----------------------------------------------------
    A closed surface leaves through a still copy of itself (useLeave,
@@ -247,16 +252,12 @@
 [data-leaving="card"] { animation: surface-out var(--dur-base) var(--ease-out) forwards; }
 
 /* A chevron that turns with what it opens (Chevron): a right-pointing
-   one turns down, a down-pointing one flips up. A text caret (▸) turns
-   the same way (.turnCaret). */
-.turnChev,
-.turnCaret {
+   one turns down, a down-pointing one flips up. */
+.turnChev {
   flex: none;
   transition: rotate var(--dur-slow) var(--ease-out), scale var(--dur-slow) var(--ease-out);
 }
-.turnCaret { display: inline-block; }
-.turnChev.right.open,
-.turnCaret.open { rotate: 90deg; }
+.turnChev.right.open { rotate: 90deg; }
 .turnChev.down.open { scale: 1 -1; }
 
 /* A chosen option's highlight that slides to the next one chosen
@@ -357,6 +358,10 @@ img[data-fade="shown"] { opacity: 1; }
 .reveal[data-reveal="wait"] > * { animation: fade-in var(--dur-base) var(--dur-slow) both; }
 .reveal { display: flex; flex-direction: column; }
 .reveal[data-reveal="in"] { animation: sharpen-in var(--dur-base); }
+/* A field's own sign that its answer is on its way (FieldBusy): its place
+   is kept while there is nothing to wait for. */
+.fieldBusy { flex: none; width: var(--space-5); height: var(--space-5); }
+.fieldBusy .pillSpin { display: block; }
 
 /* ---- What never moves ----------------------------------------------------
    A theme changes every colour in one frame (app/theme.js applyTheme puts

@@ -230,3 +230,14 @@ test("a long note with one change costs that change", () => {
   assert.equal(out.match(/\[-|\{\+/g).length, 2);
   assert.match(out, /Paragraph \[-200-\]\{\+two hundred\+\}: the qubit/);
 });
+
+test("a long note with two changes far apart marks those two, not every paragraph between them", () => {
+  const paragraphs = Array.from({ length: 800 }, (_, i) => `Paragraph ${i} of the note says something.`);
+  const edited = paragraphs.slice();
+  edited[5] = "Paragraph 5 of the note SAYS something.";
+  edited[795] = "Paragraph 795 of the note SAYS something.";
+  const out = merged(paragraphs.join("\n\n"), edited.join("\n\n"));
+  assert.equal(out.match(/\[-/g).length, 2, "the 789 paragraphs between them are no change");
+  assert.match(out, /Paragraph 5 of the note \[-says-\]\{\+SAYS\+\} something/);
+  assert.match(out, /Paragraph 795 of the note \[-says-\]\{\+SAYS\+\} something/);
+});

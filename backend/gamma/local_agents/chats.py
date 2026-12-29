@@ -66,7 +66,7 @@ from .. import config, skills
 from ..blocks_store import load_props, new_block_id, write_lock
 from ..db import connect_pages_db, page_now
 from ..logbuf import log
-from . import store
+from . import antigravity, store
 
 MAX_TEXT = 20_000        # characters of a message: the person's, the agent's reply
 MAX_SELECTIONS = 20      # selections a message carries
@@ -729,7 +729,10 @@ def delete(ws: str, conversation: dict, *, here: bool = True) -> None:
         conn.execute("DELETE FROM computer_chats WHERE id = ?", (found["id"],))
         conn.execute("DELETE FROM computer_chat_runs WHERE conversation_id = ?", (found["id"],))
     if here:
+        ran = store.conversation_of(conversation["id"])
         store.forget_conversation(conversation["id"])
+        if ran and ran["agent"] == "antigravity" and ran["session"] not in store.sessions_of("antigravity"):
+            antigravity.forget(ran["session"])   # in Gamma's keeping; a comment's thread may go on in it too
         _remove_dir(own_dir(ws, conversation["id"]))
 
 

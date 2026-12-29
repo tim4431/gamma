@@ -26,6 +26,7 @@ const PANE_FILES = {
   citations: ["SettingsDialog.jsx", "SettingsCitations.jsx", "../citations/CitationChoices.jsx"],
   translation: ["SettingsTranslation.jsx"],
   keyboard: ["SettingsKeyboard.jsx"],
+  extensions: ["../extensions/ExtensionSettings.jsx", "../extensions/InstallAccess.jsx"],
   agents: ["SettingsDialog.jsx", "SettingsAgents.jsx"],
   ai: ["SettingsDialog.jsx", "SettingsAi.jsx", "ChatModels.jsx", "ProviderForm.jsx"],
   usage: ["SettingsDialog.jsx", "SettingsAiUsage.jsx"],
@@ -33,7 +34,7 @@ const PANE_FILES = {
   tools: ["SettingsTools.jsx", "ToolAccess.jsx", "AssistantTools.jsx", "OnlineSearch.jsx", "../chat/toolCatalog.js"],
   integrations: ["SettingsIntegrations.jsx"],
   account: ["SettingsAccount.jsx", "SettingsMirrors.jsx", "SettingsCloudSignIn.jsx"],
-  workspaces: ["SettingsWorkspace.jsx", "SettingsMirrors.jsx", "SettingsZotero.jsx"],
+  workspaces: ["SettingsWorkspace.jsx", "SettingsMirrors.jsx", "SettingsZotero.jsx", "../github/GitHubAccount.jsx"],
   backups: ["SettingsBackups.jsx", "BackupTasks.jsx", "BackupDestinations.jsx", "BackupCloud.jsx", "BackupBucket.jsx",
     "SnapshotBrowser.jsx", "backupStores.js", "storeNames.js"],
   maintenance: ["SettingsMaintenance.jsx", "SettingsOcr.jsx"],
@@ -118,6 +119,7 @@ test("labels that hold the query come first; hints and synonyms find the rest", 
   const ocr = searchSettings("ocr", all).map((r) => r.label);
   assert.deepEqual(ocr.slice(0, 4), ["OCR", "OCR for scanned PDFs", "Automatic OCR", "OCR jobs at once"]);
   assert.equal(searchSettings("text recognition", all)[0]?.pane, "maintenance");
+  assert.equal(searchSettings("extensions", all)[0]?.pane, "extensions", "the pane of that name, before a button that has it in its own");
 });
 
 test("an admin-only section is found only by admins (the Server pane is theirs alone)", () => {
@@ -205,6 +207,9 @@ test("hostCaps: the platform's words and the gestures a host forwards", () => {
 test("Local agents is a pane of its own: its entries open it, and Models keeps the AI services alone", () => {
   const all = Object.keys(PANE_FILES);
   assert.deepEqual(searchSettings("codex", all).slice(0, 1).map((r) => `${r.pane}/${r.label}`), ["agents/Local agents"]);
+  assert.equal(searchSettings("antigravity", all)[0]?.label, "Local agents");
+  assert.equal(searchSettings("Gemini subscription", all)[0]?.label, "Local agents");
+  assert.equal(searchSettings("Google Gemini", all.filter((pane) => pane !== "agents"))[0]?.label, "Connections");
   // where the rail does not offer it, Codex leads to Integrations, its terminal's way into the library,
   // the pane first, then its section that sets Codex up
   const codex = searchSettings("codex", all.filter((pane) => pane !== "agents")).map((r) => `${r.pane}/${r.label}`);

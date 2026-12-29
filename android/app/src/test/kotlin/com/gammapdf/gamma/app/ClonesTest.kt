@@ -25,6 +25,9 @@ private class FakeApi : LocalCalls {
     var unreadable = false
     var made: Map<String, Any?> = emptyMap()
 
+    /** What this device's server says of a new link to an address it refuses, "" when a token may go there. */
+    var refused = ""
+
     /** What making a mirror throws instead, and what happens on this device as it does. */
     var refusal: Exception? = null
     var meanwhile: (() -> Unit)? = null
@@ -43,6 +46,7 @@ private class FakeApi : LocalCalls {
     override suspend fun post(path: String, body: Map<String, Any?>, signIn: Boolean): Map<String, Any?> {
         calls += "POST $path ${Json.write(body, sortKeys = true)}"
         if (signIn) signIns += "POST $path"
+        if (path == "/api/remote-servers/check") return mapOf("refused" to refused)
         if (path != "/api/mirrors") return emptyMap()
         meanwhile?.invoke()
         refusal?.let { throw it }
@@ -180,6 +184,17 @@ class ClonesTest {
     }
 
     @Test
+    fun anAddressThisDeviceRefusesGetsNoToken() = runTest {
+        val (model, _, clones) = setUp()
+        api.refused = "lab.example is on the internet and this address is http://."
+        assertEquals(api.refused, refused { clones.keepOffline("w1", session, lab) })
+        assertTrue("asked about the server's address", "POST /api/remote-servers/check {\"url\":\"$lab\"}" in api.calls)
+        assertTrue("nothing was minted in clear", tokens.calls.isEmpty())
+        assertTrue(made.isEmpty())
+        assertNull(model.cloning)
+    }
+
+    @Test
     fun sharedCloneRecovery() = runTest {
         @Suppress("UNCHECKED_CAST")
         val cases = SharedFixture.load("kept")["recovery"] as List<Map<String, Any?>>
@@ -278,7 +293,8 @@ class ClonesTest {
         val (_, keeping, clones) = setUp()
         api.made = mirror("c1", "w1")
         clones.keepOffline("w1", session, lab)
-        assertEquals("the clone's reading and its making", listOf("GET /api/mirrors", "GET /api/zotero/links", "POST /api/mirrors"), api.signIns)
+        assertEquals("the clone's reading, its question and its making",
+                     listOf("GET /api/mirrors", "GET /api/zotero/links", "POST /api/remote-servers/check", "POST /api/mirrors"), api.signIns)
         api.signIns.clear()
         keeping.readNow()
         clones.keeping()

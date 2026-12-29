@@ -43,7 +43,8 @@ interface TokenCalls {
  * A clone ([keepOffline]): one at a time; the workspace's own copy opens
  * instead when this device holds one, detached too, as last read and again
  * once its server answers, before any token is made. Otherwise this
- * device's server is started and waited for, a write token is minted on the
+ * device's server is started, waited for and asked whether a token may go to
+ * that address at all ([mayMint]), a write token is minted on the
  * remote with the page's session there, as the account the page showed
  * ([TokenCalls]), and the clone is made here as the page's account here,
  * signed in with the seeded account when no one is ([LocalCalls]: only the
@@ -170,6 +171,7 @@ class Clones(
     private suspend fun make(origin: Origin, ws: String, name: String, user: String) {
         running()
         held(origin, ws)?.let { return open(it.workspace) }
+        mayMint(origin)
         val token = tokens.mint(origin.string, ws, user, tokenName)
         val clone = try {
             val made = api.post("/api/mirrors", linkedMapOf("remote_url" to origin.string, "token" to token.token, "name" to "$name (clone)"),
@@ -191,6 +193,17 @@ class Clones(
         }
         keeping.hosting(clone)
         open(clone.workspace)
+    }
+
+    /**
+     * This device's server asked about [origin] before a token is minted
+     * there (desktop/lib/addresses.js beforeMint): over http:// to a host on
+     * the internet it refuses the clone, and the token would have crossed the
+     * internet in clear by then.
+     */
+    private suspend fun mayMint(origin: Origin) {
+        val said = api.post("/api/remote-servers/check", mapOf("url" to origin.string), signIn = true)["refused"] as? String
+        if (!said.isNullOrEmpty()) throw Refusal(said)
     }
 
     /** The clone this device's server holds of [ws] at [origin] now, detached ones too, signed in as for the clone. */

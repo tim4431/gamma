@@ -87,14 +87,18 @@ All state is SQLite + files on disk under a data directory (env
   - `user_prefs` — small JSON values per `(user_id, workspace_id, key)`,
     under workspace `''`: the account-wide keys (`db.USER_PREF_KEYS`: the
     preference `profile` and its sync base `profile-base`, the model each
-    AI task uses (`ai-models`), the account's review mode (`ai-review`,
-    `true` for Reviewing, [ai.md](ai.md#reviewing-changes)), the
+    AI task uses (`ai-models`), the review modes for notes (`ai-review`)
+    and source files (`file-review`), both `true` for Reviewing
+    ([ai.md](ai.md#reviewing-changes)), the
     AI provider entries, the machine-translation and online
-    search services with their secrets, the seen notices, and the connected
+    search services with their secrets, the seen notices, the connected
     Zotero account, `zotero-account`: the Zotero user, a hint of the key,
     what it could do, how it came and the key itself, sealed with the data
     directory's key; never served by `/api/prefs`, never in the synced
-    profile; [zotero_sync.md](zotero_sync.md#accounts-and-access)).
+    profile; [zotero_sync.md](zotero_sync.md#accounts-and-access), and the
+    connected GitHub account, `github-account`, kept the same way: the
+    login, how it was connected and its tokens
+    ([github_folders.md](github_folders.md#the-accounts-connection))).
     Everything that names a workspace's pages (open tabs, recents, reading
     positions) is kept in that workspace's pages.db (`workspace_prefs`,
     below) from migration step 34 on. The rows here with a workspace id are
@@ -112,10 +116,20 @@ All state is SQLite + files on disk under a data directory (env
     the account's reminders drops the rows whose reminder is gone, and the
     rest go with their workspace and their account ([mentions.md](mentions.md)
     "Reminders");
+  - `extension_accounts`, `extension_schedules` and `extension_storage` hold each account's
+    [extension configuration and private JSON values](extensions.md#storage).
+    In `extension_accounts`, `grants` is what the person
+    [allows a package](extensions.md#permissions), `{"ai": true}` or
+    `{"ai": false}`; a name that is missing was never asked. `ai_model` is the
+    model its requests go to (`''`: the chat's), and `ai_calls` how many it
+    made on `ai_day`, a UTC date (`''` before the first). Uninstalling the
+    package empties `grants` and `ai_model` for everybody.
+    Code installed from GitHub is in `extension-packages/`, beside the
+    directory's `catalog.json` ([extensions.md](extensions.md#server-files-and-permissions)).
   - `inbox_items` — each account's Inbox, a row per event that concerns
     it: the recipient (`user_id`), the `kind` (`mention`,
     `comment_mention`, `reply`, `resolved`, `shared`, `invited`,
-    `join_request`), the
+    `join_request`, `extension`), the
     `actor` (an account id; `cloud:<subject>` for a request to join), where it happened (`workspace_id`, `page_id`, `block_id` — a
     folder share's folder —, `thread_id`, `comment_id`, `''` where the kind
     has none), the `share_token` when the recipient reaches the page only
@@ -150,12 +164,16 @@ All state is SQLite + files on disk under a data directory (env
     (`zotero_app`: `{client_key, client_secret}`, the secret encrypted the
     same way, "" once removed; [zotero_sync.md](zotero_sync.md)) and the
     server options of Settings (`options`: `{guest_max, metadata_lookup,
-    model_catalog, citation_styles, vault_keep_mb, searxng_url, openalex_key}` as JSON, only
+    model_catalog, citation_styles, extension_directory, extension_install, vault_keep_mb, searxng_url, openalex_key}` as JSON, only
     those saved, the OpenAlex key encrypted the same way;
     `gamma/server_options.py`), the
     network proxy (`proxy`: `{mode, server, username, password, bypass,
     proxy_dns}` as JSON, the password encrypted the same way;
     [network_proxy.md](network_proxy.md));
+  - `github_tokens` — encrypted GitHub tokens kept for one folder alone, per
+    workspace, folder and owner, and for one repository ID. Created on open.
+    The account's own connection is the preference `github-account`. See
+    [GitHub folders](github_folders.md#identity-and-data).
   - `publisher_sessions` — encrypted publisher cookie snapshots per
     `(user_id, host)`, each sealed with its account's id, imported by the
     Connector ([extension.md](extension.md));
@@ -222,7 +240,30 @@ All state is SQLite + files on disk under a data directory (env
     push to everything turns it on, so their pages stay in the library).
     `state` holds the
     vault marker's id (`state.vault`) for a folder vault and what a file
-    vault's rounds know of its file. Each keeps the change-log seq the last
+    vault's rounds know of its file. A folder vault's
+    [removal guard](synced_vaults.md#push) keeps the number of removals
+    since the last quiet scan (`removed`) and the file count it compares
+    them with (`total`). `counted` remembers planned removals by page id
+    (by path for a row without a page). It distinguishes a deleted PDF
+    from its notes by kind. A quiet scan zeros `removed` and sets `total`
+    to the files still on disk, including new files and excluding
+    pending deletions. It retains entries still planned or missing in
+    `counted`, so retries count only once.
+    For a remote work folder, the state
+    keeps the server's support for text edits (`source_files`) separately
+    from the maker's consent (`online_edit`). Before claiming an older
+    mark without a keeper, the host sets `disk_wins` until a whole round
+    [reconciles the source files](synced_vaults.md#stored-files-edited-on-another-server)
+    without waits, retries or a refused source file whose server hash
+    still differs from its row. `reselected` maps the page of a
+    reselected source file whose row came back without a base to the
+    hash both sides last had in common, while that row or its tombstone
+    still has no hash. It is stored on its own as
+    soon as it is set, before the rest of the round's state
+    ([why](synced_vaults.md#stored-files-edited-on-another-server)).
+    Replacing the keeper token
+    stores the old token id in `handover_from` in the same update, until
+    the new token claims the mark. Each keeps the change-log seq the last
     round saw and its status, and for a folder or page on another Gamma
     server that server's address, a token of it (Fernet-encrypted like the
     mirrors') and the token's id. What this computer knows of a vault's
@@ -274,8 +315,8 @@ All state is SQLite + files on disk under a data directory (env
   names. Its statements (`db.VAULTS_SCHEMA`) are `CREATE ... IF NOT EXISTS`,
   applied as a connection opens and never migrated; a column a table
   gained since files were made with it is added where it is missing, as
-  the connection opens (`db.VAULTS_COLUMNS`: `vault_files.writer`). A file id is text: it
-  can pass 63 bits. Tables:
+  the connection opens. `db.VAULTS_COLUMNS` lists `vault_files.writer` and
+  `vault_history.conflict`. A file id is text because it can pass 63 bits.
   - `linked_files` — files read where they are, by `(ws, name, path)`: the
     stored name a page reads them by (`<hash><ext>`: a PDF's `.pdf`, a
     work folder's file under its own extension; the page's document at
@@ -299,16 +340,25 @@ All state is SQLite + files on disk under a data directory (env
     filing (`folder`) the base recorded, the page's change-log `seq` it is
     level with, whether pull made the file (`ours`), when a scan first
     missed it (`missing_since`), why it could not be written (`problem`),
-    the journal `pending` (JSON `{token, ...}`)
+    the journal `pending` (JSON `{token, ...}`, including the page seq
+    `at` and the hash `sent` for a keeper's final text save)
     ([synced_vaults.md](synced_vaults.md#a-round)) and a note's `writer`
     mark (JSON `{hash, author, tracked}`: who Gamma wrote its bytes for,
     [synced_vaults.md](synced_vaults.md#the-routes) "Gamma's file editor");
+  - `vault_bases` holds the zlib-compressed bytes and hash of each remote
+    text file's last synced disk version by `(link_id, page_id)`. A
+    [three-way merge](synced_vaults.md#stored-files-edited-on-another-server)
+    uses the bytes only if their digest and the stored hash match the
+    `vault_files` row's hash. Promotion writes or drops the base. Removing
+    the row or link drops it too.
   - `vault_review` holds a zlib-compressed copy of each eligible text
     file by link and page for [external review](work_folders.md#reviewing-external-edits).
     Switching tracking off or removing the link clears these copies.
   - `vault_dirs` — a vault's directories, their folders and file ids;
-  - `vault_history` — the bytes a write replaced, zlib-compressed, kept a
-    few days.
+  - `vault_history` holds zlib-compressed versions for seven days.
+    `conflict` records the digest of a server version saved before a
+    clash or deselection. These copies stay outside the rolling
+    [history size limit](synced_vaults.md#history).
 - `jobs/` — the files background jobs produce (`<id>/artifact`, downloaded
   through `/api/jobs/{id}/download`) and the uploads they read
   (`incoming/`). Swept with their rows; not metered against any quota and
@@ -370,6 +420,12 @@ All state is SQLite + files on disk under a data directory (env
   - `idx_ub_updated` on `updated_at`: the newest-first readers (block
     search, the `[[` picker's suggestions, backlinks) walk it and stop at
     their limit instead of sorting every candidate.
+  - `idx_ub_preview` indexes `(parent_id, position)` for direct children
+    with text other than highlights (`SQL_IN_PREVIEW`). The library card
+    can skip any number of highlights and stop at its fifth candidate.
+    `page_preview` names that index and keeps the limit constant so
+    SQLite can reuse the statement for the entire listing. Sibling
+    position lookups use the full `idx_ub_parent` index.
   - `idx_ub_zotero_key` on `json_extract(properties, '$.zotero_key')`
     over root pages: a Zotero import's look-up of the pages an item key
     made (`_zotero_existing_page`), once per item. A query uses it only
@@ -400,19 +456,19 @@ All state is SQLite + files on disk under a data directory (env
     non-empty text, the work folder a page is a file of (its vault stamps
     it, [work_folders.md](work_folders.md)), NULL on every other row
     (migration step 53). `first_folder` — generated:
-    `properties.folders[0]`, a file's directory. Four partial indexes read
-    them: `idx_ub_listing` on `(parent_id, position)` over the root pages
+    `properties.folders[0]`, a file's directory. Five partial indexes serve
+    these reads. `idx_ub_listing` on `(parent_id, position)` covers the root pages
     the library listing carries (`db.SQL_IN_LISTING`, which a query must
     repeat for SQLite to use it: no work folder, in the library, or
-    pinned), `idx_ub_dir` on `(parent_id, first_folder)` over the root
-    pages with a `work_folder` (a directory's files and their counts),
-    `idx_ub_work_folder` on `work_folder` (a work folder's files, those in
-    Recently deleted included), and `idx_ub_file_name` on
-    `(db.SQL_FILE_NAME, first_folder, id)` over the root pages with a
-    `work_folder` (a file by its name, covering: quick open's files and a
-    path's leaf; its readers name it with `INDEXED BY`). The fourth has no
-    migration step: it is in `db.BLOCK_HOT_INDEXES`, which `PAGES_SCHEMA`
-    makes when a workspace opens ([work_folders.md](work_folders.md)
+    pinned). For root pages with a `work_folder`, `idx_ub_dir` on
+    `(parent_id, first_folder)` gives directory membership and counts.
+    `idx_ub_dir_name` orders each directory by file name and title
+    (both `NOCASE`), then id. `idx_ub_file_name` on
+    `(db.SQL_FILE_NAME, first_folder, id)` covers quick open's files and
+    a path's leaf. `idx_ub_work_folder` on `work_folder` also includes
+    files in Recently deleted. Both name indexes are additive entries in
+    `db.BLOCK_HOT_INDEXES`, created when a workspace opens
+    ([work_folders.md](work_folders.md)
     "Columns and indexes").
 
   The op log and the mirror carry `properties` alone; nothing writes `kind`,
@@ -534,6 +590,9 @@ All state is SQLite + files on disk under a data directory (env
     moved to another group or put back by an undo keeps its author. It
     only grows. Additive; no mirror or Gamma export carries it (each copy
     fills its own from the files);
+  - `github_repos` — one row per GitHub work folder with repository and
+    branch identity, commit ID, excluded paths and the manifest of Git blob
+    IDs, saved digests and page IDs. Created on open. See [GitHub folders](github_folders.md).
   - `agent_changes` — each change an agent made here (Gamma AI in the
     chat, an MCP connection), and in Reviewing each change a person made
     from their own session, with what drawing it as a suggestion and
@@ -558,14 +617,13 @@ All state is SQLite + files on disk under a data directory (env
     This copy's alone: no zip carries it, a restore keeps the live rows and
     closes the open ones as kept, no mirror or Gamma export carries it,
     and a page deleted for good takes its rows with it;
-  - `page_reading` — the pages each account set to Reading, locked for
-    it alone ([ai.md](ai.md#reading-a-page)): a row per account and page
-    (`user_id`, `page_id`, `at`; `WITHOUT ROWID`). Additive, from
-    `db.PAGES_SCHEMA` as the file opens (no workspace step). Each account's
-    own, like `workspace_prefs`: no zip carries it, a restore keeps the
-    live rows, and it goes with the member who leaves
-    (`db.delete_workspace_prefs`) and with the page deleted for good, not
-    while the page is in Recently deleted;
+  - `page_reading` and `file_reading` hold one account's [Reading
+    locks](ai.md#reading-a-page) for notes and source files respectively.
+    Each has one row per account and page (`user_id`, `page_id`, `at`,
+    `WITHOUT ROWID`). Step 75 copies existing locks for text documents to
+    `file_reading`. Both tables stay out of workspace backups. A restore
+    keeps the live rows. They survive Recently deleted and go when the page
+    is deleted for good or the member leaves (`db.delete_workspace_prefs`).
   - `page_follows` — who hears of every comment on a page
     ([comments.md](comments.md) "Following a page"): a row per page and
     account, `level` `all` or `replies`, `at`. A person who creates, edits
@@ -802,8 +860,10 @@ account that takes its name.
 per database file. Its `with` block commits (rolls back on an exception)
 and hands the connection back instead of closing it, so the WAL check, the
 pragmas below, the schema statements and `textnorm` (and, on a pages.db
-behind, its pending migration steps) run once per connection, not once
-per request: `with connect_pages_db(ws): pass` went
+behind, its pending migration steps) run once per connection. After
+migrations commit, `_apply_schema` runs the schema as one SQLite script.
+That keeps the one-time setup statements out of the cache of prepared
+queries on every open connection. `with connect_pages_db(ws): pass` went
 from about 2 ms to under 20 µs on Windows (measured 2026-10). A connection
 comes back in the state a fresh one has: its cursors are closed (an
 unfinished SELECT would hold its read snapshot into the next block, which
@@ -886,7 +946,8 @@ track of the ones nothing uses.
 - **The store.** A workspace's files live in its `uploads/`, one file per
   name, on the data directory's disk. The store's calls in `storage.py`
   are `put`, `exists`, `size`, `stat` (size and mtime of one file),
-  `open_path`, `delete`, `delete_workspace`, `list` (name, size, mtime),
+  `open_path`, `delete`, `delete_workspace`, `stored_names` (names alone),
+  `list` (name, size, mtime),
   `touch`, `usage`, `partial_dir` / `put_path` (a file assembled in
   `.partial/`, stored by a rename) and `sweep_partial`; `check_name`
   refuses a name that is not one path segment. Every read and write of a
@@ -960,7 +1021,10 @@ track of the ones nothing uses.
   name says are dropped, so a captive portal's page never becomes a stored
   PDF. Nor does half of one: a pull that ends short of the length the
   remote announced is refused before the check ([mirror.md](mirror.md)).
-- **What counts as a reference.** `storage.upload_refs`, the one grammar:
+- **What counts as a reference.** `storage.upload_refs_by_use` reads the
+  block once and returns the files it shows and those it holds for
+  recovery. A file may be in both sets. `storage.upload_refs` returns
+  their union, or just the first set with `held=False`. The rules cover
   `/api/uploads/<name>` anywhere in a block's content or properties (images,
   file chips, `ink_url`, a picture's `picture.url`, a document's `doc.url`
   when that is an upload's address), a block's document (its stored file,
@@ -1032,7 +1096,21 @@ track of the ones nothing uses.
   writes it for the file a page let go of when it was asked
   `keep_old_days` ([api.md](api.md) `PUT /pages/{page_id}/attachment`),
   which every PDF sent back from disk asks, for a day
-  ([synced_vaults.md](synced_vaults.md#a-round)). A file nothing
+  ([synced_vaults.md](synced_vaults.md#a-round)). A text save
+  ([documents.md](documents.md#viewers) "Editing a text file") writes it
+  for an hour (`upload_gc.SHORT_S`) for the version it replaced, and for
+  the bytes it stored when its save then failed. A server that receives
+  the save through a mirror (a clone, the share host behind a publication)
+  gives the version it replaced the same hour when both sides had it: the
+  op batch of a mirror whose root `doc` is a later version of the same
+  stored text document (`documents.model.text_version`), and whose
+  `base_props.doc` is the document it replaces, names the outgoing file in
+  its result (`versions`), and `ops.after_commit` retains it. A version
+  saved on the receiving side since the last round, which the batch
+  overwrites, keeps the 30 days: it may be the only copy of that save.
+  Replace the file… with a file of the same name on the other side reads
+  as a later version too: the receiving side gives the outgoing file the
+  hour, while the side that replaced it keeps it 30 days. A file nothing
   references then gets its `upload_orphans` record at once, past no upload
   grace (it was attached, not just uploaded). A file only highlights hold
   keeps its row for when the last of them goes, and then goes after its own
@@ -1051,11 +1129,15 @@ track of the ones nothing uses.
   (`dropped_uploads` on `apply_ops`'s result; `ops.delete_page` and the
   subtree replace likewise). It hands them to `upload_gc.schedule`, a check
   on the module's own thread a couple of seconds later, never in the
-  request. A batch that drops nothing (typing in a block that keeps its
-  image, a folder change on a PDF page) costs nothing.
+  request. The check looks up file dates only for the dropped names
+  (case-insensitive). If none is past the 15-minute upload grace it can
+  skip reading the workspace's references. A batch that drops nothing
+  (typing in a block that keeps its image, a folder change on a PDF
+  page) costs nothing.
 - **The full pass.** `upload_gc.reconcile` is one scan of the blocks and
   the AI chats that mention an upload, diffed against the directory's listing
-  (`storage.list`). It runs for every
+  (`storage.list`). Literal text checks pick out the blocks that can hold
+  a file so ordinary notes need no JSON decoding. It runs for every
   workspace a minute after startup and every six hours, and catches what
   writers outside the op path (imports, a restore, a mirror) left behind. It
   records unreferenced files older than the 15-minute upload grace (an
@@ -1083,9 +1165,18 @@ track of the ones nothing uses.
   Empty of Recently deleted that let 300 PDFs go makes them all due on one
   day, thirty days on, and in a workspace of 1,000 files they go in three
   passes, within a day. The cap still bounds what one pass can take from a
-  pages.db that reads wrong in a way the checks miss. A restore starts the
+  pages.db that reads wrong in a way the checks miss. The files kept an
+  hour or less (`SHORT_S`: the versions a text save replaced) are counted
+  apart, at most ten caps of them a pass (`SHORT_SHARE`), the rest waiting
+  for the next pass. Continuous typing saves about every 10 seconds, so a
+  long session replaces hundreds of versions an hour, past what the cap
+  takes. These are no orphans a database that reads wrong could make:
+  `retain` named each one as replaced. Their own bound keeps the work
+  under the write lock (a `storage.stat` and a `storage.delete` per file)
+  short: about a thousand files a pass at most. A restore starts the
   restored records' 30 days over and drops the shorter lives
-  (`upload_gc.restart_clocks`), so it never makes a file due soon.
+  (`upload_gc.restart_clocks`), so it never makes a file due soon, and no
+  restored file goes past the cap.
 - **Elsewhere.** A workspace's deletion removes its files with its
   directory (`workspaces.remove_files`, `storage.delete_workspace`). A
   backup zip reads the files through the store, and a restore puts the ones

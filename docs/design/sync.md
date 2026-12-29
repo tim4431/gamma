@@ -1,16 +1,18 @@
 # Sync and offline
 
 Gamma keeps the same notes in step in several ways: between people editing
-at once, between a server and an offline copy, between the library and a
-folder on your disk, and with a Zotero library. Each has its own rule for
-who wins a clash. Between two copies, what loses is kept where you can
-take it back; between people editing at once, the edits are merged.
+at once, between a server and an offline copy, between a workspace's folder
+and a folder on your disk or a GitHub branch, and with a Zotero library. Each has its own
+rule for who wins a clash. Between two copies, what loses is kept where
+you can take it back; between people editing at once, the edits are
+merged.
 
 | Between | When both sides changed the same thing |
 |---|---|
 | People editing a page at once | the edits are merged; when two people replace the same characters at once, the server's order decides |
 | An offline copy and its server | an edit beats a delete; the same characters go by the server's order; every choice the sync made alone is listed |
-| A synced folder and the disk | the file wins; Gamma's text is kept as a conflict |
+| A synced folder and the disk | in a note the file wins, and Gamma's text is kept as a conflict; a source file kept on another server is merged by the computer, and a clash becomes a suggestion |
+| A synced folder and GitHub | independent changes merge during an explicit pull. A person chooses a version for overlaps before any file changes. |
 | The Zotero link | Gamma's value is sent; Zotero's is kept as a conflict |
 | Your settings between servers | the newer change wins |
 
@@ -94,13 +96,15 @@ for it (pull, push, force, detach) are git's.
 
 ## A folder on your computer
 
-In the desktop app, a **synced folder** pairs a folder of the library with
-a directory on disk. It has two switches, and a round pushes, then pulls:
+In the desktop app, a **synced folder** pairs a folder of a workspace with
+a directory on disk. The folder can be on this computer's own server or on
+another one, such as a NAS. It has two switches, and a round pushes, then
+pulls:
 
 ```mermaid
 flowchart LR
   accTitle: A synced folder's two switches
-  lib["A folder of the library"]
+  lib["A folder of a workspace"]
   dir["A directory on your disk"]
   lib -->|"Pull: each page as Title.md"| dir
   dir -->|"Push: its PDFs, or every file"| lib
@@ -109,9 +113,9 @@ flowchart LR
 Each page becomes `<Title>.md` beside its PDF, its highlights as quote
 callouts. Ink, text boxes and pictures stay in Gamma.
 
-- **The file wins.** When the file and Gamma changed the same words, the
-  file's stand, and Gamma's are kept as a conflict (*This file* or
-  *Gamma*). No conflict copies are written into your directory.
+- **In a note, the file wins.** When the file and Gamma changed the same
+  words, the file's stand, and Gamma's are kept as a conflict (*This file*
+  or *Gamma*). No conflict copies are written into your directory.
 - **Gamma patches files, never re-renders them.** It writes only over the
   bytes it last read, so formatting you added by hand survives. Replaced
   bytes go to a history kept for a week.
@@ -134,6 +138,39 @@ id and its text, so its page moves with it. A folder that pushes every file
 is a work folder: each file you track is a page that follows the disk
 ([Library](library.md#files-from-a-folder-on-your-computer)).
 
+**Source files in the browser.** A work folder's text files, such as
+`main.tex`, open in the code view, and the workspace's editors can change
+them there. A `.tex` file's formulas, headings and marks are drawn as you
+write, as in notes, and the source shows where the caret is. The bar's
+**Render math and formatting** button shows plain source. On this
+computer's server the browser edits the file on disk. On another server
+the server keeps the saved text, so co-authors can edit while the computer
+is off. There the maker allows it with *Edits made online* in the file
+dialog.
+
+```mermaid
+flowchart TD
+  accTitle: Who does what with a source file on another server
+  accDescr: Browsers save the text on the server, each save naming the version it started from. The computer that keeps the folder merges the server's version with the disk's at its next round, and a clash becomes a suggestion.
+  tabs["Browser tabs"] -->|"save, naming the<br/>version they read"| server["The server<br/>keeps what is saved"]
+  server <-->|"each round"| computer["The keeping computer<br/>merges, writes the file"]
+```
+
+- **The computer merges, the server never does.** A save names the version
+  it started from, and a stale one is refused, so two tabs never overwrite
+  each other. When the disk and the server both changed a file, the
+  computer merges them against the last version both agreed on. Edits with
+  an unchanged line between them both stay.
+- **A clash is a suggestion.** Where both changed the same lines, the
+  disk's lines stand as *Conflicting edit from the computer*, to accept or
+  reject. The file never holds conflict markers, so a LaTeX build always
+  sees one version.
+- **One computer keeps the folder.** Only its keeper writes there, so a
+  second computer or a stale copy cannot undo its merges.
+- **Whatever a sync replaces goes to the computer's history first.** A
+  file that cannot merge (not UTF-8 text, over 1 MiB) takes the disk's
+  version, and the server's goes to that history.
+
 **One PDF from disk.** *Push from a file on this computer…* makes a page
 follow one PDF, such as a LaTeX build's output. Gamma never writes to it,
 and the page's highlights are found again in each new version
@@ -143,6 +180,14 @@ and the page's highlights are found again in each new version
 read where it lies, as a page under *Opened files*, and always goes to
 this computer's own server, never to a remote one: a paper opened on a
 train is not sent to your NAS.
+
+## GitHub
+
+A workspace owner can [add a repository](../user_guide/user_guide.md#github-repositories) from the browser. The folder belongs to the workspace. Every editor saves the same way they do in a computer-backed project. An owner connects their GitHub account once and picks repositories from it, and pulls and publishes as themselves.
+
+The branch button shows the number of changed files. A down arrow signals a new commit. Open the button to compare the saved files with GitHub, review word changes and settle conflicts. A pull applies the reviewed changes together. A push commits the selected changes together and requires GitHub to still have the reviewed branch head. Only the files taking part have to be as they were reviewed, so nobody has to stop writing for a sync.
+
+See [GitHub folders](../dev/github_folders.md) for access rules, limits and details of the sync protocol.
 
 ## The Zotero link
 
@@ -186,7 +231,8 @@ server.
 
 - [Collaboration](../dev/collab.md) and [Collaboration research](../research/collaboration.md).
 - [Mirrors](../dev/mirror.md): offline copies and publishing.
-- [Synced vaults](../dev/synced_vaults.md), [Work folders](../dev/work_folders.md),
-  [Vaults research](../research/vaults.md).
+- [Synced folders](../dev/synced_folders.md), the map; [Synced vaults](../dev/synced_vaults.md),
+  [Work folders](../dev/work_folders.md), [Vaults research](../research/vaults.md) and
+  [Editing a synced folder's source files on any server](../research/remote-source-editing.md).
 - [Zotero link](../dev/zotero_sync.md) and [Zotero sync research](../research/zotero-sync.md).
 - [Cloud accounts](../dev/cloud_accounts.md): the preference profile.

@@ -1,7 +1,6 @@
-"""The loopback listener a subscription sign-in catches its OAuth redirect
-on when the browser shares the server's machine: gamma/chatgpt_oauth.py on
-Codex CLI's registered localhost:1455, gamma/gemini_oauth.py on a free port
-(Google lets a desktop client come back to any loopback port).
+"""The loopback listener for a subscription sign-in's OAuth redirect when
+the browser shares the server's machine. ChatGPT uses Codex CLI's registered
+localhost:1455 (gamma/chatgpt_oauth.py).
 
 Each flow has one ``Listener``, open while one of its sign-ins waits for
 its redirect and closed once none does. The flow's ``capture(query)`` takes

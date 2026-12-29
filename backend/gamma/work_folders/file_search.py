@@ -21,23 +21,23 @@ it (``db.SQL_FILE_NAME``); a directory is its path below W (``paths.
 dir_path``), "" for W.
 """
 
+import heapq
 import re
 import unicodedata
+from operator import itemgetter
 from typing import Callable, NamedTuple
 
-SEPARATORS = "-_."   # interchangeable with a space inside a name
 MAX_RUNS = 8         # the prefilter's LIKEs at most
-_FOLD = str.maketrans({c: " " for c in SEPARATORS})
 _PATH = re.compile(r"[\\/]")
 _RUN = re.compile(r"[A-Za-z0-9]+")
 
 
 def fold(text: str) -> str:
     """``text`` as the rule compares it: NFC, ``lower()``, each of
-    SEPARATORS a space. ``lower()`` may lengthen a string ("İ" is two code
+    ``-_.`` a space. ``lower()`` may lengthen a string ("İ" is two code
     points lowered), so a span found in the folded text is a span of the
     text only when the two are as long: ``score`` reports none otherwise."""
-    return unicodedata.normalize("NFC", text).lower().translate(_FOLD)
+    return unicodedata.normalize("NFC", text).lower().replace("-", " ").replace("_", " ").replace(".", " ")
 
 
 class Query(NamedTuple):
@@ -113,7 +113,14 @@ def score(query: Query, name: str, directory: str) -> tuple[int, list, list]:
     matches every file below. Name terms only: the whole query equal to
     the name +200, else at its start +40, elsewhere in it +20. The spans
     are half-open code-point ranges, sorted and merged."""
-    return _score(query, name, fold(name), directory, fold(directory))
+    fname, fdir = fold(name), fold(directory)
+    name_spans, dir_spans = [], []
+    by_name = _name_points(query, _terms(query), fname, name_spans)
+    by_dir = _directory_points(query, fdir, dir_spans)
+    if by_name is None or by_dir is None:
+        return 0, [], []
+    return (by_name + by_dir, _merged(name_spans) if len(fname) == len(name) else [],
+            dir_spans if len(fdir) == len(directory) else [])
 
 
 def _terms(query: Query) -> list[str]:
@@ -121,28 +128,16 @@ def _terms(query: Query) -> list[str]:
     return [*query.names, *([query.leaf] if query.leaf else [])]
 
 
-def _score(query: Query, name: str, fname: str, directory: str, fdir: str) -> tuple[int, list, list]:
-    points, name_spans, dir_spans = 0, [], []
-    for term in _terms(query):
+def _name_points(query: Query, terms: list[str], fname: str, spans=None) -> int | None:
+    """None rejects the file. A directory-only query gives every name zero points."""
+    points = 0
+    for term in terms:
         got, at = _in_name(term, fname)
         if not got:
-            return 0, [], []
+            return None
         points += got
-        name_spans.append([at, at + len(term)])
-    if query.path is not None:
-        segments = fdir.split("/") if fdir else []
-        offsets, start = [0], 0
-        for seg in segments:
-            offsets.append(offsets[-1] + len(seg) + 1)
-        for wanted in query.path:
-            while start < len(segments) and wanted not in segments[start]:
-                start += 1
-            if start == len(segments):
-                return 0, [], []
-            at = segments[start].find(wanted)
-            points += 20 if at == 0 else 10
-            dir_spans.append([offsets[start] + at, offsets[start] + at + len(wanted)])
-            start += 1
+        if spans is not None:
+            spans.append([at, at + len(term)])
     if query.names:
         if fname == query.phrase:
             points += 200
@@ -150,11 +145,28 @@ def _score(query: Query, name: str, fname: str, directory: str, fdir: str) -> tu
             points += 40
         elif query.phrase in fname:
             points += 20
-    if len(fname) != len(name):
-        name_spans = []
-    if len(fdir) != len(directory):
-        dir_spans = []
-    return points, _merged(name_spans), _merged(dir_spans)
+    return points
+
+
+def _directory_points(query: Query, fdir: str, spans=None) -> int | None:
+    """Each wanted segment must match farther down the path than the last."""
+    if not query.path:
+        return 0
+    segments = iter(fdir.split("/"))
+    points = offset = 0
+    for wanted in query.path:
+        for segment in segments:
+            at = segment.find(wanted)
+            start = offset + at
+            offset += len(segment) + 1
+            if at >= 0:
+                points += 20 if at == 0 else 10
+                if spans is not None:
+                    spans.append([start, start + len(wanted)])
+                break
+        else:
+            return None
+    return points
 
 
 def rank(rows, query: Query, dir_of: Callable[[str], str], limit: int) -> tuple[list, int]:
@@ -164,18 +176,28 @@ def rank(rows, query: Query, dir_of: Callable[[str], str], limit: int) -> tuple[
     ``limit`` and how many matched. ``dir_of(first_folder)`` is the
     directory's path below W, asked once a directory and only for a row
     whose name holds every term."""
-    terms, dirs, found = _terms(query), {}, []
-    for row in rows:
-        name, folder, page_id = row[0] or "", row[1] or "", row[2]
-        fname = fold(name)
-        if not all(t in fname for t in terms):
-            continue
-        if folder not in dirs:
-            directory = dir_of(folder)
-            dirs[folder] = (directory, fold(directory), directory.count("/") + 1 if directory else 0)
-        directory, fdir, depth = dirs[folder]
-        points, name_spans, dir_spans = _score(query, name, fname, directory, fdir)
-        if points:
-            found.append(((-points, len(name), depth, fname, page_id), (row, points, name_spans, dir_spans)))
-    found.sort(key=lambda f: f[0])
-    return [f[1] for f in found[:limit]], len(found)
+    terms, dirs, total = _terms(query), {}, 0
+
+    def candidates():
+        nonlocal total
+        for row in rows:
+            name, folder, page_id = row[0] or "", row[1] or "", row[2]
+            fname = fold(name)
+            by_name = _name_points(query, terms, fname)
+            if by_name is None:
+                continue
+            if folder not in dirs:
+                path = dir_of(folder)
+                depth = path.count("/") + 1 if path else 0
+                dirs[folder] = (path, _directory_points(query, fold(path)), depth)
+            path, by_dir, depth = dirs[folder]
+            if by_dir is None:
+                continue
+            total += 1
+            yield (-(by_name + by_dir), len(name), depth, fname, page_id), row, path
+
+    # Keep only the rows the picker can show. Compute highlight spans for those.
+    if limit == 0:
+        return [], sum(1 for _ in candidates())
+    best = heapq.nsmallest(limit, candidates(), key=itemgetter(0))
+    return [(row, *score(query, row[0] or "", path)) for _, row, path in best], total

@@ -9,9 +9,9 @@ export default {
   id: "skills",
   group: "ai",
   ...TITLES["skills"],
-  keywords: T("skill, skills, slash, /, slash command, command, prompt, saved prompt, template, instructions, macro, summarize, review, explain, referee, journal club, SKILL.md, Agent Skills, import, arguments, Claude Code, Codex, load skill"),
+  keywords: T("skill, skills, slash, /, slash command, command, prompt, saved prompt, template, instructions, macro, summarize, review, explain, referee, journal club, SKILL.md, Agent Skills, import, arguments, Claude Code, Codex, Antigravity, load skill"),
   needs: [
-    { text: T("An AI service connected (or Codex or Claude Code on this computer)"), fact: "aiConfigured",
+    { text: T("An AI service connected (or Codex, Claude Code or Antigravity on this computer)"), fact: "aiConfigured",
       fix: { settings: "ai-connections" } },
   ],
   parts: [

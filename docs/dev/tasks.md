@@ -80,7 +80,7 @@ copy is written. That report is the last place to stop: a stop that landed
 before it raises there (`cancel` and the report decide under one lock), so
 a stop the interface took is never ignored. A job started with
 `writes=True` changes its workspace (an import, a restore, a metadata
-lookup, a transcription, a highlight run): a delete of that workspace
+lookup, a transcription, a highlight run or the indexer). A delete of that workspace
 stops it before its final copy (`jobs.refuse_writers`), a queued one at
 once and a running one at its next report, which raises `jobs.Refused` (a
 `Cancelled` that fails the job with the reason), and waits for one past
@@ -102,6 +102,18 @@ text recognition settles its file's automatic marker this way
 ([documents.md](documents.md#recognized-text)). A replacement's highlight
 run lets its Zotero link go on ([zotero_sync.md](zotero_sync.md)).
 
+`jobs.cancel(id)` is a person's Stop: it returns the job, and answers 409
+for one past its last stop. A stop Gamma makes can say why:
+`jobs.cancel_all(kind, key, owner, revision, *, cause, sentence)` stops
+every live job of that owner, kind and key whose `params.revision` is
+`revision`, leaves one past its last stop to end rather than answering
+409, and returns nothing. Its jobs raise `Cancelled(cause, sentence)` at
+their next report. The cancelled row keeps `{"cause": …}` as its `result`
+and the sentence as its `error`, which the tray shows; a job already
+stopped keeps its first cause, and a person's Stop has none (an
+extension's causes and sentences: `extensions.store.ENDED`). `jobs.drop_finished(owner,
+kind, key)` removes the ended jobs of one key with their files.
+
 The work itself takes the report as a plain `progress` callable, never
 the job: `ws_backup.write_zip`, `create`, `restore_zip` and
 `keep_final_copy`, `backups.create`, `workspaces.delete`, `delete_account`
@@ -110,12 +122,13 @@ and `keep_final_copies`, `integrity.check_all`, the export driver
 `jobs.no_progress`.
 
 **Limits.** An account runs two jobs at once and the server four; the rest
-wait queued, oldest first. A workspace's own jobs (the indexer) run outside
-those limits. A kind that keeps a core busy for hours runs in a lane of
-its own instead (`KIND_LIMITS`, a function per kind read as the queue is
-pumped): the text recognition, `ocr`, at most the server option
-`ocr_workers` (1 by default) at once on the server, whoever starts them, the others queued,
-and a queued one stops at once. A lane's jobs hold no place of the
+wait queued, oldest first. The indexer and text recognition each have
+their own lane (`KIND_LIMITS`, a function per kind read as the queue is
+pumped). One workspace indexes at a time. A second workspace waits in
+the queue, and the first workspace's further searches count the documents
+still pending without starting another run. Text recognition, `ocr`, runs
+up to `ocr_workers` jobs (1 by default) at once on the server, whoever
+starts them. A queued job stops at once. A lane's jobs hold no place of the
 server's four or an account's two, so a book's recognition never holds up
 an export. A lane job started with `yields=True` (an automatic
 recognition nobody asked for) starts after the lane's other queued jobs,
@@ -132,9 +145,17 @@ a job one that someone asked for, which no longer yields. It returns True
 for a job promoted now or before, and False for one that is gone or that
 gave way already. A kind whose work is done elsewhere (`AT_ONCE`:
 `ocr-tab`, whose job waits for a window's pages) starts at once, outside
-the lane and the running limits. An account may
-have 20 queued or running jobs (429 past that), its lane and `AT_ONCE`
-jobs among them. A `key` makes two jobs of one owner and kind the same work: while
+the lane and the running limits. `extension` has a lane of four, since a
+package's action may hang: it then holds up other extensions, never an
+export. An account may
+have 20 queued or running jobs (429 past that, `MAX_ACTIVE_PER_ACCOUNT`, so
+one account can't fill the server's memory and threads with waiting work),
+its lane and `AT_ONCE` jobs among them. A kind of `OWN_COUNT`
+(`extension`) counts only its own jobs, and the other kinds don't count
+it, so a line of a package's calls never blocks a relocation, an export
+or OCR. `capped=False` skips the count (a package's scheduled calls and
+follow-ups: work its caller bounds otherwise, one per schedule and one per
+run that ended). A `key` makes two jobs of one owner and kind the same work: while
 one is queued or running, starting another raises `jobs.Busy` with it (the
 indexer, one per workspace; an import and a review's reading, one each
 per review; a highlight run, one
@@ -146,7 +167,22 @@ same turn of the lock as the job is added, so two starts at the same
 moment get one run. `exclusive` may also be a tuple of kinds, for works
 that must not run beside one another: the three that change a file's
 recognized text pass `ocr_run.OCR_KINDS` (`ocr`, `ocr-tab`, `ocr-drop`),
-and `Busy.job`'s `kind` says which was found. `jobs.live(kind, key)` reads
+and `Busy.job`'s `kind` says which was found. A key started with
+`serial=True` raises no `Busy`: its jobs form a line instead, one running
+at a time, the others queued in the order they were started (`seq`, an
+in-process counter), which `_pump` keeps alongside the lanes (an extension
+package's calls, [extensions.md](extensions.md#jobs-and-recovery)).
+`after=seconds` holds a queued job back until then, without holding up the
+jobs behind it, and `jobs.start` writes the time as `params.after` (ISO,
+UTC) for any kind, which the tray reads as "Starts at". One wake-up serves
+every waiting job: `_pump` sets a single timer for the earliest
+`not_before`, cut to `threading.TIMEOUT_MAX` and set again when it wakes,
+and moves it when an earlier job arrives.
+`jobs.line(owner, kind, key)` is one picture of such a line: `active`, in
+line order, each with `waitsFor` (`line`: one of its key runs or one due is
+ahead; `server`: the limits are full; `time`: its `after` hasn't come), and
+`last`, the newest ended job that is not live, so none reads as both.
+`jobs.live(kind, key)` reads
 such a job of any owner, and `jobs.live_count(kind)` counts a kind's
 queued and running jobs, whoever owns them.
 
@@ -198,8 +234,10 @@ while they work in it (the request's workspace), and stopped or removed by
 its editors and owners. Endpoints and shapes: [api.md](api.md) "Background
 jobs".
 
-- `GET /api/jobs` lists the account's newest 100 jobs without their
-  results, plus the request workspace's own. Two subsystems that keep their
+- `GET /api/jobs` lists the account's jobs without their results, plus
+  the request workspace's own: those queued or running first, then the
+  newest ended, 100 in all, so a long line of short jobs never pushes an
+  old running one, or an export that just ended, out of the listing. Two subsystems that keep their
   own state add read-only rows to that listing rather than becoming jobs:
   scheduled backups (`gamma/backup_schedule.py`) as `scheduled-backup`
   while one is queued or running — a finished or failed run stays in
@@ -238,10 +276,11 @@ jobs".
 
 ## The kinds
 
-Each kind starts at `POST /api/jobs/<route>`, in the router of its work.
+Most kinds start at `POST /api/jobs/<route>` in the router of their work.
 
 | Kind | Route | Started from | Result, file |
 |---|---|---|---|
+| `extension` | `POST /api/extensions/{id}/actions/{name}` for a background action, a schedule, or a run's `ctx.queue` | an [extension or optional schedule](extensions.md#jobs-and-recovery); one line per account and package (`serial`) | `{action}`, with `followUp` when the follow-up the run lined up couldn't enter the line ("The follow-up match was not lined up. The extension was disabled.", the page's `state.last.followUp`); params `{extension, revision, scheduled, action, hasArgs, queuedBy, after?}`, `after` the UTC time a follow-up starts at (`jobs.start`'s). Its own Stop, `POST /api/extensions/{id}/jobs/{job}/stop`, answers the job as it reads (`extensions.store.cancel`), a 200 also for one already storing its results, which goes on. Arguments stay in memory. Extensions persist private output explicitly in `extension_storage`. A waiting row reads "Waiting for its turn…", or "Starts at 14:05" (another day's with its date) while its `after` is ahead. A call Gamma ended reads its sentence: "Stopped because the extension's settings changed.", "The extension was disabled.", "The extension was updated or removed." or "Stopped because this server is read-only."; a person's Stop reads "Stopped". |
 | `export` | `export` (`routers/export.py`) | the Export dialog, for a page or a folder, a share view's too | the file; `{pages, skipped}` |
 | `import-preview` | `import-preview` (`routers/imports.py`, an uploaded file; `import-preview/parts` for one in parts; one per review) | the import dialog, once the file is chosen | `{review_id, pages, warnings}`, the counts; the review itself is kept with the staged upload (`GET /import/review/{id}`) |
 | `import` | `import` (`routers/imports.py`) | the import review's Import to library | the import report |
@@ -388,9 +427,19 @@ with `stopping: true`, and a page sent meanwhile or after lands nowhere
 
 `useTasks.js` is the store, one instance in App.jsx:
 
-- It polls `GET /api/jobs` every 1.5 s while a job runs or waits, or while
-  something watches (the tray open, a dialog on a job: `watch()`). Otherwise
-  it polls every 30 s, and never while the tab is hidden. An older answer
+- It polls `GET /api/jobs` every 1.5 s while a job runs or is due to
+  start, or while something watches (the tray open, a dialog on a job:
+  `watch()`). While every active job only waits for its time (an extension's
+  follow-up with `params.after` ahead, `taskModel.waitsForTime`) it polls
+  at that time, at most every 30 s and at least every 1.5 s
+  (`taskModel.pollMs`). Otherwise it polls every 30 s, and never while the
+  tab is hidden. One chain of timers does it: each wait is timed from the
+  listing just read (a listing that never answers holds the next one up
+  30 s at most), and the share view applies the same rule to the jobs
+  it follows (`pollMs`'s `active`, `followed`). The extension view reads its
+  state by the same rule (`statePollMs` in `extensions/client.js`), at least
+  every 5 s and at most every 60 s. A job that waits for its time doesn't spin the tray
+  button's badge (`trayBadge`). An older answer
   never replaces a newer one, and a listing that reads like the last one
   changes no state (the idle poll would otherwise re-render the app every
   half minute).

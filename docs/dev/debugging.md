@@ -36,6 +36,11 @@ npm run dev     # :5173, proxies /api → 127.0.0.1:9001
 npm run build   # outputs dist/ (FastAPI serves it in the Docker image)
 ```
 
+The build holds about 1.7 GB of modules at once (December 2026), and Node's
+own heap limit is a quarter of the machine's memory: 1.8 GB on GitHub's 7 GB
+Mac runner, where it stopped now and then with "JavaScript heap out of
+memory". So the script sets the 4 GB a larger machine gets by default.
+
 First run: the app seeds an `admin` account with a random password printed
 once to the console (only while zero non-guest accounts exist). User CRUD
 also via `python manage.py` (create-user, set-password, set-admin,
@@ -771,8 +776,9 @@ and three ratchets (below) hold its styles and conventions. Its pure modules hav
 `node --test` tests (`npm test` from `frontend/`, the files in
 `frontend/tests/*.test.mjs`): `blockOps` (diff/apply), `collabSession` (the
 page session's transport logic over fakes — ordering, reconciliation,
-retries, presence, the caret throttle), `sessionState`, `settings`
-(navigation, presets), `textnorm` and `libraryUtils` (the shared cases
+retries, presence, the caret throttle), `sessionState`, `boot` (what a
+page load reads first and opens), `settings` (navigation, presets), `textnorm`
+and `libraryUtils` (the shared cases
 above), `mdMarks` (the formatting hotkeys' toggle), `logseqPdfModel` (tree
 ops), `blockHistory` (the undo classifier), `menuAim` (the safe-triangle
 geometry), `themes` (the design tokens: the desktop copy, the pre-paint's
@@ -838,6 +844,20 @@ The races CI has met, and what each needs:
   state after each test (`_mcp_address_forgotten`, `_shell_secret_forgotten`,
   `_reset_ratelimit`); one more gets its own fixture there, not a line in
   the test that met it.
+- **The shared app's own timers.** `client` runs the app for the whole
+  session, and its rounds (extension schedules, sweeps, the cloud checks)
+  went on every minute, in whichever test was running. In a test with a
+  `data_dir` of its own a round opened that test's `users.db` and kept it
+  open, so a restore found it in use, or a new file was read before it had
+  its schema version. The suite's app starts without them (conftest's
+  `_untimed`): a test calls the round it is about. The backup scheduler has
+  a loop of its own, since Run now wakes it, and took a test's task on that
+  test's fake clock; there it runs only when woken (`ROUND_S`).
+- **`monkeypatch.setattr` on `app.state`.** Starlette keeps state outside
+  `__dict__`, so pytest 9.2 deletes the attribute at teardown instead of
+  putting it back, and every later test of the worker fails. A fixture
+  assigns it and restores the original in `finally`
+  (`extension_market_fixtures.py` `admin`).
 - **The same bytes in the shared workspace.** Uploads are content-addressed
   and a pypdf blank page writes the same bytes every time, so a "new"
   document in the `guest` workspace may be one another file measured or
@@ -865,6 +885,23 @@ The races CI has met, and what each needs:
   page under a socket it just opened waits until the socket is live in the
   room (`test_trash_room_messages`'s `_open`: a cursor it sends reaches a
   second tab).
+- **A request sent as its route goes in.** The first `page.route` on a
+  loaded page turns Chromium's interception on, and the call returned
+  before the page's own requests went that way: about one save in fifty on
+  a busy page reached the server past the route, with no `request` or
+  `response` event to show for it. The harness wraps `route` on every page
+  and context (`settleRoutes`) to wait until a request of the page is
+  caught, so a step needs nothing of its own. The other end is the same: a
+  route with `times` takes itself off, and Playwright, with no route left,
+  turns interception off without waiting, taking a route set meanwhile with
+  it (one try in eight, forced). The harness keeps an idle route beside a
+  `times` one (`keepCatching`).
+- **A scroll set right after a finger's pan.** Chromium pans ahead of the
+  page, so a `scrollTop` set before the page has caught up gets the rest
+  of the pan on top: the Toolbars step's tile stood 66 to 98 px off, and
+  the held finger missed it. A step waits until what it presses is
+  `atRest` before it scrolls back and again after, and waits for the lift
+  itself rather than the hold's length.
 - **A browser step's text found in what an earlier step left.** The
   mentions step waited for a reply reading "References received." in a
   conversation that already held one: the wait returned at once, or found
@@ -935,19 +972,24 @@ instead of fixing; the fix removes its entry.
   before it, and in a rerun of `test_mcp.py` and every file after it
   (9,923 passed). Seen on a branch (link-edit) that changes no workspace,
   token or MCP code.
-- **test_standby: a member is known but saves nothing**
-  (`backend/tests/test_standby.py:212`, CI's backend job, 2026-12-09): the
-  `library` fixture's `create_app()` raised `SchemaOutdated` ("the data
-  directory is at schema version 0, this Gamma expects 74") on the test's
-  fresh data directory: its `users.db` had a `users` table but no version.
-  `db._open_users_db` makes a new file's tables (each `CREATE TABLE`
-  autocommits) before it stamps `PRAGMA user_version`, and its connections
-  are per thread, so another thread opening the same new file in that
-  window reads tables at version 0. Which thread opened it here (one of the
-  app's startup workers, or one a test before it in the file left running)
-  is not known. The same job passed in the two runs before it and this
-  machine's runs; seen on the merge of December 9 (flags, the agent's work
-  view), which changes neither `db.py` nor the standby page.
+- **folders: a flag is set in one click from a row … edited from the Flag
+  menu** (`frontend/tests/e2e/scenarios/folders.mjs:552`, this machine,
+  2026-12-26): in a CI-shaped run (`tools/ci_local.sh e2e`, shard e2e-2) it
+  timed out on "Good paper moved before Starred". The screenshot has the
+  flag editor open on Starred with its name field focused: the step focuses
+  the Good paper button as soon as the editor is there and presses
+  ArrowLeft, so the editor's own focus most likely came after the step's
+  and the key moved the caret, not the flag. The group passed twice alone at
+  CI pace. Seen on a merge of hover-preview and dev that changes no folder,
+  label or flag code.
+- **transfer: a review reopened from its row is dropped by its Cancel …**
+  (`frontend/tests/e2e/scenarios/transfers.mjs:789`, this machine,
+  2026-12-26): the same run's shard e2e-1 timed out on "1 of 2 items · Held
+  review note" in `pick("Pill review")`. The screenshot has that review
+  already finished, its file listed to import: the step holds a review
+  "running" only in `/api/jobs`' answers (`page.route`), and the finished
+  state reached the dialog without one. The group passed twice alone at CI
+  pace. Seen on the same merge, which changes no import or jobs code.
 
 ### What a run leaves behind
 
@@ -1086,19 +1128,41 @@ a time (`--test-concurrency=1`):
 - `ops.perf.mjs`: `applyOps` of a peer's batch, one set and 50 inserts.
 - `ink.perf.mjs`: on a 500-stroke drawing, the outline caches (cold, a
   peer's file, a merged save, a restyle), the eraser's flush warm and cold,
-  and `mergeInk`.
-- `search.perf.mjs`: a PDF page's search text (`runChars`,
-  `normalizeChars`). The viewer's query loop and the scroll tracker are
-  inline in their components and are not timed.
-- `fixtures.mjs` builds the seeded data: the page, the drawing and a PDF
-  page's text runs. `measure.mjs` has `measure` and `budget`, which
-  `tests/perfMeasure.test.mjs` checks under `npm test`.
+  and `mergeInk`. A second merge times 2,000 strokes cut in two while
+  a peer adds one stroke, in both directions.
+- `search.perf.mjs` times a PDF page's search text and match positions
+  (`pageSearchText`) and quick open's `rankLibraryPages` over 10,000
+  titles with folder and label chips. The latter checks that a typo
+  finds all 20 matches in title-first order. Its 30 ms budget comes
+  from a 5.5 ms p95 on a Ryzen 9 9950X3D2, Node 22.23, December 2026.
+  A Home refresh compares 10,000 newly parsed papers and their filing
+  (`keepEach`, `pageListing`). Parsing is in setup. A separate case
+  builds 10,000 flagged rows with 2,000 labels. Both have a 30 ms
+  budget from p95s of 5.5 and 5.6 ms on the same machine.
+  The viewer's query loop and scroll tracker run in their components
+  and are outside these timings.
+- `liveRender.perf.mjs`: the live renderer (`editor/liveRender.js`) on a
+  5,000-line Markdown file. The prose of 60 lines on screen is timed
+  alone, as the view plugin reads it on every update, and so are a key
+  and a caret move into a formula: the structure field built again on an
+  `EditorState` (the key reading the structure first), then that prose.
+  A caret move keeps the structure, and the text's code, around which the
+  formula being written at the caret is sought, is read once per text:
+  the warmups pay it. Each first checks what it drew: the window's prose is the whole text's
+  there, and the caret's formula alone shows its source. The view's own
+  update is not timed. On a 5,000-line LaTeX paper (`editor/liveTex.js`)
+  it times `texStructure` alone, and a key with the structure, its
+  decorations and the prose on screen.
+- `fixtures.mjs` builds the seeded data: the page, the drawing, a PDF
+  page's text runs, the Markdown file and the LaTeX paper. `measure.mjs` has `measure` and
+  `budget`, which `tests/perfMeasure.test.mjs` checks under `npm test`.
 
 The server's cases are `backend/tests/test_perf.py`: the subtree read of a
 page of the same shape, in-process and through the API; `commit_ops` of 20
 keystrokes, of a 50-op batch and of a stale set merged into a
 20,000-character block; `textmerge.merge` and `map_offset`; and
-`ink.merge_ink` and `parse_ink` on 500 strokes. They are marked `perf`.
+`ink.merge_ink` and `parse_ink` on 500 strokes. The server runs the same
+2,000 cuts as the client. These cases are marked `perf`.
 `pytest.ini`'s `addopts = -m "not perf"` leaves them out of every run, and
 `-m perf` on the command line takes its place. So
 `pytest tests/test_perf.py` without `-m perf` deselects every case and
@@ -1121,10 +1185,10 @@ pending, read in place from paths that are gone.
 | `documents.text.extract` of a 2 MB `.tex` | 400 ms |
 | `documents.text.read_lines` lines 1–400 of a 64 MB file, with its total | 60 ms |
 
-The scoped search reads every file page's document per request
-(`pages_in_scope` ~70 ms, `root_pages` ~110 ms, `pending` ~65 ms, the MATCH
-~40 ms, measured with other worktrees' tests running, 2026-11): its budget
-is about twice that p95, not 5x an idle one.
+The scoped search budget is about twice the November 2026 p95, measured
+with other worktrees' tests running. Since December the server selects
+the scope and formats before reading document metadata. See the
+[large-folder measurements](../research/performance.md#document-search-in-work-folders).
 
 A work folder's readers at its scale are
 `backend/tests/test_work_folder_scale.py` (`-m perf -p no:xdist`): 20,000
@@ -1214,6 +1278,16 @@ A context without `hasTouch` reports no touch points whatever the host has
 digitizer through, and a Remote Desktop session from a touch device brings
 the client's ten points, which turn on the touch-only controls and guide
 steps.
+
+A context's `deviceScaleFactor` only emulates a pixel ratio. Chromium then
+lays text out at the CSS size, where on a real high-DPI screen it (and
+Firefox) lays text out at the device size. A step that depends on how wide
+text comes out, such as the PDF text layer's, launches its own browser with
+`launchBrowser({ pixelRatio })`. That gives Chromium a real ratio
+(`--force-device-scale-factor`, with a 1280 × 860 window in place of
+Playwright's viewport, which would set the ratio back to 1) and the other
+engines the emulation. CDP's `Emulation.setDeviceMetricsOverride` changes
+`devicePixelRatio` without laying the text out again.
 #### WebKit and Firefox
 
 `GAMMA_E2E_BROWSER=webkit` or `GAMMA_E2E_BROWSER=firefox` (after
@@ -2025,6 +2099,19 @@ The scenarios live in `tests/e2e/scenarios/`:
   `role="menu"` around its items, with no role between them but a group.
   A flyout sits inside its parent, and a menu a control opens is named by
   it. `--group touch`.
+- `linkPreview.mjs`: the preview of a link inside a PDF
+  ([pdf_citations.md](pdf_citations.md#links-inside-the-pdf)): a rested
+  pointer's card with the entry drawn and in view, none for a passing one, the
+  way into the card and its scroll, what ends it (a zoom among them), the next
+  link's card in one move, a link of two boxes, a menu opened from the keys
+  taking the card's place and its Escape, the jump from the link and from the
+  card, a pinned one by right-click and by a held finger, Preview links on
+  hover turned off in Settings (no card for a rest, one for a right-click),
+  none for a hovering pen that writes on the page (the mouse still opens one,
+  and so does a pen that does not write), none on the release of a passage
+  picked up to a link until the pointer has left it, and none with a pen
+  armed.
+  `--group link-preview`.
 - `pdfTouch.mjs`: 400% rendering under an emulated canvas limit, distant-page
   release/repaint, live ink, native touch swipes, and a Ctrl+wheel train that
   renders no page until it rests, counted through a stand-in React DevTools

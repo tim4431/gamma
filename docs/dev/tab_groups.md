@@ -43,16 +43,18 @@ the page fills the work area as it always did.
   moves: the groups, the windows, the paper's place and zoom and the
   notes' rows stay where they were, and only the tools of the page being
   edited come and go. A press on a note opens that note's editor with the
-  caret where the press was, on the title the title's. The live pane is
-  ringed in the focus colour, round its strip and its page, and the active
-  tab of the other reads quieter. The library and a page opened from it,
+  caret where the press was, on the title the title's. The live pane has
+  an accent line along the top of its strip, and the active
+  tab of the other reads as quiet as the tabs beside it. The library and a page
+  opened from it,
   from a link or from the palette land in the live group; a page already
   open in another group brings that group forward.
 - **A pane's buttons.** While split, the topbar's page buttons stand at
   the end of each pane's strip and act on that pane's page: by default
   Search, Share and the View menu. Add, Background tasks and the Inbox
-  stay on the top bar unless moved, and the sync pill always does, as the
-  panes hold the tabs and what acts on their pages. In the live pane they
+  stay on the top bar unless moved, and the sync pill, Extensions and the
+  extensions' buttons always do, as the panes hold the tabs and what acts
+  on their pages. In the live pane they
   are the buttons themselves, their panels hung from them. In the other,
   whose page is a view, a press makes that pane live and opens the
   button's panel there once its page is open: one press, as a press on a
@@ -162,12 +164,13 @@ bar's width, and a strip too narrow for it hides the bar.
 `strip.headPress()` is a strip's right-click, on the bar too. The tab
 split's panels do not clip (their own style does): the strip's *All open
 tabs* menu may reach over the other pane, and each body clips its page
-instead. The live frame draws its ring as a pseudo-element
-over the whole frame, above the host and the viewer's controls and under
-a drag's drop layers (`.tabGroup.framed.live::after`, `--focus-ring`).
+instead. The live frame draws its line as a pseudo-element along its top
+edge, above the host and under a drag's drop layers
+(`.tabGroup.framed.live::after`, 2 px of `--accent-fill`).
 Another group's body holds `renderPane(group)`. The live group's body
-holds an empty slot, and `live`, App's page view (`div.main`), is drawn
-once beside the tree, in a host laid over that slot and clipped at its
+is the slot for `live`, App's page view (`div.main`). For a document it is
+empty. An [extension tab](#extension-tabs) keeps its view in the slot.
+The host is drawn once beside the tree, laid over that slot and clipped at its
 edge as a group's body clips a view (`useLiveHost`: placed after every
 render of the groups, on every resize of the slot or the root from a
 resize observer, and on every move of a sash between groups from the
@@ -242,7 +245,7 @@ notes. Unlike the live page, a closed PDF is not mounted here.
 - **Notes.** The notes window's markup (`div.main pdfHidden > .sidebar`
   with the title row, its labels and its buttons at rest, and the list)
   around `BlockTree` in its `preview`: the editable tree's look (the
-  handle column, the delete button in the flow, task boxes, sheets with
+  handle column, the room of the row's buttons, task boxes, sheets with
   their buttons) with nothing that edits; for an account that may not
   edit, or a page the account set to Reading (`PagePane`'s `canWrite` is
   `shared.canWrite && !useReading(pageId)`, its tree's `reading` known to
@@ -286,8 +289,10 @@ open ([ui-design.md](ui-design.md#block-editor-interactions)); a mouse's
 click on a note then leaves the page as it is (PagePane's `onClick`), since
 the page made live would take the place of the view, and of the row the
 first press recorded, before the second press comes; the
-title gives `{title: true}`, the labels `{labels: true}`. Every press
-carries the folds the view's notes were given (`folds`): the page opens
+title gives `{title: true}`, the labels `{labels: true}`. The chevron beside
+a wrapped title (`editor/PageTitle.jsx`) folds it to one line without
+activating the group. The view keeps this fold under the page id in
+`folds`. A press that activates the group carries all its folds along. The page opens
 folded as the view had it, with the note to edit revealed (openBlock),
 so no row below moves and the editor opens in sight. A highlight, link
 or note badge on a viewer told nothing of them (PdfViewer hands its
@@ -302,6 +307,33 @@ the frames and the host need no change for it, and `renderPane` is the
 seam. The two-pane design, what it took from VS Code and Notability and
 what it leaves for later, is
 [research/split-panes.md](../research/split-panes.md).
+
+## Extension tabs
+
+A [package view](extensions.md#views-and-placement) with location `tab`
+gets a local handle `ext:<package>:<view>`. It participates in the same
+strip and split model as a page. `shownTabId` covers both kinds.
+`focusedBlockId` always names a real page or is empty. Activating a view
+flushes the previous page and sets the local extension tab. A press on
+a secondary extension pane activates its group. The same slot stays in
+the group's body as `inlineView`, so a pointer press and release reach
+the same control and a focused field keeps its selection. The page host
+carries only the status pill while that group is live. On a phone, the
+main tab uses the view title and extension icon.
+
+Back can return to that view after a command creates a library page.
+The session records that handle separately. When a user moves the tab
+to another group, Gamma places the same live React portal in the new
+group's slot, keeping the component mounted.
+
+`pageTabs` filters extension handles out of page summaries, pickers and
+the synced tab preference. `withLocalTabs` merges the browser's own views
+back into a server refresh. When a group has moved or changed its name,
+views in that group follow it. An unrelated view goes outside a group
+to keep the pages together. Opening or closing a local view alone sends
+no tab preference write. The active account's catalog removes unavailable
+handles after it loads. A disabled package never reopens because a local
+tab was saved.
 
 ## App's side
 
@@ -334,7 +366,7 @@ over: the group of the page App holds, else (the library) the live one.
 A press on another group's view makes that group live at once, but its
 view and the page on screen stay where they are until the pressed page's
 tree lands, and the two change places in that commit, so neither shows
-the other's page meanwhile. The ring follows `shownGroupId`, so it moves
+the other's page meanwhile. The live line follows `shownGroupId`, so it moves
 with the page and not with the press. With pages side by side `openBlock` brings
 back only what belongs to the page (its PDF closed or shown, its zoom),
 never the page's saved window arrangement and sizes: the windows are the
@@ -365,25 +397,24 @@ context's `phone`, `groups`, `splitTab(side)`, `joinGroups()`) call
 **A pane's buttons.** `TOPBAR.place` takes `split` (`paneSplit`: two
 groups or more, not a phone) and answers `"pane"` for an item shown whose
 place is the panes ([settings.md](settings.md#bars-order-and-modes)). The
-topbar renders the items at `"bar"` and `"menu"`, as before, and the
+topbar renders the items at `"bar"` and `"menu"`, and the
 `"pane"` ones stand in a `div.topbar.paneBar` (the topbar's class, as
 the phone's bottom bar keeps it, so the buttons' styles hold). The
 live pane's bar, `paneLiveBar`, is the items' own renderers, popovers and
 all, handed to `TabGroups` as `liveBar`, so each item is drawn once and
 its state (the search's query, the share target) is the live page's.
 Another pane's, `paneStandIns(group)`, are stand-ins
-(`data-bar-item`, the item's icon from `app/topbarIcons.js`, no
+(the item's glyph from `app/barIcons.js` in the same `BarItem`, no
 `data-guide`, so a tour points at the live one): a press calls
 `activateTabGroup(groupId, undefined, { then: id })`, which `selectTab`
 hands to `openBlock` as the page's `then` action, and the pending-action
 effect opens the item's popover (Share through `openPageShare`) once the
 page is on screen, under the pane then live; an empty pane is made live
 and the popover opened at once. A pane with nothing open shows no Share.
-The bar menu (`barMenu`, from `customizePress("topbar", topbarSpace)` on
-the topbar and on each pane's head) names the item the press was on
-(`barItemAt`: a stand-in's `data-bar-item`, or the anchor's popover
-name; a held finger's press is read at its point), and offers its places
-first.
+Each pane's head spreads the topbar's `barPress`, so a right-click there
+opens [the bars' menu](settings.md#bars-order-and-modes): on a button,
+stand-in or live, that item's, its places among its choices, and on the
+strip itself the bar's, with *Join panes*.
 
 ## Tests
 
@@ -393,7 +424,11 @@ from the tab menu beside notes being edited and finds the page covering
 its group's body with the dock beside the groups, makes the paper's group
 live with a press and finds the notes drawn in theirs, drags the sash
 between the groups and finds the paper on screen following its group
-with no resize observer loop, presses between the two and finds every
+with no resize observer loop, turns Smooth wheel scrolling on and finds a
+notch gliding over the paper's read view, rests on a link in that view and
+finds its preview kept inside the view, turns Preview links on hover off and
+finds a rest there opening nothing and a right-click still opening the card,
+presses between the two and finds every
 box where it was (the groups, the docked windows, the paper's first page
 and its place, the notes' row, list and title) and the Notes window on
 the paper's notes throughout, presses a note and finds its editor open,
@@ -402,7 +437,7 @@ editor open where it was pressed, keeps the arrangement across a reload,
 finds a drag's drop layer over the live group's page, drags a tab over
 the other pane's lower edge and finds the whole pane lit and the tab
 moved into it, closes a group with its last tab, splits from the topbar's
-right-click and finds the live pane alone ringed, Search, Share and the
+right-click and finds the live pane alone marked, Search, Share and the
 View menu at each strip and not on the top bar, opens the other pane's
 Search and finds that pane live with the search under it and the bar
 moved over its strip, finds a query typed there kept when the other pane

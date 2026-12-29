@@ -12,7 +12,7 @@
        ArrowUpDownIcon) beside Receive only, then Cancel and Link (the PDF
        and tag switches left out). Link is pressed: Settings closes and the
        new workspace opens on Home (submitLink, switchWorkspace). Its topbar
-       has the Home button and, at the right, the sync button
+       has Home, the first tab, joined to the library, and, at the right, the sync button
        (MirrorPopover.jsx .iconBtn.mirrorPill, data-guide sync.pill):
        RefreshIcon, turning while the first sync runs (here lit in the
        accent), while the library fills card by card; once up to date the
@@ -29,9 +29,9 @@
 
   <!-- the new workspace on Home, under Settings until the link opens it -->
   <rect class="m-card" x="12" y="12" width="296" height="176" rx="6" />
-  <rect class="m-well" x="16" y="16" width="24" height="24" rx="6" />
-  <path class="m-glyph" d="M22 27l6-5 6 5M24 25.5V34h8v-8.5" />
   <path class="m-rule" d="M12 44H308" />
+  <path class="m-card" d="M16 44.5V22a4 4 0 0 1 4-4H36a4 4 0 0 1 4 4V44.5" />
+  <path class="m-glyph" d="M22 29l6-5 6 5M24 27.5V36h8v-8.5" />
   <rect class="m-well" x="16" y="48" width="288" height="136" rx="4" />
 
   <!-- the sync button: its arrows lit while the first sync runs, then plain

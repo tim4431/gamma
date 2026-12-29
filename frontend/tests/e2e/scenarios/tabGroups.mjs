@@ -8,12 +8,12 @@
 // into the other pane, a group gone with its last tab, an empty group with
 // the library in it, the arrangement kept across a reload in this browser,
 // a right-click or a scrollbar press on a view leaving its group as it is,
-// and the two panes' own chrome: the live one ringed, the page's topbar
+// and the two panes' own chrome: the live one marked, the page's topbar
 // buttons at each pane's strip acting on that pane, their place changed
 // from a right-click, and the split's rows in the tab and bar menus.
 import { Account, MAC, launchBrowser, live } from "../harness.mjs";
 import { closeEditor } from "./notes.mjs";
-import { waitForPdf } from "./pdf.mjs";
+import { waitForPdf, wheelNotch } from "./pdf.mjs";
 
 export async function tabGroupScenarios({ server, browser, makePdf, step, until, assert, assertEq, assertNoProblems, openPage }) {
   await server.manage("create-user", "tabgroups-user", "tabgroups-pw");
@@ -151,6 +151,93 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
     } finally { await ctx.close(); }
   });
 
+  // Settings › Reading & editing › Viewing PDFs › Smooth wheel scrolling
+  // (shared/lib/smoothWheel.js), which the read view's viewer takes from App
+  // as the live page's does (PagePane's `shared`); pdf.mjs's step is the
+  // live page's.
+  await step("tab groups: with Smooth wheel scrolling on, a notch over a read view's PDF glides as it does on the live page", async () => {
+    await freshWorkspace();
+    await user.api("/api/prefs/profile", { method: "PATCH", body: { set: { smoothWheel: true } } });
+    const ctx = await user.context(browser);
+    await ctx.addInitScript(() => localStorage.setItem("gamma-smooth-wheel", "1"));
+    try {
+      const page = await openBoth(ctx);
+      await tabIn(page.locator(".topbar"), "Split paper").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Split right" }).click();
+      const viewer = readGroup(page).locator(".pagePane .pdfViewer");
+      await viewer.locator('[data-page="2"] .textLayer span').first().waitFor({ timeout: 30000 });
+      const { trail, frames } = await wheelNotch(page, viewer, 200);
+      assertEq(Math.round(trail.at(-1) - trail[0]), 200, "one notch scrolls its 200 px");
+      assert(trail.length >= 5, `several positions on the way: ${trail.join(" ")}; frames ${frames.join(" ")} ms`);
+      assertEq(blockOf(page), notes.id, "the wheel leaves the notes the page on screen");
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      await user.api("/api/prefs/profile", { method: "PATCH", body: { set: { smoothWheel: false } } });
+    }
+  });
+
+  // A link's preview in a read view's PDF (pdf/linkPreviews.js previewBox):
+  // the card keeps inside its viewer rather than spilling over the other
+  // group, and Preview links on hover reaches that viewer as it does the
+  // live page's (App's pdfReading, PagePane's `shared`). One link at each
+  // side of the page, so one card meets the edge the two groups share. The
+  // entries are short, so their card at its reading size fits the view (a
+  // wider one goes over the window instead: tests/linkTarget.test.mjs).
+  await step("tab groups: a link's preview in a read view's PDF stays inside its viewer; with Preview links on hover off a rest there opens nothing and a right-click still does", async () => {
+    await freshWorkspace();
+    const TOP = 792, at = (text, x, y) => ({ text, x, y: TOP - y, size: 10 });
+    const entry = (n, y) => at(`[${n}] A. Writer. Tests, 2026.`, 72, y);
+    const up = await user.upload("/api/uploads", makePdf([
+      { runs: [at("[1] The states of the array were measured in turn.", 72, 168), at("And once more, as in [2]", 400, 200)],
+        links: [{ x: 72, y: TOP - 172, w: 14, h: 14, to: [2, 72, TOP - 130] }, { x: 512, y: TOP - 204, w: 14, h: 14, to: [2, 72, TOP - 160] }] },
+      { runs: [at("References", 72, 100), entry(1, 140), entry(2, 170)] },
+    ]), "linked.pdf", "application/pdf");
+    paper = await user.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Split paper with links", source_url: up.source_url } });
+    const ctx = await user.context(browser);
+    try {
+      const page = await openBoth(ctx);
+      await tabIn(page.locator(".topbar"), "Split paper").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Split right" }).click();
+      const viewer = readGroup(page).locator(".pagePane .pdfViewer");
+      const boxes = viewer.locator('[data-page="1"] .pdfLinkBox');
+      const card = page.locator(".linkPreview[data-drawn]");
+      const middle = (r) => [r.x + r.width / 2, r.y + r.height / 2];
+      const away = async (v) => {
+        await page.mouse.move(v.x + v.width / 2, v.y + v.height - 20, { steps: 4 });
+        await until(async () => (await page.locator(".linkPreview").count()) === 0, { what: "the card goes with the pointer" });
+      };
+      await until(async () => (await boxes.count()) === 2, { what: "the read view's two links" });
+      const v = await viewer.boundingBox();
+      let met = false;
+      for (const link of await boxes.all()) {
+        const [x, y] = middle(await link.boundingBox());
+        await page.mouse.move(x, y, { steps: 4 });
+        await card.waitFor({ timeout: 5000 });
+        const c = await card.boundingBox();
+        assert(c.x >= v.x - 1 && c.x + c.width <= v.x + v.width + 1, `the card inside its viewer: ${JSON.stringify(c)} in ${JSON.stringify(v)}`);
+        met ||= x - c.width / 2 < v.x || x + c.width / 2 > v.x + v.width;
+        await away(v);
+      }
+      assert(met, "a card centred on one of the links would have crossed its viewer's edge");
+      await user.api("/api/prefs/profile", { method: "PATCH", body: { set: { linkPreviewHover: false } } });
+      await page.evaluate(() => localStorage.setItem("gamma-link-preview-hover", "0"));
+      await page.reload();
+      await until(async () => (await groups(page).count()) === 2, { what: "two groups after the reload" });
+      await until(async () => (await boxes.count()) === 2, { what: "the read view's links after the reload" });
+      const [x, y] = middle(await boxes.first().boundingBox());
+      await page.mouse.move(x, y, { steps: 4 });
+      await page.waitForTimeout(700);
+      assertEq(await page.locator(".linkPreview").count(), 0, "resting on a link in the read view opens nothing");
+      await page.mouse.click(x, y, { button: "right" });
+      await card.waitFor({ timeout: 5000 });
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      await user.api("/api/prefs/profile", { method: "PATCH", body: { set: { linkPreviewHover: true } } });
+    }
+  });
+
   await step("tab groups: a press on a group's view moves nothing on screen; a press on a note opens its editor where it was pressed", async () => {
     await freshWorkspace();
     const ctx = await user.context(browser);
@@ -278,12 +365,16 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
 
   await step("tab groups: narrow notes keep their scrollbar, title, actions and text inside the pane while reading and editing", async () => {
     await freshWorkspace();
-    const narrow = await user.api("/api/pages", { method: "POST", body: { title: "Observations" } });
+    const title = "Observations of light";
+    const narrow = await user.api("/api/pages", { method: "POST", body: { title } });
     await user.api("/api/blocks", { method: "POST", body: { parent_id: narrow.id, content: "Electromagnetism and light. ".repeat(24).trim() } });
     const ctx = await user.context(browser);
     const page = await openPage(ctx, `${server.base}/?page=${narrow.id}&ws=${user.ws}`);
     try {
       await page.locator(".blockRendered").first().waitFor();
+      const heading = page.locator(".titleText", { hasText: title });
+      const oneLine = (await heading.boundingBox()).height;
+      assertEq(await page.getByRole("button", { name: "Collapse title" }).count(), 0, "the full title fits");
       await openNotes(page);
       await tabIn(page.locator(".topbar"), "Observations").click({ button: "right" });
       await page.getByRole("menuitem", { name: "Split right" }).click();
@@ -305,7 +396,8 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
           const box = pane.getBoundingClientRect(), t = title.getBoundingClientRect(), a = actions.getBoundingClientRect();
           return {
             width: box.width, gap: box.right - list.getBoundingClientRect().right, scrolls: list.scrollHeight > list.clientHeight,
-            headerFits: title.scrollWidth <= title.clientWidth + 1 && (t.right <= a.left || t.bottom <= a.top)
+            headerFits: (title.scrollWidth <= title.clientWidth + 1 || getComputedStyle(title).textOverflow === "ellipsis")
+              && (t.right <= a.left || t.bottom <= a.top)
               && a.right <= box.right && actions.scrollWidth <= actions.clientWidth + 1,
             textFits: el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= box.right,
           };
@@ -314,8 +406,23 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
           `the narrow pane holds the whole header, text and scrollbar: ${JSON.stringify(layout)}`);
       };
       await check(text);
+      await readGroup(page).getByRole("button", { name: "Collapse title" }).click();
+      assertEq((await heading.boundingBox()).height, oneLine, "the wrapped title folds to one line");
+      assert(await heading.evaluate((el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === "ellipsis"),
+        "the end of the title is ellipsized");
       await text.click({ position: { x: 8, y: 8 } });
       await check(liveView(page).locator(".blockEditorCm .cm-line").first());
+      const expand = liveView(page).getByRole("button", { name: "Expand title" });
+      assertEq(await expand.getAttribute("aria-expanded"), "false", "the fold goes with the page when it becomes live");
+      await expand.click();
+      assert((await heading.boundingBox()).height > oneLine, "the whole title wraps again");
+      await liveView(page).getByRole("button", { name: "Collapse title" }).click();
+      await heading.click();
+      assertEq(await page.locator(".titleEdit").inputValue(), title, "rename starts with the whole title");
+      await page.locator(".titleEdit").fill("Light");
+      await page.keyboard.press("Enter");
+      await liveView(page).locator(".titleText", { hasText: "Light" }).waitFor();
+      assertEq(await expand.count(), 0, "the shorter title no longer needs a toggle");
       assertNoProblems(page);
     } finally { await ctx.close(); }
   });
@@ -409,7 +516,7 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
     } finally { await ctx.close(); }
   });
 
-  await step("tab groups: two panes, the live one ringed, the page's buttons at each pane's strip acting on that pane", async () => {
+  await step("tab groups: two panes, the live one marked, the page's buttons at each pane's strip acting on that pane", async () => {
     await freshWorkspace();
     const ctx = await user.context(browser);
     const page = await openBoth(ctx);
@@ -423,10 +530,10 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
       const [paperSide, notesSide] = await Promise.all([readGroup(page).boundingBox(), liveGroup(page).boundingBox()]);
       assert(paperSide.x + paperSide.width <= notesSide.x + 1, "the notes in a pane of their own on the right");
       await readGroup(page).locator('.pagePane [data-page="1"] .textLayer span').first().waitFor({ timeout: 30000 });
-      // the ring is the live pane's alone
-      const ring = (loc) => loc.evaluate((el) => getComputedStyle(el, "::after").borderTopWidth);
-      assertEq(await ring(liveGroup(page)), "2px", "the live pane is ringed");
-      assertEq(await ring(readGroup(page)), "0px", "the other is not");
+      // the line on the strip is the live pane's alone
+      const mark = (loc) => loc.evaluate((el) => getComputedStyle(el, "::after").borderTopWidth);
+      assertEq(await mark(liveGroup(page)), "2px", "the live pane is marked");
+      assertEq(await mark(readGroup(page)), "0px", "the other is not");
       // Search, Share and the View menu stand at each pane's strip; Add stays on the top bar
       const top = page.locator(".topbar:not(.paneBar)");
       assertEq(await top.locator('[data-guide="header.search"]').count(), 0, "no Search on the top bar while split");
@@ -447,7 +554,7 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
       await page.locator(".tabLiveBar .searchPopover").waitFor();
       const [left, right] = await Promise.all([liveGroup(page).boundingBox(), readGroup(page).boundingBox()]);
       assert(left.x + left.width <= right.x + 1, "the live pane is now the paper's, on the left");
-      assertEq(await ring(liveGroup(page)), "2px", "the ring went with it");
+      assertEq(await mark(liveGroup(page)), "2px", "the mark went with it");
       await until(barOnLive, { what: "the bar went with it" });
       // the search is the same one whichever pane is live: a query typed stays across a switch
       await page.locator('[data-guide="search.input"]').fill("Second line");
@@ -559,10 +666,20 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
       if (!MAC) {
         const bar = await scroller.evaluate((el) => {
           const r = el.getBoundingClientRect();
-          return { width: el.offsetWidth - el.clientLeft - el.clientWidth, x: r.left + el.clientLeft + el.clientWidth, y: r.top + r.height * 0.8,
-            overflows: el.scrollHeight > el.clientHeight, top: el.scrollTop };
+          return { width: el.offsetWidth - el.clientLeft - el.clientWidth, x: r.left + el.clientLeft + el.clientWidth,
+            y: r.top + r.height * 0.8, thumbY: r.top + 24, overflows: el.scrollHeight > el.clientHeight, top: el.scrollTop };
         });
         assert(bar.overflows && bar.width >= 4, `the read view shows a scrollbar: ${JSON.stringify(bar)}`);
+        // The divider's mouse margin used to reach over the thumb. Sample the
+        // painted thumb itself, since its :hover colour isn't exposed in the DOM.
+        const sash = page.locator('[data-panel-id="slot-center"] + .sash');
+        await sash.hover();
+        await until(async () => (await sash.getAttribute("data-resize-handle-state")) === "hover", { what: "the divider highlights" });
+        const thumbPixel = () => page.screenshot({ clip: { x: Math.floor(bar.x + bar.width / 2), y: Math.floor(bar.thumbY), width: 1, height: 1 } });
+        const resting = shown.browserType().name() === "chromium" ? await thumbPixel() : null;
+        await page.mouse.move(bar.x + bar.width - 3, bar.thumbY);
+        await until(async () => (await sash.getAttribute("data-resize-handle-state")) === "inactive", { what: "the scrollbar thumb clears the divider highlight" });
+        if (resting) assert(!resting.equals(await thumbPixel()), "the thumb highlights on hover");
         await page.mouse.click(bar.x + bar.width / 2, bar.y);
         await until(async () => (await scroller.evaluate((el) => el.scrollTop)) > bar.top, { what: "the track press scrolls the view" });
         await page.waitForTimeout(400);
@@ -585,6 +702,40 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
   const shows = (strip, want) => until(async () => (await drawn(strip)) === want
     && (await strip.locator("[data-moving], [data-entering]").count()) === 0, { what: `the strip shows ${want}, at rest` });
 
+  await step("tab groups: the strip is one Tab stop: the arrows, Home and End walk the tabs, Enter opens one, Ctrl+→ moves it, Delete closes it", async () => {
+    await freshWorkspace();
+    const ctx = await user.context(browser);
+    const page = await openBoth(ctx);
+    try {
+      const strip = page.locator(".topbar .tabStrip");
+      const focused = () => page.evaluate(() => document.activeElement.closest('[role="tab"]')?.querySelector(".tabTitle").textContent ?? document.activeElement.tagName);
+      const key = async (name, want, what) => { await page.keyboard.press(name); assertEq(await focused(), want, what); };
+      await shows(strip, "Split paper Lecture notes");
+      assertEq(await strip.locator('button:not([tabindex="-1"]), [tabindex="0"]').count(), 1, "one Tab stop, the close buttons none");
+      await page.locator(".homeBtn").focus();
+      await key("Tab", "Lecture notes", "Tab reaches the open tab");
+      await key("ArrowLeft", "Split paper", "← goes to the tab before it");
+      await key("End", "Lecture notes", "End goes to the last");
+      await key("Home", "Split paper", "Home goes to the first");
+      assertEq(blockOf(page), notes.id, "walking the strip opens nothing");
+      await page.keyboard.press("Enter");
+      await until(() => blockOf(page) === paper.id, { what: "Enter opens the tab" });
+      await waitForPdf(page, 1);
+      await page.keyboard.press("ControlOrMeta+ArrowRight");
+      await shows(strip, "Lecture notes Split paper");
+      assertEq(await focused(), "Split paper", "the tab moved keeps the focus");
+      await page.keyboard.press("Delete");
+      await until(() => blockOf(page) === notes.id, { what: "Delete closes the tab, and its neighbour opens" });
+      await shows(strip, "Lecture notes");
+      assertEq(await focused(), "Lecture notes", "the focus went to the neighbour");
+      // a press leaves the keys to the page
+      await page.locator(".homeBtn").focus();
+      await tabIn(page.locator(".topbar"), "Lecture notes").click();
+      assertEq(await focused(), "BODY", "a pressed tab takes no focus");
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
   await step("strip groups: a tab put in a new group gets a named chip, tabs join and leave it by dragging, collapsing it opens a tab outside it, and the group reaches another browser", async () => {
     await freshWorkspace();
     const reading = await user.api("/api/pages", { method: "POST", body: { title: "Reading list" } });
@@ -605,7 +756,13 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
       const name = editor.getByRole("textbox", { name: "Group name" });
       await until(() => name.evaluate((el) => el === document.activeElement), { what: "the name field focused" });
       await name.fill("Reading");
-      await editor.getByRole("button", { name: "Green" }).click();
+      const green = editor.getByRole("button", { name: "Green" });
+      const border = () => green.evaluate((el) => getComputedStyle(el).borderColor);
+      await name.hover();
+      const resting = await border();
+      await green.hover();
+      assert((await border()) !== resting, "the swatch highlights before it is selected");
+      await green.click();
       assertEq(await editor.getByRole("button", { name: "Green" }).getAttribute("aria-pressed"), "true");
       await name.press("Enter");
       await editor.waitFor({ state: "detached" });

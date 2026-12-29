@@ -4,10 +4,12 @@
 //
 //   node tools/designTokens.mjs              # totals per kind and per file
 //   node tools/designTokens.mjs --list z     # every offender of one kind (color, size, radius, shadow, z, duration, easing, family, space)
-//   node tools/designTokens.mjs --list space settings/   # … in the files under one path of src/
-//   node tools/designTokens.mjs --baseline   # rewrite tests/design-baseline.json
+//   node tools/designTokens.mjs --list space settings/   # … in the files under one path (of src/, or desktop/ui/)
+//   node tools/designTokens.mjs --baseline   # rewrite each tree's baseline (TREES)
 //
-// What counts, per declaration, in every .css under src/ except tokens.css:
+// What counts, per declaration, in every .css under src/ except tokens.css,
+// and in the desktop shell's chrome (desktop/ui: theme.css and the <style>
+// blocks of its pages):
 //   color     a colour literal (#hex, rgb(), hsl()) — colours are theme tokens
 //             (a mask's gradient is alpha, not colour)
 //   size      a font size in px/pt/rem that isn't a var(--fs-*) (em, %, inherit are fine)
@@ -44,25 +46,43 @@ import { fileURLToPath } from "node:url";
 
 const FRONTEND = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SRC = path.join(FRONTEND, "src");
-export const BASELINE = path.join(FRONTEND, "tests", "design-baseline.json");
+const REPO = path.dirname(FRONTEND);
+const DESKTOP_UI = path.join(REPO, "desktop", "ui");
+// The trees the ratchet reads, each held to a baseline of its own: Gamma's
+// stylesheets, named from src/, and the desktop shell's chrome, named from
+// the repository (desktop/ui/…), which paints with a copy of tokens.css
+// (tools/copy-tokens.mjs). Each tree's tokens.css is not counted.
+export const TREES = [
+  { dir: SRC, root: SRC, tokens: path.join(SRC, "shared", "styles", "tokens.css"), baseline: path.join(FRONTEND, "tests", "design-baseline.json") },
+  { dir: DESKTOP_UI, root: REPO, tokens: path.join(DESKTOP_UI, "tokens.css"), baseline: path.join(FRONTEND, "tests", "design-baseline-desktop.json") },
+];
 export const KINDS = ["color", "size", "radius", "shadow", "z", "duration", "easing", "family", "space"];
 // The stylesheets on the layout grid with no baseline: a raw space in one
 // fails at once, and --baseline never records one (docs/dev/ui-design.md,
 // "Grid and alignment").
 export const SPACE_ZERO = "settings/";
-const TOKENS = path.join("shared", "styles", "tokens.css");
 
-// Every stylesheet under `dir` (src/ by default, or a copy of it), tokens.css aside.
-export function cssFiles(dir = SRC) {
+// Every stylesheet of a tree (src/ by default): its .css files, tokens.css
+// aside, and its .html pages, whose <style> blocks styleOf reads.
+export function cssFiles({ dir, tokens } = TREES[0]) {
   const out = [];
   (function walk(d) {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const p = path.join(d, e.name);
       if (e.isDirectory()) walk(p);
-      else if (e.name.endsWith(".css") && path.relative(dir, p) !== TOKENS) out.push(p);
+      else if (/\.(css|html)$/.test(e.name) && p !== tokens) out.push(p);
     }
   })(dir);
   return out.sort();
+}
+
+// A file's CSS: a stylesheet whole, a page's <style> blocks with the rest
+// blanked, so offsets still map to the page's lines.
+export function styleOf(file) {
+  const text = fs.readFileSync(file, "utf8");
+  if (!file.endsWith(".html")) return text;
+  const blank = (s) => s.replace(/[^\n]/g, " ");
+  return text.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)|[^\n]/g, (all, open, css, close) => (open ? blank(open) + css + blank(close) : " "));
 }
 
 // Declarations with their line, and whether an allow comment covers them.
@@ -173,13 +193,13 @@ export function offences({ prop, value, media = [] }) {
   return hits;
 }
 
-// { file: { kind: [ "line: prop: value", … ] } } over every stylesheet, the
-// files named from `root` (src/, or a copy of it).
-export function scan(files = cssFiles(), root = SRC) {
+// { file: { kind: [ "line: prop: value", … ] } } over every stylesheet of a
+// tree (src/ by default), the files named from its root.
+export function scan(tree = TREES[0]) {
   const found = {};
-  for (const f of files) {
-    const rel = path.relative(root, f).split(path.sep).join("/");
-    for (const d of declarations(fs.readFileSync(f, "utf8"))) {
+  for (const f of cssFiles(tree)) {
+    const rel = path.relative(tree.root, f).split(path.sep).join("/");
+    for (const d of declarations(styleOf(f))) {
       if (d.allowed) continue;
       for (const kind of offences(d)) {
         ((found[rel] ||= {})[kind] ||= []).push(`${d.line}: ${d.prop}: ${d.value}`);
@@ -212,22 +232,24 @@ export function baselineOf(c) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
-  const found = scan();
-  const c = counts(found);
-  if (args[0] === "--baseline") {
-    const b = baselineOf(c);
-    fs.writeFileSync(BASELINE, JSON.stringify(b, null, 2) + "\n");
-    console.log(`wrote ${path.relative(FRONTEND, BASELINE)}`, totals(b));
-  } else if (args[0] === "--list") {
-    const [, kind, under = ""] = args;
-    for (const [file, kinds] of Object.entries(found)) {
-      if (!file.startsWith(under)) continue;
-      for (const [k, list] of Object.entries(kinds)) {
-        if (!kind || k === kind) for (const x of list) console.log(`${file}:${x}  [${k}]`);
+  for (const tree of TREES) {
+    const found = scan(tree);
+    const c = counts(found);
+    if (args[0] === "--baseline") {
+      const b = baselineOf(c);
+      fs.writeFileSync(tree.baseline, JSON.stringify(b, null, 2) + "\n");
+      console.log(`wrote ${path.relative(FRONTEND, tree.baseline)}`, totals(b));
+    } else if (args[0] === "--list") {
+      const [, kind, under = ""] = args;
+      for (const [file, kinds] of Object.entries(found)) {
+        if (!file.startsWith(under)) continue;
+        for (const [k, list] of Object.entries(kinds)) {
+          if (!kind || k === kind) for (const x of list) console.log(`${file}:${x}  [${k}]`);
+        }
       }
+    } else {
+      console.log(path.relative(REPO, tree.dir), totals(c));
+      for (const [file, kinds] of Object.entries(c)) console.log(`  ${file}`, kinds);
     }
-  } else {
-    console.log(totals(c));
-    for (const [file, kinds] of Object.entries(c)) console.log(`  ${file}`, kinds);
   }
 }

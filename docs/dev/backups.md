@@ -137,7 +137,9 @@ Google Drive and OneDrive are signed in to with OAuth, and share all of it:
   bucket's errors are.
 - `gamma/cloud_oauth.py`: a provider is a `Service` (its endpoints, the
   scopes asked for and the one a grant must hold, whether its client sends
-  a secret, whether it can revoke). The device flow (RFC 8628), the
+  a secret, whether it can revoke). The device flow (RFC 8628;
+  `DeviceSignIn` is one under way, which the GitHub account's
+  [connection](github_folders.md#the-accounts-connection) uses too), the
   authorization page with PKCE for a browser on the server's own computer,
   the refresh (a new refresh token kept where the service rotates them)
   and the revocation are written once for both.
@@ -163,7 +165,8 @@ the row again every 2 s until the connection is there. Anywhere else a
 service sends a sign-in back only to an address registered in advance, so
 the button starts its device flow: the service answers a code and its
 address (`google.com/device`, `microsoft.com/devicelogin`), which the
-dialog shows with one button that copies the code and opens the page. The
+dialog ([CodeDialog.jsx](../../frontend/src/settings/CodeDialog.jsx))
+shows with one button that copies the code and opens the page. The
 person enters the code there on any device, signed in to the account to
 back up to, and allows access. While the dialog is open it posts
 `/api/admin/clouds/{store}/poll`, which asks the service at most once per

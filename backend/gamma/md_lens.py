@@ -79,8 +79,8 @@ from dataclasses import dataclass, field
 
 from .markdown_import import (_ITEM_BOX_RE, _LIST_SPAN_RE, _STACKED_RE, _TABLE_RULE_RE, _TASK_SPAN_RE,
                               EMPTY_ITEM_RE, FOOTNOTE_RE, LIST_BLOCK_RE, MAX_MARKDOWN_BYTES, Span, TooManyBlocks,
-                              _fence_marks, block_class, breaks_paragraph, columns_in, content_column, item_rest,
-                              md_to_blocks, parse_frontmatter, shuts_code, text_column, wraps_block, yaml_list,
+                              _fence_marks, block_class, breaks_paragraph, columns_in, content_column, front_end,
+                              item_rest, md_to_blocks, parse_frontmatter, shuts_code, text_column, wraps_block, yaml_list,
                               yaml_text)
 
 # Nesting a walk follows. Real notes stop long before; a file that does not is
@@ -153,11 +153,6 @@ _HTML_BREAKS_RE = re.compile(
     r"section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[\s>]|/>|$)", re.I)
 _HTML_CLOSERS = {"raw": re.compile(r"</(?:pre|script|style|textarea)>", re.I), "comment": re.compile("-->"),
                  "pi": re.compile(r"\?>"), "cdata": re.compile(r"\]\]>"), "decl": re.compile(">")}
-_FRONT_OPEN_RE = re.compile(r"---[ \t]*")
-_FRONT_CLOSE_RE = re.compile(r"(?:---|\.\.\.)[ \t]*")
-# What front matter holds: a blank line, a comment, a list item, an indented
-# line, a key. Anything else, and the ``---`` is a divider.
-_FRONT_LINE_RE = re.compile(r"\s*$|\s*#|\s*-(?:\s|$)|\s|[^\s:#-][^:]*:(?:\s|$)")
 _FRONT_KEY_RE = re.compile(r"([^\s:#-][^:]*):(?:\s|$)")
 _FRONT_ITEM_RE = re.compile(r"[ \t]*-[ \t]+")
 # A list block's marker and box, in content and as written. A number's box is
@@ -287,19 +282,11 @@ def _usual_ending(lines: list[str], none: str = "\n") -> str:
     return max(counts, key=counts.get) if counts else none
 
 
-def _front_of(lines: list[str]) -> Front | None:
-    """The front matter opening ``lines``, if every line up to its close is what
-    front matter holds. The zip reader's ``parse_frontmatter`` asks less, which
-    would hide everything up to a later ``---`` from the page."""
-    if not lines or not _FRONT_OPEN_RE.fullmatch(_bare(lines[0])):
-        return None
-    for i in range(1, len(lines)):
-        line = _bare(lines[i])
-        if _FRONT_CLOSE_RE.fullmatch(line):
-            return Front(i + 1, parse_frontmatter("\n".join(_bare(k) for k in lines[:i + 1]), controls=True)[0])
-        if not _FRONT_LINE_RE.match(line):
-            return None
-    return None
+def _front_of(lines: list[str], lone: bool = False) -> Front | None:
+    """The front matter opening ``lines`` (``markdown_import.front_end``)."""
+    bare = [_bare(line) for line in lines]
+    end = front_end(bare, lone) if bare else 0
+    return Front(end, parse_frontmatter("\n".join(bare[:end]), controls=True)[0]) if end else None
 
 
 def _too_deep(blocks: list) -> bool:
@@ -310,13 +297,15 @@ def _too_deep(blocks: list) -> bool:
     return depth > MAX_DEPTH
 
 
-def parse(raw: str) -> Doc:
+def parse(raw: str, lone: bool = False) -> Doc:
     """``raw`` as a ``Doc``. Never raises on text: a file past the importer's
     limits has a ``problem`` and no blocks. Its front matter's lines stand
-    blank in what the parser reads, so that a line number is one in the file."""
+    blank in what the parser reads, so that a line number is one in the file.
+    ``lone`` finds front matter as the import of a single file does
+    (``markdown_import.file_front``)."""
     bom = "\ufeff" if raw.startswith("\ufeff") else ""
     lines = _split(raw[len(bom):])
-    return _blocks_of(Doc(raw, bom, _usual_ending(lines), lines, _front_of(lines)))
+    return _blocks_of(Doc(raw, bom, _usual_ending(lines), lines, _front_of(lines, lone)))
 
 
 def _part(text: str) -> Doc:
@@ -2416,7 +2405,8 @@ def patch_front(doc: Doc, fields: dict) -> str:
         found = _FRONT_KEY_RE.match(body[i])
         end = i + 1
         if found:
-            while end < len(body) and (body[end][:1].isspace() or _FRONT_ITEM_RE.match(body[end])):
+            while end < len(body) and (body[end][:1].isspace() or body[end][:1] in "]}"
+                                       or _FRONT_ITEM_RE.match(body[end])):
                 end += 1
             while end > i + 1 and not body[end - 1].strip():
                 end -= 1

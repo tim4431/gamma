@@ -225,7 +225,7 @@ def test_a_links_running_is_a_round_holding_it_however_long_that_round_runs(owne
     finally:
         monkeypatch.setattr(folder_links, "run_in_background", lambda link_id, **kw: kept.append(kw))
         folder_links._let_go(link["id"], lock)
-    assert kept == [{"force": "", "direction": "both", "confirm": False}]  # the sync asked meanwhile, after it
+    assert kept == [{"force": "", "direction": "both", "confirm": False, "retry_refused": True}]
     # the same mark with nothing holding the lock: what a server stopped mid-round leaves
     assert owner.get(f"/api/folder-links/{link['id']}").json()["status"]["running"] is False
     assert _due(link["id"]) == "both"  # never synced: the tick runs it now
@@ -675,9 +675,8 @@ def test_the_hot_loop_writes_a_marked_work_folders_annotation_files_under_its_lo
     its files written under its lock and the mark settled; a lock a round
     holds keeps the mark, as does a pass that left something for the next;
     a paused link drops it; a page of no work folder marks nothing; every
-    whole round writes, and the removal takes the files. The app's own hot
-    loop runs beside the tests (``HOT_S`` apart), so the pass is driven
-    directly but for the tick's one check."""
+    whole round writes, and the removal takes the files. The first tick
+    finds the mark, then the test drives the annotations pass directly."""
     dest = disk / "FL feedback"
     dest.mkdir(parents=True)
     (dest / "Thoughts.md").write_text("a thought\n", encoding="utf-8")
@@ -703,7 +702,7 @@ def test_the_hot_loop_writes_a_marked_work_folders_annotation_files_under_its_lo
     with pytest.MonkeyPatch.context() as hot:
         hot.setattr(folder_links, "HOT_S", 0)
         folder_links.hot_tick()
-    assert written and set(written) == {(link["id"], True)} and (ws, w) not in annotation_files.due(0)
+    assert written == [(link["id"], True)] and (ws, w) not in annotation_files.due(0)
     n = len(written)
     annotation_files.mark(ws, page)
     lock = folder_links._lock(link["id"])

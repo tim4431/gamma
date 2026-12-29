@@ -26,7 +26,8 @@ import { TOURS } from "../../../src/guide/tours/index.js";
 // chip, its answer under its name, Open in chat and the next ticked reply
 // resuming the session; the chat's Codex side; Gamma's tools; the sessions
 // Codex keeps of the folder, started in a terminal, opened from History;
-// and the agent turned off.
+// Antigravity, which has no such sessions and is lent to no one; and the
+// agent turned off.
 const DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Gamma/1.0.0 "
   + "Chrome/138.0.0.0 Electron/38.0.0 Safari/537.36";
 const PAPER = path.join(ROOT, "backend", "tests", "samples", "synctex", "paper");
@@ -100,6 +101,7 @@ const TERMINAL = { id: "019b-term-fix", name: "Fix the abstract", ask: "fix the 
 const HELD = { id: "019b-term-held", name: "Draft the introduction" };
 const SESSION_ASK = "and the conclusion";
 const SESSION_REPLY = "Concluded in main.tex.";
+const ANTIGRAVITY_REPLY = "The caption names the data set.";
 
 // An area on page 1 of the paper from places.json's fraction rect, in the
 // page's points as the viewer stores it.
@@ -117,7 +119,7 @@ export async function localAgentScenarios(env) {
   const codexHome = path.join(disk, "codex");   // where the server looks for a thread's writer lock
   const thread = (id, name, updated, turns = []) => ({ id, name, preview: name, cwd: paperDir, source: "cli",
     originator: "codex-tui", createdAt: updated - 60, updatedAt: updated, turns });
-  // Both agents are the stand-ins, so neither probe reaches a CLI of this
+  // Every agent is a stand-in, so no probe reaches a CLI of this
   // computer. Codex edits the paper's method in a turn, after a pause long
   // enough to be seen working; each new session is a thread of its own id,
   // so a resumed one shows.
@@ -125,6 +127,8 @@ export async function localAgentScenarios(env) {
     GAMMA_DESKTOP_SERVER: "1", GAMMA_FOLDER_LINKS: "1", GAMMA_SHELL_SECRET: "", GAMMA_LOCAL_AGENTS: "1",
     GAMMA_AGENT_CODEX: JSON.stringify([PYTHON, path.join(FAKES, "fake_codex.py")]),
     GAMMA_AGENT_CLAUDE: JSON.stringify([PYTHON, path.join(FAKES, "fake_claude.py")]),
+    GAMMA_AGENT_ANTIGRAVITY: JSON.stringify([PYTHON, path.join(FAKES, "fake_antigravity.py")]),
+    FAKE_ANTIGRAVITY: JSON.stringify({ chat: ANTIGRAVITY_REPLY }),
     CODEX_HOME: codexHome,
     FAKE_AGENT: JSON.stringify({ delay: 8, log: agentLog, distinct: true, chat: CHAT_REPLY,
       // step 5: what a terminal left of the paper's directory
@@ -338,7 +342,7 @@ export async function localAgentScenarios(env) {
       main = await until(async () => (await filesOf(link.folder_id)).find((p) => p.properties?.file_name === "main.pdf"),
         { timeout: 30000, what: "main.pdf's page" });
       const found = (await user.api("/api/local-agents?fresh=1")).agents;
-      assertEq(found.map((a) => a.name).join(","), "codex,claude", "the agents Gamma knows");
+      assertEq(found.map((a) => a.name).join(","), "codex,claude,antigravity", "the agents Gamma knows");
       const codex = found.find((a) => a.name === "codex");
       assert(codex.found && codex.ready, `Codex is found and signed in: ${JSON.stringify(codex)}`);
       assertEq(codex.label, "Codex");
@@ -588,7 +592,8 @@ export async function localAgentScenarios(env) {
           && m.state === "done") || null, { timeout: 40000, what: `the turn of "${text}" ended` });
         await waitForTexSync(tex.id);
       };
-      await user.api("/api/prefs/ai-review", { method: "PUT", body: { value: true } });
+      // the turn's file journal follows the file's mode, never the notes'
+      await user.api("/api/prefs/file-review", { method: "PUT", body: { value: true } });
       const ctx = await desktop({ viewport: { width: 1600, height: 900 } });
       try {
         await turn(REVIEW_ASK);
@@ -605,20 +610,38 @@ export async function localAgentScenarios(env) {
         const first = page.locator(`.docTextView .docDiffHunk[data-hunk="${firstKey}"]`);
         const second = page.locator(`.docTextView .docDiffHunk[data-hunk="${secondKey}"]`);
         await strip.getByText("2 suggestions", { exact: true }).waitFor({ timeout: 20000 });
-        // the header counts them with the page's suggestions, and its Next lands on the first by its line
-        await page.locator(".reviewModeBtn").click();
-        await page.locator(".reviewModeMenu").getByText("2 suggestions on this page").waitFor({ timeout: 10000 });
-        await page.locator(".reviewModeMenu").getByRole("menuitem", { name: "Next suggestion" }).click();
+        // the code view's own switcher says the file's mode; the notes' menu leaves the file's hunks to the strip
+        const fileMode = page.locator('.reviewModeBtn[data-guide="file.reviewMode"]');
+        assertEq(await fileMode.getAttribute("aria-label"), "Editing mode of this file: Reviewing", "the file's switcher says Reviewing");
+        const notesMode = page.locator('.reviewModeBtn[data-guide="page.reviewMode"]');
+        // a text file's Notes window may start folded beside its code view
+        const folded = page.locator(".dockWindow.collapsed", { hasText: "Notes" });
+        if (await folded.count()) await folded.click();
+        await notesMode.waitFor({ timeout: 10000 });
+        assertEq(await notesMode.getAttribute("aria-label"), "Editing mode of the notes: Editing", "the notes keep their own mode");
+        await notesMode.click();
+        const notesMenu = page.locator(".reviewModeMenu");
+        await notesMenu.getByRole("menuitemradio", { name: /^Editing/ }).waitFor({ timeout: 10000 });
+        assertEq(await notesMenu.getByText("2 suggestions on this page").count(), 0, "no file hunk in the notes' menu");
+        await page.keyboard.press("Escape");
+        // the strip's Next lands on the first by its line
+        await next.click();
         const flashed = page.locator(".docTextView .docDiffHunk.docDiffFlash");
         await flashed.waitFor({ timeout: 10000 });
         assertEq(await flashed.getAttribute("data-hunk"), firstKey, "Next lands on the first hunk of the file");
-        await page.keyboard.press("Escape");
-        // on a page set to Reading the hunks say who made them, and decide nothing
-        await user.api(`/api/pages/${tex.id}/reading`, { method: "PUT", body: { on: true } });
+        // the file set to Reading from its own switcher: the hunks say who made them, and decide nothing,
+        // the notes left in their mode
+        await fileMode.click();
+        await page.locator(".reviewModeMenu").getByRole("menuitemradio", { name: /^Reading/ }).click();
+        await until(async () => (await fileMode.getAttribute("aria-label")) === "Editing mode of this file: Reading",
+          { timeout: 10000, what: "the file's switcher says Reading" });
+        assertEq((await user.api("/api/reading")).pages.includes(tex.id), false, "the notes are not set to Reading");
         await first.locator(".reviewWho").waitFor({ timeout: 10000 });
         await strip.getByRole("button", { name: "Previous suggestion" }).click();
         await second.locator(".reviewWho").waitFor({ timeout: 10000 });
-        await user.api(`/api/pages/${tex.id}/reading`, { method: "PUT", body: { on: false } });
+        await fileMode.click();
+        await page.locator(".reviewModeMenu").getByRole("menuitemradio", { name: /^Reviewing/ }).click();
+        await until(async () => !(await user.api("/api/reading")).files.includes(tex.id), { timeout: 10000, what: "the file's Reading lifted" });
         await strip.getByRole("button", { name: "Accept all" }).waitFor({ timeout: 10000 });
         await next.click();
         await first.getByRole("button", { name: "Accept", exact: true }).click();
@@ -635,7 +658,7 @@ export async function localAgentScenarios(env) {
         assertNoProblems(page);
 
         // Editing: the turn's change is kept and nothing is drawn; its card says so and its Undo writes the file
-        await user.api("/api/prefs/ai-review", { method: "PUT", body: { value: false } });
+        await user.api("/api/prefs/file-review", { method: "PUT", body: { value: false } });
         await turn(KEPT_ASK);
         await page.reload();
         await page.locator(`${CODE} > .cm-line`).first().waitFor();
@@ -662,7 +685,7 @@ export async function localAgentScenarios(env) {
         assertNoProblems(page);
       } finally {
         await ctx.close();
-        await user.api("/api/prefs/ai-review", { method: "PUT", body: { value: false } });
+        await user.api("/api/prefs/file-review", { method: "PUT", body: { value: false } });
       }
     });
 
@@ -1468,6 +1491,152 @@ export async function localAgentScenarios(env) {
       assert(!prompt.includes(TERMINAL.ask), "the terminal's history stays the CLI's: the prompt does not repeat it");
       const stored = await conversation();
       assertEq(stored.title, TERMINAL.name, "the conversation is titled as the session is");
+    });
+
+    async function mockAntigravity(ctx, shellAsks = "", state = null) {
+      if (shellAsks) await ctx.addInitScript((asks) => {
+        document.addEventListener("DOMContentLoaded", () => { document.documentElement.dataset.gammaShellAsks = asks; });
+      }, shellAsks);
+      const listing = await user.api("/api/local-agents");
+      listing.computer = "Desk-PC";
+      const agy = listing.agents.find((a) => a.name === "antigravity");
+      Object.assign(agy, state || { ready: false, code: "signed_out",
+        problem: "Sign in to Antigravity with Google in Settings → AI → Local agents on this computer." });
+      await ctx.route(/\/api\/local-agents(?:\?.*)?$/, (route) => route.fulfill({ json: listing }));
+      return agy;
+    }
+
+    // Both entry points must wait for the shell and leave access off after sign-in.
+    async function signInToAntigravity(page, pane, agy) {
+      await recordShellAsks(page);
+      const toggle = pane.getByRole("checkbox", { name: "Antigravity", exact: true });
+      const signIn = pane.getByRole("button", { name: "Sign in with Google", exact: true });
+      await signIn.click();
+      await until(() => page.evaluate(() => window.shellAsks.some((m) => m.type === "sign-in-agent" && m.agent === "antigravity")),
+        { what: "a request to the shell to sign in to Antigravity" });
+      assert(await toggle.isDisabled(), "cannot turn it on until signed in");
+      Object.assign(agy, { ready: true, code: "", problem: "" });
+      await until(() => toggle.isEnabled(), { what: "Antigravity is signed in" });
+      assertEq(await signIn.count(), 0);
+      assertEq(await toggle.isChecked(), false);
+      assertEq(await page.evaluate(() => window.shellAsks.some((m) => m.type === "set-agent")), false);
+      return toggle;
+    }
+
+    await step("local-agents: a browser and an older desktop app explain where to sign in to Antigravity", async () => {
+      for (const olderShell of [false, true]) {
+        const ctx = olderShell ? await desktop() : await user.context(browser);
+        try {
+          await mockAntigravity(ctx);
+          const page = await openPage(ctx, `${server.base}/?settings=agents`);
+          const pane = page.getByRole("dialog", { name: "Settings", exact: true });
+          const hint = olderShell ? "Update the Gamma desktop app to sign in to Antigravity with Google."
+            : "Sign in to Antigravity with Google in the Gamma desktop app on Desk-PC.";
+          await pane.getByText(hint, { exact: true }).waitFor();
+          assertEq(await pane.getByRole("button", { name: "Sign in with Google", exact: true }).count(), 0);
+          assertNoProblems(page);
+        } finally { await ctx.close(); }
+      }
+    });
+
+    await step("local-agents: Models offers Gemini subscription before the first connection and asks the shell separately for sign-in and access", async () => {
+      const ctx = await desktop();
+      const setAccess = (enabled) => user.api("/api/local-agents/antigravity", { method: "PATCH", body: { enabled } });
+      try {
+        const agy = await mockAntigravity(ctx, "sign-in-agent set-agent");
+        const providerRequests = [];
+        ctx.on("request", (request) => {
+          if (/\/api\/ai\/(oauth|providers)(?:\/|$)/.test(request.url())) providerRequests.push(request.url());
+        });
+        const page = await openPage(ctx, `${server.base}/?settings=ai`);
+        const subscriptions = page.getByRole("group", { name: "Sign in or subscription", exact: true });
+        await subscriptions.getByRole("button", { name: "Gemini subscription", exact: true }).click();
+        const plan = page.getByRole("dialog", { name: "Gemini subscription", exact: true });
+        const toggle = await signInToAntigravity(page, plan, agy);
+        await toggle.click();
+        await until(() => page.evaluate(() => window.shellAsks.some((m) => m.type === "set-agent" && m.agent === "antigravity" && m.enabled)),
+          { what: "only the switch asks the desktop shell to enable Antigravity" });
+        const hint = plan.getByText(/Choose Antigravity in the chat header/);
+        assertEq(await hint.count(), 0, "wait for the shell's confirmation");
+        // Simulate the shell's confirmation on the server too. Chat reads the agent as soon as it becomes available.
+        Object.assign(agy, await setAccess(true));
+        await hint.waitFor();
+        await plan.getByRole("button", { name: "Done", exact: true }).click();
+        await plan.waitFor({ state: "hidden" });
+        assertEq(providerRequests.length, 0, "no provider sign-in or connection request");
+        assertNoProblems(page);
+      } finally {
+        await ctx.close();
+        await setAccess(false);
+      }
+    });
+
+    await step("local-agents: Gemini subscription shows when another account controls Antigravity", async () => {
+      const ctx = await desktop();
+      try {
+        await mockAntigravity(ctx, "set-agent", { enabled: true, mine: false, ready: true, code: "", problem: "" });
+        const page = await openPage(ctx, `${server.base}/?settings=ai`);
+        await recordShellAsks(page);
+        await page.getByRole("button", { name: "Gemini subscription", exact: true }).click();
+        const plan = page.getByRole("dialog", { name: "Gemini subscription", exact: true });
+        await plan.getByText("Turned on by another account on this computer").waitFor();
+        assertEq(await plan.getByText(/Choose Antigravity in the chat header/).count(), 0);
+        const toggle = plan.getByRole("checkbox", { name: "Antigravity", exact: true });
+        assert(await toggle.isChecked());
+        await toggle.click();
+        await until(() => page.evaluate(() => window.shellAsks.some((m) => m.type === "set-agent" && m.agent === "antigravity" && !m.enabled)),
+          { what: "the desktop switch can ask the shell to turn off another account's agent" });
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+
+    await step("local-agents: Antigravity sign-in asks the desktop shell and leaves the switch off", async () => {
+      const ctx = await desktop();
+      try {
+        const agy = await mockAntigravity(ctx, "sign-in-agent");
+        const page = await openPage(ctx, `${server.base}/?settings=agents`);
+        const pane = page.getByRole("dialog", { name: "Settings", exact: true });
+        await signInToAntigravity(page, pane, agy);
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+
+    await step("local-agents: Antigravity, turned on, answers in the chat; it is lent to no one, and has no sessions in History and none to continue in a terminal", async () => {
+      await user.api("/api/local-agents/antigravity", { method: "PATCH", body: { enabled: true } });
+      await user.api("/api/local-agents/chat/new", { method: "POST", body: { bucket: main.id } });
+      const ctx = await desktop();
+      try {
+        const settings = await openPage(ctx, `${server.base}/?settings=agents`);
+        const pane = settings.getByRole("dialog", { name: "Settings", exact: true });
+        await until(() => pane.getByRole("checkbox", { name: "Antigravity", exact: true }).isChecked().catch(() => false),
+          { what: "Antigravity's row, on" });
+        await pane.locator('.setRow[data-setting="Who else may use Codex"]').waitFor();
+        assertEq(await pane.locator('.setRow[data-setting="Who else may use Antigravity"]').count(), 0, "no people to name for it");
+        assertNoProblems(settings);
+
+        const page = await openPage(ctx, at(main.id));
+        const listed = [];
+        page.on("request", (r) => { if (r.url().includes("/api/local-agents/sessions")) listed.push(r.url()); });
+        await waitForPdf(page, 1);
+        const dock = await openChat(page);
+        await dock.locator(".chatAgentPicker .uiSelectBtn").click();
+        await page.getByRole("menuitemradio", { name: "Antigravity", exact: true }).click();
+        await dock.getByRole("combobox", { name: "Message Antigravity", exact: true }).fill("what does the caption say?");
+        await dock.getByRole("button", { name: "Send", exact: true }).click();
+        await dock.locator(".chatBubble.ai", { hasText: ANTIGRAVITY_REPLY }).waitFor({ timeout: 40000 });
+        await until(async () => (await conversation()).messages.at(-1).state === "done", { timeout: 20000, what: "the turn ends" });
+        await dock.locator(".computerStripMenu").click();
+        await page.locator(".ctxMenuItem", { hasText: "Show in Explorer" }).waitFor();
+        assertEq(await page.locator(".ctxMenuItem", { hasText: "Continue in a terminal" }).count(), 0, "no terminal goes on with it");
+        await page.keyboard.press("Escape");
+        await dock.getByRole("button", { name: "Chat history", exact: true }).click();
+        const pop = page.locator(".chatHistoryPop");
+        await pop.locator(".chatHistRow").first().waitFor();
+        assertEq(await pop.locator(".popoverSection", { hasText: "sessions in " }).count(), 0, "no sessions section");
+        assertEq(listed.length, 0, "and none asked for");
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+      await user.api("/api/local-agents/antigravity", { method: "PATCH", body: { enabled: false } });
     });
 
     await step("local-agents: turned off by its owner, the folder has no agent", async () => {

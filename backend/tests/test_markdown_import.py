@@ -324,7 +324,7 @@ def _note(body, *front):
     "# T\n\n- ```py\n  x\n  ```\n",
     "# T\n\n```bibtex\n@article{a,\n  title={T}\n}\n```\n\n- a\n",
     "\n\n# T\n- a",
-    "# A title of its own\n\n- a\n",     # (a title with quotes differs from its H1)
+    '# "T"\n\n- a\n',     # (the front matter lost its quotes)
 ])
 def test_readable_outline_knows_the_shape_the_readable_export_writes(body):
     assert readable_outline(*_note(body, "title: T"))
@@ -332,6 +332,8 @@ def test_readable_outline_knows_the_shape_the_readable_export_writes(body):
 
 @pytest.mark.parametrize("front,body", [
     (["tags: x"], "# T\n\n- a\n"),               # no title
+    (["title: T", "tags: x"], "# T\n\n- a\n"),   # a key the export never wrote
+    (["title: T"], "# Another\n\n- a\n"),
     (["title: T"], "- a\n"),                     # no H1
     (["title: T"], "## T\n\n- a\n"),
     (["title: T"], "text\n\n# T\n\n- a\n"),
@@ -343,6 +345,11 @@ def test_readable_outline_knows_the_shape_the_readable_export_writes(body):
 ])
 def test_readable_outline_turns_down_any_other_note(front, body):
     assert not readable_outline(*_note(body, *front))
+
+
+@pytest.mark.parametrize("title", ["[Smith, 2020]", '"T"', "[a] and [b]"])
+def test_an_outline_s_title_is_as_bare_above_as_in_its_h1(title):
+    assert readable_outline(*_note(f"# {title}\n\n- a\n", f"title: {title}"))
 
 
 def test_a_note_with_no_front_matter_is_no_readable_export():

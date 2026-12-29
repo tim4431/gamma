@@ -14,7 +14,7 @@ import { useSettingsNav } from "./settingsNav.js";
 import { SECTION_PREFS } from "./sectionPrefs.js";
 import { ToolAccess } from "./ToolAccess.jsx";
 import { OnlineSearchSettings } from "./OnlineSearch";
-import { BookIcon, BotIcon, CloudDownloadIcon, RefreshIcon, SlidersIcon, SparklesIcon } from "../shared/ui/Icons";
+import { BookIcon, BotIcon, CloudDownloadIcon, RefreshIcon, SparklesIcon } from "../shared/ui/Icons";
 import "./settingsTools.css";
 
 // One row for the round limit: the number, then the switch that lifts it,
@@ -52,7 +52,7 @@ export function ToolsPane({ value, connections = null }) {
   const nav = useSettingsNav();
   const unconnected = !!connections && !(connections.providers || []).length;
   return <>
-    <PaneHead icon={SlidersIcon} title={t("Tools & permissions")} help="library-agent" />
+    <PaneHead title={t("Tools & permissions")} help="library-agent" />
     <Section title={t("Tools")} scope="account" prefs={SECTION_PREFS.tools["Tools"]}>
       <Toggle icon={SparklesIcon} label={t("Assistant tools")}
         hint={t("Let Gamma AI read, search and change your library")}
@@ -68,7 +68,7 @@ export function ToolsPane({ value, connections = null }) {
       ) : null}
       <ToolAccess enabled={value.agentEnabled} perms={value.agentPerms} setPerms={value.setAgentPerms} />
       {nav?.has("agents") ? (
-        <Row icon={BotIcon} label={t("Local agents")} hint={t("Codex and Claude Code on your computers")}>
+        <Row icon={BotIcon} label={t("Local agents")} hint={t("Codex, Claude Code and Antigravity on your computers")}>
           <button type="button" className="uiBtn sm" onClick={() => nav.go("agents")}>{t("Manage agents…")}</button>
         </Row>
       ) : null}

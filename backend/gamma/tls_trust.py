@@ -25,11 +25,10 @@ import ipaddress
 import os
 import re
 import ssl
-import sys
 import threading
 import urllib.parse
 
-from . import config, db
+from . import config, db, gamma_sync
 from .logbuf import log
 
 MAX_PINS = 200
@@ -65,7 +64,7 @@ def use_system_store() -> str:
     → "system" | "certifi" (mobile, where truststore does not run) |
     "off" (GAMMA_TRUSTSTORE=0, read when this runs: at start) | "missing"
     (not installed: a source checkout)."""
-    if sys.platform in ("ios", "android") or hasattr(sys, "getandroidapilevel"):
+    if gamma_sync.on_mobile():
         return "certifi"
     if os.environ.get("GAMMA_TRUSTSTORE", "").strip().lower() in ("0", "false", "no", "off"):
         _say("[startup] GAMMA_TRUSTSTORE=0: HTTPS is verified with OpenSSL's certificate authorities")

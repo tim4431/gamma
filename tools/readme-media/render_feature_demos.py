@@ -194,6 +194,22 @@ def collab():
     return publish_demo('collab', take.capture, segments, camera, take.dir, quality=90)
 
 
+def code_collab():
+    """Three coauthors review one LaTeX file in Alex's window."""
+    take = Take(SCRATCH / 'code-collab')
+    m, f = take.marks, take.framing
+    # Hold Maya's correction until Sam's save arrives. Only the wait for
+    # that save varies. Alex's typing, autosave and review play in real time.
+    assert m['sam'] < m['reach'] < m['three'] < m['saved'] < m['accepted'] < m['end'], m
+    segments = [(max(m['start'], m['sam'] - 1.8), m['end'])]
+    # Keep the filename, review controls and every byline in one still frame.
+    w = take.timing['window']['width']
+    h = w * VH / VW
+    top = f['bar']['y']
+    assert f['last']['y'] + f['last']['height'] <= top + h
+    return publish_demo('code-collab', take.capture, segments, Camera((0, top, w, h)), take.dir, quality=90)
+
+
 def _settles(capture, after, reference, box, tolerance=0.6):
     """The first capture time >= `after` whose CSS `box` matches the frame at
     capture time `reference` (mean luminance difference under `tolerance`):
@@ -362,7 +378,7 @@ def agent_collab():
 
 
 CASES = {'native-agentic': native_agentic, 'agentic-notes': agentic_notes,
-         'collab': collab, 'ink-import': ink_import, 'agent-collab': agent_collab}
+         'collab': collab, 'code-collab': code_collab, 'ink-import': ink_import, 'agent-collab': agent_collab}
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)

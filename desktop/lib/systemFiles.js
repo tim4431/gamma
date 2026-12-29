@@ -72,7 +72,7 @@ function openWithGamma(paths, cwd) {
   return run;
 }
 
-// The app is up (`on`; main.test.js may say not yet): → what was handed
+// The app is up (`on`; systemFiles.test.js may say not yet): → what was handed
 // over before, to open now.
 function boot(on = true) {
   booted = on;
@@ -262,8 +262,8 @@ async function openFolderWithGamma(dir) {
     const picked = await ctx.pickDirectory('Open with Gamma',
       'Choose this folder to let Gamma read it: the App Store version reaches a folder only once you choose it here.', dir);
     if (!picked) return {};
-    const link = await ctx.addDirectoryVault(picked);
-    return link ? { workspace: link.workspace_id, folder: link.folder_id, track: link.id } : {};
+    const made = await ctx.workFolderOf(picked);
+    return made ? { workspace: made.link.workspace_id, folder: made.link.folder_id, track: made.link.id } : {};
   }
   const r = await whereIs(dir);
   if (r.is === 'hidden') throw new Error(`${dir} is kept by another account on this computer.`);
@@ -392,7 +392,10 @@ async function openVaultFile(r, file) {
     if (!link.mine) throw new Error(`Only the account that made the synced folder “${W}” chooses what it tracks: ask it to track ${name}.`);
     landOn(r, name);
     await ctx.chooseFiles(r.srv.id, link.id, r.rel);
-    ctx.showNotice(`${name} is not tracked by “${W}” yet: tick it and save to open it.`);
+    // one of another server's opens there, once a round took it
+    ctx.showNotice(link.remote_url
+      ? `${name} is not tracked by “${W}” yet: tick it and save; it opens on ${hostName(link.remote_url)} after the synced folder's next round.`
+      : `${name} is not tracked by “${W}” yet: tick it and save to open it.`);
     return { workspace: link.workspace, folder: link.folder, track: link.id, tick: r.rel };
   }
   if (!link.work) return readFile(file);

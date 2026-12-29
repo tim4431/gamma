@@ -53,6 +53,7 @@ sync_engine.py     mirrors: a local workspace kept in step with one on another G
 sync_clock.py      the sync engines' clock: when each linked workspace gets a round, and their users.db rows (LinkTable)
 publish.py         publishing a page to the free share host (docs/dev/mirror.md "Publishing")
 folder_links.py    synced vaults: the links' rows, making, changing and removing one, the tick and the hot loop (docs/dev/synced_vaults.md)
+local_agents/      the agents on this computer (Codex, Claude Code, Antigravity): their drivers, the turns, the chat's computer side (docs/dev/local_agents.md)
 vault/             the vault engine: a folder of Gamma and a directory kept in step (docs/dev/synced_vaults.md)
 vault/sync.py      a vault's rounds: sync, sync_page, the whole round (run: open, push, then pull)
 vault/round.py     one round's state and the steps its parts share: Round, Read, a note's Base
@@ -67,12 +68,14 @@ vault/http_remote.py   HttpRemote: a folder on another Gamma server, over HTTP w
 vault/disk.py      the directory as files: the marker, the scan, the evidence of a move, the writes, the trash
 vault/store.py     vaults.db's rows of a vault: the bases, the journal, tombstones, directories, history
 vault/merge.py     the three-way merge of a note changed on disk
+vault/sources.py   a keeper's source files on another server: send, merge, install, a clash as a suggestion, unticking and ticking again (docs/dev/synced_folders.md)
+vault/text_merge.py    merge3, a source file's line merge against its base
 vault/links.py     links, pictures and highlights, block by block, between the file's text and Gamma's
 vault/upgrade.py   a folder kept on disk before synced vaults, taken onto the engine
 md_lens.py         the lens between a Markdown file and a page's blocks
 linked_files.py    files read where they are on this computer: a vault's PDFs, Opened files, the follow worker
 documents/         a page's document (docs/dev/documents.md): formats (the format registry), model (the stored shape and its view), text (a document's text for the index and the chat), text_anchors (a text file's highlight ranges placed again after it changes, docs/dev/highlight_relocation.md "Text files")
-work_folders/      a work folder's rules: the library switch, the op rule, .gammaignore, the tracking dialog, the takeover, its Detach (detach), a file's path in it (paths), files found by name or path (file_search) (docs/dev/work_folders.md)
+work_folders/      a work folder's rules: the mark and its keeper (marks), the library switch, the op rule, .gammaignore, the tracking dialog, the takeover, its Detach (detach), a file's path in it (paths), files found by name or path (file_search) (docs/dev/work_folders.md)
 annotations/       the highlights and comment threads of a page, a folder or the library as entries an agent reads and answers, the writing tools' hand (hand: a comment, a reply, a resolve, a highlight as an agent) and their places (places: a PDF quote, a text file's lines, a note, the page), the annotation files a work folder or a followed file writes on disk (docs/dev/annotations.md)
 zotero_sync.py     Zotero links: a personal workspace kept in step with a Zotero library (docs/dev/zotero_sync.md): the registry, the round, conflicts, the clock
 zotero_sync_rows.py    what the engine's parts share: the link's row, the round's state, pages.db rows, conflict rows and log lines
@@ -130,12 +133,12 @@ json_response.py   OrjsonResponse: large JSON answers encoded in the handler's w
 # AI: providers, the agent and its reach
 ai_protocols/      one adapter per AI wire protocol (request, stream, usage, models, quota)
 ai_client.py       provider-agnostic AI transport (open, read, stream, errors)
+ai_decisions.py    typed questions and answer validation for native Decisions and chat models
 ai_catalog.py      live model listings, context windows and prices (provider, then models.dev)
 ai_settings.py     AI provider entries (GUI-managed keys): each account's own, the server's shared ones
 ai_roles.py        the model each task uses (the ai-models pref) and the model a request runs on
 chatgpt_oauth.py   ChatGPT subscription sign-in (OAuth PKCE, the flow Codex CLI uses)
-gemini_oauth.py    Gemini through a Google sign-in (the flow Gemini CLI uses) and its Code Assist setup
-oauth_callback.py  the loopback listener both sign-ins catch their redirect on
+oauth_callback.py  the loopback listener the ChatGPT sign-in catches its redirect on
 ai_usage.py        token usage and estimated cost per AI call (users.db ai_usage), the summary Settings → AI → Usage shows
 ai_context.py      PDF attachments, extraction, and chat context assembly
 ai_pictures.py     the chat's pictures: one size, the store, the budget, the label lines
@@ -146,11 +149,14 @@ ai_plan.py         a reply's plan, the checklist under its steps: one shape for 
 ai_permissions.py  the chat tools' Allow / Ask / Off states and the approvals a reply waits on
 ai_steer.py        the messages a user steers into their chat reply while it runs
 ai_revert.py       taking back one change the agent or a person made: a note change, a property change, pages it renamed, moved or labelled, or a folder or label it deleted; and putting it back
-agent_changes.py   the journal of every agent's changes, the chat's and MCP's, and a person's, and the account's Editing or Reviewing mode: kept, undone, or a suggestion a page's editors accept or reject
+agent_changes.py   the journal of changes by agents and people, and the account's separate Editing or Reviewing choices for notes and source files
 change_tracking.py a person's own changes in Reviewing as their suggestions, journaled in the op batch; the suggestions every other batch makes moot settled
-file_changes.py    work folder text changes by line, the copy before an agent runs, folding suggestions, measuring them on new versions and writing Reject, Undo or Redo to disk
+file_hunks.py      text file changes by line, folding suggestions and measuring them on new versions of the file, and the line ends a save or a decision keeps
+file_changes.py    the copy before an agent runs, the journal of changes to a page's text file, settling suggestions, and what the text editor and the decisions share
+text_editor.py     Gamma's text editor: a page's text file (a work folder's, in place or stored, or a stored text document) read and saved whole against its version, a person's save or the keeper's
+file_decisions.py  Reject, Undo or Redo of a suggestion on a page's text file, written in place or as a stored version through the text editor
 external_edits.py  local work folder review settings at sync, baselines for text read in place and external changes in the file journal
-page_reading.py    Reading: a page one account set to read only, for itself, and the refusals of its writes and its agents'
+page_reading.py    Reading for one account on a page's notes or source file and the refusals of writes to either
 ai_web.py          the agent's scholarly reach: search_papers, related_papers, fetch_paper (the paper resolver first, then the page) and the papers' cache
 openalex.py        OpenAlex: a registry search_papers asks, the citation graph behind related_papers
 search_services.py online search: the engines behind search_web (Brave, Tavily, SearXNG, the chat's AI connection), their adapters, and the account's settings

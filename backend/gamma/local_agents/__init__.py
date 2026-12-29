@@ -1,6 +1,6 @@
-"""The agents on this computer: Codex CLI and Claude Code, turned on in
-Settings → AI → Local agents and used from the chat and from a comment ticked
-*Send to* (docs/dev/local_agents.md). On the desktop app's own server a
+"""The agents on this computer: Codex CLI, Claude Code and Antigravity CLI,
+turned on in Settings → AI → Local agents and used from the chat and from a
+comment ticked *Send to* (docs/dev/local_agents.md). On the desktop app's own server a
 turn runs the agent in the directory its conversation works in (a synced
 folder's, one the computer offers, one of its own), with Gamma's tools, and
 its answer comes back in the chat or in the thread.
@@ -9,8 +9,9 @@ its answer comes back in the chat or in the thread.
   is signed in.
 - ``procs``: running a CLI with no console window, in a Job object (Windows)
   or its own session (POSIX), so it dies with this server.
-- ``events``, ``codex``, ``claude``: the drivers, one turn of an agent as a
-  stream of plain events.
+- ``events``, ``codex``, ``claude``, ``antigravity``: the drivers, one turn
+  of an agent as a stream of plain events; ``rpc``, the JSON-RPC the first
+  and the last share.
 - ``store``, ``prompt``, ``runner``: what this computer keeps, what the
   agent is told, and the turns' queues and runs.
 - ``chats``, ``home``, ``threads``, ``mention``, ``tools``: the

@@ -1,6 +1,6 @@
 """One turn of an agent as plain events, whichever agent it is: the shapes,
-the base class both drivers share (gamma/local_agents/codex.py, claude.py)
-and ``start``.
+the base class every driver shares (gamma/local_agents/codex.py, claude.py,
+antigravity.py) and ``start``.
 
 A turn's ``events()`` gives, in order as they happen:
 
@@ -18,8 +18,8 @@ A turn's ``events()`` gives, in order as they happen:
   command of the step ``id`` prints while it runs (``output``); the step's
   end still carries its output whole;
 - ``{"type": "plan", "plan"}``: the agent's plan, whole, each time it
-  changes it (``plan``: Codex's update_plan, Claude Code's TodoWrite),
-  never a step;
+  changes it (``plan``: Codex's update_plan, Claude Code's TodoWrite,
+  Antigravity's update_steps), never a step;
 - ``{"type": "ask", "id", "kind", "step", ...}``, only in a turn started
   with ``ask``: the agent asks to do what its confinement keeps from it
   (``ask``), ``id`` the driver's own key for the answer, ``step`` the id of
@@ -97,7 +97,8 @@ TOKEN_ENV = "GAMMA_AGENT_MCP_TOKEN"
 class Gamma(NamedTuple):
     """Gamma's tools for one turn (``tools.mint``): ``url`` this server's
     ``/mcp`` as the agent reaches it, ``token`` the turn's, which reaches the
-    agent in ``TOKEN_ENV`` alone."""
+    agent in ``TOKEN_ENV`` alone (or, where a driver's ``token_in_env`` is
+    off, in what it writes the agent itself)."""
     url: str
     token: str
 # An agent's session (Codex's thread, Claude Code's session): what a driver
@@ -107,13 +108,18 @@ ASK_KINDS = ("command", "files", "tool")
 DECISIONS = ("once", "chat", "deny")   # allow it once, allow it in this chat, decline it
 
 # A folder's parts no agent may change, asked or not (a git hook, an agent's
-# or an editor's settings run code the next time something opens them), as
-# Claude Code's --restricted holds them: a directory of these anywhere in
-# the path, and a dotfile at the folder's top (.gitconfig, .bashrc,
-# .latexmkrc). Both drivers refuse a change to one without asking
-# (``protected``).
-PROTECTED_DIRS = frozenset({".git", ".codex", ".claude", ".vscode", ".husky", ".idea"})
+# or an editor's settings run code the next time something opens them; what
+# is under .gamma Gamma writes), as Claude Code's --restricted holds its own
+# list: a directory of these anywhere in the path, and a dotfile at the
+# folder's top (.gitconfig, .bashrc, .latexmkrc). Gamma declines a change to
+# one that Codex or Antigravity asks for (``protected``). Antigravity reads
+# the four spellings of .agents, whose MCP servers it starts unasked, and
+# .gemini.
+PROTECTED_DIRS = frozenset({".git", ".gamma", ".codex", ".claude", ".vscode", ".husky", ".idea", ".agents", ".agent",
+                            "_agents", "_agent", ".gemini"})
 CHANGE_REFUSED = "Gamma does not let an agent change that file."
+# The directories of a folder whose files are no one's work, beside every hidden one.
+SKIPPED_DIRS = frozenset({"node_modules", "__pycache__", "venv"})
 
 # A log line on stderr (a timestamp first) says nothing to a person reading
 # why a turn failed; a plain last line usually does.
@@ -575,9 +581,10 @@ class Turn:
     the CLI's process (0 when it could not start), ``env`` what a driver
     adds to the environment it runs in (``procs.spawn``), ``gamma`` Gamma's
     tools for the turn (``Gamma``, None for none): its token goes into that
-    environment as ``TOKEN_ENV``, and the driver names ``gamma_url`` in the
-    agent's own config; ``secrets`` the values of that environment a step
-    never shows (``secrets_of``). ``events()`` may be read
+    environment as ``TOKEN_ENV`` (unless ``token_in_env`` is off: the
+    driver then hands it over itself), and the driver names ``gamma_url`` in the
+    agent's own config; ``secrets`` the token and the values of that
+    environment a step never shows (``secrets_of``). ``events()`` may be read
     once; ``stop()``, ``answer()`` and ``steer()`` may be called from any
     thread, any number of times, and return at once. A driver subclasses it
     with ``_run`` (the events of the turn, a ``done`` last), when the agent
@@ -586,6 +593,10 @@ class Turn:
     """
 
     label = "The agent"
+    token_in_env = True
+    drop_env: tuple[str, ...] = ()
+    retry_resume = True  # drivers with explicit missing-session errors set this only on that error
+    mcp_approval_s: int | None = None  # shorter wait when the CLI limits an MCP call
 
     def __init__(self, argv: list[str], *, cwd: str, ask: bool = False, env: dict | None = None,
                  gamma: Gamma | None = None):
@@ -595,10 +606,9 @@ class Turn:
         self.ask = ask
         self.waiting_for_tools = False  # a Gamma MCP approval waits in the chat
         self.gamma_url = gamma.url if gamma else ""
-        if gamma:
-            env = {**(env or {}), TOKEN_ENV: gamma.token}
-        env = {**procs.child_env(), **(env or {})}   # once: what it runs with is what its steps never show
-        self.secrets = secrets_of(env)
+        token = {TOKEN_ENV: gamma.token} if gamma else {}
+        env = {**procs.child_env(drop=self.drop_env), **(env or {}), **(token if self.token_in_env else {})}
+        self.secrets = secrets_of({**env, **token})   # once: what it runs with is what its steps never show
         self._asks: dict[str, object] = {}   # the asks waiting for an answer: key -> what the driver answers with
         self._asking = threading.Lock()
         self._stop = threading.Event()
@@ -802,7 +812,7 @@ class Turn:
 
 
 def start(name: str, *, title: str = "", **kw) -> Turn:
-    """Start a turn of the agent ``name`` (``codex``, ``claude``): the
+    """Start a turn of the agent ``name`` (``catalog.AGENTS``): the
     driver's ``start`` with ``argv``, ``cwd``, ``prompt``,
     ``session``, ``images``, ``ask``, ``stream`` (its text as it is
     written, ``delta``), ``model``, ``effort`` and ``speed`` (one the agent
@@ -810,7 +820,8 @@ def start(name: str, *, title: str = "", **kw) -> Turn:
     (``Gamma``: the agent reads Gamma through its MCP endpoint); ``title``
     the name of a new Codex thread, which ``codex resume`` lists it by
     (Claude Code's sessions need none: C3 of
-    docs/research/agents-as-participants-plan.md)."""
+    docs/research/agents-as-participants-plan.md; no terminal lists
+    Antigravity's)."""
     if name == "codex":
         from . import codex
 
@@ -819,4 +830,8 @@ def start(name: str, *, title: str = "", **kw) -> Turn:
         from . import claude
 
         return claude.start(**kw)
+    if name == "antigravity":
+        from . import antigravity
+
+        return antigravity.start(**kw)
     raise ValueError(f"no agent is named {name!r}")

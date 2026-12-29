@@ -9,14 +9,20 @@ computer's of another server among them (gamma/ops.py ``tree_rule``)."""
 from ..db import connect_users_db
 
 
+def cloned(ws: str) -> bool:
+    """Whether ``ws`` is a clone of another workspace (a mirror of all its
+    pages), which takes every version of a page from there."""
+    from ..sync_engine import get_mirror  # local: it imports the routers
+
+    mirror = get_mirror(ws)
+    return mirror is not None and mirror["page_filter"] is None
+
+
 def kept_elsewhere(ws: str) -> str:
     """Why nothing may push everything into ``ws`` ("" when it may): a clone
     copies another workspace and a Zotero link keeps one in step with a
     library, and each writes it too."""
-    from ..sync_engine import get_mirror  # local: it imports the routers
-
-    mirror = get_mirror(ws)
-    if mirror is not None and mirror["page_filter"] is None:
+    if cloned(ws):
         return "This workspace is a clone of another: a vault in it pulls, or pushes PDFs, but cannot push everything."
     with connect_users_db() as conn:
         if conn.execute("SELECT 1 FROM zotero_links WHERE workspace_id = ?", (ws,)).fetchone():

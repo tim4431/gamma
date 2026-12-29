@@ -42,7 +42,7 @@ DEFAULT_FOLDER = "Gamma backups"
 
 def _due():
     """The interval Google asked for has passed."""
-    ACCOUNT._pending["next_poll_at"] = 0
+    ACCOUNT._pending[0].next_ask_at = 0
 
 
 def _connect(google, folder=DEFAULT_FOLDER):

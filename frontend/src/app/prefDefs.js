@@ -34,6 +34,7 @@ import { DEFAULT_PALETTE, normalizeColor, normalizePalette } from "../shared/mod
 import { DARK_THEMES, THEMES, themeScheme } from "./theme.js";
 import { PAGE_HEADER, PAGE_HEADER_UNSET, isUnset } from "./pageHeaderItems.js";
 import { TOPBAR } from "./topbarItems.js";
+import { readExtensionButtons } from "../extensions/launchers.js";
 import { VIEWER_TOOLS } from "./viewerToolItems.js";
 
 export const ACCOUNT = "account";
@@ -187,6 +188,7 @@ export const PREFS = {
   // pages that sync", its always "on every page of a workspace that syncs
   // some"; a clone's pill is on every page either way (it syncs them all).
   topbar: pref("gamma-topbar", ACCOUNT, TOPBAR.DEFAULT, json(TOPBAR.normalize)),
+  extensionButtons: pref("gamma-extension-buttons", ACCOUNT, [], { ...json(readExtensionButtons), cacheByAccount: true }),
   // The viewer's side strip (Settings → Toolbars › Viewer tools;
   // app/viewerToolItems.js): { order, modes }, its tools' order and each
   // one on the strip or a row of its ⋯ menu. Translate hidden is the
@@ -303,10 +305,13 @@ export const PREFS = {
   // Ease each notch of a mouse wheel over the PDF instead of jumping
   // (shared/lib/smoothWheel.js). Touchpads are smooth either way.
   smoothWheel: flag("gamma-smooth-wheel", ACCOUNT, false),
+  // Whether resting the pointer on a link inside a PDF opens its preview
+  // (pdf/LinkPreview.jsx). Off, a right-click or a held finger still does.
+  linkPreviewHover: flag("gamma-link-preview-hover", ACCOUNT, true),
   // Which way a PDF's pages run (pdf/pageLayout.js): down, one under
   // another, or across, side by side and scrolled sideways.
   pdfFlow: pref("gamma-pdf-flow", ACCOUNT, "down", oneOf(["down", "across"])),
-  // How a suggestion to a work folder's text file is drawn
+  // How a suggestion to a text file is drawn
   // (documents/diffLayout.js): "inline" marks what changed in the text, as
   // Overleaf and Word track changes; "unified" puts the lines that went
   // above the lines that replaced them, as git and GitHub show a diff. The
@@ -565,7 +570,7 @@ export function profileOf(values) {
 
 // One stored profile value checked the way a localStorage value is: it must
 // have the default's JSON type and survive the codec's round trip.
-function profileValue(def, value) {
+export function profileValue(def, value) {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== typeof def.default || Array.isArray(value) !== Array.isArray(def.default)) return undefined;
   if (!def.parse) return value;

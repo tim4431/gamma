@@ -114,6 +114,52 @@ export async function waitForPdf(page, pageNo = 1, timeout = 30000) {
   await page.waitForSelector(`[data-page="${pageNo}"] .textLayer span`, { timeout });
 }
 
+// One notch of the wheel (`delta` px) over the middle of `viewer`, a
+// .pdfViewer's locator: the positions it passes through, one sample a frame
+// for 40 frames, each once (`trail`), and how long each frame took
+// (`frames`). It waits for the pages in view drawn and ten steady frames
+// first: a page rendering under the glide made frames long enough to close
+// most of a notch in one (CI: 2286 2330 2363 2446).
+export async function wheelNotch(page, viewer, delta) {
+  await until(() => viewer.evaluate((v) => {
+    const r = v.getBoundingClientRect();
+    const shown = [...v.querySelectorAll("[data-page]")].filter((d) => {
+      const b = d.getBoundingClientRect();
+      return b.bottom > r.top && b.top < r.bottom;
+    });
+    return shown.length > 0 && shown.every((d) => d.querySelector(".textLayer span"));
+  }), { what: "the pages in view drawn" });
+  await until(() => page.evaluate(() => new Promise((done) => {
+    let prev = 0, calm = 0;
+    const t0 = performance.now();
+    const tick = (now) => {
+      calm = prev && now - prev < 34 ? calm + 1 : 0;
+      prev = now;
+      if (calm >= 10) done(true);
+      else if (now - t0 > 2000) done(false);
+      else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  })), { what: "ten steady frames before the notch" });
+  const box = await viewer.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await viewer.evaluate((v) => {
+    window.wheelTrail = [v.scrollTop];
+    window.wheelFrames = [];
+    let prev = 0;
+    const tick = (now) => {
+      if (prev) window.wheelFrames.push(Math.round(now - prev));
+      prev = now;
+      window.wheelTrail.push(v.scrollTop);
+      if (window.wheelTrail.length < 40) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.mouse.wheel(0, delta);
+  await until(() => page.evaluate(() => window.wheelTrail.length >= 40), { what: "40 frames sampled" });
+  return page.evaluate(() => ({ trail: [...new Set(window.wheelTrail)], frames: window.wheelFrames }));
+}
+
 // The review card's parts in a browser step (pdf/HighlightReview.jsx): a highlight's card, its header, a step's
 // button (data-step: accept, place, move, discard), Previous and Next (data-review-nav: prev, next), the count, a
 // step's button pressed, the before picture loaded, the card at rest (its highlight scrolled to); `look`, the card
@@ -358,12 +404,15 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
   // The spans must not inherit the interface language: pdf.js measures them
   // in the PDF's language, and a Chinese <html lang> resolves the generic
   // font families to CJK fonts — spans (and every highlight made from a
-  // selection) came out wider than the glyphs they cover.
+  // selection) came out wider than the glyphs they cover. The fit after
+  // layout puts a span's ends back, so compare the width of its text before
+  // any scaleX (offsetWidth): in a CJK face the characters inside it would
+  // still be off their glyphs.
   await step("pdf: the text layer's geometry does not follow the interface language", async () => {
     const line = "Quantum entanglement in Rydberg arrays";
     const measure = (p) => p.evaluate((line) => {
       const span = [...document.querySelectorAll('[data-page="1"] .textLayer span')].find((s) => s.textContent === line);
-      return span && span.getBoundingClientRect().width / span.closest("[data-page]").getBoundingClientRect().width;
+      return span?.offsetWidth;
     }, line);
     const english = await until(() => measure(page), { what: "the English span" });
     const zhCtx = await account.context(browser, { locale: "zh-CN" });
@@ -372,7 +421,7 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
       await waitForPdf(zh, 1);
       assertEq(await zh.evaluate(() => document.documentElement.lang), "zh-CN", "the interface is Chinese");
       const chinese = await until(() => measure(zh), { what: "the Chinese-interface span" });
-      assert(Math.abs(chinese / english - 1) < 0.01, `span width ${chinese.toFixed(4)} under zh-CN vs ${english.toFixed(4)} under en`);
+      assert(Math.abs(chinese / english - 1) < 0.01, `the span's text ${chinese} px wide under zh-CN vs ${english} px under en`);
       assertNoProblems(zh);
     } finally { await zhCtx.close(); }
   });
@@ -1022,14 +1071,14 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
       await page.click("button[aria-label='Search']");
       await page.waitForSelector(".searchPopover .searchInput");
       const details = page.locator("button[aria-label='Toggle result details']");
-      if (!/\bon\b/.test(await details.getAttribute("class"))) await details.click();
+      if ((await details.getAttribute("aria-expanded")) !== "true") await details.click();
       const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/block-search"
         && r.request().method() === "POST" && blockSearchQuery(r.request()) === "zebrafish");
       await page.fill(".searchPopover .searchInput", "zebrafish");
       await answered;
       const notice = page.locator(".searchPopover .searchHint", { hasText: "Stopped early — refine the search to see more." });
       await notice.waitFor();
-      await until(async () => (await page.locator(".searchPopover .searchHint", { hasText: "Searching…" }).count()) === 0, { what: "the search settles" });
+      await page.locator('.searchPopover .searchResults[aria-busy="false"]').waitFor(); // the search settled
       assertEq(await page.locator(".searchPopover .searchSection", { hasText: "Other notes" }).count(), 1, "under the notes group");
       assertEq(await page.locator(".searchPopover .searchHint", { hasText: "No matches." }).count(), 0, "an incomplete search claims no \"No matches.\"");
       await page.keyboard.press("Escape");
@@ -1325,7 +1374,7 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
       const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
       await page.getByRole("button", { name: "Add attachments or chat context" }).click();
       const chooser = page.waitForEvent("filechooser");
-      await page.locator(".chatPlusMenuItem", { hasText: "Add photos & files" }).click();
+      await page.locator(".ctxMenuItem", { hasText: "Add photos & files" }).click();
       await (await chooser).setFiles({ name: "figure.png", mimeType: "image/png", buffer: png });
       const thumbs = page.locator('[data-guide="chat.imageContext"] img');
       await thumbs.first().waitFor();
@@ -1872,51 +1921,11 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
         try {
           const p = await openPage(c, `${server.base}/?page=${doc.id}&ws=${account.ws}`);
           await waitForPdf(p, 1);
-          // The pages in view drawn and the frames steady before the notch. A
-          // later pass opens where the last one left the paper (page 3), and a
-          // page rendering under the glide made frames long enough to close
-          // most of a notch in one (CI: 2286 2330 2363 2446).
-          await until(() => p.evaluate(() => {
-            const v = document.querySelector(".pdfViewer"), r = v.getBoundingClientRect();
-            return [...v.querySelectorAll("[data-page]")].filter((d) => {
-              const b = d.getBoundingClientRect();
-              return b.bottom > r.top && b.top < r.bottom;
-            }).every((d) => d.querySelector(".textLayer span"));
-          }), { what: "the pages in view drawn" });
-          await until(() => p.evaluate(() => new Promise((done) => {
-            let prev = 0, calm = 0;
-            const t0 = performance.now();
-            const tick = (now) => {
-              calm = prev && now - prev < 34 ? calm + 1 : 0;
-              prev = now;
-              if (calm >= 10) done(true);
-              else if (now - t0 > 2000) done(false);
-              else requestAnimationFrame(tick);
-            };
-            requestAnimationFrame(tick);
-          })), { what: "ten steady frames before the notch" });
-          const box = await p.locator(".pdfViewer").boundingBox();
-          await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-          // The positions one notch passes through, one sample per frame, and
-          // how long each frame took.
-          await p.evaluate(() => {
-            const v = document.querySelector(".pdfViewer");
-            window.wheelTrail = [v.scrollTop];
-            window.wheelFrames = [];
-            let prev = 0;
-            const tick = (now) => {
-              if (prev) window.wheelFrames.push(Math.round(now - prev));
-              prev = now;
-              window.wheelTrail.push(v.scrollTop);
-              if (window.wheelTrail.length < 40) requestAnimationFrame(tick);
-            };
-            requestAnimationFrame(tick);
-          });
-          await p.mouse.wheel(0, 200);
-          await until(() => p.evaluate(() => window.wheelTrail.length >= 40), { what: "40 frames sampled" });
-          const trail = await p.evaluate(() => [...new Set(window.wheelTrail)]);
+          // A later pass opens where the last one left the paper (page 3),
+          // on pages wheelNotch waits for.
+          const { trail, frames } = await wheelNotch(p, p.locator(".pdfViewer"), 200);
           assertEq(Math.round(trail.at(-1) - trail[0]), 200 / scale, `one notch scrolls its ${200 / scale} px (${on ? "on" : "off"}, scale ${scale})`);
-          if (on) assert(trail.length >= 5, `on: several positions on the way at scale ${scale}, ${trail.join(" ")}; frames ${(await p.evaluate(() => window.wheelFrames)).join(" ")} ms`);
+          if (on) assert(trail.length >= 5, `on: several positions on the way at scale ${scale}, ${trail.join(" ")}; frames ${frames.join(" ")} ms`);
           else assertEq(trail.length, 2, `off: one jump, ${trail.join(" ")}`);
           if (on && scale === 1) {
             // A spin, notches closer than the glide: Chromium hands each
@@ -2928,10 +2937,10 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
     const child = await account.api("/api/blocks", { method: "POST", body: { parent_id: noted.id, content: "Hahn 1950" } });
     await account.api("/api/blocks", { method: "POST", body: { parent_id: child.id, content: "Phys. Rev. 80, 580" } });
     await account.api(`/api/pages/${doc.id}/comments`, { method: "POST", body: { block_id: noted.id, body: "Check the reference list" } });
-    // notes enough that the next highlights' rows start out of the notes panel's sight
-    for (let i = 0; i < 30; i++) await account.api("/api/blocks", { method: "POST", body: { parent_id: doc.id, content: `Remark ${i + 1}` } });
     const bare = await make(lines2[2], dashed(2));
     const lost = await make(lines1[3], { ...linePosition(3, lines1[3]), lost: true, doc_id: up1.doc_id });
+    // notes enough above these two (a new note lands over the earlier ones) that their rows start out of the notes panel's sight
+    for (let i = 0; i < 30; i++) await account.api("/api/blocks", { method: "POST", body: { parent_id: doc.id, content: `Remark ${i + 1}` } });
     const c = await account.context(browser);
     try {
       const p = await openPage(c, `${server.base}/?page=${doc.id}&ws=${account.ws}`);
@@ -2990,6 +2999,9 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
       // Move… and a selection: Moved, the card as it was, Accept there to take the new place
       await stepOf(lostCard, "move").click();
       await p.waitForSelector(`.attachModeBanner[data-move-highlight="${lost.id}"]`, { timeout: 5000 });
+      // The walk's glide to the hollow one may still run on a busy machine, and a scroll puts the selection's popup away.
+      await until(() => p.locator(".pdfViewer").evaluate(async (v) => { const top = v.scrollTop; await new Promise((r) => setTimeout(r, 100)); return v.scrollTop === top; }),
+        { what: "the viewer standing still" });
       await selectPdfText(p, 1, "new sentence replaced");
       await p.waitForSelector(".plainTip .tipMoveBtn", { timeout: 5000 });
       await p.locator(".plainTip .tipMoveBtn").click();

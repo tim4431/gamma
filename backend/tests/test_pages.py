@@ -884,6 +884,16 @@ def test_root_listing_carries_a_text_preview(guest):
     assert all("preview" not in k for k in kids)
 
 
+def test_preview_collapses_whitespace_before_cutting_a_long_note(guest):
+    page = make_page(guest, "Long preview")
+    content = "Intro" + (" \n\u2003" * 500) + "one\ttwo  three " * 500
+    r = guest.put(f"/api/blocks/{page['id']}/children", json={"blocks": [{"content": content}]})
+    assert r.status_code == 200, r.text
+    rows = guest.get("/api/blocks/root/children").json()["children"]
+    preview = next(row["preview"] for row in rows if row["id"] == page["id"])
+    assert preview == ("Intro " + "one two three " * 20)[:240]
+
+
 def test_orphan_bookkeeping_spares_fresh_uploads(guest, monkeypatch):
     """A file is stored BEFORE the page/block referencing it is written; a
     reconciliation in that window must not count it as unreferenced."""

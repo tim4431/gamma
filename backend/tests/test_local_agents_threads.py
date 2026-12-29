@@ -457,6 +457,41 @@ def test_a_member_named_codex_hears_nothing_of_a_comment_sent_to_the_agent(lab, 
 
 # --- the prompt -------------------------------------------------------------------------------------
 
+def test_thread_pictures_only_attach_the_named_annotation_files(tmp_path):
+    root = tmp_path / "work"
+    annotations = root / ".gamma/annotations"
+    (annotations / "img").mkdir(parents=True)
+    picture = "img/0123456789abcdef.jpg"
+    (annotations / picture).write_bytes(b"region")
+    (annotations / "img/other.jpg").write_bytes(b"not a region")
+    (tmp_path / "outside.jpg").write_bytes(b"private")
+    thread = {"id": "t1", "picture": picture, "before": "../../../outside.jpg"}
+    expected = f".gamma/annotations/{picture}"
+    text = prompt.build_thread(agent="antigravity", owner="tim", about={"kind": "page"}, place={"kind": "vault"},
+                               message="Check this.", thread=thread, root=root)
+    assert _block(text)["thread"]["pictures"] == [expected]
+    entries = [thread, {"picture": "img/other.jpg", "before": picture}]
+    assert prompt.picture_paths(entries, root) == [str(root / expected)]
+
+
+@pytest.mark.parametrize("directory", [False, True])
+def test_thread_pictures_skip_links_to_files_or_directories(tmp_path, directory):
+    root = tmp_path / "work"
+    images = root / ".gamma/annotations/img"
+    images.parent.mkdir(parents=True)
+    name = "0123456789abcdef.jpg"
+    (tmp_path / name).write_bytes(b"private")
+    try:
+        if directory:
+            images.symlink_to(tmp_path, target_is_directory=True)
+        else:
+            images.mkdir()
+            (images / name).symlink_to(tmp_path / name)
+    except OSError:
+        pytest.skip("Symbolic links are unavailable")
+    assert prompt.picture_paths([{"before": f"img/{name}"}], root) == []
+
+
 def test_the_prompt_of_a_thread_turn(tmp_path):
     thread = {"id": "t1", "file": "main.pdf", "kind": "passage", "where": {"page": 2, "quote": "the ```loss``` is"},
               "source": {"file": "sections/method.tex", "line": 12, "version": "current"}, "picture": None,

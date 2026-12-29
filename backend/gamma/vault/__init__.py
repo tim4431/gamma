@@ -11,7 +11,8 @@ remotes share; ``local_remote`` this server's workspace in-process
 (``HttpRemote``); ``kinds`` the class registry, what a file is to a
 vault by its name and what a round does with each class; ``disk`` the
 directory as files; ``store`` vaults.db's rows; ``merge`` the three-way merge
-of a note; ``links`` links and highlights between the file's text and
+of a note; ``sources`` a keeper's stored documents and ``text_merge`` their
+line merge; ``links`` links and highlights between the file's text and
 Gamma's; ``upgrade`` a folder kept on disk before synced vaults.
 
 Nothing is imported here: gamma/folder_links.py imports the engine inside

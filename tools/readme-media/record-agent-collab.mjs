@@ -152,8 +152,9 @@ const { server, account } = await library({
     // the desktop app's own server, as the e2e suite runs it (docs/dev/local_agents.md "Tests")
     GAMMA_FOLDER_LINKS: '1', GAMMA_SHELL_SECRET: '', GAMMA_LOCAL_AGENTS: '1',
     GAMMA_AGENT_CODEX: JSON.stringify([process.execPath, path.join(HERE, 'demo-agent.mjs'), STORY, agentLog]),
-    // no Claude Code on the clip's computer, whatever this one has
+    // no Claude Code or Antigravity on the clip's computer, whatever this one has
     GAMMA_AGENT_CLAUDE: path.join(DIR, 'no-claude-code-here'),
+    GAMMA_AGENT_ANTIGRAVITY: path.join(DIR, 'no-antigravity-here'),
   },
 });
 let browser = null, page = null;

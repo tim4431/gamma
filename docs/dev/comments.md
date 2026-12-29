@@ -3,7 +3,7 @@
 People leave comments on a note, on a page, on a PDF highlight, on
 handwriting, on a region of a picture and on a range of a text file's
 lines, reply to them and resolve them; an agent (Gamma AI, a
-computer's Codex or Claude Code, a connection's integration token) may too,
+computer's Codex, Claude Code or Antigravity, a connection's integration token) may too,
 under its own name and for its account ("Who wrote a comment"). Backend: `gamma/comments.py` (storage, the rules, the
 writers, the sweep) and `gamma/routers/comments.py` (the API); the Inbox,
 which tells people what concerns them, is `gamma/inbox.py` and
@@ -121,7 +121,7 @@ its name in `agent` (`gamma/agents.py`, which keeps no table):
 | Kind | `agent_id` | `agent` | Written by |
 |---|---|---|---|
 | `gamma` | `gamma` | Gamma AI | the chat's writing tools (`comment`, `resolve`, `highlight`: the chat's stamp, `agents.of_stamp`) |
-| `computer` | `computer:<computer>:<name>` | the catalog's label (Codex, Claude Code) | a turn's token through MCP's writing tools (`integrations.mint_turn` names it with this id), the end of a thread's turn of this computer's (`agents.here`) or of another computer's (the conversation's `computer`, `chats.agent_id_of`) |
+| `computer` | `computer:<computer>:<name>` | the catalog's label (Codex, Claude Code, Antigravity) | a turn's token through MCP's writing tools (`integrations.mint_turn` names it with this id), the end of a thread's turn of this computer's (`agents.here`) or of another computer's (the conversation's `computer`, `chats.agent_id_of`) |
 | `connection` | the integration token's id | its display name (`integrations.display_name`) | the HTTP API and MCP's writing tools with a token (`agents.of_request`, `of_connection`) |
 
 The writing tools write through `gamma/annotations/hand.py` (a `Writer`: the
@@ -399,6 +399,7 @@ and it would notify again on every edit.
 
 | Kind | When | Who hears | Written by |
 |---|---|---|---|
+| `extension` | an [extension action](extensions.md#server-entry-point) calls `ctx.notify` | the account that enabled it | `inbox.extension_item` in the action transaction. This item has no workspace or actor. Its `block_id` names the package and `thread_id` carries the opaque navigation target. |
 | `mention` | a note gains `@name` | each person newly named | `ops._Batch` keeps the people each text it touches named before the batch and names after it (`mentions.people_in`: person mentions outside code; a `(remind @x)` names no one; an insert's text had none, a deleted block's has none). `mention_changes` diffs them across the whole batch, so a name that moves from one note to another (Enter before `@name`, a join) is no new mention. The result carries `mentions_added` (`[{block_id, users, text}]`), `mentions_moved` and `mentions_dropped` (below), and `ops.after_commit` hands it to `inbox.from_ops` |
 | `comment_mention` | a comment's text gains `@name` (a new comment, a reply, an edit) | each person newly named | `comments.after_write` → `inbox.from_comment` |
 | `reply` | a reply is posted | the authors of the thread's other comments and the people they mention, less those the reply itself mentions | the same |
@@ -689,11 +690,13 @@ host's publication (comments stay off the share host) and a page
 whose comments the reader cannot read.
 
 **The row control.** `BlockRow` (`editor/BlockTree.jsx`) draws a `ctlBtn`
-with `MessageSquareIcon` after the row's body, beside the ×. It shows the
-block's open count in the accent while there is one. Otherwise it is
-revealed with the row (hover, the focused row, its own `:focus-visible`),
-takes no press while hidden, and is always there where nothing hovers
-(`[data-hover=none]`, [ui-design.md](ui-design.md#sizes-and-reveals-css-asks-capability)).
+with `MessageSquareIcon` after the row's first line, before the ×. It shows
+the block's open count in the accent while there is one. Otherwise it is
+revealed with the row (the pointer on it, the focused row, its own
+`:focus-visible`), on the focused row alone where nothing hovers
+(`[data-hover=none]`); its place is kept, and it
+takes no press while hidden (`.rowTools`,
+[ui-design.md](ui-design.md#sizes-and-reveals-css-asks-capability)).
 While its popover is open it stays shown (`.on`) with `aria-expanded`:
 `rowProps.commentOpenFor` names the block, and `BlockTree` hands each row
 its own boolean, as it does the count. It
@@ -765,7 +768,10 @@ anyone else's (`canReportComment`; a link visitor's too): the report dialog
 /api/reports`, where the server reads the comment's text and author
 itself, keeps it for its admins (Settings → Users → Reports) and, with
 Gamma Cloud sign-in on, sends it on ([api.md](api.md) "Reports"). "New comment"
-starts another thread. A link visitor without an account reads, with "Sign
+starts another thread. The title, every thread's avatar and the "New
+comment" button start on one edge; a hairline stands between two threads,
+in the middle of their gap, so it stays straight beside the rounded fill a
+thread takes under the pointer. A link visitor without an account reads, with "Sign
 in to comment" (the share's sign-in gate) in place of the fields.
 
 **The composer.** The field is the note editor, `BlockCmEditor`, with a
@@ -1138,8 +1144,8 @@ agent's avatar and name as its author, the whole of who wrote it in the
 title (`authorTitle`), the thread's foot carries the reader's turn of it
 with an agent while it is to end (`turnChip`, "Sent to an agent" above),
 and the first comment says what became of its place after its file
-changed (a rebuild, a source file rewritten; `threadPlace`, through `threadPlaceContext.js`'s `ThreadPlaceContext`, a
-module of its own so App's provider imports no surface). It is `Thread.jsx`'s `Thread` with
+changed. Both surfaces pass the current block lookup and document hash
+in `field.links` for `threadPlace`. It is `Thread.jsx`'s `Thread` with
 `summary`: the popover's own thread view, whose active rule it shares. A
 press on the card (not on a button, link or field), Enter or Space on it,
 or a press on its highlight in the page makes it the active card: the
@@ -1233,7 +1239,7 @@ listing, so the open panel does not render again every 5 s.
 
 **The bell.** `InboxButton` sits in `topbarActions` before the account
 button, in a `data-popover="inbox"` anchor, with the guide anchor
-`header.inbox` and `BellIcon`. Its `.inboxBadge` (after `.navBackBadge`) shows the unread
+`header.inbox` and `BellIcon`. Its `.inboxBadge` shows the unread
 count, "9+" past nine (`shortCount`); the badge is hidden from screen
 readers, and the button's name and title carry the count ("Inbox — 3
 unread"). On a phone the button is not drawn: the More sheet has an Inbox
@@ -1248,7 +1254,9 @@ an agent's item by its kind's avatar, a computer agent's bot, never as a
 person named after it), one sentence
 ("ann replied to a comment on Draft"; a request to join names the cloud
 username asking, `inboxActor`: "cat asks to open Draft"), the note's or the comment's words,
-the workspace's name when it is not this one, and the time. Its actions,
+the workspace's name when it is not this one, and the time. The avatars
+start on the title's edge, an unread item's dot in the margin before its
+own, and the whole row opens it. Its actions,
 shown on hover and focus (always under a touch screen), mark it read or
 unread and archive it or move it back. Items load when the panel opens, 50
 at a time, with Show older. Each tab keeps the listing it showed last:

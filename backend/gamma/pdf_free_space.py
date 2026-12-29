@@ -4,7 +4,7 @@ the annotated PDF's notes take when they go on the page itself
 
 Empty space comes from the page's own content: MuPDF logs a bounding box
 for everything the page draws (text runs, paths, images, shadings, the
-annotations already written into it), which ``occupancy`` rasterizes into
+annotations already written into it), which ``page_space`` rasterizes into
 a coarse grid (display space, top-left origin, /Rotate applied, one cell
 ``CELL`` pt: the frame the viewer stores highlight rects in). A
 summed-area table over it answers "is this rectangle free?" in O(1), so
@@ -23,6 +23,8 @@ is busy, so the boxes go in its margins.
 
 import io
 import math
+from itertools import accumulate
+from operator import add
 
 from . import pdf_text
 from .logbuf import log
@@ -53,22 +55,19 @@ class Space:
         c1 = min(self.cols, int(math.ceil(x1 / CELL)))
         r0 = max(0, int(y0 / CELL))
         r1 = min(self.rows, int(math.ceil(y1 / CELL)))
+        if c1 <= c0 or r1 <= r0:
+            return
+        strip = b"\x01" * (c1 - c0)
         for r in range(r0, r1):
             base = r * self.cols
-            for c in range(c0, c1):
-                self.grid[base + c] = 1
+            self.grid[base + c0:base + c1] = strip
 
     def freeze(self):
-        """The summed-area table, so rectangle queries are O(1)."""
-        cols, rows = self.cols, self.rows
-        sat = [0] * ((cols + 1) * (rows + 1))
-        for r in range(rows):
-            row_sum = 0
-            base, above, cur = r * cols, r * (cols + 1), (r + 1) * (cols + 1)
-            for c in range(cols):
-                row_sum += self.grid[base + c]
-                sat[cur + c + 1] = sat[above + c + 1] + row_sum
-        self.sat = sat
+        """The summed-area table. Add each row's running totals to the row above."""
+        self.sat = [[0] * (self.cols + 1)]
+        for start in range(0, len(self.grid), self.cols):
+            row = accumulate(self.grid[start:start + self.cols], initial=0)
+            self.sat.append(list(map(add, self.sat[-1], row)))
 
     def occupied(self, x0, y0, x1, y1) -> int:
         """How many occupied cells the rectangle covers (the page's content only)."""
@@ -79,9 +78,8 @@ class Space:
         r1 = max(0, min(self.rows, int(math.ceil(y1 / CELL))))
         if c1 <= c0 or r1 <= r0:
             return 0
-        sat, stride = self.sat, cols + 1
-        return (sat[r1 * stride + c1] - sat[r0 * stride + c1]
-                - sat[r1 * stride + c0] + sat[r0 * stride + c0])
+        top, bottom = self.sat[r0], self.sat[r1]
+        return bottom[c1] - top[c1] - bottom[c0] + top[c0]
 
     def hits_placed(self, x0, y0, x1, y1) -> bool:
         return any(x0 < px1 and px0 < x1 and y0 < py1 and py0 < y1 for px0, py0, px1, py1 in self.placed)
@@ -264,25 +262,21 @@ def page_space(bounds, view, to_display, disp_w: float, disp_h: float) -> Space:
     return space
 
 
-def occupancy(pdf_bytes: bytes, pages) -> dict:
-    """``{index: Space}`` for ``pages``, ``{index: (view, to_display,
-    disp_w, disp_h)}``: each page's frame as ``pdf_notes`` maps it. One
-    open of the document under ``pdf_text._lock``, each page one short call;
-    the grids are built after the lock is let go."""
-    logs = {}
+def page_bounds(source, pages) -> dict:
+    """Read the drawing bounds for the requested page indices in one open.
+    Build the much larger occupancy grids outside the lock, one page at a time."""
     with pdf_text._lock:
         try:
-            doc = pdf_text._mupdf_open(pdf_bytes)
+            doc = pdf_text._mupdf_open(source)
         except Exception as e:
             log.warning(f"[pdf-notes] PyMuPDF open failed ({e}{pdf_text._mupdf_warnings()}); "
                         "placing notes in the margins")
             doc = None
         try:
-            logs = {index: bbox_log(doc, index) for index in pages}
+            return {index: bbox_log(doc, index) for index in pages}
         finally:
             if doc is not None:
                 doc.close()
-    return {index: page_space(logs[index], *frame) for index, frame in pages.items()}
 
 
 def spot(pdf_bytes: bytes, page_no: int, anchor, box_w: float, box_h: float, taken=()) -> tuple[float, float] | None:
@@ -299,7 +293,8 @@ def spot(pdf_bytes: bytes, page_no: int, anchor, box_w: float, box_h: float, tak
 
     view, rotation = page_frame(PdfReader(io.BytesIO(pdf_bytes)).pages[page_no - 1])
     width, height = display_size(view, rotation)
-    space = occupancy(pdf_bytes, {page_no - 1: (view, to_display(view, rotation), width, height)})[page_no - 1]
+    bounds = page_bounds(pdf_bytes, [page_no - 1])[page_no - 1]
+    space = page_space(bounds, view, to_display(view, rotation), width, height)
     for box in taken:
         space.take(*box)
     best = place(space, anchor, box_w, box_h)

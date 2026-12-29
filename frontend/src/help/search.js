@@ -6,7 +6,7 @@
 //   topics     the topics every word of the query is found in, in the
 //              interface's language or in English: a match in the title
 //              first (a title that starts with the first word ahead), then
-//              the title with the keywords, then with the
+//              the title with the keywords (a phrase match first), then with the
 //              summary, then anywhere in the parts (their titles, their
 //              steps); each tier in Help's order
 //   tips       the tips (hints with a topic) whose one sentence holds
@@ -34,11 +34,13 @@ const hasAll = (words, text) => words.every((word) => text.includes(word));
 export const LIMITS = { topics: 12, tips: 4, shortcuts: 6, settings: 6 };
 
 // Every word in its title is tier 0 when the title (in either language)
-// starts with the first word, else 1; in the title or its keywords 2, with
-// its summary 3, anywhere in its parts 4; not found, null.
+// starts with the first word, else 1. Prefer "code view" as a phrase in
+// keywords (2) to words scattered across "Claude Code" and "review" (3).
+// With its summary 4, anywhere in its parts 5, not found null.
 function topicTier(words, topic, translate) {
   const title = both(topic.title, translate);
-  const keywords = `${title} ${both(topic.keywords, translate)}`;
+  const terms = both(topic.keywords, translate);
+  const keywords = `${title} ${terms}`;
   const summary = `${keywords} ${both(topic.summary, translate)}`;
   const parts = (topic.parts || []).flatMap((part) => [part.title, ...(part.steps || []).map((step) => step.text)]);
   const all = `${summary} ${parts.map((text) => both(text, translate)).join(" ")}`;
@@ -47,9 +49,10 @@ function topicTier(words, topic, translate) {
     const starts = [translate(topic.title), topic.title].some((text) => fold(plainText(text)).startsWith(words[0]));
     return starts ? 0 : 1;
   }
-  if (hasAll(words, keywords)) return 2;
-  if (hasAll(words, summary)) return 3;
-  return 4;
+  if (terms.includes(words.join(" "))) return 2;
+  if (hasAll(words, keywords)) return 3;
+  if (hasAll(words, summary)) return 4;
+  return 5;
 }
 
 export function searchTopics(query, topics, translate = (text) => text) {

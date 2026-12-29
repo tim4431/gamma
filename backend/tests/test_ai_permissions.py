@@ -93,7 +93,8 @@ def test_deleting_is_a_change_like_any_other():
 
 def test_every_change_tool_previews_its_approval():
     for t in TOOLS:
-        assert bool(t.get("preview")) == t["mutating"], t["spec"]["name"]
+        # An extension's card shows its arguments, when reading was set to ask too.
+        assert bool(t.get("preview")) == (t["mutating"] or bool(t.get("personal"))), t["spec"]["name"]
     kinds = {}
     for t in TOOLS:
         kinds.setdefault(t["perm"], set()).add(t["mutating"])

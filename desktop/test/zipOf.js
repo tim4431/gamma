@@ -1,5 +1,5 @@
 // A zip of `{ name: text }`, its entries stored as they are, for the tests
-// that hand the shell an export (zipNames.test.js, main.test.js). The CRCs are
+// that hand the shell an export (zipNames.test.js, systemFiles.test.js). The CRCs are
 // left at 0: nothing here unpacks it. `comment` goes after the end record, as
 // a zip's own comment does.
 

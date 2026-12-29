@@ -464,7 +464,9 @@ def host(owner, tmp_path, monkeypatch):
         "codex": {"name": "codex", "label": "Codex", "found": True, "version": "codex-cli 0.167.0", "ready": True,
                   "problem": "", "models": [], "at": 0},
         "claude": {"name": "claude", "label": "Claude Code", "found": True, "version": "2.1.318", "ready": False,
-                   "problem": catalog.NOT_SIGNED_IN["claude"], "models": [], "at": 0}}
+                   "problem": catalog.NOT_SIGNED_IN["claude"], "models": [], "at": 0},
+        "antigravity": {"name": "antigravity", "label": "Antigravity", "found": False, "version": "", "ready": False,
+                        "problem": "Antigravity is not on this computer.", "models": [], "at": 0}}
     monkeypatch.setattr(catalog, "cached", lambda name: found[name])
     monkeypatch.setattr(catalog, "known", lambda name: found[name])
     http, answers, down = fresh_client(follow_redirects=False), {}, []   # no redirect followed, as no client does
@@ -583,7 +585,7 @@ def test_the_channel_announces_this_computers_vaults_of_that_server_and_shows_it
     assert row["vaults"] == [{"kind": "folder", "folder_id": folder, "paused": False},
                              {"kind": "file", "page_id": single["id"], "paused": False}]
     assert [(a["name"], a["ready"], a["code"], a["enabled"]) for a in row["assistants"]] == [
-        ("codex", True, "", False), ("claude", False, "signed_out", False)]
+        ("codex", True, "", False), ("claude", False, "signed_out", False), ("antigravity", False, "missing", False)]
     assert channel.get(link["id"])["status"]["state"] == "connected"
     shown = _shown(owner, filed["id"])
     assert [(c["id"], c["online"], c["vault"]["name"]) for c in shown] == [(row["computer"], True, "CM kept")]
@@ -605,7 +607,7 @@ def test_the_channel_announces_this_computers_vaults_of_that_server_and_shows_it
         store.set_runs("codex", "ask", by=account_of("cptr_owner"))
         turn.once()
         assert [(a["name"], a["enabled"], a["runs"]) for a in _row(item["id"])["assistants"]] == [
-            ("codex", True, "ask"), ("claude", False, "never")]
+            ("codex", True, "ask"), ("claude", False, "never"), ("antigravity", False, "never")]
         assert "agent" not in json.dumps(_row(item["id"])["vaults"])
     finally:
         with connect_vaults_db() as conn:
@@ -948,3 +950,9 @@ def test_the_server_offers_the_agent_to_the_people_it_names_alone_and_no_longer_
     assert (reply["state"], reply["error"]) == (
         "failed", "The owner of Codex on TIM-PC no longer lets you use it.")
     assert computer.get("/api/computers/chats").json()["turns"] == []
+
+
+def test_antigravity_remains_personal_even_if_a_computer_announces_other_users():
+    shared = {"name": "antigravity", "enabled": True, "people": ["coauthor"]}
+    assert registry.normalise(_body(assistants=[shared]))["assistants"][0]["people"] == []
+    assert not registry._lends([shared], "antigravity", "coauthor")

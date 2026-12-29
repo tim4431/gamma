@@ -38,9 +38,10 @@ MAX_LIMIT = 2000
 
 
 def changes(conn, since: str, limit: int) -> dict:
-    """The feed over an open pages.db: ``{since, cursor, more, format, pages:
+    """The feed over an open pages.db: ``{since, cursor, more, format, vault_listing, pages:
     [{id, created_at, updated_at, seq}], deleted: [{id, deleted_at, actor}]}``,
-    at most ``limit`` entries after the cursor ``since``."""
+    at most ``limit`` entries after the cursor ``since``. ``vault_listing`` (1)
+    advertises ``GET /api/blocks/root/children?vault=1`` to synced folders."""
     newest = newest_change_seq(conn)
     after = int(since) if since.isascii() and since.isdigit() and int(since) <= newest else 0
     rows = conn.execute(
@@ -51,7 +52,7 @@ def changes(conn, since: str, limit: int) -> dict:
     more = len(rows) > limit
     rows = rows[:limit]
     out = {"since": since, "pages": [], "deleted": [], "more": more,
-           "cursor": str(rows[-1][1] if rows else after), "format": migrations.workspace_format()}
+           "cursor": str(rows[-1][1] if rows else after), "format": migrations.workspace_format(), "vault_listing": 1}
     for page_id, _, kind, at, actor, created_at, updated_at, seq in rows:
         if kind == "deleted":
             out["deleted"].append({"id": page_id, "deleted_at": at, "actor": actor})
@@ -63,12 +64,17 @@ def changes(conn, since: str, limit: int) -> dict:
 @router.get("/sync/whoami")
 def sync_whoami(request: Request):
     """Who the credential is and what it may do here: ``{user, workspace:
-    {id, name}, role, scope, work_folders, computer_asks}`` — ``scope`` is
+    {id, name}, role, scope, token_id, work_folders, source_files, computer_asks}`` — ``scope`` is
     the integration token's (``read`` / ``write``), ``session`` for a
     signed-in browser; ``work_folders`` (1) says this server keeps work
     folders and holds a vault's mark to its rule (gamma/ops.py
     ``mark_rule``), which a computer asks before it makes a work folder of a
     folder here (one older takes the mark as a plain property);
+    ``source_files`` (1) that it takes conditional file writes and names
+    the folder's keeper by ``token_id`` (the calling token's id, "" for a
+    session), which the desktop asks next, to tell a server older than
+    itself, and the host requires before it makes a work folder here
+    (gamma/folder_links.py);
     ``computer_asks`` (1) that its pages say a turn waits for an answer on
     the computer that runs it (the message's ``waiting``), which a computer
     asks when its agent may ask there. A mirror checks this before it is
@@ -78,7 +84,7 @@ def sync_whoami(request: Request):
     return {"user": request.state.user, "workspace": {"id": ws, "name": info.get("name", "")},
             "role": ws_role(request),
             "scope": request.state.token_scope if getattr(request.state, "auth", "") == "token" else "session",
-            "work_folders": 1, "computer_asks": 1}
+            "token_id": request.state.token_id, "work_folders": 1, "source_files": 1, "computer_asks": 1}
 
 
 @router.get("/sync/changes")

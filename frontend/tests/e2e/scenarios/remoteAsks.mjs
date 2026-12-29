@@ -98,6 +98,7 @@ export async function remoteAskScenarios(env) {
     GAMMA_DESKTOP_SERVER: "1", GAMMA_FOLDER_LINKS: "1", GAMMA_SHELL_SECRET: secret, GAMMA_LOCAL_AGENTS: "1",
     GAMMA_AGENT_CODEX: JSON.stringify([PYTHON, path.join(FAKES, "fake_codex.py")]),
     GAMMA_AGENT_CLAUDE: path.join(disk, "no-claude.exe"),
+    GAMMA_AGENT_ANTIGRAVITY: path.join(disk, "no-agy.exe"),
     // every turn asks to fetch the bibliography, and its reply says what it
     // was told: "Ran it." or "Did not run it."
     // ("rebuild the PDF" asks to run the build instead)

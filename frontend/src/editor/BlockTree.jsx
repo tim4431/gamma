@@ -2,6 +2,7 @@
 // editing, [[refs]], link chips, image drop/paste), drag handles, and the tree.
 import React, { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { textOf } from "../shared/lib/textOf";
+import { keepIfSame, sameObject } from "../shared/lib/keepIfSame.js";
 import { pickFiles } from "../shared/lib/pickFiles.js";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkBreaks from "remark-breaks";
@@ -21,7 +22,7 @@ import { DEFAULT_HIGHLIGHT, darkPageLine } from "../shared/model/palette.js";
 import { blockStyle, isLineStyle } from "../shared/model/markStyle.js";
 import { MarkGlyph } from "../shared/ui/MarkGlyph.jsx";
 import { citesSeveralSources, gammaLinkId, isSourceLink, parseGammaLink, relativeGammaLink } from "../shared/model/gammaLinks.js";
-import { EMBED_RE, NO_LABELS, REF_RE, refIdsOf, refWords, unlinkedText } from "./refLabels.js";
+import { CHIP_RE, NO_LABELS, refIdsOf, refWords, unlinkedText } from "./refLabels.js";
 import { applyLinkChange, linkKey, linkSpans, nthLinkSpan, spanWords } from "./linkEdit.js";
 import { LinkHover, describeLink } from "../shared/ui/LinkCard.jsx";
 import { bareLinkText, hostOf, loadSitePreview, siteIconUrl, useSitePreview, webLinkLabel } from "../shared/lib/webLinks.js";
@@ -40,23 +41,26 @@ import { isSheet } from "../notebook/notebook";
 import { NoteSheet } from "../notebook/NoteSheet";
 import { CitationPill, GammaLinkCard, linePlace, useDockFolded } from "../shared/ui/Widgets";
 import { handleMarkdownCopy, selectionMarkdown } from "../shared/lib/markdownCopy.js";
-import { Collapse } from "../shared/ui/MotionWidgets";
+import { Chevron, Collapse } from "../shared/ui/MotionWidgets";
 import { DiagramFigure, diagramCodeProps } from "../shared/ui/DiagramFigure";
 import { mapOutsideCodeFences, remarkDiagrams, scanDiagramFences, setDiagramWidth } from "../shared/lib/diagramMarkdown.js";
 import { MdObject, ObjectMenuButton, findObject } from "./MdObject";
 import { cutObject } from "./mdObjects";
-import { blockSpans, mathTex, parseTable, protectedSpans, scanMathSpans, scanTables, tableMathPipes } from "./mdScan";
+import { blockSpans, isPlainParagraph, mathTex, parseTable, protectedSpans, scanMathSpans, scanTables, tableMathPipes } from "./mdScan";
 import { PICTURE_DIFF, diffMarkdown, rehypeDiffMarks, rehypePictureDiffs } from "./mdDiff.js";
 import { PictureDiff } from "./PictureDiff";
 import { ReviewButtons } from "./ReviewButtons";
-import { CHANGE_STATES, deletedAt, drawsText, shownMark, useDeletedByParent, useNoteChange, useReviewing } from "../chat/noteReview.js";
-import { ImageIcon, LinkIcon, LocateIcon, MicIcon, PenIcon, PlayIcon, TypeIcon, XIcon } from "../shared/ui/Icons";
+import { shownMark, useDeletedByParent, useNoteChange } from "../chat/noteReview.js";
+import { CHANGE_STATES, deletedAt, drawsText } from "../chat/reviewChanges.js";
+import { useReviewing } from "./editingModes.js";
+import { ImageIcon, LinkIcon, LocateIcon, MicIcon, PenIcon, PlayIcon, TypeIcon, UnlinkIcon, XIcon } from "../shared/ui/Icons";
 import { FileChip, parseUploadUrl, postFile, uploadFilesAsLines } from "../transfers/FileChip";
 import { isRelativeHref } from "../explorer/workPaths.js";
 import { InternalLinkChip, PathLink, PathLinkScope } from "./PathLink";
 import { findMathAtCursor, LatexAcPopup, MathLivePreview } from "./LatexEditor";
 import { useMathUi } from "./useMathUi.js";
-import { BlockCmEditor, OBJECT_DRAG_TYPE, foldEdit } from "./BlockCmEditor";
+import { BlockCmEditor, foldEdit } from "./BlockCmEditor";
+import { OBJECT_DRAG_TYPE } from "./noteWidgets.js";
 import { expandBlankLines, sizedImagesHtml } from "./mdMarks";
 import { BLOCK_COMMANDS, GROUP_FORMAT, codeBreak, newBlockKey } from "./blockCommands.js";
 import { EditBarHost, useEditBarRow } from "./EditBar";
@@ -83,10 +87,10 @@ import { MentionChip, MentionContext, MentionMenuPopup } from "./MentionMenu";
 import { remarkCallouts } from "./callouts";
 import { PeerChips, RenderedCarets } from "../collaboration/Presence";
 import { personColor } from "../collaboration/personColor.js";
-import { ContextMenu, MenuItem } from "../shared/ui/Menus";
+import { ContextMenu, MenuDivider, MenuItem } from "../shared/ui/Menus";
 import { API, apiJson, assetUrl, blockLinkUrl, copyText, withShare } from "../shared/lib/utils";
 import { copyImage } from "../shared/lib/copyImage.js";
-import { BracesIcon, CopyIcon, ExportIcon, GripIcon, MessageSquareIcon, PlusIcon, SheetIcon, SparklesIcon, Trash2Icon } from "../shared/ui/Icons";
+import { BracesIcon, CopyIcon, DuplicateIcon, FolderIcon, GripIcon, MessageSquareIcon, PlusIcon, SheetIcon, SparklesIcon, Trash2Icon } from "../shared/ui/Icons";
 import { T, t, tn } from "../shared/i18n/i18n.js";
 import { shortCount } from "../comments/comments.js";
 import { guideEvents } from "../guide/events.js";
@@ -165,9 +169,13 @@ function mdPreprocessProse(content, nested) {
   // A [[ref]]'s link text is its words, or its id, which the chip reads as
   // "show the target's label" (the a component below).
   return applyOutsideSpans(content, protectedSpans(content), (seg) => mentionMarkdown(sizedImagesHtml(seg)
-    .replace(EMBED_RE, nested ? "[$1](blockref:$1)" : "[$1](blockembed:$1)")
-    // (A backslash ending the words would escape the link text's "]".)
-    .replace(REF_RE, (_, id, words) => `[${refWords(words).replace(/(?<!\\)(\\\\)*\\$/, "$&\\") || id}](blockref:${id})`)
+    .replace(CHIP_RE, (match, id, words) => {
+      const embed = match.startsWith("!");
+      // A trailing backslash would escape the closing bracket. An id
+      // like _abc_ must reach the chip literally through Markdown.
+      const label = embed ? "" : refWords(words).replace(/(?<!\\)(\\\\)*\\$/, "$&\\");
+      return `[${label || id.replaceAll("_", "\\_")}](${embed && !nested ? "blockembed" : "blockref"}:${id})`;
+    })
     // A hand-typed [[title]] no page answered (the editor links one that
     // names exactly one page): a dashed "unlinked" chip, showing its words
     // when it has them ([[title|words]]).
@@ -476,7 +484,7 @@ function HighlightedCodePre({ children }) {
   }, []);
   return (
     <pre className="codeBlock" ref={preRef}>
-      {lang ? <span className="codeLangBadge">{lang}</span> : null}
+      <span className="codeLangBadge">{lang}</span>
       <code className="hljs" dangerouslySetInnerHTML={{ __html: html }} />
     </pre>
   );
@@ -510,7 +518,7 @@ export const renderNoteTable = (source, refLabels) => (
 // `onLinkEdit(key, n, change)`: the nth link of `key` (linkEdit.js linkKey)
 // changed through its link card (linkEdit.js applyLinkChange's `change`);
 // absent where the note may not be edited.
-export const BlockMarkdown = React.memo(function BlockMarkdown({ content, blockId, refLabels, onBlockRefClick, onTaskToggle, onEmbedEdit, doubleClickEdits = false, onImageEdit, onTableEdit, onDiagramEdit, onObjectAction, onLinkEdit, nested, diff = false }) {
+function RichBlockMarkdown({ content, blockId, refLabels, onBlockRefClick, onTaskToggle, onEmbedEdit, doubleClickEdits = false, onImageEdit, onTableEdit, onDiagramEdit, onObjectAction, onLinkEdit, nested, diff = false }) {
   // GFM task-list checkboxes render in document order; this counter maps the
   // nth rendered checkbox back to the nth `[ ]`/`[x]` marker in the source so
   // clicking one toggles the right marker. Reset per render — the whole
@@ -711,6 +719,11 @@ export const BlockMarkdown = React.memo(function BlockMarkdown({ content, blockI
       {mdPreprocess(content, nested)}
     </ReactMarkdown>
   );
+}
+
+export const BlockMarkdown = React.memo(function BlockMarkdown(props) {
+  if (!props.diff && isPlainParagraph(props.content)) return <p>{props.content}</p>;
+  return <RichBlockMarkdown {...props} />;
 }, (prev, next) =>
   prev.content === next.content
   && prev.nested === next.nested
@@ -770,6 +783,19 @@ function AreaSnapshot({ block, captureArea, docNonce, docKey }) {
   );
 }
 
+// The page a row names over its text ("p.3"). A box or a picture under a
+// sheet is on that sheet, whatever pdf_page it still carries
+// (markup/textBox.js textBoxesBySurface, picture.js picturesBySurface): it
+// names no PDF page.
+const pageShown = (block, onSheet) => (onSheet && ((!isInkGroup(block) && isTextBox(block)) || isPicture(block)) ? null : blockPage(block));
+
+// What a row's first line is, where that is not a line of text: a heading's
+// level, or "meta" for the small line naming a placed block's page. The row
+// carries it as data-line, which sets the line's height (app.css --row-line),
+// so what stands beside the text stands level with it.
+const firstLine = (block, onSheet) =>
+  (pageShown(block, onSheet) || isRegionBlock(block) ? "meta" : /^(#{1,3}) /.exec(block.content || "")?.[1].length);
+
 // Whether this tab's own text for block `id` is on its way (`pending`:
 // collaboration/collabSession.js textPending; none, never).
 // The commands a row's keys run: its editor runs the formatting ones
@@ -807,6 +833,7 @@ const BlockRow = React.memo(function BlockRow({
   depth,
   sheetNumber = 0,
   onSheet = false,
+  sole = false, // the page's one note, still empty: it says how to begin
   focusedId,
   setFocusedId,
   flashingId,
@@ -1370,10 +1397,7 @@ const BlockRow = React.memo(function BlockRow({
   const recordings = useRecordings();
   const replayState = useBlockFrame(block.properties?.t0);
   const recorded = recordings?.covers(block.properties?.t0);
-  // A box or a picture under a sheet is on that sheet, whatever pdf_page it
-  // still carries (markup/textBox.js textBoxesBySurface, picture.js
-  // picturesBySurface): it names no PDF page.
-  const shownPage = (isBox || isPic) && onSheet ? null : blockPage(block);
+  const shownPage = pageShown(block, onSheet);
   const hasChildren = (block.children?.length || 0) > 0;
 
   function trackGapLine(e) {
@@ -1751,6 +1775,7 @@ const BlockRow = React.memo(function BlockRow({
 
   return (
     <div ref={wrapRef} className={`blockRowWrap${fileDragOver ? " fileDragOver" : ""}`} data-block-id={block.id}
+      data-line={readOnly ? firstLine(block, onSheet) : undefined}
       {...(shown ? shownMark(aiChange) : null)}
       onDragOver={(e) => {
         if (Array.from(e.dataTransfer?.types || []).includes("Files")) {
@@ -1839,9 +1864,7 @@ const BlockRow = React.memo(function BlockRow({
               onToggle(block.id);
             }}
           >
-            {/* one caret that turns (motion.css .turnCaret); turning the
-                glyph rather than the button keeps the button's hit box */}
-            <span className={`turnCaret${collapsed ? "" : " open"}`} aria-hidden="true">▸</span>
+            <Chevron open={!collapsed} dir="right" size={12} />
           </button>
         ) : (
           <span className="collapseSpacer" />
@@ -1915,14 +1938,14 @@ const BlockRow = React.memo(function BlockRow({
                 className="collapseBtn attachModeBtn"
                 title={t("Unlink highlight")}
                 onClick={(e) => { e.stopPropagation(); onUnlinkHighlight(block.id); }}
-              >⊘</button>
+              ><UnlinkIcon size={14} /></button>
             ) : null}
             {!pos && !block.properties?.linked_highlight_id && onEnterAttachMode ? (
               <button
                 className="collapseBtn attachModeBtn"
                 title={t("Attach to a PDF highlight")}
                 onClick={(e) => { e.stopPropagation(); onEnterAttachMode(block.id); }}
-              >⊕</button>
+              ><LinkIcon size={14} /></button>
             ) : null}
           </>
         ) : isRec && !editing ? (
@@ -1943,7 +1966,7 @@ const BlockRow = React.memo(function BlockRow({
         ) : (
           // A plain note draws nothing, its text is the row; the slot keeps
           // its left edge. The others come here with their editor open.
-          <span className="dotSlot dotSlotEmpty">
+          <span className="dotSlot">
             {isHighlight || isInk || isBox || isPic || isRec ? <span className="noteBulletDot" /> : null}
           </span>
         )}
@@ -2089,11 +2112,7 @@ const BlockRow = React.memo(function BlockRow({
                     // Atomic CM dispatch (change + caret together) — the
                     // onChangeText round-trip with a deferred caret would
                     // race with the next keystrokes.
-                    ta.view?.dispatch({
-                      changes: { from: plan.from, to: plan.to, insert: plan.insert },
-                      selection: { anchor: plan.pos },
-                      userEvent: plan.insert.startsWith("\n") ? "input" : "delete",
-                    });
+                    ta.view?.dispatch(plan);
                   }
                 } else if (e.key === "Tab" && !e.shiftKey) {
                   e.preventDefault();
@@ -2131,11 +2150,7 @@ const BlockRow = React.memo(function BlockRow({
                     const plan = backspacePlan(ta.value, pos);
                     if (plan) {
                       e.preventDefault();
-                      ta.view?.dispatch({
-                        changes: { from: plan.from, to: plan.to },
-                        selection: { anchor: plan.pos },
-                        userEvent: "delete.backward",
-                      });
+                      ta.view?.dispatch(plan);
                     }
                   }
                 }
@@ -2176,9 +2191,12 @@ const BlockRow = React.memo(function BlockRow({
                 // An empty plain note is a gap in the text: blank until the
                 // row is hovered or focused, and blank for good on a page
                 // that cannot be edited. It keeps the row's height either way,
-                // and a copy across it leaves the word out.
+                // and a copy across it leaves the word out. The one empty note
+                // of a new page says how to begin instead, at rest too.
                 isPlainNote(block)
-                  ? <div className={`blockPlaceholder blockPlaceholderQuiet${readOnly ? " readOnly" : ""}`} data-markdown-copy-ignore="">{t("(empty)")}</div>
+                  ? <div className={sole ? "blockPlaceholder" : `blockPlaceholder blockPlaceholderQuiet${readOnly ? " readOnly" : ""}`} data-markdown-copy-ignore="">
+                      {sole ? t("Type — '/' for commands") : t("(empty)")}
+                    </div>
                   : <div className="blockPlaceholder">{t("(empty)")}</div>
               )}
               {gapLine ? <div className="mdGapLine" data-markdown-copy-ignore="" style={{ top: gapLine.top - gapLine.half, height: 2 * gapLine.half }} /> : null}
@@ -2200,42 +2218,48 @@ const BlockRow = React.memo(function BlockRow({
           {isLinkBlock(block) ? (
             <button
               type="button"
-              className="blockLinkChip"
+              className="linkChip blockLinkChip"
               title={block.properties.link_url || t("Open linked page")}
               onClick={(e) => { e.stopPropagation(); onOpenLinkTarget?.(block); }}
             >
               <LinkIcon size={14} />
-              {block.properties.link_page_id
-                ? t("linked page")
-                : (block.properties.link_url || "").replace(/^https?:\/\//i, "").slice(0, 48)}
+              <span className="linkChipText">
+                {block.properties.link_page_id ? t("linked page") : (block.properties.link_url || "").replace(/^https?:\/\//i, "")}
+              </span>
             </button>
           ) : null}
         </div>
         {shown && !aiChange.topId ? <ReviewButtons change={aiChange} blockId={block.id} changedSince={changedSince} decide={decides} /> : null}
-        {/* A viewer comments too: the control asks for onComment, not for
-            editing rights. A button, so the row's mousedown leaves it be. */}
-        {onComment && block.id !== "root" ? (
-          <button
-            type="button"
-            className={`ctlBtn commentCtl${commentCount ? " has" : ""}${commentOpen ? " on" : ""}`}
-            data-comment-for={block.id}
-            aria-expanded={commentOpen}
-            title={commentCount ? tn("{n} open comment", "{n} open comments", commentCount) : t("Comment on this note")}
-            aria-label={commentCount ? tn("{n} open comment", "{n} open comments", commentCount) : t("Comment on this note")}
-            onPointerEnter={onCommentPreload}
-            onFocus={onCommentPreload}
-            onClick={(e) => { e.stopPropagation(); onComment(block.id, e.currentTarget); }}
-          >
-            <MessageSquareIcon size={14} />
-            {commentCount ? <span className="commentCtlCount">{shortCount(commentCount)}</span> : null}
-          </button>
-        ) : null}
-        {!readOnly && block.id !== "root" ? (
-          <button
-            className="uiClose uiCloseSm uiCloseDanger blockDeleteBtn"
-            title={t("Delete block")}
-            onClick={(e) => { e.stopPropagation(); onDelete(block.id); }}
-          ><XIcon size={14} /></button>
+        {/* The comment control and the ×, in a place of their own after the
+            first line's end (app.css .rowTools). */}
+        {block.id !== "root" && (onComment || !readOnly) ? (
+          <span className="rowTools">
+            {/* A viewer comments too: the control asks for onComment, not for
+                editing rights. A button, so the row's mousedown leaves it be. */}
+            {onComment ? (
+              <button
+                type="button"
+                className={`ctlBtn commentCtl${commentCount ? " has" : ""}${commentOpen ? " on" : ""}`}
+                data-comment-for={block.id}
+                aria-expanded={commentOpen}
+                title={commentCount ? tn("{n} open comment", "{n} open comments", commentCount) : t("Comment on this note")}
+                aria-label={commentCount ? tn("{n} open comment", "{n} open comments", commentCount) : t("Comment on this note")}
+                onPointerEnter={onCommentPreload}
+                onFocus={onCommentPreload}
+                onClick={(e) => { e.stopPropagation(); onComment(block.id, e.currentTarget); }}
+              >
+                <MessageSquareIcon size={14} />
+                {commentCount ? <span className="commentCtlCount">{shortCount(commentCount)}</span> : null}
+              </button>
+            ) : null}
+            {!readOnly ? (
+              <button
+                className="uiClose uiCloseSm uiCloseDanger blockDeleteBtn"
+                title={t("Delete block")}
+                onClick={(e) => { e.stopPropagation(); onDelete(block.id); }}
+              ><XIcon size={14} /></button>
+            ) : null}
+          </span>
         ) : null}
       </div>
       {!readOnly && editing && mathUi ? (
@@ -2265,7 +2289,7 @@ const BlockRow = React.memo(function BlockRow({
   );
 });
 
-const SortableBlockRow = React.memo(function SortableBlockRow({ block, ...rowProps }) {
+function SortableBlockRow({ block, ...rowProps }) {
   const depth = rowProps.depth || 0;
   // Notion-style handle: drag moves the block, a plain click opens the block
   // menu (copy link / reference / embed, delete). Both select the block
@@ -2327,7 +2351,8 @@ const SortableBlockRow = React.memo(function SortableBlockRow({ block, ...rowPro
   }
 
   return (
-    <div className="sortableBlockWrap" data-block-id={block.id} data-motion-key={block.id} data-depth={depth}>
+    <div className="sortableBlockWrap" data-block-id={block.id} data-motion-key={block.id} data-depth={depth}
+      data-line={firstLine(block, rowProps.onSheet)}>
       {/* Side by side on the row's first line, as in Notion: the "+" (add a
           block), then ⋮⋮ (drag / menu), shown only while the row is hovered. */}
       <span className="rowHandles">
@@ -2371,16 +2396,17 @@ const SortableBlockRow = React.memo(function SortableBlockRow({ block, ...rowPro
           ) : null}
           {rowProps.onDuplicate ? (
             <MenuItem
-              icon={CopyIcon}
+              icon={DuplicateIcon}
               title={t("Insert a copy of the {n} selected blocks below them (highlight anchors are not copied)", { n: many })}
               onClick={() => selectionAction("duplicate")}
             >{t("Duplicate")}</MenuItem>
           ) : null}
           <MenuItem
-            icon={ExportIcon}
+            icon={FolderIcon}
             title={t("Move the {n} selected blocks and their sub-blocks to the end of another page", { n: many })}
             onClick={() => selectionAction("move")}
           >{t("Move to page…")}</MenuItem>
+          <MenuDivider />
           <MenuItem
             icon={Trash2Icon}
             danger
@@ -2430,6 +2456,7 @@ const SortableBlockRow = React.memo(function SortableBlockRow({ block, ...rowPro
               onClick={() => { setHandleMenu(null); rowProps.onTranscribe(block); }}
             >{t("Transcribe with AI")}</MenuItem>
           ) : null}
+          {block.id !== "root" ? <MenuDivider /> : null}
           {block.id !== "root" && rowProps.onAddSheetAfter && !rowProps.readOnly ? (
             <MenuItem
               icon={SheetIcon}
@@ -2439,18 +2466,19 @@ const SortableBlockRow = React.memo(function SortableBlockRow({ block, ...rowPro
           ) : null}
           {block.id !== "root" && rowProps.onDuplicate ? (
             <MenuItem
-              icon={CopyIcon}
+              icon={DuplicateIcon}
               title={t("Insert a copy below (sub-blocks included; highlight anchors are not copied)")}
               onClick={() => { setHandleMenu(null); rowProps.onDuplicate?.(block.id); }}
             >{t("Duplicate")}</MenuItem>
           ) : null}
           {block.id !== "root" ? (
             <MenuItem
-              icon={ExportIcon}
+              icon={FolderIcon}
               title={t("Move this block and its sub-blocks to the end of another page")}
               onClick={() => { setHandleMenu(null); rowProps.onMoveToPage?.(block.id); }}
             >{t("Move to page…")}</MenuItem>
           ) : null}
+          {block.id !== "root" ? <MenuDivider /> : null}
           {block.id !== "root" ? (
             <MenuItem
               icon={Trash2Icon}
@@ -2463,7 +2491,7 @@ const SortableBlockRow = React.memo(function SortableBlockRow({ block, ...rowPro
       <BlockRow block={block} {...rowProps} />
     </div>
   );
-});
+}
 
 // The stored text plus an addition the agent is appending/prepending (an
 // edit_block call with mode "append"/"prepend", previewed while it streams):
@@ -2527,7 +2555,7 @@ function GhostRow({ wrapClass, rowClass, motionKey, depth, children, after = nul
       <div className="blockRowWrap">
         <div className={`blockRow ${rowClass}`}>
           <span className="collapseSpacer" />
-          <span className="dotSlot dotSlotEmpty" />
+          <span className="dotSlot" />
           <div className="blockBody">{children}</div>
           {after}
         </div>
@@ -2558,8 +2586,8 @@ function AiGhostRow({ content, depth }) {
 // row at the place the note had among its parent's notes, its text struck
 // through, with how many notes went with it, and its buttons (`decide`; else
 // who deleted it): Accept keeps it deleted, Reject puts it back. They stand
-// where a note's own stand, before stand-ins of the comment control
-// (`comments`: the notes have one) and the ×, hidden in CSS. `landed`: a
+// where a note's own stand, before stand-ins of the × and the comment
+// control (`comments`: the notes have one), hidden in CSS. `landed`: a
 // jump to it (app/App.jsx landOnChange) flashes it, as a note's row flashes
 // (`flashingId`).
 function DeletedRow({ change, depth, comments, landed, decide }) {
@@ -2570,8 +2598,10 @@ function DeletedRow({ change, depth, comments, landed, decide }) {
       motionKey={`deleted:${change.blockId}`} depth={depth} data-deleted-id={change.blockId} {...shownMark(change)}
       after={<>
         <ReviewButtons change={change} decide={decide} />
-        {comments ? <span className="ctlBtn commentCtl rowToolStandIn" aria-hidden="true"><MessageSquareIcon size={14} /></span> : null}
-        <span className="uiClose uiCloseSm blockDeleteBtn rowToolStandIn" aria-hidden="true" />
+        <span className="rowTools rowToolStandIn" aria-hidden="true">
+          {comments ? <span className="ctlBtn commentCtl"><MessageSquareIcon size={14} /></span> : null}
+          <span className="uiClose uiCloseSm blockDeleteBtn" />
+        </span>
       </>}>
       <div className="blockRendered aiDeletedText">
         {change.before.trim() ? <BlockMarkdown content={change.before} blockId={`deleted-${change.blockId}`} refLabels={NO_LABELS} />
@@ -2583,6 +2613,36 @@ function DeletedRow({ change, depth, comments, landed, decide }) {
     </GhostRow>
   );
 }
+
+// Compare the page's shared props once in BlockTree. Only a row that
+// actually renders needs to unpack all the handlers and page state.
+const TreeRow = React.memo(function TreeRow({ shared, readOnly, locked, ...own }) {
+  if (readOnly || locked) return <BlockRow {...own} {...shared} readOnly={shared.readOnly || locked} />;
+  return <SortableBlockRow {...own} {...shared} />;
+});
+
+function BlockTree({ rowProps, ...props }) {
+  // Every row takes its own entry of the labels map, never the map itself
+  // (a new one on every tree change would re-render each memoized row).
+  // So too the comment counts: each row its own number, and whether its
+  // thread popover is open; and the selection of notes, whether the row is
+  // in it (`underSelected`: a note above it is, which takes it along).
+  const { refLabelsById, commentCounts, commentOpenFor, foldMoving, view: openView, selection, ...rest } = rowProps;
+  // In a folded dock window (useDockFolded) no row's editor is open: one
+  // there could take neither the focus nor a finger, and its editing bar
+  // would show over the rest of the screen. The view keeps the block that
+  // is open, whose editor mounts and takes the focus as the window opens.
+  const folded = useDockFolded();
+  const view = useMemo(() => (folded && openView?.editingId ? { ...openView, editingId: null } : openView), [folded, openView]);
+  const prevShared = useRef(null);
+  const shared = keepIfSame(prevShared, { ...rest, view }, sameObject);
+  const deletedByParent = useDeletedByParent();
+  const perRow = { refLabelsById, commentCounts, commentOpenFor, foldMoving, selection, deletedByParent };
+  return <BlockList {...props} rowProps={shared} perRow={perRow} />;
+}
+
+// A fold of more blocks than this opens and shuts at once.
+const FOLD_MOVES_MOST = 60;
 
 // `parentId` is the block whose children these are (the page root when
 // omitted: rowProps.rootId) — it places the agent's ghost row (rowProps.aiLive
@@ -2596,29 +2656,13 @@ function DeletedRow({ change, depth, comments, landed, decide }) {
 // highlight's or a region's row keeps its own (vault/notesLock.js lockedRow),
 // so a highlight is still made and its note written. Unlike `readOnly`,
 // which is the whole workspace's, nothing else of the page is locked.
-// A fold of more blocks than this opens and shuts at once.
-const FOLD_MOVES_MOST = 60;
-
-function BlockTree({ blocks, readOnly, rowProps, depth = 0, parentId, onSheet = false, zoteroLock = "", notesLocked = false, underSelected = false }) {
-  // Every row takes its own entry of the labels map, never the map itself
-  // (a new one on every tree change would re-render each memoized row).
-  // So too the comment counts: each row its own number, and whether its
-  // thread popover is open; and the selection of notes, whether the row is
-  // in it (`underSelected`: a note above it is, which takes it along).
-  const { refLabelsById, commentCounts, commentOpenFor, foldMoving, view: openView, selection, ...rest } = rowProps;
-  // In a folded dock window (useDockFolded) no row's editor is open: one
-  // there could take neither the focus nor a finger, and its editing bar
-  // would show over the rest of the screen. The view keeps the block that
-  // is open, whose editor mounts and takes the focus as the window opens.
-  const folded = useDockFolded();
-  const view = useMemo(() => (folded && openView?.editingId ? { ...openView, editingId: null } : openView), [folded, openView]);
-  const rowRest = { ...rest, view };
+function BlockList({ blocks, readOnly, rowProps, perRow, depth = 0, parentId, onSheet = false, zoteroLock = "", notesLocked = false, underSelected = false }) {
+  const { refLabelsById, commentCounts, commentOpenFor, foldMoving, selection, deletedByParent } = perRow;
   const live = rowProps.aiLive;
   const ghost = live?.tool === "create_block" && live.parentId === (parentId ?? rowProps.rootId) ? live : null;
   // The notes deleted from here as suggestions, each at the place it had by
   // its sibling key (one the tree still holds, not reloaded yet, is its own
   // row); none in a tree that draws no review, nor in a preview.
-  const deletedByParent = useDeletedByParent();
   const drawsDeleted = !!rowProps.review && !rowProps.preview;
   const deleted = (drawsDeleted && deletedByParent.get(parentId ?? rowProps.rootId)) || [];
   if ((!blocks || blocks.length === 0) && !ghost && !deleted.length) return null;
@@ -2655,22 +2699,18 @@ function BlockTree({ blocks, readOnly, rowProps, depth = 0, parentId, onSheet = 
         const sheetNumber = rowProps.sheetNumbers ? rowProps.sheetNumbers.get(block.id) || 0
           : depth === 0 && isSheet(block) ? ++sheets : 0;
         const locked = notesLocked && lockedRow(block);
-        const selected = underSelected || !!selection?.has(block.id); return (
+        const selected = underSelected || !!selection?.has(block.id);
+        return (
         <React.Fragment key={block.id}>
           {/* place: the row's index among its siblings and their count. A
               memoized row renders again only for a changed prop, and what
               the editing bar may do (move down, indent) reads the tree's
               order: a block moved among its siblings, or one added or
               removed beside it, is the same block at another place. */}
-          {!readOnly && !locked ? (
-            <SortableBlockRow block={block} depth={depth} sheetNumber={sheetNumber} onSheet={onSheet} refLabels={refLabels}
-              commentCount={commentCount} commentOpen={commentOpen} place={idx} siblings={list.length} zoteroLock={zoteroLock}
-              selected={selected} {...rowRest} />
-          ) : (
-            <BlockRow block={block} depth={depth} sheetNumber={sheetNumber} onSheet={onSheet} refLabels={refLabels}
-              commentCount={commentCount} commentOpen={commentOpen} place={idx} siblings={list.length} zoteroLock={zoteroLock}
-              selected={selected} {...rowRest} readOnly={rowRest.readOnly || locked} />
-          )}
+          <TreeRow shared={rowProps} readOnly={readOnly} locked={locked} block={block} depth={depth} sheetNumber={sheetNumber}
+            onSheet={onSheet} refLabels={refLabels} commentCount={commentCount} commentOpen={commentOpen}
+            place={idx} siblings={list.length} zoteroLock={zoteroLock} selected={selected}
+            sole={!rowProps.readOnly && !locked && depth === 0 && list.length === 1 && !block.content && !block.children?.length && isPlainNote(block)} />
           {/* The children fold under their row: the person's own toggle
               moves (foldMoving), anything else that folds or opens them (a
               jump revealing a block, another viewer's default) does so at
@@ -2679,7 +2719,7 @@ function BlockTree({ blocks, readOnly, rowProps, depth = 0, parentId, onSheet = 
             <Collapse className="blockFold" open={!isFolded(block, rowProps.view)}
               still={foldMoving !== block.id || countBlocks(block.children, FOLD_MOVES_MOST) > FOLD_MOVES_MOST}>
               <div className="blockChildren" data-motion-key={`under:${block.id}`}>
-                <BlockTree blocks={block.children} readOnly={readOnly} rowProps={rowProps} depth={depth + 1} parentId={block.id}
+                <BlockList blocks={block.children} readOnly={readOnly} rowProps={rowProps} perRow={perRow} depth={depth + 1} parentId={block.id}
                   onSheet={onSheet || isSheet(block)} zoteroLock={block.properties?.zotero_readonly ? block.id : zoteroLock}
                   notesLocked={notesLocked} underSelected={selected} />
               </div>
@@ -2694,7 +2734,7 @@ function BlockTree({ blocks, readOnly, rowProps, depth = 0, parentId, onSheet = 
   // The top of the tree holds the editing bar of whichever row's editor is
   // open (EditBar.jsx).
   if (parentId !== undefined) return rows;
-  return <EditBarHost open={readOnly ? null : rowRest.view?.editingId} onUndo={rowRest.onUndo}>{rows}</EditBarHost>;
+  return <EditBarHost open={readOnly ? null : rowProps.view?.editingId} onUndo={rowProps.onUndo}>{rows}</EditBarHost>;
 }
 
 export { BlockTree, _dragState };

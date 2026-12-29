@@ -150,7 +150,12 @@ the frontend changes: editing a mirror is editing a workspace.
   not echo the kind (an older server) gets it whole. Every fetched tree's files are checked, not only the
   changed blocks', and each round ends with a sweep for files the copy's
   pages name but lack (`missing_uploads`), so a round cut short after a
-  page landed but before its PDF did heals by itself. The files that
+  page landed but before its PDF did heals by itself. The unfiltered
+  sweep reads candidate rows one at a time, including escaped JSON
+  that might spell an upload URL. A filtered sweep walks only the
+  selected subtrees. Both compare the names with one directory listing
+  (`storage.stored_names`), without reading the size and date of every
+  file. The files that
   travel are the ones the pages show (`storage.upload_refs` with
   `held=False`): the older PDF a pending highlight holds after a
   replacement ([highlight_relocation.md](highlight_relocation.md)) stays
@@ -172,10 +177,28 @@ the frontend changes: editing a mirror is editing a workspace.
   from `gamma_sync.Redirected` or `Blocked` (a redirect to another path:
   a sign-in page), and a TLS failure from `CertificateRefused` or
   `NotHttps`, so the token never reaches the address it points at and a
-  write never turns into a read. What
+  write never turns into a read. A refusal by something in front of the
+  remote (`gamma_sync.blocked`: a proxy's 401 or 403 page, a gateway's 502)
+  is status 0 too, raised from `Blocked` (`Remote._refused`): status is
+  otherwise the remote's own, so only Gamma's 401 or 403 reads as "the
+  remote did not accept the token". A page in place of an answer is named,
+  never quoted, and a 413 without Gamma's words says the proxy's limit on
+  request bodies is what to raise. What
   is stored goes through the store, written whole
   (`storage.put_upload`, [user_db.md](user_db.md) "Stored files"), and so
-  do the presence checks, the missing-file sweep and a push's reads.
+  do the presence checks, the missing-file sweep and a push's reads. A
+  text file saved in the code view arrives as its page's new `doc`. The
+  `set` carries the `doc` it was computed from in `base_props`
+  (`sync_tree.diff`). When the side that receives it still holds that
+  `doc`, a version both sides had, its file is kept an hour, as a save
+  keeps the version it replaced (`ops.after_commit`, `upload_gc.SHORT_S`),
+  so an editing session's autosaves do not pile up on a clone or the share
+  host. A version saved on the receiving side since the last round, which
+  the incoming `doc` overwrites (last writer wins), keeps the 30 days of a
+  file let go of: it may be the only copy of that save. The receiving
+  side cannot tell a save from Replace the file… with a file of the same
+  name: it gives that outgoing version the hour too, while the side that
+  replaced it keeps it 30 days.
 - **Deletions**: pages through the tombstones (the change feed's `deleted`
   entries, a page's row of the change log turned `deleted`), blocks
   through the diff. The trash ([home_library.md](home_library.md) "Recently
@@ -554,13 +577,12 @@ the resolver can show what each side changed. A `dropped` row's text is the
 removed block with what was under it as an indented list; its `base` names
 the block it was under. Sync never blocks on one: the person looks at the
 list and, for a merge, can put back "mine" or "theirs". That is an ordinary
-edit that the next round pushes, written from the text the conflict
-recorded as its `base`, so words typed into the block since the merge are
-kept over the chosen version rather than lost. The text is written into
-the page the block is in *now* (it may have moved since) and only then is
-the conflict marked resolved; a write the block refuses answers 409 and
-leaves the conflict open. Every other kind is only acknowledged:
-resolving it writes nothing.
+edit that the next round pushes. The recorded `result` anchors the chosen
+change, preserving later independent edits. The block can move to another
+page. Its edit and the decision commit together on the current page.
+An overlapping rewrite, a missing block or a second choice for a closed
+conflict returns 409 and leaves the current text intact. Other kinds of
+conflict only need acknowledgement.
 
 Pull-only mirrors (a read token, or a viewer's, or the *Receive only*
 direction) apply the remote's changes and never push; local edits stay
@@ -919,15 +941,16 @@ view, Settings.
   long story as the hint), then the versions: **Local** (this clone) and
   **Remote** (origin) side by side, and for an auto-merge the **Merged**
   text under them.
-- With the row's `base` each panel is a git-style word diff (`wordDiff`, an
-  LCS over word and space tokens). Local shows what local changed against
-  the base, its added words in the local colour and the words it removed
-  struck through; remote likewise in the remote colour. The merged text
-  shows what the merge did, each added word coloured by the side that wrote
-  it (dotted when both did).
+- With the row's `base` each panel is a git-style word diff (`wordDiff`,
+  over word and space tokens: the common head, then an LCS table read from
+  the start, Myers' diff where the table would be too large). Local shows
+  what local changed against the base, its added words in the local colour
+  and the words it removed struck through; remote likewise in the remote
+  colour. The merged text shows what the merge did, each added word
+  coloured by the side that wrote it (dotted when both did).
 - Without a base (a *diverged* block, or a row from before it was kept) the
   two texts are shown against each other and the merged text by
-  attribution.
+  attribution (`matched`, the same diff).
 - Every version carries a radio (clicking the panel picks it too). The one
   in the block now is tagged *in the block* and preselected, and one
   **Apply** confirms: on the preselected version it marks the conflict
@@ -1249,7 +1272,9 @@ workspace there:
 
 From then on the page is an ordinary mirrored page: edits here go there at
 the next round, edits made through an edit share come back, conflicts are
-the usual rows. The pages inside it go with it (the filter's reach, "The
+the usual rows. Its text file, an upload's, is edited on either side, a
+save on each between two rounds keeping the share host's ("Limits and
+next steps"). The pages inside it go with it (the filter's reach, "The
 page filter"), keeping their `parent_page`, and its share there reaches
 them (`ShareScope.allows_page`), so the share link opens them too; a
 sub-page made in it later goes over at the next round (one made inside it
@@ -1542,6 +1567,21 @@ pages, folders and labels to send to Zotero
 - A clone made before the times travelled takes the origin's as its
   pages change; a Force pull after a Sync takes them all at once, since
   it reads every page's tree (`_adopt_page`).
+- A text file saved in the code view travels as a replaced document: its
+  `doc` as one value and the new upload by hash. A full clone therefore
+  shows its stored text documents read-only
+  ([documents.md](documents.md#viewers) "Editing a text file"): an edit
+  on each side would be last writer wins, with no conflict row. Editing
+  them there needs a conflict row for a `doc` that changed on both sides.
+  A publication's copy on the share host is edited there too: the
+  workspace it writes into is the account's default workspace there,
+  where a Lite or Plus library lives, and nothing there tells a published
+  page from one made in it. A save on each side between two rounds keeps
+  the share host's, since the round applies the remote's change first:
+  the publishing server's version is replaced without a conflict row, and
+  its file keeps the 30 days of a file let go of ("What travels"). A
+  read-only copy there needs a per-page record of what the publication
+  wrote.
 - Comments do not travel, nor do publications or the share host carry
   them: each server keeps its own threads ([comments.md](comments.md)).
   A comment's author is an account id of its server, which the other side

@@ -164,13 +164,17 @@ export function sinceText(since, now = new Date()) {
   return fmtDate(d, d.getFullYear() === now.getFullYear() ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
 }
 
-const ASSISTANTS = { codex: T("Codex"), claude: T("Claude Code") };
+const ASSISTANTS = { codex: T("Codex"), claude: T("Claude Code"), antigravity: T("Antigravity") };
+
+// An agent's name as people read it: the label it came with, else Gamma's
+// own for it, else its name.
+export const agentLabel = (name, label = "") => String(label || (ASSISTANTS[name] ? t(ASSISTANTS[name]) : name) || "");
 
 // An assistant a computer has, by its announced code (never the computer's
 // English problem): "Codex", "Codex (not signed in)", "Claude Code
 // (checking)", "Codex (not ready)".
 function assistantText(assistant) {
-  const name = String(assistant.label || (ASSISTANTS[assistant.name] ? t(ASSISTANTS[assistant.name]) : assistant.name) || "");
+  const name = agentLabel(assistant.name, assistant.label);
   if (assistant.code === "signed_out") return t("{agent} (not signed in)", { agent: name });
   if (assistant.code === "checking" || assistant.ready == null) return t("{agent} (checking)", { agent: name });
   if (assistant.code === "not_ready" || assistant.ready === false) return t("{agent} (not ready)", { agent: name });

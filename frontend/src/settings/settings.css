@@ -106,7 +106,7 @@
    unfolds nested rows (Reading's Custom) is looked through. A media row
    (PersonRow) has its 32 px mark on S1, its words on S2m. */
 :is(.setGroup, .setRows) { --set-pad-x: calc(var(--layout-inset) - 1px); }
-.setRow { --set-rule-at: calc(var(--layout-text) - 1px); --set-hit: calc(44px / var(--ui-scale, 1)); }
+.setRow { --set-rule-at: calc(var(--layout-text) - 1px); }
 .setRow.noIcon { --set-rule-at: var(--set-pad-x); }
 .aiProvRow { --set-rule-at: calc(var(--layout-text-media) - 1px); }
 :is(.setGroup, .setRows) > :is(.setRow, .aiProvRow),
@@ -207,27 +207,24 @@
   padding: var(--space-4);
   cursor: default; /* the control on the right is the click target, not the row */
 }
+/* The icon is a muted glyph at the start of its slot, a step brighter under
+   the pointer. */
 .setIcon {
   width: 28px; height: 28px; flex-shrink: 0;
-  display: inline-flex; align-items: center; justify-content: center;
-  border-radius: var(--radius-md);
-  background: var(--bg-block);
-  border: 1px solid var(--border-subtle);
+  display: inline-flex; align-items: center;
   color: var(--text-muted);
-  transition: color var(--dur-fast), border-color var(--dur-fast);
+  transition: color var(--dur-fast);
 }
-.settingRow:hover .setIcon { color: var(--text-secondary); border-color: var(--border-hover); }
-/* In a card (above) the icon is a muted glyph at the start of its slot,
-   a step brighter under the pointer, on the label's line: a row with a hint
+.settingRow:hover .setIcon { color: var(--text-secondary); }
+/* In a card (above) it stands on the label's line: a row with a hint
    (Row's hasHint) holds its slot and words at its top, so the glyph stays
    with its label however the row grows. The glyph follows the interface
    size, as a control's does. */
 :is(.setGroup, .setRows) .setRow > .setIcon,
 .setGroup > .setAccList .setIcon,
-.settingsSearchResult > .setIcon { width: auto; height: var(--lh-label); justify-content: flex-start; background: none; border: 0; border-radius: 0; color: var(--text-muted); }
-:is(.setGroup, .setRows) .settingRow:hover > .setIcon { color: var(--text-secondary); }
+.settingsSearchResult > .setIcon { width: auto; height: var(--lh-label); }
 :is(.setGroup, .setRows) .setRow.hasHint > :is(.setIcon, .settingText) { align-self: start; }
-:is(.setHeadIcon, :is(.setGroup, .setRows) .setRow > .setIcon) > svg { width: var(--glyph-md); height: var(--glyph-md); }
+:is(.setGroup, .setRows) .setRow > .setIcon > svg { width: var(--glyph-md); height: var(--glyph-md); }
 /* A row with no icon (a dialog's switch) gives up the icon's column rather
    than show an empty tile. Row marks it: a :has() over the row's children,
    such as :has(> .setIcon:empty), is checked again on every DOM change of
@@ -250,29 +247,69 @@
    room), so what it draws ends on E1 with the framed controls above and
    below it. */
 :where(.setGroup, .setRows) .setRow > .uiBtn.ghost:last-child { position: relative; inset-inline-end: calc(-1 * (var(--space-5) + 1px)); }
-/* A row's switch and its lone small button take a press 44 px square, their
-   look unchanged (--set-hit: 44 px on screen, through a control's zoom). */
-.setRow > .switch > input { inset: calc((100% - var(--set-hit)) / 2); width: auto; height: auto; }
+/* Grow small controls to a 44px target without shrinking a larger switch.
+   Below 100% the target scales down with the row so neighbours stay clear. */
+.setRow > .switch > input, .aiProvRow.backupTask .switch > input, .setRow.btnRow > :last-child::before {
+  --set-hit: calc(44px / max(1, var(--ui-scale, 1)));
+  position: absolute;
+  inset: min(0px, calc((100% - var(--set-hit)) / 2));
+  width: auto;
+  height: auto;
+}
 .setRow.btnRow > :last-child { position: relative; }
-.setRow.btnRow > :last-child::before { content: ""; position: absolute; inset: min(0px, calc((100% - var(--set-hit)) / 2)); }
+.setRow.btnRow > :last-child::before { content: ""; }
 
 /* --- controls sitting in the right-hand cell of a row --- */
 /* Number box, alone or paired with a slider / Save button. */
 .setSlider { display: inline-flex; align-items: center; gap: var(--space-4); flex-shrink: 0; }
 .setNum { width: 92px; flex: 0 0 auto; margin-bottom: 0; text-align: end; }
-.setRange { width: 108px; cursor: pointer; }
+/* A number's slider (CharSlider, BudgetSlider): the native range drawn one
+   way in every browser, a thin track filled in the accent up to a small
+   thumb. No engine but Firefox has a part for the filled length, so the
+   track's paint is cut at --at, the value from 0 to 1 the component sets. */
+.setRange {
+  --range-track: 4px;
+  --range-thumb: 14px;
+  --range-fill: calc(var(--range-thumb) / 2 + var(--at, 0) * (100% - var(--range-thumb)));
+  --range-paint: linear-gradient(to right, var(--accent-fill) var(--range-fill), var(--bg-active) var(--range-fill));
+  appearance: none;
+  width: 108px;
+  height: var(--ctl-icon-btn-xs);
+  margin: 0;
+  background: none;
+  cursor: pointer;
+}
+.setRange::-webkit-slider-runnable-track { height: var(--range-track); border-radius: var(--radius-full); background: var(--range-paint); }
+.setRange::-moz-range-track { height: var(--range-track); border-radius: var(--radius-full); background: var(--range-paint); }
+.setRange::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--range-thumb);
+  height: var(--range-thumb);
+  margin-top: calc((var(--range-track) - var(--range-thumb)) / 2);
+  border-radius: 50%;
+  background: var(--accent-fill);
+}
+.setRange::-moz-range-thumb { width: var(--range-thumb); height: var(--range-thumb); border: 0; border-radius: 50%; background: var(--accent-fill); }
 
-/* Joined pill buttons (segmented choice). The buttons are .uiBtn, and
-   .uiBtn.on (app.css) carries the selected look until the sliding frame
-   (.slidePill, motion.css) is placed: then the frame draws the choice
-   over the buttons and slides to the next one chosen.
-   It never wraps, which would break its joined buttons apart: on a line
-   too short for it, it scrolls sideways (Segmented marks it data-more,
-   useScrollEdges), its scrollbar hidden, the side with more fading out
-   and the chosen option kept in view; a focus ring is drawn inside its
-   button there, where the scroller would cut one outside. A caller with
-   more options than a narrow line holds picks a MenuSelect instead. */
-.segGroup { position: relative; display: inline-flex; flex-shrink: 0; max-width: 100%; }
+/* A segmented choice (Segmented): a sunken tray of frameless .uiBtn options,
+   a small button tall, and a raised plate that slides under the chosen one
+   (.slidePill, motion.css); until the plate is placed the chosen option
+   draws it. */
+.segGroup {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: var(--space-1);
+  max-width: 100%;
+  padding: var(--space-1);
+  background: var(--bg-deeper);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+/* On a line too short for it, it scrolls sideways (useScrollEdges): the side
+   with more fades out, and a focus ring is drawn inside its option, where
+   the scroller cannot cut it. */
 .segGroup[data-more] {
   --fade-start: 0px;
   --fade-end: 0px;
@@ -287,23 +324,22 @@
 .segGroup[data-more~="start"] { --fade-start: var(--space-6); }
 .segGroup[data-more~="end"] { --fade-end: var(--space-6); }
 .segGroup[data-more] > .uiBtn:focus-visible { outline-offset: -2px; }
-.segGroup .uiBtn { border-radius: 0; padding: var(--space-2) calc(var(--space-4) + var(--space-1)); }
-.segGroup .uiBtn:first-of-type { border-radius: var(--radius-md) 0 0 var(--radius-md); }
-.segGroup .uiBtn:last-child { border-radius: 0 var(--radius-md) var(--radius-md) 0; }
-.segGroup .uiBtn + .uiBtn { margin-inline-start: -1px; }
-.segGroup .uiBtn.on { z-index: 1; }
-/* The frame lies over the labels, so its tint is see-through in every
-   theme (a theme may pin --accent-bg-light to a solid colour). */
-.segGroup > .slidePill {
-  z-index: 2;
-  border: 1px solid var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+.segGroup > .uiBtn {
+  position: relative;
+  z-index: 1;
+  min-height: calc(var(--ctl-btn-sm) - 6px); /* the tray's edge and padding around it */
+  padding: 0 calc(var(--space-4) + var(--space-1));
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  box-shadow: none;
 }
-.segGroup[data-pill] > .uiBtn.on,
-.segGroup[data-pill] > .uiBtn.on:hover:not(:disabled) {
-  background: var(--bg-elevated);
-  border-color: var(--border);
-}
+.segGroup > .uiBtn:hover:not(:disabled, .on) { background: color-mix(in srgb, var(--ink) 8%, transparent); } /* --bg-hover is the tray's or the plate's own grey */
+.segGroup > .uiBtn.on,
+.segGroup > .uiBtn.on:hover:not(:disabled) { background: none; }
+.segGroup > .slidePill,
+.segGroup:not([data-pill]) > .uiBtn.on { background: var(--bg-thumb); box-shadow: var(--shadow-1); }
+.segGroup > .slidePill { z-index: 0; }
 
 /* Segmented's count after an option's label (a filter's "Errors 3"). */
 .segCount { margin-inline-start: var(--space-3); font-weight: 400; color: var(--text-hint); font-variant-numeric: tabular-nums; }
@@ -607,8 +643,9 @@
 .metaCell.muted { color: var(--text-hint); --dot: var(--text-dim); }
 .metaCell.busy { color: var(--accent-text); --dot: var(--accent); }
 
-/* A dialog's content (SubDialog): it scrolls, its header and buttons stay. */
-.settingsDialogContent { min-height: 0; overflow-y: auto; }
+/* A dialog's content (SubDialog): it scrolls, its header and buttons stay.
+   Its edges leave room for a control's focus ring, which it would clip. */
+.settingsDialogContent { min-height: 0; overflow-y: auto; margin: calc(-1 * var(--space-2)); padding: var(--space-2); }
 .setRow > .settingText { min-width: 0; }
 .setRow > :last-child { min-width: 0; max-width: 100%; }
 .setRow > .unitInput { width: 130px; }
@@ -662,20 +699,21 @@
   .setIconTiles .setPictureChoices { grid-template-columns: repeat(var(--picture-columns, 3), minmax(0, 1fr)); }
   .setIconTiles .setPictureHint { display: block; }
 }
-/* GlyphChoices: the glyph beside a one-line name over a hint of up to two
+/* GlyphChoices: the glyph beside a name over a hint of up to two
    lines (the hint is what tells the tiles apart, so it wraps rather than
    being cut), at every width (no stacking on a phone), the tiles of a row
    one height; a tile is wide enough for a name like "Qwen Coding Plan",
    and as many fit to a row as the width takes. */
 .setGlyphTiles .setPictureChoices { grid-template-columns: repeat(auto-fill, minmax(min(100%, 168px), 1fr)); }
-/* Top-aligned, so every name in a row sits on one line whether its hint
-   takes one line or two; the glyph centred on the name's line. */
+/* Top-aligned, with the glyph centred on the name's first line. */
 .setGlyphTiles .setPictureChoice.uiBtn { flex-direction: row; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
 .setGlyphTiles .setPictureCaption { padding-top: var(--space-1); }
 .setGlyphTiles .setPictureCaption { flex: 1; gap: 1px; padding-right: 0; }
-/* Only the name's line keeps room for the check in the corner. */
+/* Choices reserve room for a check. A dialog shortcut has no check
+   and its full name can wrap on a narrow screen. */
 .setGlyphTiles .setPictureName { padding-inline-end: calc(var(--space-5) + var(--space-3)); }
 .setGlyphTiles .setPictureName { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setGlyphTiles [aria-haspopup="dialog"] .setPictureName { padding-inline-end: 0; white-space: normal; }
 .setGlyphTiles .setPictureHint { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .setTileGlyph { flex: 0 0 auto; display: inline-flex; }
 
@@ -691,7 +729,7 @@
    min-height; a longer one still grows), its line centred beside it. */
 .integrationCode .aiKeyInput {
   margin: 0; padding-inline-end: calc(var(--ctl-btn-sm) + var(--space-2) + var(--space-4)); padding-block: var(--space-4);
-  min-height: calc(var(--ctl-icon-btn) + 2 * var(--space-2));
+  min-height: calc(var(--ctl-btn-sm) + 2 * var(--space-2) + 2px); /* and the box's own edge */
 }
 .integrationCopy { position: absolute; top: var(--space-2); inset-inline-end: var(--space-2); }
 .integrationCopy.on { color: var(--accent); }

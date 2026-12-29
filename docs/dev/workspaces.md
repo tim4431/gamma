@@ -251,9 +251,9 @@ in its browser tab). AI keys, provider choice and the preference profile
 belong to the account. Open tabs, recents, reading positions and saved
 layouts belong to an **account and workspace**; the server keeps the
 first three in the workspace's pages.db (`workspace_prefs`), and an
-account's go when it leaves the workspace or is deleted. So do the pages
-it set to Reading (`page_reading`, [ai.md](ai.md#reading-a-page)), a lock
-for that account alone. A page's suggestions are its editors': every owner
+account's go when it leaves the workspace or is deleted. So do the account's
+[Reading locks](ai.md#reading-a-page) on notes (`page_reading`) and
+source files (`file_reading`). A page's suggestions are its editors': every owner
 and editor sees and decides them, whoever made them, and a viewer sees none
 ([ai.md](ai.md#reviewing-changes)). Inbox items are
 the account's too, in users.db: an account's go when it leaves the
@@ -350,8 +350,8 @@ a boolean `personal`.
 
 ## Browser startup and switching
 
-`app/App.jsx` waits for the session and selects the workspace before loading
-library data:
+`app/App.jsx` waits for the session and selects the workspace (`chooseWorkspace`
+in `app/boot.js`) before it loads library data:
 
 1. Use an explicit `?ws=` if accessible. Otherwise show an unavailable
    workspace screen and keep the requested URL intact.
@@ -364,10 +364,24 @@ viewer role, then releases the `wsReady` startup gate. It never invents an
 owner role for an unknown workspace. Viewer layout restoration also waits
 for this scope.
 
+**The page a load opens** (`pageToOpen`) is the one its link names or, at an
+address that asks for nothing (`/` or `/?ws=`, which the desktop, iPad and
+Android apps open), the one last open in that workspace in this browser
+(`app/sessionState.js`, saved per account and workspace). It is known with the
+session (App's `firstPage`), so the library is not drawn before it: the pane
+stays empty under the topbar, which keeps Share's place, and the page's tab,
+with "Opening…" when the tree takes a while. Home, another tab and closing
+the page's tab each give the page up (`dropTabPick`), and a tree that cannot be
+read ends in the library, with
+the notice below or the reason in the status pill. A link to a block opens the
+page the block is on.
+
 A page or block link that finds nothing (the page was deleted, or lives in a
 workspace this account can't reach) lands on the library with a notice under
 the topbar, "That page isn't here", offering Search the library (quick open)
-and Dismiss. The dead id is dropped from the address bar. A link clicked
+and Dismiss. The dead id is dropped from the address bar. The page last open
+that is gone gets the same notice, once: the next load opens the library. A
+link clicked
 inside the app that answers 404 shows the same notice and leaves the open page
 as it was. Other failures (a 500, the network) stay in the status pill.
 
@@ -413,9 +427,10 @@ recents and reading positions: a zip's pages.db has `workspace_prefs`
 empty, none of its bytes left (`ws_backup.PRIVATE_TABLES`), and a restore
 keeps the live rows. The same holds for the other private tables: the
 comment follows (`page_follows`), the computer chats, the journal of
-changes (`agent_changes`) and the Reading locks (`page_reading`). A replace
-restore closes the journal's open suggestions as kept, since the notes no
-longer read as they recorded (`agent_changes.keep_open`).
+changes (`agent_changes`) and both Reading tables (`page_reading` and
+`file_reading`). A replace restore marks open note suggestions as kept.
+File suggestions stay open if the restored copy contains their page
+(`agent_changes.keep_open`).
 
 A snapshot copies the databases first (the SQLite backup API) and lists the
 uploads only after that, so every file the copied pages name is on disk when
@@ -594,6 +609,9 @@ close (`collab.revalidate`, from `workspaces.delete` once the rows went).
 a task belongs to an account, names the owned workspaces it snapshots
 (a fixed selection or "all owned"), a five-field UTC cron and a retention
 rule (keep N snapshots or N days). Tasks are files, `backups/tasks/<id>.json`.
+The [cron parser](../../backend/gamma/cron.py) also serves
+[extension triggers](extensions.md#jobs-and-recovery). Backups keep their
+own frequency limits, scheduling loop and UTC clock.
 The app lifespan runs `run_due` every 30 s; each task is processed under an
 OS file lock (`<id>.lock`, removed with the task; `msvcrt`/`fcntl`), so several workers never run
 one task twice. A task whose `next_run` passed while the server was down

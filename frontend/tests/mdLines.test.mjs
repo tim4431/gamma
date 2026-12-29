@@ -18,14 +18,17 @@ const apply = (text, changes) => {
   for (const c of [...changes].sort((a, b) => b.from - a.from)) out = out.slice(0, c.from) + c.insert + out.slice(c.to);
   return out;
 };
-const enter = (withCaret) => {
+const keyEdit = (withCaret, plan) => {
   const pos = withCaret.indexOf("|");
   const text = withCaret.replace("|", "");
-  const p = enterPlan(text, pos);
+  const p = plan(text, pos);
   if (!p) return null;
-  const out = apply(text, [p]);
-  return out.slice(0, p.pos) + "|" + out.slice(p.pos);
+  const out = apply(text, [p.changes].flat());
+  const at = p.selection.anchor;
+  return out.slice(0, at) + "|" + out.slice(at);
 };
+const enter = (text) => keyEdit(text, enterPlan);
+const backspace = (text) => keyEdit(text, backspacePlan);
 const toggle = (withSel) => {
   const caret = withSel.indexOf("|");
   const from = caret >= 0 ? caret : withSel.indexOf("«");
@@ -120,6 +123,9 @@ test("the new-block key in a block of several lines takes the lines after the ca
   assert.equal(newBlock("a|b\nc"), "a ⏎ |b\nc");
   assert.equal(newBlock("- a|\n- b"), "- a ⏎ - |b", "its own marker");
   assert.equal(newBlock("- a|b\n- c"), "- a ⏎ - |b\n- c");
+  assert.equal(newBlock("1. a|b\n2. c"), "1. a ⏎ 2. |b\n3. c", "splitting an item adds a number");
+  assert.equal(newBlock("1. a|\n2. c"), "1. a ⏎ 2. |c", "splitting between items adds no number");
+  assert.equal(newBlock("1. a\n2. |\n3. c"), "1. a ⏎ 2. |c", "dropping an empty item takes a number out");
   assert.equal(newBlock("> a|\n> b"), "> a ⏎ > |b");
   assert.equal(newBlock("a\n|b"), "a ⏎ |b", "at a line's start");
   assert.equal(newBlock("a\n- |b"), "a ⏎ - |b", "at an item's");
@@ -224,14 +230,7 @@ test("the new-block key splits at the caret where there is no formula to keep", 
 });
 
 test("Backspace right after a list marker takes the marker, on any line", () => {
-  const press = (withCaret) => {
-    const pos = withCaret.indexOf("|");
-    const text = withCaret.replace("|", "");
-    const p = backspacePlan(text, pos);
-    if (!p) return null;
-    const out = text.slice(0, p.from) + text.slice(p.to);
-    return out.slice(0, p.pos) + "|" + out.slice(p.pos);
-  };
+  const press = backspace;
   assert.equal(press("- |x"), "|x");
   assert.equal(press("* |x"), "|x");
   assert.equal(press("1. |x"), "|x");
@@ -388,6 +387,32 @@ test("Enter continues a quote, a list and both together", () => {
 test("Enter before the text of an item opens a new item above it", () => {
   assert.equal(enter("> |rest"), "> \n> |rest");
   assert.equal(enter("- |rest"), "- \n- |rest");
+});
+
+test("inserting a numbered item counts the following siblings on from the split", () => {
+  assert.equal(enter("1. one|\n2. two\n3. three"), "1. one\n2. |\n3. two\n4. three");
+  assert.equal(enter("8) part|two\n9) next\n10) last"), "8) part\n9) |two\n10) next\n11) last");
+  assert.equal(enter("007. |first\n008. next"), "007. \n008. |first\n009. next");
+  assert.equal(enter("4. a|\n5. b\n5. c\n9. d"), "4. a\n5. |\n6. b\n7. c\n8. d");
+});
+
+test("a count passes over children and stays in its own list", () => {
+  assert.equal(enter("1. a|\n2. see $$\n3. math\n$$\n3. b"), "1. a\n2. |\n3. see $$\n3. math\n$$\n4. b");
+  assert.equal(enter("> 1. a|\n>    1. child\n>    2. child\n> 2. b\n3. out"),
+    "> 1. a\n> 2. |\n>    1. child\n>    2. child\n> 3. b\n3. out");
+  assert.equal(enter("> 1. a\n>    1. child|\n>    2. child\n> 2. b"),
+    "> 1. a\n>    1. child\n>    2. |\n>    3. child\n> 2. b");
+  for (const after of ["", "plain", "- bullet", "3) another style", "> 3. quote", "```\n3. code\n```", "$$\n3. math\n$$"]) {
+    const tail = "\n" + after + "\n3. untouched";
+    assert.equal(enter("1. a|\n2. b" + tail), "1. a\n2. |\n3. b" + tail);
+  }
+});
+
+test("ending an empty number or removing its marker closes the gap, including at 10", () => {
+  const inserted = enter("8. a|\n9. b\n   1. child\n10. c");
+  assert.equal(inserted, "8. a\n9. |\n10. b\n    1. child\n11. c");
+  for (const remove of [enter, backspace]) assert.equal(remove(inserted), "8. a\n|\n9. b\n   1. child\n10. c");
+  assert.equal(backspace("> 3) |text\n> 4) next"), "> |text\n> 3) next");
 });
 
 test("Enter on an empty item ends the innermost thing", () => {

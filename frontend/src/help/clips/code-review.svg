@@ -1,0 +1,108 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="9.4" data-beats="1.3 4.25 6.65 7.95" aria-label="Review a change in a Python file and find its Accept and Reject buttons">
+  <!-- The file's mode menu (ReviewMode.jsx), a replacement as it is
+       typed (textDiff.js), then Next suggestion on FileReviewStrip.jsx.
+       The old value stays struck through beside the new one until decided. -->
+
+  <rect class="m-card" x="12" y="12" width="296" height="176" rx="6" />
+  <text class="m-code" x="24" y="32">fit.py</text>
+  <path class="m-rule" d="M12 44H308" />
+  <g class="m-leave" style="--m-at: 2.8">
+    <path class="m-glyph" d="M104 33l1-3.5 7-7 2.5 2.5-7 7Z" />
+    <text class="m-label-dim" x="124" y="32">Editing</text>
+    <path class="m-glyph" d="M204 27l3 3 3-3" />
+  </g>
+  <g class="m-light" style="--m-at: 3.05">
+    <path class="m-glyph-on" d="M103 23h7M103 27h4M103 31h4M114 30.5a3 3 0 1 0 0.01 0M116 33l2 2M204 27l3 3 3-3" />
+    <text class="m-label-on" x="124" y="32">Reviewing</text>
+  </g>
+  <path class="m-glyph" d="M228 24h12M228 28h9a3 3 0 0 1 0 6h-4m2-2-2 2 2 2M228 34h2" />
+  <path class="m-glyph" d="M260 27a4.5 4.5 0 1 0 0.01 0M263 34l4 4" transform="translate(0 -3)" />
+  <path class="m-glyph" d="M288 22v9m-4-4 4 4 4-4m-10 5v3h12v-3" />
+
+  <!-- The review strip opens above the code -->
+  <g class="m-light" style="--m-at: 5.2">
+    <rect class="m-line-dim" x="52" y="56" width="52" height="4" rx="2" />
+    <path class="m-glyph" d="M116 60l4-4 4 4M140 56l4 4 4-4" />
+    <circle class="m-halo m-blink" style="--m-at: 6.4" cx="144" cy="58" r="10" />
+    <rect class="m-chip" x="164" y="48" width="40" height="20" rx="4" />
+    <path class="m-ok" d="M170 58l3 3 6-6" />
+    <rect class="m-line-dim" x="184" y="56" width="12" height="4" rx="2" />
+    <rect class="m-chip" x="208" y="48" width="40" height="20" rx="4" />
+    <path class="m-err" d="M215 55l6 6M221 55l-6 6" />
+    <rect class="m-line-dim" x="228" y="56" width="12" height="4" rx="2" />
+    <rect class="m-chip" x="256" y="48" width="44" height="20" rx="4" />
+    <rect class="m-chip-on" x="256" y="48" width="22" height="20" rx="4" />
+    <path class="m-glyph-on" d="M262 58h10M270 54c-2-2-6-1-6 1 0 3 6 3 6 6 0 2-4 3-6 1" />
+    <path class="m-glyph" d="M284 56h10M284 60h10" />
+    <path class="m-rule" d="M12 72H308" />
+  </g>
+  <g class="m-move" style="--m-at: 4.8; --m-dy: -28; --m-dx: 0">
+    <rect class="m-well" x="12" y="72" width="28" height="112" />
+    <text class="m-code" x="24" y="92">1</text>
+    <text class="m-code" x="52" y="92">def run():</text>
+    <g class="m-move" style="--m-at: 4.8; --m-dy: -28; --m-dx: 0">
+      <rect class="m-wash-green m-blink" style="--m-at: 6.8" x="40" y="132" width="268" height="20" />
+      <text class="m-code" x="24" y="146">2</text>
+      <text class="m-code" x="80" y="146">trials =</text>
+      <text class="m-code" x="140" y="146">10</text>
+      <g class="m-leave" style="--m-at: 4.7">
+        <path class="m-mark m-draw m-quick" pathLength="1" style="--m-at: 4.25" d="M140 142h14" />
+      </g>
+      <path class="m-err m-draw m-quick" pathLength="1" style="--m-at: 4.85" d="M139 142h16" />
+      <rect class="m-wash-green m-light" style="--m-at: 4.95" x="156" y="134" width="20" height="16" rx="2" />
+      <text class="m-code m-type" style="--m-at: 5; --m-dur: 0.45" x="160" y="146">25</text>
+      <text class="m-code" x="24" y="170">3</text>
+      <text class="m-code" x="80" y="170">return fit(trials)</text>
+    </g>
+  </g>
+  <g class="m-appear" style="--m-at: 5.25">
+    <text class="m-label-dim" x="52" y="120">Edited by you</text>
+    <g class="m-pulse" style="--m-at: 7.95">
+      <rect class="m-key" x="196" y="104" width="52" height="24" rx="12" />
+      <path class="m-ok" d="M204 116l4 4 8-8" />
+      <path class="m-glyph" d="M230 112l8 8M238 112l-8 8" />
+    </g>
+  </g>
+
+  <!-- the mode menu under the button: Editing ticked, Reviewing, Reading -->
+  <g class="m-leave" style="--m-at: 2.78">
+    <g transform="translate(92 42)">
+      <g class="m-pop" style="--m-at: 1.4">
+        <rect class="m-shadow" x="0" y="3" width="148" height="96" rx="6" />
+        <rect class="m-card" x="0" y="0" width="148" height="96" rx="6" />
+        <path class="m-glyph" d="M9 17l1-3.5 7-7 2.5 2.5-7 7Z" />
+        <rect class="m-line-dim" x="26" y="8" width="44" height="4" rx="2" />
+        <rect class="m-line-dim" x="26" y="16" width="96" height="4" rx="2" />
+        <path class="m-glyph" d="M130 12l2.5 2.5 5-5" />
+        <rect class="m-well m-light" style="--m-at: 2.45" x="4" y="32" width="140" height="30" rx="4" />
+        <path class="m-glyph" d="M8 38h7M8 42h4M8 46h4M19 45.5a3 3 0 1 0 0.01 0M21.2 47.7l2 2" />
+        <text class="m-label" x="26" y="46">Reviewing</text>
+        <rect class="m-line-dim" x="26" y="52" width="104" height="4" rx="2" />
+        <path class="m-glyph" d="M7 78s3-5 7-5 7 5 7 5-3 5-7 5-7-5-7-5ZM14 76.2a1.8 1.8 0 1 0 0.01 0" />
+        <rect class="m-line-dim" x="26" y="72" width="44" height="4" rx="2" />
+        <rect class="m-line-dim" x="26" y="80" width="100" height="4" rx="2" />
+      </g>
+    </g>
+  </g>
+
+
+  <circle class="m-ripple m-press" style="--m-at: 1.3" cx="190" cy="30" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 2.65" cx="202" cy="90" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 4.25" cx="140" cy="86" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 6.65" cx="144" cy="58" r="7" />
+  <g class="m-move" style="--m-at: 7.15; --m-dx: -128; --m-dy: -98">
+    <g class="m-move" style="--m-at: 5.65; --m-dx: 10; --m-dy: 28">
+      <g class="m-move" style="--m-at: 4.25; --m-dx: -14; --m-dy: 0">
+        <g class="m-move" style="--m-at: 3.35; --m-dx: 62; --m-dy: 4">
+          <g class="m-move" style="--m-at: 1.95; --m-dx: -12; --m-dy: -60">
+            <g class="m-move" style="--m-at: 0.3; --m-dx: -138; --m-dy: 134">
+              <g transform="translate(270.4 154.4) scale(0.8)">
+                <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

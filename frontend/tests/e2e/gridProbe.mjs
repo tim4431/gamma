@@ -125,7 +125,7 @@ function gridMeasure(cfg) {
   const missing = new Set();
   const overlay = [];
   const ROWS = cfg.rowKinds.map((k) => k.row).join(", ");
-  const LEAF = "svg, img, canvas, video, input, select, textarea, button, [role=button], [role=switch], .switch, .uiTag, kbd, .setFilter";
+  const LEAF = "svg, img, canvas, video, input, select, textarea, button, [role=button], [role=switch], .switch, .uiTag, kbd, .setFilter, .segGroup"; // (a segmented control is its tray)
   // a control that draws no frame: measured by its glyph or its words
   const FRAMELESS = ".uiBtn.ghost, .crumbBtn";
   const TEXT = "p, .settingsPaneHint, .setCaption, .settingDesc, .setFootnote";
@@ -566,7 +566,8 @@ function gridMeasure(cfg) {
     check("rhythm", where, "header line height", hr.height, L.labelLine, head);
     const label = head.querySelector(":scope > .setSectionLabel");
     if (label) check("S0", where, "label starts", at.s(label.getBoundingClientRect()), 0, label);
-    const actions = kids(head).filter((c) => c !== label && leaves(c).length);
+    // (a (?) belongs to the title it follows)
+    const actions = kids(head).filter((c) => c !== label && !c.matches(".helpBtn") && leaves(c).length);
     const last = actions[actions.length - 1];
     if (last) check("E0", where, "last action ends", at.e(last.getBoundingClientRect()), 0, last);
     if (target) {
@@ -599,8 +600,8 @@ function gridMeasure(cfg) {
       : el.matches(".setGroup, .scrollBox, .setStats") ? `${headerOf(el)?.dataset.setting || nameOf(el)} › ${el.matches(".setStats") ? "tiles" : "card"}`
         : nameOf(el);
     if (kind === "head") {
-      const icon = el.querySelector(".setHeadIcon");
-      if (icon) check("S0", where, "icon starts", col.s(icon.getBoundingClientRect()), 0, icon);
+      const title = el.querySelector(".settingsPaneTitle");
+      if (title) check("S0", where, "title starts", col.s(title.getBoundingClientRect()), 0, title);
     } else if (kind === "text") {
       const ls = leaves(el);
       if (ls.length) check("S0", where, "free text starts", col.s(ls[0].first), 0, ls[0].el);
@@ -617,10 +618,12 @@ function gridMeasure(cfg) {
       anchor -= 0.5; // a gap reads before what follows it
       const gap = r.top - prev.rect.bottom;
       const space = gapBox(column.left, column.right - column.left, prev.rect.bottom, r.top);
-      if (prev.kind === "head") check("rhythm", `${where} (after the pane head)`, "pane head → first block", gap, LR.headGap, space);
+      // (a pane's index stands close under its head and brings the head gap below its chips)
+      if (prev.kind === "head" && kind === "index") check("rhythm", "pane index", "pane head → index", gap, token(root, "--space-3"), space);
+      else if (prev.kind === "head" || prev.kind === "index") check("rhythm", `${where} (after the pane ${prev.kind})`, `pane ${prev.kind} → first block`, gap, LR.headGap, space);
       else if (kind === "header" && prev.kind === "box") check("rhythm", `${where} (after ${prev.where})`, "card → next header", gap, LR.sectionGap, space);
     }
-    prev = { kind, rect: r, where };
+    prev = { kind, rect: kind === "index" ? el.querySelector(".paneIndexStrip").getBoundingClientRect() : r, where };
   }
 
   // nothing wider than the surface

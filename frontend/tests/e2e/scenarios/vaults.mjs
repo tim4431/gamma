@@ -184,6 +184,17 @@ export async function vaultScenarios(env) {
         assertEq(await merge.locator(".mergeVersion.theirs .uiTag").innerText(), "in the block", "the file's text is in the block");
         await merge.locator(".mergeVersion.mine .mergePick").check();
         await merge.getByText("Puts Gamma's text back into the block; the next pull writes it to the file", { exact: true }).waitFor();
+        // Another editor changed the disputed words while the card was open.
+        const changeTo = (content) => user.api(`/api/pages/${paper.id}/ops`, { method: "POST", body: {
+          client: "e2e", ops: [{ op: "set", id: first.id, content }],
+        } });
+        await changeTo("The fourth note.");
+        const decision = page.waitForResponse((r) => r.url().includes(`/conflicts/${open[0].id}`) && r.request().method() === "POST");
+        await merge.getByRole("button", { name: "Apply", exact: true }).click();
+        assertEq((await decision).status(), 409, "the newer edit stops the stale choice");
+        assert((await texts(paper.id)).includes("The fourth note."), "the other editor's words are intact");
+        await changeTo("The third note.");
+        await merge.locator(".mergeVersion.mine .mergePick").check();
         await merge.getByRole("button", { name: "Apply", exact: true }).click();
         await until(async () => (await texts(paper.id)).includes("The second note."),
           { what: "Gamma's text back in the block" });
@@ -191,7 +202,7 @@ export async function vaultScenarios(env) {
         await page.locator(".mergeChip").waitFor({ state: "detached", timeout: 10000 });
         await user.api(`/api/folder-links/${papers.link.id}`, { method: "PATCH", body: { paused: false } });
         await until(() => fs.readFileSync(note, "utf8").includes("The second note."), { timeout: 20000, what: "the next pull wrote it to the file" });
-        assertNoProblems(page);
+        assertNoProblems(page, [/POST \/api\/folder-links\/[^ ]+\/conflicts\/\d+ -> 409/]);
       } finally { await ctx.close(); }
     });
 
@@ -462,7 +473,7 @@ export async function vaultScenarios(env) {
       } finally { await ctx.close(); }
     });
 
-    await step("vaults: the folder menu's Sync with this computer… and the Document menu's Push from a file… ask the shell", async () => {
+    await step("vaults: the folder menu's Sync with this computer…, the Add menu's Add a synced folder… (to an app that takes it) and the Document menu's Push from a file… ask the shell", async () => {
       const up = await user.upload("/api/uploads", makePdf([["A paper of the library"]]), "library.pdf", "application/pdf");
       const doc = await user.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST",
         body: { default_title: "Library paper", source_url: up.source_url, original_filename: "library.pdf" } });
@@ -478,6 +489,21 @@ export async function vaultScenarios(env) {
         await until(async () => (await posted(page)).some((m) => m.type === "keep-folder-on-disk"), { what: "the message went" });
         assertEq(JSON.stringify((await posted(page)).map(({ type, ws, folder: f }) => ({ type, ws, folder: f }))),
           JSON.stringify([{ type: "keep-folder-on-disk", ws: user.ws, folder: shelf }]), "the folder's message");
+
+        // Add a synced folder… only where the preload names the ask on the page's root (desktop/preload.js)
+        const addButton = page.locator("button[aria-label='Add']");
+        const addSynced = page.locator(".addPopover .ctxMenuItem", { hasText: "Add a synced folder…" });
+        await addButton.click();
+        await page.locator(".addPopover .ctxMenuItem", { hasText: "New page" }).waitFor();
+        assertEq(await addSynced.count(), 0, "not offered to an app released before the ask");
+        await addButton.click();
+        await page.locator(".addPopover").waitFor({ state: "detached" });
+        await page.evaluate(() => document.documentElement.setAttribute("data-gamma-shell-asks", "keep-folder-on-disk add-synced-folder"));
+        await addButton.click();
+        await addSynced.click();
+        await until(async () => (await posted(page)).some((m) => m.type === "add-synced-folder"), { what: "the Add menu's message went" });
+        assertEq(JSON.stringify((await posted(page)).filter((m) => m.type === "add-synced-folder").map(({ source, type, ...rest }) => rest)),
+          JSON.stringify([{ ws: user.ws }]), "for the workspace open, naming no folder");
 
         await page.goto(at(doc.id));
         await page.click("button[aria-label='Document']");

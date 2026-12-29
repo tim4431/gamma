@@ -30,7 +30,7 @@ export const SECTION_PREFS = Object.freeze({
     Library: ["recentThumbs", "fileLabels"],
   }),
   toolbars: sections({
-    "Top bar": ["topbar"],
+    "Top bar": ["topbar", "extensionButtons"],
     // The released builds' Export button switch has no row: it only seeds
     // the page header's layout while none is stored.
     "Page header": ["pageHeader", "pageExportButton"],
@@ -42,7 +42,7 @@ export const SECTION_PREFS = Object.freeze({
   reading: sections({
     // How search opens on a page has no row: the search panel's own expand
     // toggle remembers it (search/SearchPanel.jsx).
-    "Viewing PDFs": ["pdfFlow", "smoothWheel", "searchDetailsPaper"],
+    "Viewing PDFs": ["pdfFlow", "smoothWheel", "linkPreviewHover", "searchDetailsPaper"],
     // Highlight matching, its last row, is how a replaced PDF's highlights
     // find their text.
     "Opening & replacing PDFs": ["embAnnots", "oaFallback", "metaAutoFetch", "pdfSaveLocal", "openAddsToLibrary",

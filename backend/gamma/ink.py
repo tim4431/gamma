@@ -46,6 +46,7 @@ from itertools import accumulate
 from operator import add, sub
 from typing import Literal
 
+import orjson
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from .colors import parse_color as _parse_color
@@ -250,12 +251,10 @@ class Stroke(BaseModel):
             slot = self.ch.find(letter)
             if slot < 0:
                 continue
-            total, peak = 0, 0
-            for i in range(slot, len(self.pts), n):
-                total += self.pts[i]
-                if not 0 <= total <= cap:
-                    raise ValueError(f"channel {letter} out of 0..{cap}")
-                peak = max(peak, total)
+            sums = list(accumulate(self.pts[slot::n]))
+            peak = max(sums)
+            if min(sums) < 0 or peak > cap:
+                raise ValueError(f"channel {letter} out of 0..{cap}")
             if letter == "w" and self.size * peak / MULT_UNIT > 100:
                 raise ValueError("size × max(w) over 100")
         _check_extras(self, EXTRA_BYTES_STROKE, f"stroke {self.id}")
@@ -535,13 +534,13 @@ def bounding_box(ink: InkFile) -> tuple[float, float, float, float] | None:
     return (x0 / COORD_UNIT, y0 / COORD_UNIT, x1 / COORD_UNIT, y1 / COORD_UNIT)
 
 
-def pdf_position(ink: InkFile) -> dict | None:
+def pdf_position(ink: InkFile, box: tuple | None = None) -> dict | None:
     """The group's bounding box as a ``pdf_position`` (gamma/highlights.py)
     in the file's page frame, so jump-to-position, markers and export
     anchoring treat ink like any other region on the page."""
-    box = bounding_box(ink)
-    if not box or ink.space.kind != "pdf-page":
+    if ink.space.kind != "pdf-page" or not ink.strokes:
         return None
+    box = box or bounding_box(ink)
     return position(ink.space.page, ink.space.width, ink.space.height, [tuple(round(v, 2) for v in box)])
 
 
@@ -1872,7 +1871,7 @@ def _canonical(value) -> str:
                               for k in sorted(value) if value[k] is not None) + "}"
     if isinstance(value, (list, tuple)):
         if value and set(map(type, value)) == {int} and -_SAFE_INT <= min(value) and max(value) <= _SAFE_INT:
-            return "[" + ",".join(map(str, value)) + "]"   # a stroke's pts, the bulk of a file
+            return orjson.dumps(value).decode("ascii")  # a stroke's pts, the bulk of a file
         return "[" + ",".join(map(_canonical, value)) + "]"
     raise TypeError(f"{type(value).__name__} is not JSON")
 
@@ -1993,13 +1992,12 @@ _SKIP_LOOK = frozenset(("id", "from", *_GEOM_KEYS))
 
 
 def _geom(s: Stroke) -> tuple:
-    return (tuple(s.pts), s.ch, s.size, s.shape.model_dump() if s.shape else None, s.brush, s.nib)
+    return (s.pts, s.ch, s.size, s.shape, s.brush, s.nib)
 
 
 def _look(s: Stroke) -> tuple:
     extra = s.__pydantic_extra__ or {}
-    return (s.tool, s.color, s.opacity, s.pen, s.t0, band_of(s),
-            s.fill.model_dump() if s.fill else None, s.dash,
+    return (s.tool, s.color, s.opacity, s.pen, s.t0, band_of(s), s.fill, s.dash,
             json.dumps(extra, sort_keys=True, separators=(",", ":")) if extra else "")
 
 
@@ -2030,20 +2028,48 @@ def _with_look(target: Stroke, look_src: Stroke) -> Stroke:
     return Stroke.model_validate({**d, **lk})
 
 
-def _family(base_strokes: list, root: str, side: dict) -> list:
-    """The base strokes of ``root``'s family (the stroke itself or a piece
-    naming it) that ``side`` no longer has: the parents a cut replaced."""
-    return [p for p in base_strokes if (p.id == root or p.from_ == root) and p.id not in side]
+def _cut_parents(base: dict, ours: dict, theirs: dict) -> tuple[dict, dict, dict]:
+    """Group cuts in each writer's order and their parents in base order.
+    A piece belongs both to its original family and to cuts naming it directly.
+    """
+    def roots(side):
+        return dict.fromkeys(s.from_ for s in side.values() if s.from_ and s.id not in base)
+
+    our_roots, their_roots = roots(ours), roots(theirs)
+    families = {root: [] for root in our_roots | their_roots}
+    if not families:
+        return {}, {}, {}
+    for p in base.values():
+        if p.id in families:
+            families[p.id].append(p)
+        if p.from_ != p.id and p.from_ in families:
+            families[p.from_].append(p)
+
+    def cut(roots, side):
+        cuts = {}
+        for root in roots:
+            parents = [p for p in families[root] if p.id not in side]
+            if parents:
+                cuts[root] = parents
+        return cuts
+
+    return cut(our_roots, ours), cut(their_roots, theirs), families
 
 
-def _pieces(side_file: InkFile, b: dict, base_strokes: list) -> dict:
-    """``{root id: [pieces]}`` of the strokes this side added as cuts of a
-    base stroke (``from`` naming a family the side no longer has whole)."""
-    out: dict = {}
-    for s in side_file.strokes:
-        if s.from_ and s.id not in b and _family(base_strokes, s.from_, {x.id for x in side_file.strokes}):
-            out.setdefault(s.from_, []).append(s)
-    return out
+def _with_additions(out: list, additions: dict, base, ours: dict) -> list:
+    """Each run of ours follows its last surviving stroke, after any
+    additions of theirs in the same gap. None is the gap at the start."""
+    if not additions:
+        return out
+    merged = []
+    anchor = None
+    for stroke in out:
+        if stroke.id in base or stroke.id in ours:
+            merged.extend(additions.get(anchor, ()))
+            anchor = stroke.id
+        merged.append(stroke)
+    merged.extend(additions.get(anchor, ()))
+    return merged
 
 
 def merge_ink(base: InkFile | None, ours: InkFile, theirs: InkFile, base_ids=None) -> MergeResult:
@@ -2071,19 +2097,18 @@ def merge_ink(base: InkFile | None, ours: InkFile, theirs: InkFile, base_ids=Non
     o = {s.id: s for s in ours.strokes}
     t = {s.id: s for s in theirs.strokes}
     clean, lost, returned = True, [], []
-    our_pieces = _pieces(ours, b, b_strokes) if base is not None else {}
-    their_pieces = _pieces(theirs, b, b_strokes) if base is not None else {}
+    our_cuts, their_cuts, families = _cut_parents(b, o, t)
 
     # the fate of ours' cuts, by root: what theirs did to the parents
     fate: dict = {}      # root -> ("theirs" | "look" | "erased" | "stand", look source)
     cut_parent: dict = {}  # parent id -> root, for the parents ours cut
-    for root, pieces in our_pieces.items():
+    for root, parents in our_cuts.items():
         states, look_src = set(), None
-        for p in _family(b_strokes, root, o):
+        for p in parents:
             cut_parent[p.id] = root
             tp = t.get(p.id)
             if tp is None:
-                states.add("cut" if root in their_pieces else "erased")
+                states.add("cut" if root in their_cuts else "erased")
             elif _geom(tp) != _geom(p):
                 states.add("geom")
             elif _look(tp) != _look(p):
@@ -2105,13 +2130,13 @@ def merge_ink(base: InkFile | None, ours: InkFile, theirs: InkFile, base_ids=Non
     consumed: set = set()  # base ids theirs cut whose fate is settled here (never returned by ours)
     their_piece_look: dict = {}   # root -> ours' look to put on theirs' pieces
     their_piece_drop: set = set()  # roots whose pieces go (ours erased the drawing)
-    for root, pieces in their_pieces.items():
+    for root, parents in their_cuts.items():
         states, look_src = set(), None
-        for p in _family(b_strokes, root, t):
+        for p in parents:
             consumed.add(p.id)
             op = o.get(p.id)
             if op is None:
-                states.add("cut" if root in our_pieces else "erased")
+                states.add("cut" if root in our_cuts else "erased")
             elif _geom(op) != _geom(p):
                 states.add("geom")
                 lost.append(p.id)
@@ -2158,6 +2183,7 @@ def merge_ink(base: InkFile | None, ours: InkFile, theirs: InkFile, base_ids=Non
             if lost and lost[-1] == tp.id:
                 clean = False
     present = {s.id for s in out}
+    additions: dict = {}
     anchor = None
     for s in ours.strokes:
         if s.id in present:
@@ -2177,17 +2203,13 @@ def merge_ink(base: InkFile | None, ours: InkFile, theirs: InkFile, base_ids=Non
             if kind == "erased":
                 continue
             if kind == "look":
-                parent = next(p for p in b_strokes if p.id == s.from_ or p.from_ == s.from_)
+                parent = families[s.from_][0]
                 if _look(s) != _look(parent):
                     clean = False        # both restyled: theirs' look wins
                     lost.append(s.id)
                 s = _with_look(s, look_src)
-        at = next(i for i, x in enumerate(out) if x.id == anchor) + 1 if anchor else 0
-        while at < len(out) and out[at].id not in b and out[at].id not in o:
-            at += 1                      # theirs' own additions there come first
-        out.insert(at, s)
-        present.add(s.id)
-        anchor = s.id
+        additions.setdefault(anchor, []).append(s)
+    out = _with_additions(out, additions, b, o)
     return _result(out, ours, theirs, clean, lost, returned)
 
 
@@ -2226,6 +2248,7 @@ def _merge_by_ids(ours: InkFile, theirs: InkFile, base_ids: set) -> MergeResult:
             lost.append(tp.id)
         out.append(tp)
     present = {s.id for s in out}
+    additions: dict = {}
     anchor = None
     for s in ours.strokes:
         if s.id in present:
@@ -2235,12 +2258,8 @@ def _merge_by_ids(ours: InkFile, theirs: InkFile, base_ids: set) -> MergeResult:
             clean = False                # theirs erased it: it stays gone
             lost.append(s.id)
             continue
-        at = next(i for i, x in enumerate(out) if x.id == anchor) + 1 if anchor else 0
-        while at < len(out) and out[at].id not in base_ids and out[at].id not in o:
-            at += 1
-        out.insert(at, s)
-        present.add(s.id)
-        anchor = s.id
+        additions.setdefault(anchor, []).append(s)
+    out = _with_additions(out, additions, base_ids, o)
     return _result(out, ours, theirs, clean, lost, [])
 
 
@@ -2254,6 +2273,10 @@ def _result(out: list, ours: InkFile, theirs: InkFile, clean: bool, lost: list, 
         return MergeResult(theirs, clean, lost, returned)
     if _equal(out, ours.strokes) and ours.space == theirs.space:
         return MergeResult(ours, clean, lost, returned)
-    merged = InkFile.model_validate({**to_dict(ours), "space": to_dict(theirs.space),
-                                     "strokes": [to_dict(s) for s in out]})
+    # Each stroke is already validated, including ones composed by the
+    # merge. Only the limits on the combined drawing need checking again.
+    if len(out) > MAX_STROKES:
+        raise ValueError(f"more than {MAX_STROKES} strokes")
+    merged = ours.model_copy(update={"space": theirs.space, "strokes": out})
+    merged._budget()
     return MergeResult(merged, clean, lost, returned)

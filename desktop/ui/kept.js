@@ -113,6 +113,10 @@
       }
       return { text: 'Redirected', more: ' If the server moved, change its address in the launcher.', fix: null };
     }
+    if (kind === 'blocked' && s.blocked === 'gateway') {
+      return { text: 'Server not answering', fix: null,
+        more: ` The proxy in front of ${host} answered and Gamma behind it did not: it may be stopped, or on another port. Syncing goes on once it answers.` };
+    }
     if (kind === 'blocked') {
       return s.blocked === 'signin'
         ? { text: 'Sign-in in the way', fix: null,

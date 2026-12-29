@@ -141,6 +141,9 @@ test("stylesheets: hover reveals, labels, motion, the font shorthand, fields", (
   assert.deepEqual(css(`.x { transition: opacity var(--dur-fast); }`), []);
   assert.deepEqual(css(`.x { accent-color: red; }`), ["accent-color"]);
   assert.deepEqual(css(`:root { accent-color: var(--accent); }`), []);
+  assert.deepEqual(css(`body:has(.dialog) .pill { top: 0; left: 0; }`), ["has-container"], "once a rule");
+  assert.deepEqual(css(`.a, .main.wide:has(> .bar) > .pill { top: 0; }`), ["has-container"]);
+  assert.deepEqual(css(`.main .row:has(input:focus-visible) { top: 0; }\n.mainBar:has(.x) { top: 0; }`), []);
 
   assert.deepEqual(css(`.b { font: inherit; }`), ["font-inherit"]);
   assert.deepEqual(css(`.b { font: inherit; font-size: var(--fs-sm); }`), [], "its size set after it");

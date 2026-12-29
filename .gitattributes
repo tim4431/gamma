@@ -23,3 +23,6 @@ frontend/src/citations/locales/* -text
 # compares them with what it would write: LF whatever core.autocrlf says
 docs/user_guide/clips/*.svg text eol=lf
 docs/user_guide/help.md text eol=lf
+# D1 splits a migration into statements itself, and takes a trigger apart
+# when its lines end in CRLF
+sites/migrations/*.sql text eol=lf

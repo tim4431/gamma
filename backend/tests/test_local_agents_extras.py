@@ -80,9 +80,11 @@ def _rows(who) -> list[dict]:
 # --- the models -----------------------------------------------------------------------------------
 
 def test_the_probe_lists_the_models(lab, disk, monkeypatch):
-    codex_answer, claude_answer = catalog.probes(fresh=True)
+    codex_answer, claude_answer, antigravity_answer = catalog.probes(fresh=True)
     assert codex_answer["ready"] and codex_answer["models"] == CODEX_MODELS  # two pages, the hidden one left out
     assert claude_answer["ready"] and claude_answer["models"] == CLAUDE_MODELS
+    offered = [CODEX_MODELS, CLAUDE_MODELS, antigravity_answer["models"]]
+    assert offered[2]
     sent = requests_in(disk.log)
     assert [m["method"] for m in sent if m.get("method") == "model/list"] == ["model/list", "model/list"]
     assert not [m for m in sent if m.get("method") in ("thread/start", "turn/start")]  # no model used
@@ -91,11 +93,10 @@ def test_the_probe_lists_the_models(lab, disk, monkeypatch):
     assert not [m for m in sent if m.get("type") == "user"]
     assert not turns_in(disk.log)
     listed = lab.owner.get("/api/local-agents").json()["agents"]
-    assert [a["models"] for a in listed] == [CODEX_MODELS, CLAUDE_MODELS]
+    assert [a["models"] for a in listed] == offered
     # a run's start asks only whether the agent is ready: the models stay those of the last probe
     count = len(requests_in(disk.log))
-    assert [catalog.probe(n, fresh=True, models=False)["models"] for n in catalog.AGENTS] == [CODEX_MODELS,
-                                                                                               CLAUDE_MODELS]
+    assert [catalog.probe(n, fresh=True, models=False)["models"] for n in catalog.AGENTS] == offered
     assert len(requests_in(disk.log)) == count
     # runs keep the answer fresh, never the list: one listed too long ago is listed again by a read
     catalog._listed["codex"] -= catalog.PROBE_TTL_S
@@ -118,7 +119,7 @@ def test_the_probe_lists_the_models(lab, disk, monkeypatch):
     assert catalog.probe("codex", fresh=True)["models"] == [] and catalog.probe("codex")["ready"]
     # an agent not signed in offers none
     script_agent(monkeypatch, disk.log, fail="not_signed_in")
-    assert [a["models"] for a in catalog.probes(fresh=True)] == [[], []]
+    assert [a["models"] for a in catalog.probes(fresh=True)] == [[], [], []]
 
 
 def test_a_choice_is_one_the_agent_listed():

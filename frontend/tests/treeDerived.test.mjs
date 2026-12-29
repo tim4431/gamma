@@ -33,12 +33,12 @@ test("blocksById and sheetNumbersOf: the lookups App's rows read", () => {
 });
 
 test("recordingList and stampedList: the recordings, and the blocks stamped with a finite t0, in tree order", () => {
-  assert.deepEqual(recordingList(tree), [{ id: "r1", properties: { recording: rec } }]);
-  assert.deepEqual(stampedList(tree), [{ id: "n1", t0: 20 }, { id: "f1", t0: 10 }]);
+  assert.deepEqual(recordingList(flat), [{ id: "r1", properties: { recording: rec } }]);
+  assert.deepEqual(stampedList(flat), [{ id: "n1", t0: 20 }, { id: "f1", t0: 10 }]);
 });
 
 test("pageHighlights: the viewer's highlights with their open threads counted and a link block's target", () => {
-  const out = pageHighlights(tree, flat, new Map([["h1", 2]]));
+  const out = pageHighlights(tree, new Map([["h1", 2]]));
   assert.deepEqual(out.map((h) => h.id), ["h1", "l1"]);
   assert.equal(out[0].threadCount, 2);
   assert.equal(out[0].hasNote, true);
@@ -51,25 +51,25 @@ test("pageHighlights keeps an item while its block and its count do, and sameIte
   const counts = new Map([["h1", 2]]);
   const key = (blocks, id, content) => updateBlockTree(blocks, id, (b) => ({ ...b, content: content ?? `${b.content}x` }));
   const ref = { current: null };
-  const first = keepIfSame(ref, pageHighlights(tree, flat, counts), sameItems);
+  const first = keepIfSame(ref, pageHighlights(tree, counts), sameItems);
   // a key in a note no highlight holds: only the path to it is copied
   const elsewhere = key(tree, "f1");
-  const again = pageHighlights(elsewhere, flattenBlocks(elsewhere), counts);
+  const again = pageHighlights(elsewhere, counts);
   assert.ok(again !== first && again.every((h, i) => h === first[i]), "no item rebuilt");
   assert.equal(keepIfSame(ref, again, sameItems), first);
   // a key in h1's child note copies h1, whose item is rebuilt and reads the same: the list is kept
   const under = key(tree, "n1");
-  const rebuilt = pageHighlights(under, flattenBlocks(under), counts);
+  const rebuilt = pageHighlights(under, counts);
   assert.notEqual(rebuilt[0], first[0]);
   assert.equal(keepIfSame(ref, rebuilt, sameItems), first);
   // h1's own note changes what its item reads: the next list
   const commented = key(tree, "h1", "a comment");
-  const next = pageHighlights(commented, flattenBlocks(commented), counts);
+  const next = pageHighlights(commented, counts);
   assert.equal(keepIfSame(ref, next, sameItems), next);
   assert.equal(next[0].note, "a comment");
   assert.equal(next[1], first[1]);
   // a thread opened on l1: its item alone is new
-  const counted = pageHighlights(elsewhere, flattenBlocks(elsewhere), new Map([["h1", 2], ["l1", 1]]));
+  const counted = pageHighlights(elsewhere, new Map([["h1", 2], ["l1", 1]]));
   assert.equal(counted[0], first[0]);
   assert.deepEqual([counted[1] !== first[1], counted[1].threadCount, !!counted[1].linkTarget], [true, 1, true]);
 });
@@ -85,7 +85,7 @@ test("commentAnchors: the highlights and the ink groups on PDF pages, in documen
     { id: "g3", content: "", properties: { ink_url: "/api/uploads/c.ink" }, children: [] },
     { id: "h2", content: "", properties: { pdf_position: { pageNumber: 2 } }, children: [] },
   ];
-  const out = commentAnchors(inked, new Map([["h1", 2], ["g1", 1]]));
+  const out = commentAnchors(flattenBlocks(inked), new Map([["h1", 2], ["g1", 1]]));
   assert.deepEqual(out.map((a) => [a.id, a.kind, a.threadCount]),
     [["h1", "highlight", 2], ["l1", "highlight", 0], ["g1", "ink", 1], ["g2", "ink", 0]]);
   assert.equal(out[2].position, inked[6].properties.pdf_position, "the block's own position");
@@ -103,18 +103,17 @@ test("pageHighlights and commentAnchors under the image key: a picture's regions
     { id: "h1", content: "", properties: { pdf_position: at(1), quote: "a quote" }, children: [] },
     { id: "g1", content: "", properties: { ink_url: "/api/uploads/a.ink", image_position: region("i1") }, children: [] },
   ];
-  const flatPicture = flattenBlocks(picture);
-  const out = pageHighlights(picture, flatPicture, new Map([["r1", 1]]), "image_position", "i1");
+  const out = pageHighlights(picture, new Map([["r1", 1]]), "image_position", "i1");
   assert.deepEqual(out.map((h) => [h.id, h.threadCount, h.hasNote, h.position.area, h.position.onVersion]),
     [["r1", 1, true, true, true], ["r0", undefined, false, true, false]]);
-  const onI0 = pageHighlights(picture, flatPicture, new Map([["r1", 1]]), "image_position", "i0");
+  const onI0 = pageHighlights(picture, new Map([["r1", 1]]), "image_position", "i0");
   assert.deepEqual(onI0.map((h) => h.position.onVersion), [false, true], "another version: items of its own");
-  assert.equal(pageHighlights(picture, flatPicture, new Map([["r1", 1]]), "image_position", "i1")[0], out[0], "each version's kept");
-  assert.deepEqual(pageHighlights(picture, flatPicture, new Map()).map((h) => h.id), ["h1"], "the PDF key: the PDF's alone");
-  const anchors = commentAnchors(picture, new Map([["r0", 2]]), "image_position");
+  assert.equal(pageHighlights(picture, new Map([["r1", 1]]), "image_position", "i1")[0], out[0], "each version's kept");
+  assert.deepEqual(pageHighlights(picture, new Map()).map((h) => h.id), ["h1"], "the PDF key: the PDF's alone");
+  const anchors = commentAnchors(flattenBlocks(picture), new Map([["r0", 2]]), "image_position");
   assert.deepEqual(anchors.map((a) => [a.id, a.kind, a.threadCount]), [["r1", "highlight", 0], ["r0", "highlight", 2]]);
   assert.equal(anchors[0].position, picture[0].properties.image_position, "the block's own position");
-  assert.deepEqual(commentAnchors(picture, new Map()).map((a) => a.id), ["h1"], "the PDF key: the PDF's alone");
+  assert.deepEqual(commentAnchors(flattenBlocks(picture), new Map()).map((a) => a.id), ["h1"], "the PDF key: the PDF's alone");
 });
 
 test("pageHighlights and commentAnchors under the text key: a text file's ranges by their lines, lost ones too", () => {
@@ -126,21 +125,21 @@ test("pageHighlights and commentAnchors under the text key: a text file's ranges
     { id: "h1", content: "", properties: { pdf_position: at(1), quote: "a quote" }, children: [] },
     { id: "l1", content: "", properties: { text_position: range("f1"), link_url: "https://x", quote: "link" }, children: [] },
   ];
-  const out = pageHighlights(file, flattenBlocks(file), new Map([["t0", 3]]), "text_position", "f1");
+  const out = pageHighlights(file, new Map([["t0", 3]]), "text_position", "f1");
   assert.deepEqual(out.map((h) => [h.id, h.threadCount, h.position.hash, !!h.position.lost, !!h.linkTarget]),
     [["t1", undefined, "f1", false, false], ["t0", 3, "f0", true, false], ["l1", undefined, "f1", false, true]]);
-  const anchors = commentAnchors(file, new Map([["t0", 3]]), "text_position");
+  const anchors = commentAnchors(flattenBlocks(file), new Map([["t0", 3]]), "text_position");
   assert.deepEqual(anchors.map((a) => [a.id, a.kind, a.threadCount]), [["t1", "highlight", 0], ["t0", "highlight", 3], ["l1", "highlight", 0]],
     "by its span, not by rectangles; a malformed one stands nowhere");
   assert.equal(anchors[1].position, file[1].properties.text_position, "the block's own position");
-  assert.deepEqual(commentAnchors(file, new Map()).map((a) => a.id), ["h1"], "the PDF key: the PDF's alone");
+  assert.deepEqual(commentAnchors(flattenBlocks(file), new Map()).map((a) => a.id), ["h1"], "the PDF key: the PDF's alone");
 });
 
 test("keepIfSameJson: the kept list while the next one reads the same, the next one once it differs", () => {
   const ref = { current: { json: "", value: [] } };
-  const first = keepIfSameJson(ref, stampedList(tree));
-  assert.equal(keepIfSameJson(ref, stampedList(tree)), first);
-  const changed = stampedList([...tree, { id: "f3", content: "", properties: { t0: 30 }, children: [] }]);
+  const first = keepIfSameJson(ref, stampedList(flat));
+  assert.equal(keepIfSameJson(ref, stampedList(flat)), first);
+  const changed = stampedList([...flat, { id: "f3", content: "", properties: { t0: 30 }, children: [] }]);
   assert.equal(keepIfSameJson(ref, changed), changed);
   assert.deepEqual(ref.current, { json: JSON.stringify(changed), value: changed });
 });

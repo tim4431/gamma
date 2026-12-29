@@ -20,6 +20,7 @@ import { CARD_W, COLUMN_GAP, EDGE, marginLeft } from "../../comments/marginLayou
 import { rangePending, textSpan } from "../../shared/model/blockModel.js";
 import { onBase } from "./textEdit.js";
 import { t } from "../../shared/i18n/i18n.js";
+import { menuPress } from "../../shared/ui/press.js";
 
 // {highlights, active, flash, fileHash}: the page's ranges (app/treeDerived.js
 // pageHighlights under text_position), the id of the active card's and of
@@ -34,7 +35,7 @@ const sameAttrs = (a, b) => {
 };
 
 // A lost range's tag: an empty dashed box at its old first line, its quote
-// as the title; a press on it is the range's (TextViewer's handlers), never
+// as the title; a press on it is the range's (rangeEvents), never
 // a selection.
 class LostTag extends WidgetType {
   constructor(spec) {
@@ -143,7 +144,7 @@ function placesIn(set, doc) {
 // its hash; without one, drawn on another: the session's own save, a new
 // version read) keeps where it was drawn too, moved with the text, rather
 // than going back to that number.
-export function redrawHighlights(doc, input, was = Decoration.none, wasHash = "") {
+function redrawHighlights(doc, input, was = Decoration.none, wasHash = "") {
   const all = input.highlights || [];
   const drawn = placesIn(was, doc);
   const kept = new Map();
@@ -183,6 +184,26 @@ export const highlightField = StateField.define({
   provide: (field) => EditorView.decorations.from(field, (value) => value.deco),
 });
 
+// The live renderer's reason to show a construct's source (editor/liveRender.js
+// revealSource): a range's mark meets it with an end inside it or at its
+// edge, where CodeMirror cannot draw the mark around the construct's
+// drawing, or a lost range's tag lies there. A range that covers a
+// construct past both its edges washes around it drawn, as a selection
+// does; a mark that only touches it and a line cue reveal nothing.
+export const highlightReveal = {
+  keep(state, from, to) {
+    let hit = false;
+    state.field(highlightField, false)?.deco.between(from, to, (a, b, value) => {
+      if (!value.spec.hl) return undefined;
+      if (value.spec.widget instanceof LostTag) hit = true;
+      else if (a < b) hit = a < to && b > from && (a >= from || b <= to);
+      return hit ? false : undefined;
+    });
+    return hit;
+  },
+  changed: (a, b) => a.field(highlightField, false) !== b.field(highlightField, false),
+};
+
 // Where each range is drawn in `state` now, wherever the typing or a new
 // version moved it: id → {from, to, line} (a lost range's tag at `from` =
 // `to`; `line` its first line, 1-based). Its comment card stands there
@@ -216,21 +237,56 @@ export function highlightAt(state, pos, side = 1) {
 
 // The range at a DOM event in `view`: {id, el} of the mark or the tag the
 // event's target lies in, else of the mark over the character at the
-// event's point (the one before the nearest boundary when the point is left
-// of it); null off every range, and in the blank past a line's end or
-// before its start, which is no character.
+// event's point, as CodeMirror's posAndSideAtCoords names it (soft wraps
+// and right-to-left text included), the press in the row's leading above
+// or below the mark's box among them; null off every range, and left or
+// right of that character's own box (coordsForChar): the blank past a
+// line's end, right of a wrapped row or before a line's start is no
+// character, though CodeMirror names the nearest one there.
 export function highlightOfEvent(view, e) {
   const own = e.target?.closest?.("[data-hl-id]");
   if (own && view.contentDOM.contains(own)) return { id: own.getAttribute("data-hl-id"), el: own };
-  const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
-  if (pos == null) return null;
-  const line = view.state.doc.lineAt(pos);
-  const edge = view.coordsAtPos(pos, 1);
-  const side = edge && e.clientX < edge.left ? -1 : 1;
-  if ((side > 0 && pos >= line.to) || (side < 0 && pos <= line.from)) return null;
-  const id = highlightAt(view.state, pos, side);
+  const hit = view.posAndSideAtCoords({ x: e.clientX, y: e.clientY });
+  if (!hit) return null;
+  const at = hit.assoc < 0 ? hit.pos - 1 : hit.pos;
+  const box = at >= 0 ? view.coordsForChar(at) : null;
+  if (!box || e.clientX < box.left - 1 || e.clientX > box.right + 1) return null;
+  const id = highlightAt(view.state, hit.pos, hit.assoc);
   if (!id) return null;
   return { id, el: view.contentDOM.querySelector(`[data-hl-id="${CSS.escape(id)}"]`) };
+}
+
+// Only listen on CodeMirror's content, leaving cards and popups to their
+// own handlers. A press on a lost tag cannot start a selection. A click
+// ending a selection belongs to the selection.
+export function rangeEvents(acts) {
+  const menuAt = (view, e) => {
+    const open = acts.current.onRegionContext;
+    const hit = open ? highlightOfEvent(view, e) : null;
+    return hit ? menuPress((ev) => { ev.preventDefault(); open({ id: hit.id, x: ev.clientX, y: ev.clientY }); }) : null;
+  };
+  return EditorView.domEventHandlers({
+    mousedown: (e) => !!e.target.closest?.(".docHlLost"),
+    click: (e, view) => {
+      const { onRegionJump, onRegionThread, carded } = acts.current;
+      if (e.button !== 0 || !onRegionJump || inCode(window.getSelection(), view.dom)) return false;
+      const hit = highlightOfEvent(view, e);
+      if (!hit) return false;
+      onRegionJump(hit.id, e.ctrlKey || e.metaKey);
+      if (carded(hit.id) && hit.el) onRegionThread?.(hit.id, hit.el);
+      return true;
+    },
+    contextmenu: (e, view) => {
+      const press = menuAt(view, e);
+      if (!press) return false;
+      press.onContextMenu(e);
+      return true;
+    },
+    pointerdown: (e, view) => {
+      menuAt(view, e)?.onPointerDown(e);
+      return false;
+    },
+  });
 }
 
 // --- the popup and the layers beside the text -------------------------------

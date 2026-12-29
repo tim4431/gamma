@@ -6,8 +6,7 @@
     "pointer-kind": 1
   },
   "citations/MetadataPopover.jsx": {
-    "icon-size": 1,
-    "inline-style": 2
+    "inline-style": 1
   },
   "collaboration/ZoteroPage.jsx": {
     "icon-size": 1

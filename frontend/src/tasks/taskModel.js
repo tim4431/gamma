@@ -97,16 +97,35 @@ export function afterFollow(job, read, now = Date.now()) {
 const YOUR_TURN = new Set(["asking", "browser"]);
 export const waitsForYou = (task) => task?.state === "running" && YOUR_TURN.has(task.progress?.phase);
 
+// A queued job set to start later (an extension's `ctx.queue(..., after=)`:
+// `params.after`, an ISO time still ahead): nothing spins for it either.
+export const waitsForTime = (task, now = Date.now()) =>
+  task?.state === "queued" && !task.local && time(task.params?.after) > now;
+
 // What the tray button shows: "ready" (an accent dot) while a task waits
 // for the person, else "running" (a spinner) while anything runs or waits
 // its turn, else "failed" (a red dot) for a failure worth a look, "ready"
 // for a file not downloaded yet, or "".
-export function trayBadge(tasks, quietKinds = new Set(["ai"])) {
+export function trayBadge(tasks, quietKinds = new Set(["ai"]), now = Date.now()) {
   if (tasks.some(waitsForYou)) return "ready";
-  if (tasks.some(isActive)) return "running";
+  if (tasks.some((task) => isActive(task) && !waitsForTime(task, now))) return "running";
   if (tasks.some((task) => task.state === "failed" && !(task.local && quietKinds.has(task.kind)))) return "failed";
   if (tasks.some((task) => task.state === "done" && task.artifact && !task.downloaded)) return "ready";
   return "";
+}
+
+// How long to wait before the jobs are read again: `fast` while something
+// watches or one of the jobs `active` names (isActive, or the share view's
+// `followed`) runs or waits its turn; while each of them only waits for its
+// start time, until the earliest (between `fast` and `slow`); `slow` when
+// none is active. The tasks store and an extension's open view
+// (extensions/client.js statePollMs) poll by it.
+export function pollMs(jobs, { watching = false, active = isActive, fast, slow, now = Date.now() }) {
+  const live = jobs.filter(active);
+  if (watching || live.some((job) => !waitsForTime(job, now))) return fast;
+  if (!live.length) return slow;
+  const soonest = Math.min(...live.map((job) => time(job.params.after)));
+  return Math.min(slow, Math.max(fast, soonest - now));
 }
 
 // "1:05", "12:40", "1:02:09": how long a task has been running.

@@ -3,21 +3,27 @@ import { test } from "node:test";
 import { noteReview } from "../src/chat/noteReview.js";
 import { folderReview } from "../src/explorer/folderReview.js";
 
-test("the folder lists each file once by path and decides editable changes in journal order", () => {
+// The surfaces set to Reading, as editor/pageReading.js useReadingSets gives them.
+const sets = ({ notes = [], file = [] } = {}) => ({ notes: new Set(notes), file: new Set(file) });
+
+test("the folder lists each file once by path and decides editable changes in journal order, each held by its own surface", () => {
   const rows = [
     { page_id: "z", path: "src/paper.tex", id: "old", kind: "file" },
     { page_id: "read", path: "paper.tex", id: "readOnly", kind: "file" },
     { page_id: "a", path: "notes.md", id: "note", kind: "edit", block_id: "b" },
     { page_id: "z", path: "src/paper.tex", id: "new", kind: "file" },
   ];
-  const { files, ids } = folderReview(rows, new Set(["read"]));
+  // the file of "read" set to Reading; the notes of "z" too, which holds no hunk of z's file
+  const { files, ids } = folderReview(rows, sets({ file: ["read"], notes: ["z"] }));
   assert.deepEqual(files.map((f) => [f.path, f.ids, f.reading]), [
-    ["notes.md", ["note"], false], ["paper.tex", ["readOnly"], true], ["src/paper.tex", ["old", "new"], false],
+    ["notes.md", ["note"], ""], ["paper.tex", ["readOnly"], "This file is set to Reading"], ["src/paper.tex", ["old", "new"], ""],
   ]);
   assert.deepEqual(ids, ["old", "note", "new"]);
   assert.equal(files[0].landing.blockId, "b");
   assert.equal(files[2].landing.file, "file:old");
-  assert.deepEqual(folderReview([], new Set()), { files: [], ids: [], recent: [] });
+  // a note change waits on its page's notes
+  assert.equal(folderReview(rows, sets({ notes: ["a"] })).files[0].reading, "This page is set to Reading");
+  assert.deepEqual(folderReview([], sets()), { files: [], ids: [], recent: [] });
 });
 
 test("edits decided lately are listed apart, newest first as the server sends them, and never decided by the folder's buttons", () => {
@@ -26,12 +32,12 @@ test("edits decided lately are listed apart, newest first as the server sends th
     { page_id: "z", path: "main.tex", id: "kept", kind: "file", state: "kept", at: "2026-12-13T09:00:00Z", decided_at: "2026-12-13T11:00:00Z", line: 40 },
     { page_id: "read", path: "old.tex", id: "undone", kind: "file", state: "undone", at: "2026-12-12T09:00:00Z" },
   ];
-  const { files, ids, recent } = folderReview(rows, new Set(["read"]));
+  const { files, ids, recent } = folderReview(rows, sets({ file: ["read"] }));
   assert.deepEqual(files.map((f) => [f.path, f.ids]), [["main.tex", ["open"]]]);
   assert.deepEqual(ids, ["open"]);
   assert.deepEqual(recent, [
-    { id: "kept", pageId: "z", path: "main.tex", line: 40, state: "kept", at: "2026-12-13T11:00:00Z", reading: false },
-    { id: "undone", pageId: "read", path: "old.tex", line: 0, state: "undone", at: "2026-12-12T09:00:00Z", reading: true },
+    { id: "kept", pageId: "z", path: "main.tex", line: 40, state: "kept", at: "2026-12-13T11:00:00Z", reading: "" },
+    { id: "undone", pageId: "read", path: "old.tex", line: 0, state: "undone", at: "2026-12-12T09:00:00Z", reading: "This file is set to Reading" },
   ]);
 });
 

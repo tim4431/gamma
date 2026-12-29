@@ -23,6 +23,9 @@ the session (gamma/local_agents/chats.py ``adopt``).
   ``<CLAUDE_CONFIG_DIR>/sessions/<pid>.json`` names it and that process
   lives.
 
+- **Antigravity** has none here: its sessions with Gamma are in Gamma's own
+  profile of it, which no terminal opens (``catalog.keeps_sessions``).
+
 Another server this computer is shown to asks for the sessions of the
 directory a far conversation's agent works in over the channel, and for
 one's turns to open it there (``answer_far``): the channel's account's
@@ -226,7 +229,7 @@ def held(agent: str, session: str) -> str:
     if agent == "codex":
         found = _locked(_codex_home() / "thread-writer-locks" / f"{session}.lock")
     else:
-        found = session in _claude_live()
+        found = agent == "claude" and session in _claude_live()
     return events.BUSY.format(agent=catalog.label(agent)) if found else ""
 
 
@@ -591,7 +594,7 @@ def answer_far(link: dict, ask: dict) -> dict:
     from . import home  # local: home reaches the channel, which imports this module inside functions
 
     agent = ask.get("agent")
-    if agent not in catalog.AGENTS or not store.owns(link["created_by"], agent):
+    if not catalog.keeps_sessions(agent) or not store.owns(link["created_by"], agent):
         return {"error": FAR_OFF, "status": 409}
     try:
         place = home.far_place(link, ask.get("dir"), "")

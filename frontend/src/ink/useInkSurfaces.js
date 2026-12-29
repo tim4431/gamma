@@ -5,7 +5,9 @@
 // composes it with the page's blocks and sheets and the viewer's state.
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { inkBySheet } from "../notebook/notebook.js";
-import { flattenBlocks, isInkGroup } from "../shared/model/blockModel.js";
+import { keepIfSame, sameJson } from "../shared/lib/keepIfSame.js";
+import { isInkGroup } from "../shared/model/blockModel.js";
+import { retainInk } from "./inkStore.js";
 import { groupsBySurface, pasteTargetOf, surfaceLabel } from "./inkSurfaces.js";
 
 // The part of a surface on the screen, in its page points ({x, y, width,
@@ -28,22 +30,26 @@ export function visiblePart(page, size) {
   return { x: (left - r.left) / k, y: (top - r.top) / k, width: (right - left) / k, height: (bottom - top) / k };
 }
 
-// blocks: the page's tree. nbSheets: its sheets (notebook/notebook.js
+// Both the live page and a preview keep their groups' drawings ready.
+// A note edit normally shares every group's properties with the last
+// tree, so compare them by identity before looking inside.
+export function useInkBlocks(treeBlocks) {
+  const prev = useRef(null);
+  const groups = useMemo(() => {
+    const next = treeBlocks.filter(isInkGroup).map(({ id, properties }) => ({ id, properties }));
+    return keepIfSame(prev, next, sameJson);
+  }, [treeBlocks]);
+  useEffect(() => retainInk(groups), [groups]);
+  return groups;
+}
+
+// blocks: the page's tree, treeBlocks: the same tree flattened.
+// nbSheets: its sheets (notebook/notebook.js
 // sheetsOf), and nbSheetsRef the same, read when a handler runs.
 // nbCurrent: the notebook view's current sheet; notebook: that view is
 // on. pdfUrl, pdfHidden: the viewer's PDF, and whether it is closed.
-export function useInkSurfaces({ blocks, nbSheets, nbSheetsRef, nbCurrent, notebook, pdfUrl, pdfHidden }) {
-  // The page's ink groups as {id, properties}, the identity-stable list
-  // the page marks are built from: the same array while their JSON is.
-  const prevInkRef = useRef({ json: "", value: [] });
-  const inkBlocks = useMemo(() => {
-    const next = flattenBlocks(blocks).filter(isInkGroup)
-      .map((b) => ({ id: b.id, properties: b.properties }));
-    const json = JSON.stringify(next);
-    if (json === prevInkRef.current.json) return prevInkRef.current.value;
-    prevInkRef.current = { json, value: next };
-    return next;
-  }, [blocks]);
+export function useInkSurfaces({ blocks, treeBlocks, nbSheets, nbSheetsRef, nbCurrent, notebook, pdfUrl, pdfHidden }) {
+  const inkBlocks = useInkBlocks(treeBlocks);
   // A sheet's groups by its id (notebook/notebook.js inkBySheet).
   const nbInk = useMemo(() => (nbSheets.length ? inkBySheet(blocks) : new Map()), [nbSheets, blocks]);
   // Each surface's groups: a PDF page's by their position's page, a

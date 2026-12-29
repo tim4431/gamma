@@ -33,6 +33,20 @@ test("a computer agent's steps: the files it read and edited, each once, and the
   assert.equal(stepsSummary([{ kind: "work", summary: "Worked" }]), "1 step");
 });
 
+test("an extension's actions are reading steps, named while they were all one extension's", () => {
+  const used = (name, more) => ({ kind: "extension", tool: "extension_act", summary: `${name}: Count a page`, extension: { id: name, name, icon: "book" }, ...more });
+  const digest = used("Reading digest");
+  assert.equal(stepsSummary([digest]), "1 step · used Reading digest");
+  assert.equal(stepsSummary([digest, digest]), "2 steps · used Reading digest 2 times");
+  assert.equal(stepsSummary([digest, digest, used("Reading list")]), "3 steps · used 2 extensions");
+  const failed = used("Reading digest", { error: true });
+  assert.equal(stepsSummary([failed]), "1 step", "a failed one was not used");
+  const { library, notes, failed: count } = splitActions([digest, failed]);
+  assert.deepEqual([library.length, notes.length, count], [0, 0, 1], "what it changes is no change of the library");
+  assert.equal(runningLabel({ tool: "extension_act", args: {},
+    extension: { id: "example.digest", name: "Reading digest", icon: "book", title: "Count a page" } }), "Reading digest: Count a page…");
+});
+
 test("a call of Gamma's tools known by its name alone, in Gamma AI's words", () => {
   assert.equal(toolWords("list_annotations"), "Listed the highlights and comments");
   assert.equal(toolWords("list_annotations", true), "Listing the highlights and comments…", "while it runs, runningLabel's");

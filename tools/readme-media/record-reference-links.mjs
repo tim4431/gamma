@@ -34,7 +34,7 @@ async function findCiteBox() {
     if (!span) return null;
     const sr = span.getBoundingClientRect();
     const boxes = Array.from(document.querySelectorAll('[data-page="3"] .pdfLinkBox'))
-      .filter(b => (b.getAttribute('title') || '') === 'Jump to reference')
+      .filter(b => b.getAttribute('aria-label') === 'Jump to reference')
       .map(b => ({ r: b.getBoundingClientRect() }))
       .filter(o => o.r.top < sr.bottom && o.r.bottom > sr.top && o.r.left >= sr.left - 4 && o.r.left <= sr.right + 4)
       .sort((a, z) => a.r.left - z.r.left);

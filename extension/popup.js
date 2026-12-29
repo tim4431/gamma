@@ -1,7 +1,7 @@
 import {
   api, currentWorkspace, defaultFolder, getSettings, login, normalizeServer, originPattern, removeServer, setSettings,
 } from "./api.js";
-import { renderServerList, updateServerNames } from "./serverList.js";
+import { renderServerList, serverTitle, updateServerNames } from "./serverList.js";
 import { connectPublisher, describeSession, publisherHost, publisherRoot } from "./publisherSessions.js";
 import { chipField, folderChipField, icon, workspacePicker } from "./ui.js";
 
@@ -22,7 +22,7 @@ let pub = null;                            // publisher sessions: the worker's `
 let cookieTimer = 0;                       // the cookie button's "done" flash
 let serverBusy = false;
 let serverTrigger = null;
-let serverNames = {};
+let serverNames = {};  // Also used on a 401, when the worker returns just the account.
 
 function closeServerMenu(focus = false) {
   show("server-menu", false);
@@ -92,16 +92,6 @@ function hostOf(origin) {
   try { return new URL(origin).host; } catch { return origin; }
 }
 
-function renderServerFooter(st) {
-  if (!st?.origin) return;
-  const foot = $(st.auth === null ? "offline-foot" : st.auth ? "foot" : "login-foot");
-  const name = serverNames[st.origin] || hostOf(st.origin);
-  foot.textContent = st.auth ? `${name} · ${st.user}` : name;
-  const trigger = foot.closest("[data-server-switch]");
-  trigger.title = st.origin;
-  trigger.setAttribute("aria-label", `Switch server, current server ${foot.textContent}`);
-}
-
 function openPath(path) {
   send({ type: "open", path }).then(() => window.close());
 }
@@ -122,25 +112,34 @@ function showSetup() {
   $("setup-server").focus();
 }
 
+function showServerName(foot, st) {
+  const name = serverNames[st.origin];
+  const account = st.user ? ` · ${st.user}` : "";
+  foot.textContent = (name || hostOf(st.origin)) + account;
+  const trigger = foot.closest("[data-server-switch]");
+  trigger.title = serverTitle(st.origin, name) + account;
+  trigger.setAttribute("aria-description", trigger.title);
+}
+
 function showOffline(st) {
   view("view-offline");
+  showServerName($("offline-foot"), st);
   $("offline-server").textContent = st.origin;
   // st.error already reads "Can't reach <origin> (…)" (api.js).
   $("offline-msg").textContent = `${st.error || `Can't reach ${st.origin}`}. Is the server running, and the address right?`;
-  renderServerFooter(st);
 }
 
 function showLogin(st) {
   view("view-login");
+  showServerName($("login-foot"), st);
   $("login-server").textContent = st.origin;
-  renderServerFooter(st);
   $("login-user").focus();
 }
 
 async function showMain(st) {
   view("view-main");
+  showServerName($("foot"), st);
   const c = st.candidate || { kind: "none" };
-  renderServerFooter(st);
   setConn("ok", `Connected to ${st.origin} — signed in as ${st.user}`);
 
   renderHead(st);
@@ -697,8 +696,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "sync" && changes.serverNames) {
       serverNames = changes.serverNames.newValue || {};
+      if (state?.configured) showServerName(document.querySelector('[id^="view-"]:not(.hidden) .serverName'), state);
       updateServerNames($("server-list"), serverNames);
-      renderServerFooter(state);
     }
     if (area === "sync" && (changes.server || changes.servers) && !serverBusy) {
       closeServerMenu();

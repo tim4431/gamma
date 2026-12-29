@@ -6,12 +6,12 @@
 // job's cancel. The local kinds are this tab's own work. Pure but for what
 // it reads of this window's own recognitions (pdf/ocrRuns.js):
 // tests/tasks.test.mjs.
-import { fmtDate, t, tn } from "../shared/i18n/i18n.js";
+import { fmtDate, T, t, tn } from "../shared/i18n/i18n.js";
 import { fmtBytes } from "../shared/lib/format.js";
 import { exportFormatOf } from "../transfers/transferFormats.js";
 import { isStore, the } from "../settings/storeNames.js";
 import * as ocrRuns from "../pdf/ocrRuns.js";
-import { elapsed, fmtElapsed, isActive, remainingMs } from "./taskModel.js";
+import { elapsed, fmtElapsed, isActive, remainingMs, waitsForTime } from "./taskModel.js";
 
 const named = (value) => value || t("Untitled");
 
@@ -30,7 +30,20 @@ const ocrLeft = (p, now, hidden = 0) => (p?.phase === "recognizing" && Number.is
 // here (useTasks' cancel), before the job is stopped.
 // `quiet`: a failure that does not dot the tray button (a paper without
 // findable metadata is routine).
+//
+// A stopped row says why when the server ended the job with a sentence
+// (taskInfo); these are Gamma's ends of an extension's call
+// (gamma/extensions/store.py ENDED), marked so the catalog keeps them.
+T("Stopped because the extension's settings changed.");
+T("The extension was disabled.");
+T("The extension was updated or removed.");
+T("Stopped because this server is read-only.");
+
 export const TASK_KINDS = {
+  extension: {
+    icon: "activity", open: "settings:extensions",
+    title: ({ title }) => title || t("Extensions"),
+  },
   export: {
     icon: "export", open: "export",
     title: ({ params }) => t("Export “{name}” as {format}", {
@@ -383,15 +396,18 @@ export function fmtFinished(stamp, now = new Date()) {
     : fmtDate(at, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
-// The line under a task's title.
-export function taskInfo(task) {
+// The line under a task's title. A queued job set to start later says when
+// (today's time, or the day and the time); a stopped one says why when the
+// server ended it with a sentence.
+export function taskInfo(task, now = Date.now()) {
   if (task.local) return task.info || "";
   switch (task.state) {
-    case "queued": return t("Waiting for its turn…");
+    case "queued": return waitsForTime(task, now)
+      ? t("Starts at {time}", { time: fmtFinished(task.params.after, new Date(now)) }) : t("Waiting for its turn…");
     case "running": return progressText(task);
     case "done": return task.artifact ? `${task.artifact.name} · ${fmtBytes(task.artifact.size)}` : t("Done");
     case "failed": return task.error || t("Failed");
-    default: return t("Stopped");
+    default: return task.error ? t(task.error) : t("Stopped");
   }
 }
 

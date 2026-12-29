@@ -239,6 +239,11 @@ export const ListIcon = (p) => (
 export const GridIcon = (p) => (
   <Icon {...p}><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /></Icon>
 );
+// Extensions, wherever the app names them together; one package has the
+// glyph it names (extensions/ExtensionButton.jsx extensionIcon).
+export const PuzzleIcon = (p) => (
+  <Icon {...p}><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z" /></Icon>
+);
 export const OutlineIcon = (p) => (
   <Icon {...p}><path d="M16 6H3" /><path d="M16 12H3" /><path d="M16 18H3" /><path d="M21 6h.01" /><path d="M21 12h.01" /><path d="M21 18h.01" /></Icon>
 );
@@ -366,9 +371,6 @@ export const UngroupIcon = (p) => (
 export const MonitorIcon = (p) => (
   <Icon {...p}><rect x="2" y="3" width="20" height="14" rx="2" /><line x1="8" y1="21" x2="16" y2="21" /><line x1="12" y1="17" x2="12" y2="21" /></Icon>
 );
-export const MoonIcon = (p) => (
-  <Icon {...p}><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></Icon>
-);
 export const ContrastIcon = (p) => (
   <Icon {...p}><circle cx="12" cy="12" r="10" /><path d="M12 18a6 6 0 0 0 0-12v12z" fill="currentColor" stroke="none" /></Icon>
 );
@@ -377,6 +379,10 @@ export const HardDriveIcon = (p) => (
 );
 export const RefreshIcon = (p) => (
   <Icon {...p}><path d="M21 12a9 9 0 1 1-2.6-6.4" /><path d="M21 3v5h-5" /></Icon>
+);
+export const BranchIcon = (p) => (
+  <Icon {...p}><circle cx="6" cy="5" r="2.5" /><circle cx="6" cy="19" r="2.5" /><circle cx="18" cy="5" r="2.5" />
+    <path d="M6 7.5v9m12-9v1a5 5 0 0 1-5 5h-2a5 5 0 0 0-4.6 3" /></Icon>
 );
 // Two arrows round a circle — "kept in step" (a synced vault), where
 // RefreshIcon's single arrow reads as "do it again".
@@ -644,8 +650,11 @@ export const MoreIcon = (p) => (
 // The ⋮⋮ grip that drags a note row or a bar item: an icon rather than two
 // ⋮ glyphs, whose width is the font's (34 px on Linux, where an 18 px handle
 // grew and pushed the row's + out of the pane).
+// Draw the same six circles in one path to save five DOM nodes per note.
+const gripDot = (x, y) => `M${x + 1} ${y}a1 1 0 1 0 -2 0a1 1 0 1 0 2 0Z`;
+const GRIP_PATH = [9, 15].map((x) => gripDot(x, 5) + gripDot(x, 12) + gripDot(x, 19)).join("");
 export const GripIcon = (p) => (
-  <Icon {...p}><circle cx="9" cy="5" r="1" /><circle cx="9" cy="12" r="1" /><circle cx="9" cy="19" r="1" /><circle cx="15" cy="5" r="1" /><circle cx="15" cy="12" r="1" /><circle cx="15" cy="19" r="1" /></Icon>
+  <Icon {...p}><path d={GRIP_PATH} /></Icon>
 );
 export const KeyboardIcon = (p) => (
   <Icon {...p}><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M6 9h.01" /><path d="M10 9h.01" /><path d="M14 9h.01" /><path d="M18 9h.01" /><path d="M6 13h.01" /><path d="M18 13h.01" /><path d="M9 13h6" /><path d="M8 16h8" /></Icon>

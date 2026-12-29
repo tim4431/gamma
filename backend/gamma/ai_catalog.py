@@ -72,8 +72,8 @@ def fetch_json(req: URLRequest):
 
 
 def list_models(conf: dict) -> list:
-    """The entry's chat models as ``[{id, context_window, efforts, speeds,
-    images, price}]`` (0 / None = the listing names none), in the order to
+    """The entry's models as ``[{id, context_window, efforts, speeds,
+    images, price, decision_only?}]`` (0 / None = the listing names none), in the order to
     offer them. Raises what the fetch raises (an HTTPError carries the
     provider's status)."""
     proto = ai_protocols.of(conf)
@@ -359,20 +359,29 @@ def image_input(provider_id: str, conf: dict, model: str) -> tuple:
     return (found, "models.dev") if found is not None else (None, "")
 
 
-def output_limit(conf: dict, model: str) -> int:
-    """The longest reply the model may write per models.dev, 0 when unknown."""
-    return _catalog_value(model, conf, "output", lambda n: n) or 0
+def output_limit(conf: dict, model: str, wait=None) -> int:
+    """The longest reply the model may write per models.dev, 0 when unknown
+    (``wait`` as ``_models_dev_data``'s)."""
+    return _catalog_value(model, conf, "output", lambda n: n, wait) or 0
 
 
-def reply_cap(conf: dict, model: str) -> int:
+def reply_cap(conf: dict, model: str, wait=None) -> int | None:
     """The chat's reply cap for one of the entry's models: a named service's
     ``max_tokens`` (its models count their thinking toward it), bounded by
     the model's own output limit, and the default where that limit is
     unknown or the service names no cap (OpenAI, Anthropic, a custom
-    endpoint)."""
+    endpoint). ``wait`` as ``_models_dev_data``'s; with ``wait=0`` (a view
+    that never waits) None while the cap depends on a models.dev catalog
+    not fetched yet since the server started: a request would wait for it."""
     cap = (ai_protocols.service_of(conf) or {}).get("max_tokens")
-    limit = output_limit(conf, model) if cap else 0
-    return min(cap, limit) if limit else ai_protocols.DEFAULT_MAX_TOKENS
+    limit = output_limit(conf, model, wait) if cap else 0
+    if limit:
+        return min(cap, limit)
+    if cap and wait == 0 and server_options.get("model_catalog"):
+        with _models_dev_lock:
+            if not _models_dev.get("until"):
+                return None
+    return ai_protocols.DEFAULT_MAX_TOKENS
 
 
 def speed_tiers(provider_id: str, conf: dict, model: str) -> tuple:
@@ -460,4 +469,5 @@ def facts(provider_id: str, conf: dict, model: str, billing: str) -> dict:
 def listing_facts(conf: dict, models: list, billing: str, wait=RECORD_WAIT) -> dict:
     """``{model: _facts}`` for a listing just fetched (``list_models``'
     rows: an unsaved connection's, in the connect form)."""
-    return {m["id"]: _facts(conf, m["id"], m, billing, wait) for m in models}
+    return {m["id"]: {**_facts(conf, m["id"], m, billing, wait),
+                      **({"decision_only": True} if m.get("decision_only") else {})} for m in models}

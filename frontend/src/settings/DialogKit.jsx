@@ -15,7 +15,7 @@ import { backdropPress, doublePress } from "../shared/ui/press.js";
 import { trapDialogTab } from "../shared/ui/listKeys.js";
 import { CHARS_MAX, CHARS_MIN, SLIDER_STEPS, charsOf, fromSlider, pageCount, toSlider } from "./charBudget.js";
 import { t, tn } from "../shared/i18n/i18n.js";
-import { DialogOverlay } from "../shared/ui/Surfaces";
+import { DialogOverlay, useHeldFocus } from "../shared/ui/Surfaces";
 import { IconSwap } from "../shared/ui/MotionWidgets";
 import { SectionLookContext } from "./SettingsKit";
 import { HelpFor } from "../help/HelpButton.jsx";
@@ -42,14 +42,17 @@ export function useSettingsDraft(key, dirty, discard, { label, save } = {}) {
 
 // Compact visual alternatives for a single preference. Previews are decorative;
 // labels, descriptions and the pressed state identify each choice accessibly.
-// An option's `title` is its tooltip when that says more than its hint.
+// An option's `title` is its tooltip when that says more than its hint, or
+// where its picture and name need no line under them (the themes).
+// An `opensDialog` option opens another setup dialog and has no selected state.
 // `onConfirm(value)`: a double-click or a double tap on a choice picks it and
 // goes on (the import and export dialogs' formats: their Next).
 export function PictureChoices({ label, value, onChange, onConfirm, options, columns = 3 }) {
   return <div className="setPictureChoices" role="group" aria-label={label} style={{ "--picture-columns": columns }}>
-    {options.map(({ value: id, label: name, hint, title, preview }) => (
+    {options.map(({ value: id, label: name, hint, title, preview, opensDialog }) => (
       <button key={String(id)} type="button" className={`uiBtn setPictureChoice${value === id ? " on" : ""}`}
-        aria-label={t(name)} aria-description={t(hint)} title={t(title || hint)} aria-pressed={value === id} onClick={() => onChange(id)}
+        aria-label={t(name)} aria-description={t(hint || title)} title={t(title || hint)} onClick={() => onChange(id)}
+        {...(opensDialog ? { "aria-haspopup": "dialog" } : { "aria-pressed": value === id })}
         {...doublePress(onConfirm ? () => onConfirm(id) : null)}>
         {preview}
         <span className="setPictureCaption">
@@ -105,15 +108,13 @@ export function SubDialog({ title, onClose, children, draft, guard = null, class
   React.useEffect(() => {
     const previous = document.activeElement;
     if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
-    return () => previous?.focus?.();
+    return () => {
+      // A dialog that took this one's place has the focus already.
+      const now = document.activeElement?.closest?.(".subDialog");
+      if (!now || now.contains(previous)) previous?.focus?.();
+    };
   }, []);
-  // The focused control gone (the question answered, or what it asked
-  // about over; a button disabled while its work runs): the dialog takes
-  // the focus back, so Escape and Tab stay its own.
-  React.useEffect(() => {
-    const active = document.activeElement;
-    if (!active || active === document.body || active.disabled) ref.current?.focus({ preventScroll: true });
-  });
+  useHeldFocus(ref);
   return (
     <DialogOverlay className="subDialog" {...backdrop} onClick={(event) => { event.stopPropagation(); backdrop.onClick(event); }}>
       <div className={`reportModal ${className}`} role="dialog" aria-modal="true" aria-label={title} data-guide={guide}
@@ -270,7 +271,7 @@ export function CharSlider({ value, onChange, label }) {
     <span className="setSlider">
       <input
         type="range" min="0" max={SLIDER_STEPS} step="1" className="setRange" aria-label={label}
-        value={toSlider(value)}
+        value={toSlider(value)} style={{ "--at": toSlider(value) / SLIDER_STEPS }}
         onChange={(event) => onChange(fromSlider(Number(event.target.value)))}
       />
       <input

@@ -1073,6 +1073,9 @@ async function automaticSteps({ browser, step, until, assert, assertEq, assertNo
       const docId = up.doc_id;
       const pageId = (await owner.api(`/api/blocks/by-doc/${docId}`, { method: "POST", body: { default_title: "Picture book", source_url: up.source_url } })).id;
       await page.goto(`${auto.base}/?page=${pageId}&ws=${owner.ws}`);
+      // the summary stays 1.4 s, and may come before the row below is read
+      const saying = statusSaid(page, until, /Automatic OCR read|failed/);
+      saying.catch(() => {}); // awaited below, unless a step before it fails
       await waitForPdf(page, 1);
       const title = (await owner.api(`/api/blocks/${pageId}`)).content || "Picture book";
       const job = await until(async () => (await owner.api("/api/jobs")).jobs.find((j) => j.kind === "ocr" && j.params?.doc_id === docId),
@@ -1084,7 +1087,7 @@ async function automaticSteps({ browser, step, until, assert, assertEq, assertNo
       // way, from the page socket's `ocr` message (useTasks expectEnd)
       const task = await taskRow(page, `Running OCR on “${title}” automatically`);
       await page.keyboard.press("Escape");
-      const said = await statusSaid(page, until, /Automatic OCR read|failed/);
+      const said = await saying;
       assertEq(said, `Automatic OCR read ${AUTO_PAGES} pages of “${title}”.`, "the summary");
       const ended = await jobEnd(owner, until, job.id, 10000);
       assertEq(JSON.stringify([ended.state, ended.result?.recognized, ended.result?.scanned]), JSON.stringify(["done", AUTO_PAGES, AUTO_PAGES]),

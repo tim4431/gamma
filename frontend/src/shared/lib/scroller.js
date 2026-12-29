@@ -1,12 +1,12 @@
 // Scrolling boxes, as a press or a move of the content asks about them.
 
 // The box that scrolls `el` vertically: its nearest ancestor that scrolls and
-// has more to show, else null (the page itself scrolls). `overflowing: false`
-// takes a box that scrolls even while it has nothing more to show yet.
-export function scrollingAncestor(el, { overflowing = true } = {}) {
+// has more to show, else null (the page itself scrolls). One that scrolls
+// whether or not it has more to show yet is placement.js's scrollBox.
+export function scrollingAncestor(el) {
   for (let box = el?.parentElement; box; box = box.parentElement) {
     const oy = getComputedStyle(box).overflowY;
-    if ((oy === "auto" || oy === "scroll") && (!overflowing || box.scrollHeight > box.clientHeight)) return box;
+    if ((oy === "auto" || oy === "scroll") && box.scrollHeight > box.clientHeight) return box;
   }
   return null;
 }

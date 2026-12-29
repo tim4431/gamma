@@ -113,6 +113,17 @@ test("a hunk too large to compare by words is compared line by line, each pair o
   assert.equal(longer, `[-${paragraph("network")}-]{+${paragraph("model")}And one more.\n+}`, "lines changed into more lines go and come whole");
 });
 
+test("a hunk of more lines than the line table holds marks only what changed, a line inserted among them included", () => {
+  // The one hunk of a file changed in more places than the journal splits
+  // (file_hunks.py MAX_HUNKS) spans the lines between its changes.
+  const before = Array.from({ length: 1200 }, (_, k) => `    value_${k} = compute(${k}, data);\n`);
+  const after = before.slice();
+  after[50] = after[50].replace("data", "data2");
+  after.splice(1150, 0, "    log(1150);\n");
+  const changed = inlineEdit(before.join(""), after.join("")).filter((p) => p.kind !== "same").map((p) => [p.kind, p.text]);
+  assert.deepEqual(changed, [["ins", "2"], ["ins", "    log(1150);\n"]], "the 1,100 lines between the changes are no change");
+});
+
 test("a hunk's rows: its context, then its lines with what went struck and what came marked, whole lines that went rows of their own", () => {
   assert.deepEqual(rowsOf({ above: "x\n", before: "A\nB\nC\n", after: "A\nC\n", below: "y\n" }), [
     ["ctx", "x", ""], ["edit", "A", ""], ["edit", "[-B-]", ""], ["edit", "C", ""], ["ctx", "y", ""],

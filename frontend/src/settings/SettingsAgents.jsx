@@ -4,11 +4,12 @@
 // (chat/agents.js showsLocalAgents). This computer, on the desktop app's
 // own server (GET /api/local-agents, chat/useLocalAgents.js): each agent it found, its
 // version, whether it is signed in, whether it is on and, nested under its
-// switch, what it may run and the people its owner lets use it (co-authors:
+// switch, what it may run and, where its terms let it be lent, the people
+// its owner lets use it (co-authors:
 // decision 13 of docs/research/agents-as-participants-plan.md), one row
 // per person with a chip per workspace; then the directories it offers
 // them, each named by its name. In the desktop app the controls ask the shell
-// (vault/useVault.js askShell: `set-agent`, `set-agent-runs`, `agent-dirs`,
+// (vault/useVault.js askShell: `sign-in-agent`, `set-agent`, `set-agent-runs`, `agent-dirs`,
 // `agent-person`), which asks its own question and acts with its word; the
 // page then reads the listing again until it changed. In any other window
 // what cannot change there is said as a tag, not a control, under one
@@ -24,7 +25,7 @@
 import React from "react";
 import { API, apiJson } from "../shared/lib/utils";
 import { IS_DESKTOP } from "../shared/lib/connector.js";
-import { askShellWatching } from "../vault/useVault.js";
+import { askShellWatching, shellTakes } from "../vault/useVault.js";
 import { readComputers } from "../vault/vaultState.js";
 import { agentPeople, agentSections, computerAgents, localAgent, showsLocalAgents } from "../chat/agents.js";
 import { readLocalAgents, useLocalAgents } from "../chat/useLocalAgents.js";
@@ -33,34 +34,32 @@ import { ADD_SERVER, linkRow } from "./answeredServers.js";
 import { dirLabel, farComputerRow, offeredByPlace, peopleRows } from "./localAgentRows.js";
 import LocalPermissions from "./LocalPermissions";
 import { Empty, FormNotice, Row, Section, Toggle } from "./SettingsKit";
+import { DialogButtons, SubDialog } from "./DialogKit";
 import { NameInput } from "./SettingsPaneKit";
 import { ActionMenu } from "../shared/ui/Menus";
 import { BotIcon, FolderIcon, FolderOpenIcon, FolderPlusIcon, MonitorIcon, MoreIcon, PencilIcon, PlusIcon, ServerIcon, ShieldIcon,
-  Trash2Icon, UserIcon, UserPlusIcon, UsersIcon, XIcon } from "../shared/ui/Icons";
+  RefreshIcon, Trash2Icon, UserIcon, UserPlusIcon, UsersIcon, XIcon } from "../shared/ui/Icons";
 import { t, tn } from "../shared/i18n/i18n.js";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
 // An agent's line under its name: its version and how it stands, a
 // problem in the amber every agent's problem is said in (.agentProblem).
-function agentHint(agent) {
+function agentHint(agent, problem = agent.problem) {
   const version = agent.version ? t("Version {version}", { version: agent.version }) : "";
   const state = agent.ready === true ? t("Signed in") : agent.ready == null ? t("Checking…")
-    : agent.problem ? <span className="agentProblem">{agent.problem}</span> : "";
+    : problem ? <span className="agentProblem">{problem}</span> : "";
   return version && state ? <>{version} · {state}</> : version || state;
 }
 
 // A setting that cannot change in this window, said as it stands.
 const Fixed = ({ children }) => <span className="uiTag">{children}</span>;
 
-// `signedIn` whether a signed-in account reads the pane (a guest has no
-// agents).
-export function SettingsAgents({ signedIn, setStatus }) {
-  const { listing, error } = useLocalAgents(signedIn, { withError: true });
-  const computers = useSettingsRead(signedIn ? "/computers" : null);
-  React.useEffect(() => { if (signedIn) readLocalAgents({ fresh: true }); }, [signedIn]);
-  const sections = agentSections(listing, IS_DESKTOP);
-  const { here } = sections;
+// Both the Models shortcut and Local agents read the same status and
+// wait for the shell to confirm changes.
+function useAgentSetup(enabled) {
+  const { listing, error } = useLocalAgents(enabled, { withError: true });
+  React.useEffect(() => { if (enabled) readLocalAgents({ fresh: true }); }, [enabled]);
   const listingRef = React.useRef(listing);
   listingRef.current = listing;
 
@@ -68,10 +67,66 @@ export function SettingsAgents({ signedIn, setStatus }) {
   // and `current` name another read) read again until it changed.
   const watching = React.useRef(null);
   React.useEffect(() => () => watching.current?.stop(), []);
-  function ask(type, fields, { read = readLocalAgents, current = () => listingRef.current } = {}) {
+  function ask(type, fields, { read = readLocalAgents, current = () => listingRef.current, waitMs } = {}) {
     watching.current?.stop();
-    watching.current = askShellWatching(type, fields, read, current);
+    watching.current = askShellWatching(type, fields, read, current, waitMs);
   }
+  return { listing, error, ask };
+}
+
+function RefreshAgents() {
+  return <button type="button" className="uiBtn sm iconSq" title={t("Check installed agents and sign-ins")} aria-label={t("Refresh")}
+    onClick={() => readLocalAgents({ fresh: true })}><RefreshIcon size={16} /></button>;
+}
+
+function GeminiControls() {
+  const { listing, error, ask } = useAgentSetup(IS_DESKTOP);
+  if (IS_DESKTOP && !listing) {
+    if (!error) return <Empty icon={BotIcon} loading>{t("Loading…")}</Empty>;
+    return <FormNotice>{t("Could not read the agents on this computer: {message}", { message: error })} <RefreshAgents /></FormNotice>;
+  }
+  const found = listing?.here && listing.agents?.find((agent) => agent.name === "antigravity");
+  if (!found) {
+    return <FormNotice tone="info">
+      {t("If Antigravity isn't set up yet, open Gamma Desktop and switch to its local server. In Settings → AI → Local agents, install Antigravity CLI, sign in with Google and turn on Antigravity.")}
+    </FormNotice>;
+  }
+  const agent = localAgent(found);
+  return (
+    <>
+      <Section title={t("Local agents")} action={<RefreshAgents />}>
+        <AgentSetup agent={agent} desktop ask={ask} computer={listing.computer} />
+      </Section>
+      {agent.enabled && agent.mine && agent.ready ? <p className="settingsPaneHint settingsNoMargin">
+        {t("Choose Antigravity in the chat header and select a Gemini model.")}
+      </p> : null}
+    </>
+  );
+}
+
+// Models keeps the current connection draft while the user sets up
+// the CLI. This dialog never submits an AI provider.
+export function GeminiPlan({ onClose }) {
+  return (
+    <SubDialog title={t("Gemini subscription")} onClose={onClose}>
+      <div className="settingsForm">
+        <p className="settingsPaneHint settingsNoMargin">
+          {t("Use your Google AI plan for chat and comments through Antigravity. Translation and metadata extraction with Gemini require a separately billed API key.")}
+        </p>
+        <GeminiControls />
+        <DialogButtons><button type="button" className="uiBtn primary" onClick={onClose}>{t("Done")}</button></DialogButtons>
+      </div>
+    </SubDialog>
+  );
+}
+
+// `signedIn` whether a signed-in account reads the pane (a guest has no
+// agents).
+export function SettingsAgents({ signedIn, setStatus }) {
+  const { listing, error, ask } = useAgentSetup(signedIn);
+  const computers = useSettingsRead(signedIn ? "/computers" : null);
+  const sections = agentSections(listing, IS_DESKTOP);
+  const { here } = sections;
 
   // A change the page makes itself, then the listing read again; `failed`
   // words a refusal.
@@ -159,14 +214,38 @@ function AgentPeople({ agent, places, placesRead, desktop, ask, change }) {
   );
 }
 
-// One agent of this computer: its switch, or where this window cannot
-// change it, how it stands as a tag; once it is on and the account's, its
-// own rows nested under it (what it may run, its people).
-function ThisAgent({ agent, desktop, ask, change, places, placesRead }) {
+// The CLI handles authentication. The page can only ask the local desktop
+// shell to begin it and watch the status, including across browser focus
+// changes. Changes to other agents should not end this watch.
+function antigravitySetup(agent, ask, desktop, computer) {
+  if (agent.name !== "antigravity") return null;
+  if (desktop && agent.code === "missing") {
+    return { action: <a className="uiBtn sm" href="https://antigravity.google/download/" target="_blank" rel="noopener noreferrer">
+      {t("Install Antigravity CLI")}
+    </a> };
+  }
+  if (agent.code !== "signed_out") return null;
+  if (!shellTakes("sign-in-agent")) {
+    return { problem: desktop ? t("Update the Gamma desktop app to sign in to Antigravity with Google.")
+      : t("Sign in to Antigravity with Google in the Gamma desktop app on {computer}.", { computer }) };
+  }
+  const login = () => ask("sign-in-agent", { agent: agent.name }, {
+    current: () => agent.ready,
+    read: () => readLocalAgents().then((listing) => listing?.agents?.find((a) => a.name === agent.name)?.ready),
+    waitMs: 4 * 60_000,
+  });
+  return { problem: t("Not signed in"),
+    action: <button type="button" className="uiBtn sm" onClick={login}>{t("Sign in with Google")}</button> };
+}
+
+// The switch and any installation or sign-in action. A browser can only
+// turn off the account's own agent.
+function AgentSetup({ agent, desktop, computer, ask, change }) {
   const mine = agent.enabled && agent.mine;
   const others = agent.enabled && !mine;
+  const setup = others ? null : antigravitySetup(agent, ask, desktop, computer);
   const hint = agent.lentBy ? t("{owner} lets you use it in this workspace", { owner: agent.lentBy })
-    : others ? t("Turned on by another account on this computer") : agentHint(agent);
+    : others ? t("Turned on by another account on this computer") : agentHint(agent, setup?.problem);
   // In any other window the owner's switch turns it off, with the session.
   const switchable = desktop || mine;
   return (
@@ -182,10 +261,22 @@ function ThisAgent({ agent, desktop, ask, change, places, placesRead }) {
           <Fixed>{agent.enabled ? t("On") : t("Off")}</Fixed>
         </Row>
       )}
-      {mine ? (
+      {setup?.action ? <div className="setSubRows">
+        <Row icon={UserIcon} label={t("Gemini with your Google AI plan")}>{setup.action}</Row>
+      </div> : null}
+    </>
+  );
+}
+
+// Local agents adds the owner's permissions and sharing controls below setup.
+function ThisAgent({ agent, desktop, computer, ask, change, places, placesRead }) {
+  return (
+    <>
+      <AgentSetup agent={agent} desktop={desktop} computer={computer} ask={ask} change={change} />
+      {agent.enabled && agent.mine ? (
         <div className="setSubRows">
           <LocalPermissions agent={agent} />
-          <AgentPeople agent={agent} places={places} placesRead={placesRead} desktop={desktop} ask={ask} change={change} />
+          {agent.lends ? <AgentPeople agent={agent} places={places} placesRead={placesRead} desktop={desktop} ask={ask} change={change} /> : null}
         </div>
       ) : null}
     </>
@@ -206,14 +297,14 @@ function ThisComputer({ sections, listing, desktop, ask, change }) {
   }, (message) => t("Couldn't change the directories: {message}", { message }));
   return <>
     <Section title={listing.computer ? t("This computer: {computer}", { computer: listing.computer }) : t("This computer")}
-      chip={{ short: t("This computer") }} guide="settings.localAgents">
+      chip={{ short: t("This computer") }} guide="settings.localAgents" action={desktop ? <RefreshAgents /> : null}>
       {desktop ? null : (
         <FormNotice tone="info">
           {t("Here you can manage Gamma tools, turn off an agent or remove a person. Change the rest in Gamma on {computer}.", { computer: name })}
         </FormNotice>
       )}
       {agents.map((agent) => (
-        <ThisAgent key={agent.name} agent={agent} desktop={desktop} ask={ask} change={change} places={places}
+        <ThisAgent key={agent.name} agent={agent} desktop={desktop} computer={name} ask={ask} change={change} places={places}
           placesRead={!!(placesRead.data || placesRead.error)} />
       ))}
     </Section>

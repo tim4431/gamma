@@ -235,6 +235,14 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       }));
       assertEq(starts.length, 5, "five lines");
       assert(Math.max(...starts) - Math.min(...starts) < 0.5, `the items' text lines up: ${starts.join(", ")}`);
+      // Insert in the middle. Check the saved source as well as the editor:
+      // the rendered <ol> would hide a duplicate number.
+      await p2.keyboard.press("ArrowUp");
+      await p2.keyboard.press("End");
+      for (const word of ["five", "six"]) { await p2.keyboard.press("Shift+Enter"); await p2.keyboard.type(word); }
+      const numbered = "1. one\n2. two\n3. three\n4. four\n5. five\n6. six\n7. seven";
+      assertEq((await p2.locator(".blockEditorCm .cm-line").allTextContents()).join("\n"), numbered, "the editor renumbers the last item");
+      await until(async () => (await tree(alice2, src.id))[0]?.content === numbered, { what: "the renumbered list saved" });
       assertNoProblems(p2);
     } finally { await p2.close(); }
   });
@@ -726,17 +734,40 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     assertNoProblems(page);
   });
 
-  await step("notes: a fenced code block colours once its highlighter is in, in the rendered note and in the editor's code card", async () => {
-    // highlight.js is a chunk of its own, loaded on first use (editor/codeHighlight.js): the code shows, then colours in place
+  await step("notes: a fenced code block wraps long tokens and colours JS and TeX in the rendered note and the editor's code card", async () => {
+    // highlight.js is a chunk of its own, loaded on first use (editor/codeHighlight.js): the code shows, then colours in place;
+    // the chunk carries highlight.js's LaTeX beside lib/common (editor/highlighter.js), so a tex fence colours as well
     const host = await alice2.api("/api/pages", { method: "POST", body: { title: "Code colours" } });
-    await alice2.api("/api/blocks", { method: "POST", body: { parent_id: host.id, content: "Intro line\n\n```js\nconst answer = 42;\n```" } });
+    const token = "abcd1234".repeat(64);
+    await alice2.api("/api/blocks", { method: "POST", body: { parent_id: host.id,
+      content: "Intro line\n\n```\n" + token + "\n```\n\n```js\nconst answer = 42;\n```\n\n```tex\n\\section{Results} % the numbers\n```" } });
     const ctx2 = await alice2.context(browser);
     const page2 = await openPage(ctx2, `${server.base}/?ws=${second.id}&page=${host.id}`);
+    const wrapped = async (selector) => {
+      const card = page2.locator(selector, { hasText: token });
+      const code = card.locator("code");
+      assertEq(await code.textContent(), token, "wrapping leaves the single source line intact");
+      const layout = await code.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const lines = [...range.getClientRects()];
+        const pre = el.parentElement;
+        return { rows: lines.length, right: lines[0].right, height: el.clientHeight,
+          overflow: Math.max(el.scrollWidth - el.clientWidth, pre.scrollWidth - pre.clientWidth) };
+      });
+      assert(layout.rows > 1 && layout.overflow <= 1, `${selector} wraps inside the card: ${JSON.stringify(layout)}`);
+      assert(layout.right <= (await card.locator(".codeCopyBtn").boundingBox()).x, `${selector} leaves room for Copy`);
+      return layout.height;
+    };
     try {
       await page2.locator(".blockBody pre code .hljs-keyword").first().waitFor();
+      await page2.locator(".blockBody pre.codeBlock", { hasText: "\\section" }).locator(".hljs-keyword").first().waitFor();
+      const height = await wrapped(".blockBody pre.codeBlock");
       // in the editor, with the caret on the intro, the fence is a code card, coloured too
       await page2.locator(".blockBody").getByText("Intro line").click();
       await page2.locator(".blockEditorCm .cmCodeWidget code .hljs-keyword").first().waitFor();
+      await page2.locator(".blockEditorCm .cmCodeWidget", { hasText: "\\section" }).locator("code .hljs-keyword").first().waitFor();
+      assertEq(await wrapped(".blockEditorCm .cmCodeWidget"), height, "the wrapped card keeps its height on opening the editor");
       assertNoProblems(page2);
     } finally {
       await ctx2.close();
@@ -1023,7 +1054,7 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     assertNoProblems(page);
   });
 
-  await step("notes: opening a block's editor keeps its height (paragraph, a word longer than the line, list, $$ math, code fence, callout, quote, table)", async () => {
+  await step("notes: opening a block's editor keeps its height (paragraph, a word longer than the line, list, $$ math, code fence, callout, quote, table, headings, a rule)", async () => {
     const src = await alice2.api("/api/pages", { method: "POST", body: { title: "Heights" } });
     const blocks = {
       hpara: "A paragraph of prose long enough to wrap onto a second line in the notes panel, so a trailing margin under it would show as a jump.",
@@ -1036,9 +1067,12 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       hboxed: "Before the box:\n> [!warning]+ Careful\n> - a listed point",
       hquote: "Quoted:\n> a quoted line",
       htable: "Table:\n| a | b |\n| --- | --- |\n| 1 | 2 |",
+      hhead: "Before:\n## A heading\nand a line under it",
+      hsmall: "### A small heading",
+      hrule: "Above\n***\nbelow",
     };
     await alice2.api(`/api/pages/${src.id}/ops`, { method: "POST", body: { client: "e2e", ops: Object.entries(blocks).map(([id, content], i) => (
-      { op: "insert", id, parent: src.id, position: `a${i}`, content })) } });
+      { op: "insert", id, parent: src.id, position: `a${"123456789abcde"[i]}`, content })) } });
     const p2 = await openPage(ctx, `${server.base}/?ws=${second.id}&page=${src.id}`);
     try {
       for (const id of Object.keys(blocks)) {
@@ -1265,7 +1299,7 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     try {
       await p2.locator('.blockRowWrap[data-block-id="tT"] td').last().click();
       await cellField(p2).waitFor();
-      await p2.keyboard.type(Array.from({ length: 50 }, (_, i) => `word${i}`).join(" "));
+      await p2.keyboard.type(Array.from({ length: 60 }, (_, i) => `word${i}`).join(" "));
       const reach = await p2.evaluate(() => {
         const field = document.querySelector(".mdTableCellInput").getBoundingClientRect();
         const row = document.querySelector('.blockRowWrap[data-block-id="tT"] > .blockRow').getBoundingClientRect();
@@ -1464,9 +1498,10 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
 
       // On a row's first line, level with its text: the "+", then the ⋮⋮, then
       // the row. They stay in the row's height, so over neither the next row
-      // nor their own text, and the row is no scroller to CodeMirror. A press
-      // reaches all of the "+", clear of the sash's margin at the pane's edge
-      // and of the guide line of the row above.
+      // nor their own text. A press reaches all of the "+", clear of the
+      // sash's margin at the pane's edge. The guide of the notes they are
+      // among hangs from the middle of its note's fold caret, and they cover
+      // it where it runs under them.
       const handlesOf = (id) => p2.evaluate((id) => {
         const wrap = document.querySelector(`.sortableBlockWrap[data-block-id="${id}"]`);
         const box = (selector) => { const r = wrap.querySelector(selector).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
@@ -1476,7 +1511,12 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
         return { add: hit, drag: box(".dragHandle"), row: box(".blockRow"), text: box(".blockRendered > :first-child"), reached,
           scroller: wrap.scrollHeight > wrap.clientHeight || wrap.scrollWidth > wrap.clientWidth,
           pane: document.querySelector(".sidebar").getBoundingClientRect().left,
-          guide: wrap.closest(".blockChildren")?.getBoundingClientRect().left ?? null };
+          ground: getComputedStyle(wrap.querySelector(".rowHandles")).backgroundColor, ...guideOf(wrap.closest(".blockChildren")) };
+        function guideOf(kids) {
+          if (!kids) return {};
+          const caret = kids.closest(".blockFold").previousElementSibling.querySelector(".collapseBtn").getBoundingClientRect();
+          return { guide: kids.getBoundingClientRect().left + parseFloat(getComputedStyle(kids).backgroundPositionX) + 0.5, caret: (caret.left + caret.right) / 2 };
+        }
       }, id);
       for (const id of ["rnext", "rhead", "rdeep"]) {
         await p2.locator(`.blockRowWrap[data-block-id="${id}"] > .blockRow`).hover();
@@ -1487,7 +1527,10 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
         assert(!at.scroller, `${id}: the row has nothing to scroll`);
         assert(at.reached, `${id}: a press reaches the + from edge to edge: ${JSON.stringify(at)}`);
         assert(at.add.left >= at.pane + 6, `${id}: clear of the sash's margin: ${JSON.stringify(at)}`);
-        if (at.guide != null) assert(at.add.left > at.guide + 1, `${id}: clear of the guide line: ${JSON.stringify(at)}`);
+        if (id === "rdeep") {
+          assert(Math.abs(at.guide - at.caret) <= 1, `${id}: the guide under its note's caret: ${JSON.stringify(at)}`);
+          assert(!/^rgba\(.*, 0\)$|^transparent$/.test(at.ground), `${id}: the handles cover the guide: ${at.ground}`);
+        }
       }
       // Both handles are icons, 18 px in any font: two ⋮ glyphs were 34 px
       // wide on Linux, and the ⋮⋮ grew and pushed the + out of the pane.
@@ -1500,6 +1543,16 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       const order = async () => (await alice2.api(`/api/blocks/${src.id}/subtree`)).block.children.map((b) => b.id);
       const wrap = p2.locator('.sortableBlockWrap[data-block-id="rnext"]');
       const add = wrap.locator(".addHandle");
+      // The icons can be hidden at rest, but the + must still take focus
+      // away from the pointer and reveal both handles on its row.
+      await p2.mouse.move(0, 0);
+      const icons = wrap.locator(":scope > .rowHandles > :is(.addHandle, .dragHandle) > svg");
+      const iconsShown = (shown) => icons.evaluateAll((els, visible) => els.length === 2 &&
+        els.every((el) => el.checkVisibility({ opacityProperty: true }) === visible), shown);
+      await until(() => iconsShown(false), { what: "both handles hidden away from the pointer" });
+      await add.focus();
+      assert(await add.evaluate((el) => el === document.activeElement), "the + takes keyboard focus");
+      await until(() => iconsShown(true), { what: "focusing the + shows both icons" });
       for (const [modifiers, past, what] of [[[], 1, "below"], [["Alt"], -1, "above"]]) {
         await p2.locator('.blockRowWrap[data-block-id="rnext"] > .blockRow').hover();
         await add.click({ modifiers });
@@ -1532,10 +1585,11 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       const selection = window.getSelection();
       selection.removeAllRanges();
       selection.addRange(range);
-      const clipboardData = new DataTransfer();
-      el.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData }));
+      // Firefox gives the event its own DataTransfer. Read what the handler wrote there.
+      const copy = new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData: new DataTransfer() });
+      el.dispatchEvent(copy);
       selection.removeAllRanges();
-      return { plain: clipboardData.getData("text/plain"), html: clipboardData.getData("text/html") };
+      return { plain: copy.clipboardData.getData("text/plain"), html: copy.clipboardData.getData("text/html") };
     });
     assertEq(copied.plain, "A paragraph\n\nOne line", "a gap copies as nothing");
     assert(copied.html.includes("One line") && !copied.html.includes("(empty)"), `the rich copy leaves the word out too: ${copied.html}`);
@@ -2138,6 +2192,13 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     const src = await alice2.api("/api/pages", { method: "POST", body: { title: "Alias source" } });
     await alice2.api(`/api/pages/${src.id}/ops`, { method: "POST", body: { client: "e2e", ops: [
       { op: "insert", id: "alblock", parent: src.id, position: "a0", content: `see [[${target.id}|the target]] now` }] } });
+    // The target's label is held until the pointer rests on the chip: its
+    // landing draws the block's links anew under a pointer that does not
+    // move, and the card still comes (LinkCard.jsx LinkHover).
+    const labelFetch = new RegExp(`/api/block-search\\?ids=.*${target.id}`);
+    const held = [];
+    const hold = (route) => { held.push(route); };
+    await ctx.route(labelFetch, hold);
     const p2 = await openPage(ctx, `${server.base}/?ws=${second.id}&page=${src.id}`);
     try {
       const chip = row(p2, "now").locator(".blockRefChip");
@@ -2145,6 +2206,9 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       // Its link card names the page (the words show at once, the card's
       // title once the target's label arrives).
       await chip.hover();
+      await until(() => held.length > 0, { what: "the page asks for the target's label" });
+      for (const route of held) await route.continue();
+      await ctx.unroute(labelFetch, hold);
       const cardTitle = p2.locator(".linkCard .citePreviewTitle");
       await until(async () => (await cardTitle.count()) && (await cardTitle.innerText()) === "Aliased Link Target",
         { what: "its card names the page" });
@@ -2168,6 +2232,7 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       await until(() => new URL(p2.url()).searchParams.get("block") === target.id, { what: "the chip opens its page" });
       assertNoProblems(p2);
     } finally {
+      await ctx.unroute(labelFetch, hold);
       await p2.close();
     }
   });
@@ -2339,9 +2404,9 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       await p2.click("button[aria-label='Search']");
       await p2.waitForSelector(".searchPopover .searchInput");
       const details = p2.locator("button[aria-label='Toggle result details']");
-      if (/\bon\b/.test(await details.getAttribute("class"))) await details.click();
+      if ((await details.getAttribute("aria-expanded")) === "true") await details.click();
       await p2.fill(".searchPopover .searchInput", "quokkafind");
-      const summary = p2.locator(".searchPopover .searchResult", { hasText: "1 result — show it" });
+      const summary = p2.locator(".searchPopover .searchResult", { hasText: "Show 1 result" });
       await summary.waitFor();
       await p2.locator(".searchPopover .searchHint", { hasText: "Stopped early — refine the search to see more." }).waitFor();
       assertEq(await p2.locator(".searchPopover .searchSection").count(), 0, "compact: no result lists");
@@ -2450,6 +2515,7 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       assertEq(copied.text, "- plain top\n  - - a list block\n- - its own\n  - list\n  - own kid", "other apps get the outline");
       const notes = JSON.parse(copied.notes);
       assertEq(notes.type, "gamma/blocks");
+      assert(notes.from && notes.page, "the copy knows its workspace and page");
       assert(!/cbtop|cbown|cbkid|cblist/.test(copied.notes) && !copied.notes.includes(second.id), "no id on the clipboard");
 
       // Another tab: nothing remembered there, the clipboard's notes are all.
@@ -2711,6 +2777,36 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       // Workers reuse Alice in later groups; Enter must keep its default meaning.
       await alice.api("/api/prefs/profile", { method: "PUT", body: { value: profile || {} } });
     }
+  });
+
+  await step("notes: a slow hover reaches the table's add strips and a small image's toolbar clears its grips", async () => {
+    const doc = await alice2.api("/api/pages", { method: "POST", body: { title: "Hover targets" } });
+    const up = await alice2.upload("/api/upload-image", PNG_1PX, "small.png", "image/png");
+    const content = `| a | b |\n|---|---|\n| 1 | 2 |\n\nafter\n\n![|80](${up.url})`;
+    await alice2.api("/api/blocks", { method: "POST", body: { parent_id: doc.id, content } });
+    const context = await alice2.context(browser);
+    try {
+      const p = await openPage(context, `${server.base}/?ws=${second.id}&page=${doc.id}`);
+      const table = p.locator(".mdTableEditable");
+      await table.waitFor();
+      for (const side of ["Col", "Row"]) {
+        await table.hover();
+        const add = table.locator(`.mdTableAdd${side}`);
+        const r = await add.boundingBox();
+        // Cross the gap, then the full width of the strip, a pixel at a time.
+        for (let d = -3; d < (side === "Col" ? r.width : r.height) - 1; d++) {
+          await p.mouse.move(r.x + (side === "Col" ? d : r.width / 2), r.y + (side === "Row" ? d : r.height / 2));
+        }
+        assert(await add.evaluate((el) => el.matches(":hover")), `Add ${side} stays reachable`);
+      }
+      await p.locator(".mdImgFrame").hover();
+      const controls = p.locator(".mdImgTools .ctlBtn, .mdImgFrame .mdResizeGrip");
+      assert(await controls.evaluateAll((buttons) => buttons.every((button) => {
+        const r = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      })), "the toolbar buttons and both grips take their own presses");
+      assertNoProblems(p);
+    } finally { await context.close(); }
   });
 
   await step("notes: images and tables are objects — a press selects, a drag lands between or inside blocks, right-click edits the source", async () => {

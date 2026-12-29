@@ -1228,7 +1228,10 @@ drive them over fakes.
 2. A clone This iPad holds of that workspace, a detached one too, opens
    instead: as last read, and again once its server answers, before any
    token is made.
-3. This iPad's server is started, and waited for.
+3. This iPad's server is started, waited for, and asked whether a token
+   may go to that address (`mayMint`, `POST /api/remote-servers/check`): an
+   http:// address on the internet is refused with nothing sent
+   ([https.md](https.md#plain-http)).
 4. A write token is minted on the remote (`RemoteTokens`, `POST
    /api/integrations/tokens`, 365 days, named "Gamma for iPad offline
    copy"). It goes with the page's own session there, the web view's
@@ -1424,7 +1427,8 @@ owner shares the file.
     the panel's actions), then the requests over fakes of `LocalCalls`
     and `TokenCalls`, as Android's `ClonesTest`: a clone made and the
     window moved, only its own calls signing in; a copy the server holds
-    opened before any token; a refusal taking the token back and naming
+    opened before any token; no token for an address This iPad refuses; a
+    refusal taking the token back and naming
     one it could not; a clone made meanwhile opening; no answer keeping
     the token of a clone made with it, taking it back when none came, and
     saying nothing can tell when the rows cannot be read; the panel's
@@ -2133,15 +2137,13 @@ The iPad app shows this same bar, since it is the web app.
     edge, clear of the home indicator (`.editBar.atEdge`).
   - Its layer, `--z-editbar`, is over the compact shell's full-screen Notes
     panel and under the editor's own popups.
-  - The room it takes at the visual viewport's bottom (`editBarSpace()`)
-    is the editor's bottom scroll margin, so the caret scrolls into view
-    above it. An editor a key opens scrolls as it mounts, since focus
+  - Its top edge (`editBarTop()`) is the editor's covered bottom margin
+    (`EditorView.coveredMargins`), so the caret scrolls into view above
+    it. An editor a key opens scrolls as it mounts, since focus
     scrolls nothing, and a caret placed from outside
     (`setSelectionRange`) replaces that scroll's target, or a row taller
-    than the pane would scroll to its end. A row must not overflow its own
-    box downward or to the right: that makes it a scroller to CodeMirror,
-    which clips that margin to the row. Caret-anchored popups (the slash menu, the math preview,
-    `useCaretAnchored`) leave that room free.
+    than the pane would scroll to its end. Caret-anchored popups (the
+    slash menu, the math preview, `useCaretAnchored`) leave that room free.
   - On a narrow screen the tools scroll sideways and Done stays at the end.
 - **The keyboard stays up.** iPadOS keeps it while focus stays in the
   editor, and raises it again only for a `focus()` made during a gesture.

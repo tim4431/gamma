@@ -63,7 +63,7 @@ and the library read as one app inside one frame:
 |---|---|
 | Chrome | the top bar and its tabs, the Settings rail, collapsed side bars |
 | Content | the library, the notes, every docked window, dialogs |
-| Quiet fill | a hovered row, code, a table head, a chat bubble |
+| Quiet fill | a note under the pointer, a highlight's quote, a chat bubble |
 | Selected | the focused note: a faint tint of the accent over the content |
 | Floating | menus, popovers and tips, lifted by a shadow |
 | Field | a text field that must stand out on the content, such as the chat's composer |

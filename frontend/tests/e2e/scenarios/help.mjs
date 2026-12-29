@@ -524,10 +524,15 @@ export async function helpScenarios(env) {
   // How seen Help is in each frame from `act` on, for `ms`: the most seen of
   // its panels (the live one and a leave copy), its opacity times its
   // ancestors', 0 when none shows. A close fades and never comes back up,
-  // and nothing of it is left once the leave has run.
+  // and nothing of it is left once the leave has run. `input` is when the
+  // act reached the page, which a busy machine delivers late.
   async function closeFrames(page, act, ms = 600) {
     await page.evaluate(() => {
       const frames = [];
+      let input = 0;
+      for (const type of ["click", "keydown", "popstate"]) {
+        window.addEventListener(type, () => { input ||= performance.now(); }, { capture: true, once: true });
+      }
       const seen = (el) => {
         if (!el.getClientRects().length) return 0;
         let o = 1;
@@ -545,13 +550,14 @@ export async function helpScenarios(env) {
       };
       window.__helpFramesDone = false;
       requestAnimationFrame(tick);
-      window.__helpFrames = () => { window.__helpFramesDone = true; return frames; };
+      window.__helpFrames = () => { window.__helpFramesDone = true; return { frames, input }; };
     });
     await act();
     await sleep(ms);
     return page.evaluate(() => window.__helpFrames());
   }
-  function assertClosesClean(frames, what) {
+  function assertClosesClean({ frames, input }, what) {
+    assert(input, `${what}: the page got no input`);
     const trace = () => frames.map((f) => f.seen.toFixed(2)).join(" ");
     for (let i = 1; i < frames.length; i++) {
       if (frames[i].seen > frames[i - 1].seen + 0.02) {
@@ -559,9 +565,9 @@ export async function helpScenarios(env) {
       }
     }
     const gone = frames.findIndex((f) => f.panels === 0);
-    assert(gone >= 0, `${what}: a panel was still in the page ${Math.round(frames.at(-1).t - frames[0].t)} ms on (${trace()})`);
+    assert(gone >= 0, `${what}: a panel was still in the page ${Math.round(frames.at(-1).t - input)} ms on (${trace()})`);
     // The leave (help.css: --dur-base) and a frame's slack on each side.
-    const left = frames[gone].t - frames[0].t;
+    const left = frames[gone].t - input;
     assert(left <= 400, `${what}: gone after ${Math.round(left)} ms (${trace()})`);
   }
 
@@ -587,7 +593,7 @@ export async function helpScenarios(env) {
       // The account menu's Help over a Help already open keeps it as it stands.
       await openFloating();
       await page.locator('[data-guide="header.account"]').click();
-      const again = await closeFrames(page, () => page.getByRole("menuitem", { name: /^Help/ }).click());
+      const { frames: again } = await closeFrames(page, () => page.getByRole("menuitem", { name: /^Help/ }).click());
       assert(again.every((f) => f.seen > 0.98 && f.panels === 1), `the menu's Help keeps Help up (${again.map((f) => f.seen.toFixed(2)).join(" ")})`);
       assertClosesClean(await closeFrames(page, () => help(page).getByRole("button", { name: "Close Help" }).click()), "floating, × after the menu");
       // Docked in Settings' column, which goes with it.

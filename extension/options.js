@@ -1,6 +1,6 @@
 import {
   api, checkedWorkspace, currentWorkspace, defaultFolder, getSettings, login, logout, normalizeServer, originPattern,
-  rememberFolder, removeServer, setServerName, setSettings, whoAmI, writableWorkspaces,
+  rememberFolder, removeServer, renameServer, setSettings, whoAmI, writableWorkspaces,
 } from "./api.js";
 import { RECENT_KEY } from "./saveLog.js";
 import { renderServerList, updateServerNames } from "./serverList.js";
@@ -18,25 +18,13 @@ function setBusy(value) {
 }
 
 function renderServers(settings) {
-  renderServerList($("saved-servers"), settings, { select: connect, remove: forgetServer, rename: renameServer, busy });
+  renderServerList($("saved-servers"), settings, { select: connect, remove: forgetServer, rename, busy });
   $("saved-servers").classList.toggle("hidden", !settings.servers.length);
 }
 
-function renameServer(origin, name) {
-  $("rename-address").textContent = origin;
-  $("server-name").value = name;
-  $("rename-error").textContent = "";
-  $("rename-server").showModal();
-  $("server-name").select();
-  $("rename-form").onsubmit = async (event) => {
-    event.preventDefault();
-    $("rename-save").disabled = true;
-    try {
-      await setServerName(origin, $("server-name").value);
-      $("rename-server").close();
-    } catch (err) { $("rename-error").textContent = err.message; }
-    finally { $("rename-save").disabled = false; }
-  };
+async function rename(origin, name) {
+  try { await renameServer(origin, name); }
+  catch (err) { status("server-status", err.message, "err"); }
 }
 
 async function forgetServer(origin) {
@@ -208,7 +196,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("reuse-tab").checked = s.reuseAppTab !== false;
   $("auto-sessions").checked = s.autoRefreshSessions !== false;
   $("connect").onclick = () => connect();
-  $("rename-cancel").onclick = () => $("rename-server").close();
   $("server").addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
   $("login-form").addEventListener("submit", doLogin);
   $("login").onclick = doLogin;

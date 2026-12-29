@@ -550,6 +550,62 @@ export async function settingsScenarios(env) {
     } finally { await ctx.close(); }
   });
 
+  await step("settings: Decisions offers chat and dedicated models, including names added by hand, and a missing pick stops decisions", async () => {
+    const id = (await user.api("/api/ai/providers", { method: "POST", body: {
+      protocol: "openai", name: "Mixed", api_key: "test-only", base_url: server.base, models: "writer",
+    } })).providers.find((p) => p.name === "Mixed").id;
+    const { ctx, page } = await setup();
+    try {
+      await page.route("**/api/ai/model-catalog", (route) => route.fulfill({ json: {
+        models: ["writer", "rank"], facts: { rank: { decision_only: true } },
+      } }));
+      await openSettings(page);
+      await search(page, "decisions", "Decisions");
+      const task = row(page, "Decisions");
+      const menu = task.getByRole("button", { name: "Decisions", exact: true });
+      const choices = page.getByRole("listbox", { name: "Decisions", exact: true });
+      await task.getByText("Follows Chat · Via chat", { exact: true }).waitFor();
+      const card = page.locator(`.aiConnCard[data-connection="${id}"]`);
+      const edit = card.getByRole("button", { name: "Edit…", exact: true });
+      const dialog = page.getByRole("dialog", { name: "Edit connection", exact: true });
+      const save = dialog.getByRole("button", { name: "Save changes", exact: true });
+      await edit.click();
+      await dialog.getByRole("checkbox", { name: /^rank/ }).check();
+      const byName = dialog.getByRole("textbox", { name: "Model name", exact: true });
+      await byName.fill("rubric");
+      await byName.press("Enter");
+      await dialog.locator("summary", { hasText: "Decisions only" }).click();
+      assert(await dialog.getByRole("checkbox", { name: "Use rank only for decisions" }).isChecked(), "the provider flagged this model");
+      await dialog.getByRole("checkbox", { name: "Use rubric only for decisions" }).check();
+      await save.click();
+      await card.getByText("rank · Decisions only", { exact: true }).waitFor();
+      await card.getByText("rubric · Decisions only", { exact: true }).waitFor();
+      await row(page, "Chat").getByRole("button", { name: "Chat models", exact: true }).click();
+      const chat = page.getByRole("listbox", { name: "Chat models", exact: true });
+      await chat.getByRole("option", { name: /^writer/ }).waitFor();
+      assertEq(await chat.getByRole("option", { name: /^(rank|rubric)/ }).count(), 0);
+      await page.keyboard.press("Escape");
+      await menu.click();
+      await choices.getByRole("option", { name: /^rubric.*Decisions API/ }).click();
+      const decision = async () => (await user.api("/api/ai/models")).roles.decision;
+      await until(async () => (await decision()).pick === `${id}:rubric`, { what: "the decision pick was saved" });
+      assert((await task.innerText()).includes("Decisions API"));
+      await edit.click();
+      await dialog.getByRole("button", { name: "Remove rubric", exact: true }).click();
+      await save.click();
+      await until(async () => (await menu.innerText()) === "Choose…", { what: "the missing pick asks for a replacement" });
+      assertEq((await decision()).model, "");
+      await menu.click();
+      await choices.getByRole("option", { name: /^Use chat model/ }).click();
+      await until(async () => (await decision()).state === "follows", { what: "back to the chat model" });
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      await user.api("/api/ai/models/roles", { method: "PUT", body: { decision: "" } });
+      await user.api(`/api/ai/providers/${id}`, { method: "DELETE" });
+    }
+  });
+
   await step("settings: the DeepSeek preset is the OpenAI protocol at DeepSeek's endpoint", async () => {
     const { ctx, page } = await setup();
     try {
@@ -650,6 +706,7 @@ export async function settingsScenarios(env) {
       assertEq(await edit.getByRole("group", { name: "Sign in or subscription", exact: true }).count(), 0, "no service grid until asked");
       await edit.getByRole("group", { name: "Available models", exact: true }).waitFor();
       await edit.getByRole("button", { name: "Change", exact: true }).click();
+      assertEq(await edit.getByRole("button", { name: "Gemini subscription", exact: true }).count(), 0);
       assertEq(await edit.getByRole("group", { name: "Sign in or subscription", exact: true }).getByRole("button", { name: "Kimi Code", exact: true })
         .getAttribute("aria-pressed"), "true", "the vendor's plan");
       await edit.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -820,75 +877,44 @@ export async function settingsScenarios(env) {
     } finally { await ctx.close(); }
   });
 
-  // The Gemini sign-in (docs/dev/ai.md "The Gemini sign-in"): its card says
-  // Google serves it only to organizations' licenses now and that its terms
-  // forbid it; the license's Google Cloud project is typed first, and from a
-  // browser on another machine Google ends on a page showing a code, which
-  // connects once pasted, with the project. Google's side is faked as
-  // ChatGPT's is above.
-  await step("settings: the Gemini sign-in warns of Google's terms, and the code Google shows connects once pasted, with the organization's project", async () => {
+  await step("settings: Gemini subscription explains desktop setup and keeps the separate API key draft", async () => {
     const { ctx, page } = await setup();
     try {
-      await page.evaluate(() => {
-        window.open = (url) => { window.testSignInUrl = url; return null; };
-      });
-      let waits = 0;
-      await page.route("**/api/ai/oauth/gemini-signin/start", (route) => route.fulfill({ json: {
-        auth_url: "https://accounts.google.com/o/oauth2/v2/auth?state=g-state", state: "g-state", local: false, device: null } }));
-      await page.route("**/api/ai/oauth/gemini-signin/status", (route) => { waits++; return route.fulfill({ json: { ready: false, error: "" } }); });
-      // The server's side: refused as an individual account without the
-      // project (gemini_oauth.RETIRED's words), connected with it.
-      const completes = [];
-      await page.route("**/api/ai/oauth/gemini-signin/complete", async (route) => {
-        const body = route.request().postDataJSON();
-        completes.push(body);
-        if (!body.project) {
-          await route.fulfill({ status: 400, json: { detail: "Gemini setup failed: Google says this account can't use Gemini here: "
-            + "This client is no longer supported for Gemini Code Assist for individuals. Google retired this sign-in for "
-            + "individual accounts (free, Google AI Pro and Ultra) in June 2026." } });
-          return;
-        }
-        const info = await user.api("/api/ai/settings");
-        info.providers.push({ id: "gemini-test", protocol: "gemini-signin", name: "Gemini", models: "gemini-test-pro",
-          oauth_connected: true, quota: true, service: "gemini-signin", billing: "subscription" });
-        await route.fulfill({ json: info });
-      });
-      await page.route("**/api/ai/model-catalog", (route) => route.fulfill({ json: { models: ["gemini-test-pro", "gemini-test-flash"] } }));
-      // The faked sign-in's plan, which the pane reads by itself once it is listed.
-      await page.route("**/api/ai/providers/gemini-test/usage", (route) => route.fulfill({ json: { available: false, auth: false,
-        reason: "The provider returned no usage windows." } }));
       await openSettings(page);
       await nav(page, "Models").click();
       await page.getByRole("button", { name: "Add connection", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Connect an AI service", exact: true });
-      await dialog.getByRole("group", { name: "Sign in or subscription", exact: true }).getByRole("button", { name: "Gemini", exact: true }).click();
-      await dialog.getByText(/^Since June 2026 Google serves this sign-in only to Gemini Code Assist Standard and Enterprise.*Google's terms forbid/).waitFor();
-      await dialog.getByText("Sign in with Google", { exact: true }).waitFor();
-      await dialog.getByRole("button", { name: "Open Google sign-in", exact: true }).click();
-      await until(() => page.evaluate(() => !!window.testSignInUrl));
-      const code = dialog.getByRole("textbox", { name: /Authorization code/ });
-      await code.waitFor();
-      // Pasting Google's code connects: no Connect click, no waiting on the server.
-      await code.evaluate((input, text) => {
-        input.focus();
-        const data = new DataTransfer();
-        data.setData("text/plain", text);
-        input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
-      }, "4/0AfakeGoogleCode12345");
-      // Refused without the project: Google's words and the way left; the
-      // project typed then connects the same sign-in with Connect.
-      await dialog.getByText(/Google retired this sign-in for individual accounts/).waitFor();
-      await dialog.getByRole("textbox", { name: /Google Cloud project/ }).fill("acme-gemini-01");
-      await dialog.getByRole("button", { name: "Connect", exact: true }).click();
-      // A sign-in just made: the dialog goes on connecting, now on its models,
-      // the sign-in folded into a line.
-      const edit = dialog;
-      await edit.getByPlaceholder("Search 2 models", { exact: true }).waitFor();
-      await until(() => edit.locator(".aiConnSummary").last().innerText().then((text) => text.includes("Signed in")), { what: "the sign-in in a line" });
-      assertEq(completes.map((c) => [c.callback, c.project || ""]).join(" | "),
-        "4/0AfakeGoogleCode12345, | 4/0AfakeGoogleCode12345,acme-gemini-01", "the same sign-in tried again with the project");
-      assertEq(waits, 0, "nothing to wait for: the code comes from the person");
-      assertNoProblems(page, [/^POST \/api\/ai\/oauth\/gemini-signin\/complete -> 400$/]);
+      const subs = dialog.getByRole("group", { name: "Sign in or subscription", exact: true });
+      await subs.waitFor();
+      const search = dialog.getByRole("searchbox", { name: "Search services", exact: true });
+      const subscription = subs.getByRole("button", { name: "Gemini subscription", exact: true });
+      await subscription.waitFor();
+      assertEq(await subscription.getAttribute("aria-haspopup"), "dialog");
+      assertEq(await subscription.getAttribute("aria-pressed"), null);
+      await search.fill("Google AI plan");
+      await subscription.waitFor();
+      await dialog.getByRole("group", { name: "API key", exact: true }).getByRole("button", { name: "Gemini", exact: true }).click();
+      await dialog.getByText(/Settings → AI → Local agents.*Sign in with Google and turn on Antigravity.*separate billing/).waitFor();
+      await dialog.getByRole("link", { name: "Get a key at aistudio.google.com/apikey" }).waitFor();
+      await page.route("**/api/ai/model-catalog", (route) => route.fulfill({ json: { models: ["gemini-test"] } }));
+      const key = dialog.locator('input[autocomplete="new-password"]');
+      await key.fill("test-only-gemini");
+      await search.fill("Gemini subscription");
+      let probes = 0;
+      page.on("request", (request) => { if (request.url().endsWith("/api/local-agents?fresh=1")) probes++; });
+      await subscription.click();
+      const plan = page.getByRole("dialog", { name: "Gemini subscription", exact: true });
+      await plan.getByText(/open Gamma Desktop.*Local agents/).waitFor();
+      assertEq(await plan.getByText(/Choose Antigravity in the chat header/).count(), 0);
+      assertEq(await plan.getByRole("button", { name: "Sign in with Google" }).count(), 0);
+      assertEq(await plan.locator("input").count(), 0);
+      await page.keyboard.press("Escape");
+      await plan.waitFor({ state: "hidden" });
+      assertEq(probes, 0, "browser instructions do not probe installed agents");
+      assertEq(await dialog.getByRole("alertdialog").count(), 0, "Escape closes only the setup dialog");
+      assertEq(await key.inputValue(), "test-only-gemini");
+      assertEq(await search.inputValue(), "Gemini subscription");
+      assertNoProblems(page);
     } finally { await ctx.close(); }
   });
 
@@ -1591,11 +1617,20 @@ export async function settingsScenarios(env) {
       await page.getByRole("dialog", { name: "Settings", exact: true }).waitFor();
       await until(() => page.evaluate(() => document.activeElement?.dataset.setting === "Top bar"), { what: "the Top bar section focused" });
       assertEq(await nav(page, "Toolbars").getAttribute("aria-current"), "page");
-      // a right-click on a button that is not one of the bar's items is that button's, not the bar's
+      // Home always stands there, so its menu is the bar's: a tick for each button shown, which leaves the menu open
       await page.getByRole("button", { name: "Close settings", exact: true }).click();
       await page.locator('[data-guide="header.home"]').click({ button: "right" });
-      await sleep(300);
-      assertEq(await page.getByRole("menuitem", { name: "Customize top bar…", exact: true }).count(), 0, "no Customize… on Home");
+      const list = page.getByRole("menu", { name: "Buttons on the top bar", exact: true });
+      const search = list.getByRole("menuitemcheckbox", { name: "Search", exact: true });
+      const searchButton = page.locator('.topbar [data-guide="header.search"]');
+      assertEq(await search.getAttribute("aria-checked"), "true");
+      await search.click();
+      await searchButton.waitFor({ state: "detached" });
+      assertEq(await search.getAttribute("aria-checked"), "false", "the menu stays open");
+      await search.click();
+      await searchButton.waitFor();
+      await page.keyboard.press("Escape");
+      await list.waitFor({ state: "hidden" });
       // on one of its items, the bar's menu, first with where the item stands while pages are side by side
       await page.locator('[data-guide="header.add"]').click({ button: "right" });
       await page.getByRole("menuitem", { name: "Customize top bar…", exact: true }).waitFor();
@@ -1610,18 +1645,90 @@ export async function settingsScenarios(env) {
     } finally { await ctx.close(); }
   });
 
-  await step("settings: the page header's buttons follow Toolbars › Page header: Export before the trash can exports the open page, a button dragged or moved off the header is a row of its ⋯ and still works, and an account that had the Export button off starts with Export hidden", async () => {
+  await step("settings: a button's own menu moves and hides it on the top bar, beside the title and on the viewer's strip, and Undo brings it back as it was", async () => {
+    const up = await user.upload("/api/uploads", makePdf([["Three bars", "a page to read"]]), "bars.pdf", "application/pdf");
+    const doc = await user.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Three bars", source_url: up.source_url } });
+    const ctx = await user.context(browser);
+    const stored = (key) => user.api("/api/prefs/profile").then((r) => r.value?.[key]);
+    try {
+      const page = await openPage(ctx, `${server.base}/?page=${doc.id}&ws=${user.ws}`);
+      await page.waitForSelector('[data-page="1"] .textLayer span', { timeout: 30000 });
+      const menu = page.getByRole("menu", { name: /^Actions for / });
+      const row = (name) => menu.getByRole("menuitem", { name, exact: true });
+      const items = (bar) => page.locator(`${bar} [data-bar-item]:has(button)`).evaluateAll((els) => els.map((el) => el.dataset.barItem));
+      const undo = async (label) => {
+        const pill = page.locator(".statusPill", { hasText: `${label} is hidden.` });
+        await pill.getByRole("button", { name: "Undo", exact: true }).click();
+      };
+      // each bar: its selector, a button on it, its item and label, where Hide says it goes, its preference
+      for (const [bar, button, id, label, hide, key] of [
+        [".topbar", '[data-guide="header.search"]', "search", "Search", "Hide in the account menu", "topbar"],
+        [".pageActionCol", ".pageExportBtn", "export", "Export", "Hide in the page's ⋯ menu", "pageHeader"],
+        ['[data-guide="viewer.tools"]', '[data-guide="viewer.record"]', "record", "Record audio", "Hide in the ⋯ menu", "viewerTools"],
+      ]) {
+        const at = page.locator(`${bar} ${button}`);
+        const before = await items(bar);
+        const i = before.indexOf(id);
+        assert(i > 0 && i < before.length - 1, `${label} has a neighbour on each side: ${before}`);
+        await at.click({ button: "right" });
+        await row("Move earlier").click();
+        const moved = before.toSpliced(i, 1).toSpliced(i - 1, 0, id).join();
+        await until(async () => (await items(bar)).join() === moved, { what: `${label} one place earlier` });
+        await row("Move later").click(); // the menu stayed open
+        await until(async () => (await items(bar)).join() === before.join(), { what: `${label} back` });
+        await page.keyboard.press("Escape");
+        await menu.waitFor({ state: "detached" });
+        // the keyboard's way to the same menu
+        await at.focus();
+        await page.keyboard.press("Shift+F10");
+        await row(hide).click();
+        await at.waitFor({ state: "detached" });
+        await until(async () => (await stored(key))?.modes?.[id] === "hidden", { what: `${label} hidden, stored` });
+        await undo(label);
+        await at.waitFor();
+        assertEq((await items(bar)).join(), before.join(), `${label} back where it stood`);
+      }
+      // a control whose right-click has a menu of its own ends it with the same rows
+      await page.locator('[data-guide="viewer.translate"]').click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Arrange", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Hide in the ⋯ menu", exact: true }).click();
+      await page.locator('[data-guide="viewer.translate"]').waitFor({ state: "detached" });
+      await undo("Translate");
+      await page.locator('[data-guide="viewer.translate"]').waitFor();
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      await user.api("/api/prefs/profile", { method: "PATCH", body: { set: { topbar: TOPBAR.DEFAULT, pageHeader: {}, viewerTools: VIEWER_TOOLS.DEFAULT } } });
+    }
+  });
+
+  await step("settings: the page header's buttons follow Toolbars › Page header: Export before the trash can exports the open page, a narrow header keeps the two in its ⋯, a button dragged or moved off the header is a row of its ⋯ and still works, and an account that had the Export button off starts with Export hidden", async () => {
     const made = await user.api("/api/pages", { method: "POST", body: { title: "Header export" } });
     await user.api("/api/blocks", { method: "POST", body: { parent_id: made.id, content: "a note to export" } });
     const ctx = await user.context(browser);
     const stored = () => user.api("/api/prefs/profile").then((r) => r.value?.pageHeader);
+    const headerItems = (page) => page.locator(".pageActionCol [data-bar-item]:has(button)").evaluateAll((els) => els.map((el) => el.dataset.barItem).join());
     try {
       const page = await openPage(ctx, `${server.base}/?page=${made.id}&ws=${user.ws}`);
       const button = page.locator(".pageActionCol .pageExportBtn");
       const more = page.locator(".pageActionCol").getByRole("button", { name: "More page actions", exact: true });
       await button.waitFor();
-      assert(await button.evaluate((el) => el.nextElementSibling?.classList.contains("pageDeleteBtn")), "Export stands right before the trash can");
-      assertEq(await more.count(), 0, "no ⋯ while every button is on the header");
+      assertEq(await headerItems(page), "comment,attach,export,delete", "Export stands right before the trash can");
+      assertEq(await more.isVisible(), false, "no ⋯ while every button is on the header");
+      // a phone has room for both, under the title; where the header has none
+      // they are rows of the ⋯
+      const wide = page.viewportSize();
+      await page.setViewportSize({ width: 420, height: wide.height });
+      await page.locator(".app.phoneUI").waitFor();
+      assertEq(await page.locator(".pageActionCol :is(.pageExportBtn, .pageDeleteBtn)").filter({ visible: true }).count(), 2, "both on a phone's header");
+      assertEq(await more.isVisible(), false, "and no ⋯ there");
+      await page.setViewportSize({ width: 340, height: wide.height });
+      await more.click();
+      assertEq((await page.getByRole("menu", { name: "More page actions" }).getByRole("menuitem").evaluateAll((els) => els.map((el) => el.textContent.trim()))).join(" | "),
+        "Export… | Delete this page | Customize…", "the rows a narrow header keeps in the ⋯");
+      assertEq(await page.locator(".pageActionCol :is(.pageExportBtn, .pageDeleteBtn)").filter({ visible: true }).count(), 0, "neither beside the title there");
+      await page.keyboard.press("Escape");
+      await page.setViewportSize(wide);
       await button.click();
       // the page's dialog, not a folder's ("Export “folder”")
       const dialog = page.getByRole("dialog", { name: "Export", exact: true });
@@ -1654,7 +1761,7 @@ export async function settingsScenarios(env) {
       // the header: neither button, a ⋯ listing both, each still working
       await page.locator(".pageActionCol .pageDeleteBtn").waitFor({ state: "detached" });
       assertEq(await page.locator(".pageActionCol .pageCommentBtn").count(), 0);
-      assert(await button.evaluate((el) => el.nextElementSibling?.getAttribute("aria-label") === "More page actions"), "the ⋯ after the buttons");
+      assertEq(await headerItems(page), "attach,export");
       await more.click();
       const menu = page.getByRole("menu", { name: "More page actions" });
       const rows = await menu.getByRole("menuitem").evaluateAll((els) => els.map((el) => el.textContent.trim()));
@@ -1690,7 +1797,7 @@ export async function settingsScenarios(env) {
       await until(async () => (await stored())?.modes?.export === "always", { what: "shown again, the layout now stored" });
       await page.getByRole("button", { name: "Close settings", exact: true }).click();
       await button.waitFor();
-      assertEq(await more.count(), 0, "nothing hidden: no ⋯");
+      assertEq(await more.isVisible(), false, "nothing hidden: no ⋯");
       assertNoProblems(page);
     } finally {
       await ctx.close();
@@ -1709,7 +1816,8 @@ export async function settingsScenarios(env) {
       const tools = () => user.api("/api/prefs/profile").then((r) => r.value?.viewerTools);
       // the strip's children in order: each tool by its anchor, the ⋯ by its name
       const strip = (page) => page.locator('[data-guide="viewer.tools"] > *').evaluateAll((els) => els
-        .map((el) => el.dataset.guide || el.getAttribute("aria-label")).filter(Boolean).join());
+        .map((el) => el.dataset.barItem ? el.firstElementChild : el)
+        .map((el) => el?.dataset.guide || el?.getAttribute("aria-label")).filter(Boolean).join());
       const page = await openPage(ctx, `${server.base}/?page=${doc.id}&ws=${user.ws}`);
       await page.waitForSelector('[data-page="1"] .textLayer span', { timeout: 30000 });
       assertEq(await strip(page), "viewer.zoom,pdf.inkButton,viewer.record,viewer.highlighter,viewer.translate", "the default strip, no ⋯");
@@ -3697,13 +3805,17 @@ export async function settingsScenarios(env) {
         await master.check();
         if ((await eachTool.getAttribute("aria-expanded")) !== "true") await eachTool.click();
         for (const kind of ["Folder chat", "PDF chat", "Notes chat"]) await choosePreset(kind, "Allow all");
-        assertEq(await countOf("Folder chat").innerText(), "21 allowed", "every folder tool allowed");
+        assertEq(await countOf("Folder chat").innerText(), "22 allowed · 1 asks first", "every folder tool allowed but an extension's actions");
         assertEq(await stateOf("Rename pages"), "Allow");
         assertEq(await permission("Rename pages", "PDF chat").count(), 0);
         // The deletions take every state, Allow all allows them, and they are a folder chat's alone.
         assertEq(await stateOf("Organize folders and labels"), "Allow");
         assertEq(await stateOf("Delete folders and labels"), "Allow", "Allow all allows deleting too");
         assertEq(await stateOf("Delete pages"), "Allow");
+        for (const kind of ["Folder chat", "PDF chat", "Notes chat"]) {
+          assertEq(await stateOf("Read from extensions", kind), "Allow");
+          assertEq(await stateOf("Use extensions", kind), "Ask", "what Gamma cannot undo still asks");
+        }
         assertEq(await presetOf("Folder chat"), "Allow all");
         for (const tool of ["Delete folders and labels", "Delete pages"]) {
           assertEq(await permission(tool, "PDF chat").count(), 0, `${tool} is a folder chat's`);
@@ -3983,6 +4095,12 @@ export async function settingsScenarios(env) {
       await page.setViewportSize({ width: 320, height: 844 });
       for (let i = 0; i < 6; i++) await row(page, "Interface size").getByRole("button", { name: "Larger", exact: true }).click();
       assert(!(await page.locator(".settingsPane").evaluate((el) => el.scrollWidth > el.clientWidth + 1)), "appearance fits a small phone at maximum interface size");
+      const thumbnails = page.getByRole("checkbox", { name: "Thumbnails", exact: true });
+      await thumbnails.scrollIntoViewIfNeeded();
+      assert(await thumbnails.evaluate((input) => {
+        const r = input.nextElementSibling.getBoundingClientRect();
+        return [r.left + 2, r.right - 2].every((x) => document.elementFromPoint(x, r.top + r.height / 2) === input);
+      }), "both ends of the enlarged switch respond");
       await row(page, "Interface size").getByRole("button", { name: "Reset", exact: true }).click();
       await page.setViewportSize({ width: 390, height: 844 });
       // the bars' miniatures fit the phone too, the top bar's opening on its
@@ -4581,7 +4699,7 @@ export async function settingsScenarios(env) {
   });
 
   await step("settings: a connection an admin shares from Models is a read-only connection for every account", async () => {
-    // settings-user is an admin since the step above.
+    await server.manage("set-admin", "settings-user", "on");
     await server.manage("create-user", "settings-member", "settings-member-pw");
     const member = await new Account(server, "settings-member", "settings-member-pw").login();
     const { ctx, page } = await setup();
@@ -4595,10 +4713,14 @@ export async function settingsScenarios(env) {
       const dialog = page.getByRole("dialog", { name: "Connect a shared AI service", exact: true });
       // A key or a ChatGPT sign-in (the next step connects one).
       await dialog.getByRole("group", { name: "Sign in or subscription", exact: true }).getByRole("button", { name: "ChatGPT", exact: true }).waitFor();
+      assertEq(await dialog.getByRole("button", { name: "Gemini subscription", exact: true }).count(), 0);
       await dialog.getByRole("group", { name: "API key", exact: true }).getByRole("button", { name: "OpenAI API", exact: true }).click();
       await dialog.locator('input[autocomplete="new-password"]').fill("sk-shared-e2e-key-7777");
       await dialog.getByPlaceholder("Search 2 models", { exact: true }).waitFor();
       await dialog.getByRole("button", { name: "Remove lab-model", exact: true }).waitFor();
+      await dialog.getByRole("checkbox", { name: "lab-big", exact: true }).check();
+      await dialog.locator("summary", { hasText: "Decisions only" }).click();
+      await dialog.getByRole("checkbox", { name: "Use lab-big only for decisions" }).check();
       await dialog.getByRole("button", { name: "Connect", exact: true }).click();
       await until(() => dialog.count().then((n) => n === 0));
       const sharedRow = page.locator(".settingsPane .aiConnCard").filter({ hasText: "…7777" });
@@ -4633,12 +4755,16 @@ export async function settingsScenarios(env) {
         await nav(memberPage, "Models").click();
         const lent = memberPage.locator(".settingsPane .aiConnCard").filter({ hasText: "Shared by this server" });
         await lent.waitFor();
+        await lent.getByText("lab-big · Decisions only", { exact: true }).waitFor();
         assertEq(await lent.getByRole("button").count(), 0, "no test, edit or remove on a shared card");
+        await row(memberPage, "Decisions").getByRole("button", { name: "Decisions", exact: true }).click();
+        await memberPage.getByRole("option", { name: /^lab-big.*Decisions API/ }).click();
+        await until(async () => (await member.api("/api/ai/models")).roles.decision.pick.endsWith(":lab-big"),
+          { what: "the member can pick a dedicated model on the shared connection" });
         assertEq(await memberPage.locator('.settingsPane [data-setting="Shared with everyone"]').count(), 0, "the admins' section is theirs");
         assertNoProblems(memberPage);
       } finally { await memberCtx.close(); }
-      // Its models are in every model menu, under the connection: the chat
-      // models' checklist adds it, its row's Make default picks it.
+      // Only its chat model is in the chat checklist.
       await row(page, "Chat").getByRole("button", { name: "Chat models", exact: true }).click();
       const group = page.getByRole("listbox", { name: "Chat models", exact: true }).getByRole("group").filter({ hasText: "Shared by this server" });
       assertEq((await group.locator(".modelMenuName").allInnerTexts()).join(), "lab-model", "the shared connection's model, the one picked");

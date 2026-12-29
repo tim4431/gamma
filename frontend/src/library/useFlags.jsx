@@ -24,13 +24,13 @@
 // `organize` (library/libraryAccess.js): who may set flags; anyone else
 // sees the marks only. `reread()` reads the library listing again (App's
 // fetchHomeBlocks), `libTreeRef` the trees it read last.
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ContextMenu } from "../shared/ui/Menus";
 import { makeId } from "../shared/model/blockModel.js";
 import { isTextField, overlayOpen } from "../shared/lib/hotkeys.js";
 import { t, tn } from "../shared/i18n/i18n.js";
 import { filedIn } from "./libraryUtils.js";
-import { defaultFlag, flagGoesOn, flagKey, flagPosition, nextFlag, pageFlags, treeFlags,
+import { defaultFlag, flagGoesOn, flagKey, flagPosition, nextFlag, pageFlags,
   withFlag } from "./flags.js";
 import { FlagEditor, FlagMenuRows, FlagSlot } from "./Flags.jsx";
 
@@ -40,7 +40,7 @@ export function useFlags({ libTree, libTreeRef, pagesById, openPage, picked, org
   renameLabel, deleteLabel, setStatus }) {
   const [menu, setMenu] = useState(null); // a slot's Flag menu: {ids, x, y, keyed}
   const [editor, setEditor] = useState(null); // {id, at}: the flag edited, where its editor opens
-  const list = useMemo(() => treeFlags(libTree), [libTree]);
+  const list = libTree.flags;
   const first = defaultFlag(list);
 
   // A page's labels as its next write starts from (the ids the tree has):
@@ -96,7 +96,7 @@ export function useFlags({ libTree, libTreeRef, pagesById, openPage, picked, org
   async function toggleFirst(ids) {
     if (!organize || !ids.length) return;
     try {
-      const flag = list[0] || await makeFlag((tree) => treeFlags(tree)[0] || nextFlag(tree), true);
+      const flag = list[0] || await makeFlag((tree) => tree.flags[0] || nextFlag(tree), true);
       await (list[0] ? toggle(ids, flag.id) : setFlag(ids, flag.id, true, flag.name));
     } catch (err) {
       failed(err);

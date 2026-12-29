@@ -71,8 +71,9 @@ export async function remoteChatScenarios(env) {
   const computer = new Server({ env: {
     GAMMA_DESKTOP_SERVER: "1", GAMMA_FOLDER_LINKS: "1", GAMMA_SHELL_SECRET: "", GAMMA_LOCAL_AGENTS: "1",
     GAMMA_AGENT_CODEX: JSON.stringify([PYTHON, path.join(FAKES, "fake_codex.py")]),
-    // no Claude Code here: a path that is no file, so the computer finds none
+    // no Claude Code or Antigravity here: paths that are no files, so the computer finds none
     GAMMA_AGENT_CLAUDE: path.join(disk, "no-claude.exe"),
+    GAMMA_AGENT_ANTIGRAVITY: path.join(disk, "no-agy.exe"),
     CODEX_HOME: path.join(disk, "codex"),   // where the computer looks for a thread's writer lock
     // a chat turn reports one command and answers after a pause long enough
     // to be seen working, stopped, and found again from another tab; each new

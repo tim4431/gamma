@@ -242,6 +242,17 @@ def test_a_certificate_without_its_intermediate_is_worded_as_the_servers():
     assert gamma_sync.status_fields(other) == {"error_kind": "certificate", "cert": {"sha256": "ab"}}
 
 
+def test_a_mobile_app_asks_for_a_public_authoritys_certificate(monkeypatch):
+    """Its server verifies with certifi's list, so the desktop's advice (trust
+    it in Gamma, install the authority) would not help there."""
+    monkeypatch.setattr(sys, "platform", "android")
+    for code in (18, 19, 20):
+        said = str(gamma_sync.CertificateRefused("nas.lan", _verify_error(code, "x")))
+        assert "public authority" in said and "this device" in said and "computer" not in said
+    expired = gamma_sync.CertificateRefused("nas.lan", _verify_error(10, "certificate has expired"))
+    assert str(expired) == "nas.lan's certificate is not trusted on this device (certificate has expired)"
+
+
 def test_status_fields_walk_the_chain():
     from gamma.vault.http_remote import Unreachable
 

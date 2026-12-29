@@ -76,7 +76,8 @@ function page(blocks) {
     if (holding) queue.push(req);
     else { try { resolve(apply(url, init)); } catch (err) { reject(err); } }
   });
-  const saver = createInkSaver({ blocksRef: tree, setStatus: (s) => statuses.push(s), liveSaved: () => {}, inkStore, apiJson, API: "/api",
+  const blockOf = (id) => tree.current.find((b) => b.id === id);
+  const saver = createInkSaver({ blockOf, setStatus: (s) => statuses.push(s), liveSaved: () => {}, inkStore, apiJson, API: "/api",
     keepaliveRoom: () => 0, hidden: () => false });
   inkStore.setTreeApplied(() => ({ pageId: PAGE, seq: applied }));
   return {
@@ -99,7 +100,7 @@ function page(blocks) {
       applied = batches.length;
     },
     stored: (id) => ids(fileAt(stored.get(id))),
-    block: (id) => tree.current.find((x) => x.id === id),
+    block: blockOf,
   };
 }
 // an edit of group `id`, as useInkDocument.js applyInk makes it
@@ -336,3 +337,55 @@ test("a file answered 404 is fetched again twice and then left; one answered 403
     assert.equal(inkStore.fileState(forbidden), "gone", "a 403 is not asked again");
   } finally { globalThis.fetch = fetchAll; }
 }));
+
+test("closing a view releases old files but keeps a preview, a draft and its base, and recent files", async () => {
+  const block = (id, url) => ({ id, properties: { ink_url: url } });
+  const files = [];
+  for (let k = 0; k < 20; k++) {
+    const id = `cache${k}`;
+    const url = store(drawing(id));
+    await inkStore.loadInk(url);
+    files.push(block(id, url));
+  }
+  const leave = inkStore.retainInk(files);
+  const [preview, edited, saved, old] = files;
+  const cached = (b) => inkStore.fileOf(b.properties.ink_url);
+  const first = inkStore.inkShown(preview);
+  const draft = drawing(edited.id, "new");
+  inkStore.setDraft(edited.id, draft, edited.properties.ink_url);
+  inkStore.setDraft(saved.id, cached(saved), saved.properties.ink_url);
+  inkStore.markSaved(saved.id, cached(saved), saved.properties.ink_url);
+  inkStore.inkShown(old);
+  leave();
+  const closePreview = inkStore.retainInk([preview]);  // same render, a different pane
+  await settle();
+  assert.equal(cached(preview), first);
+  assert.equal(inkStore.draft(edited.id).ink, draft);
+  assert.deepEqual(inkStore.draft(edited.id).baseIds, [edited.id]);
+  assert.ok(cached(edited));
+  assert.equal(inkStore.draft(saved.id), null);
+  assert.equal(cached(saved), null);
+  assert.equal(cached(old), null);
+  assert.ok(cached(files.at(-1)));
+  assert.equal(inkStore.inkShown(old), null, "no old drawing kept behind the file cache");
+  await inkStore.loadInk(old.properties.ink_url);
+  assert.deepEqual(ids(inkStore.inkShown(old)), [old.id]);
+  inkStore.dropDraft(edited.id);
+  closePreview();
+  await settle();
+  assert.equal(cached(preview), null);
+});
+
+test("a dense drawing can exceed the spare sample budget on its own, never while open", async () => {
+  const url = store({ ...drawing(), strokes: [{ id: "dense", pts: Array(2 * 60001).fill(0) }] });
+  const group = { id: "dense", properties: { ink_url: url } };
+  const close = inkStore.retainInk([group]);
+  const file = await inkStore.loadInk(url);
+  const leaveOther = inkStore.retainInk([]);
+  leaveOther();
+  await settle();
+  assert.equal(inkStore.inkShown(group), file);
+  close();
+  await settle();
+  assert.equal(inkStore.fileState(url), "unknown");
+});

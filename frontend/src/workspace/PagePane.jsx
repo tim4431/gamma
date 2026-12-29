@@ -35,34 +35,33 @@ import { useMarks } from "../markup/MarkupLayers";
 import { textBoxesBySurface } from "../markup/textBox.js";
 import { picturesBySurface } from "../markup/picture.js";
 import { groupsBySurface } from "../ink/inkSurfaces.js";
+import { useInkBlocks } from "../ink/useInkSurfaces.js";
 import { inkBySheet, sheetsOf } from "../notebook/notebook.js";
 import { BlockTree } from "../editor/BlockTree";
+import { PageTitle } from "../editor/PageTitle";
 import { useWatchPage } from "../chat/noteReview.js";
 import { pageReading, useReading } from "../editor/pageReading.js";
 import { ReviewModeStandIn } from "../editor/ReviewMode";
 import { refLabelsByBlock } from "../editor/refLabels.js";
 import { FileChipContext } from "../transfers/FileChip";
-import { blocksToHighlights, flattenBlocks, isFolded, isInkGroup, positionKeyOf } from "../shared/model/blockModel.js";
-import { pageHighlights } from "../app/treeDerived.js";
+import { blocksToHighlights, flattenBlocks, isFolded, positionKeyOf } from "../shared/model/blockModel.js";
+import { blocksById, pageHighlights } from "../app/treeDerived.js";
 import { filingChips } from "../library/libraryUtils.js";
 import { FlagSlot } from "../library/Flags.jsx";
-import { defaultFlag, pageFlags, treeFlags } from "../library/flags.js";
+import { defaultFlag, pageFlags } from "../library/flags.js";
 import { documentFileUrl, documentViewerUrl, fileHash, isPdf, pageDocument } from "../documents/pageDocument.js";
 import { documentView, viewerOf } from "../documents/documentView.js";
 import DocumentPane from "../documents/DocumentPane.jsx";
 import { API, apiJson, assetUrl } from "../shared/lib/utils";
-import { ExportIcon, InfoIcon, LabelIcon, MessageSquareIcon, MoreIcon, NotebookIcon, PaperclipIcon, TrashIcon } from "../shared/ui/Icons";
+import { LabelIcon, MoreIcon, NotebookIcon } from "../shared/ui/Icons";
 import { InWindowHeader } from "../shared/ui/Widgets";
 import { PAGE_HEADER, pageHeaderPlaces } from "../app/pageHeaderItems.js";
+import { barIcon } from "../app/barIcons.js";
+import { BarItem, barPress } from "../app/barPress.js";
 import { t } from "../shared/i18n/i18n.js";
 import { onScrollbar } from "../shared/lib/scroller.js";
 import { awaitsSecond } from "../editor/notePress.js";
 
-// The page header's buttons' stand-ins, by id (app/pageHeaderItems.js).
-const HEADER_ICONS = {
-  comment: <MessageSquareIcon size={16} />, attach: <PaperclipIcon size={16} />, info: <InfoIcon size={16} />,
-  export: <ExportIcon size={16} />, delete: <TrashIcon size={16} />,
-};
 
 const PRESS_SLOP = 8;
 const EMPTY = Object.freeze([]);
@@ -95,7 +94,8 @@ export function notesPlaceOf(list) {
 
 // `shared`: what App lends every view, {refCache, onFetchRefs, onCacheRef,
 // libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pages,
-// textScaleStyle, darkPage, hideEmbeddedAnnots, canWrite, labels, review,
+// textScaleStyle, pdfReading (how a PDF is read: the live page's viewer's
+// darkPage, hideEmbeddedAnnots, pageFlow, smoothWheel, linkPreviewHover), canWrite, labels, review,
 // pageHeader (the page header's layout in effect, app/pageHeaderItems.js)};
 // `canWrite`, the workspace's (the page's own Reading,
 // editor/pageReading.js, is the view's to know: such a page shows as a
@@ -116,7 +116,7 @@ export default function PagePane({ pageId, title, dock = false, overlay, scroll,
     const since = pageReading.mark();
     apiJson(`${API}/blocks/${pageId}/subtree`).then((data) => {
       if (!on) return;
-      pageReading.knowReading(pageId, data.reading, since);
+      pageReading.knowTree(pageId, data, since);
       const children = data.block?.children || [];
       setPage({ id: pageId, block: data.block, children: overlay ? overlay(pageId, children) : children, error: "" });
     }, (err) => { if (on) setPage((p) => (p.id ? p : { id: pageId, block: null, children: EMPTY, error: err?.message || String(err) })); });
@@ -178,7 +178,7 @@ export default function PagePane({ pageId, title, dock = false, overlay, scroll,
   // by surface (a PDF page's number, a sheet's id), as the live page builds
   // them (ink/useInkSurfaces.js).
   const flat = useMemo(() => flattenBlocks(page.children), [page.children]);
-  const inkBlocks = useMemo(() => flat.filter(isInkGroup).map((b) => ({ id: b.id, properties: b.properties })), [flat]);
+  const inkBlocks = useInkBlocks(flat);
   const marks = useMarks({
     ink: useMemo(() => groupsBySurface(inkBlocks, sheets.length ? inkBySheet(page.children) : new Map()), [inkBlocks, sheets.length, page.children]),
     inkSelection: null, inkFlash: null,
@@ -209,7 +209,7 @@ export default function PagePane({ pageId, title, dock = false, overlay, scroll,
     body = <FileView view={view} pageId={pageId} doc={doc} children_={page.children} zoomIn={zoomIn} scroll={scroll}
       onScroll={onScroll} onZoom={onZoom} reportRef={reportRef} zoomRef={zoomRef} />;
   } else {
-    body = <NotesView pageId={pageId} block={page.block} children_={page.children} title={title} dock={dock} doc={doc}
+    body = <NotesView pageId={pageId} block={page.block} children_={page.children} flat={flat} title={title} dock={dock} doc={doc}
       hasSheets={sheets.length > 0} notebookView={notebookView} marks={marks} url={url} notesPlace={notesPlace} shared={shared} canWrite={canWrite}
       press={press} foldsRef={foldsRef} onNotesPlace={onNotesPlace} onScroll={onScroll} reportRef={reportRef} />;
   }
@@ -237,7 +237,7 @@ function PdfView({ pageId, url, fileId, children_, marks, zoomIn, scroll, startP
   const zoomTo = (z) => { setZoom(z); onZoom?.(pageId, z); };
   const effRef = useRef(1);
   const restoreRef = useRef(scroll?.top != null ? scroll : startPage > 1 ? { page: startPage } : null);
-  const highlights = useMemo(() => pageHighlights(children_, flattenBlocks(children_), NO_COUNTS), [children_]);
+  const highlights = useMemo(() => pageHighlights(children_, NO_COUNTS), [children_]);
   const scroller = () => wrapRef.current?.querySelector(".pdfViewer");
   const onLoadState = (loadUrl, st) => {
     if (loadUrl !== url || (st.phase !== "layout" && st.phase !== "rendered")) return;
@@ -260,7 +260,7 @@ function PdfView({ pageId, url, fileId, children_, marks, zoomIn, scroll, startP
     const report = () => {
       const s = scroller();
       if (!s || restoreRef.current) return;
-      onScroll?.(pageId, { top: s.scrollTop, left: s.scrollLeft, scale: effRef.current, flow: shared?.pageFlow || "down" });
+      onScroll?.(pageId, { top: s.scrollTop, left: s.scrollLeft, scale: effRef.current, flow: shared?.pdfReading?.pageFlow || "down" });
     };
     reportRef.current = report;
     if (!el) return undefined;
@@ -268,12 +268,12 @@ function PdfView({ pageId, url, fileId, children_, marks, zoomIn, scroll, startP
     const onScrollEvent = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; report(); }); };
     el.addEventListener("scroll", onScrollEvent, { passive: true });
     return () => { el.removeEventListener("scroll", onScrollEvent); cancelAnimationFrame(raf); reportRef.current = noop; };
-  }, [url, pageId, onScroll, reportRef, shared?.pageFlow]);
+  }, [url, pageId, onScroll, reportRef, shared?.pdfReading?.pageFlow]);
   return (
     <div className="viewerWrap pagePaneViewer" ref={wrapRef}>
       <PdfViewer url={url} highlights={highlights} marks={marks} pdfScaleValue={zoom}
         onEffectiveScale={(s) => { effRef.current = s; }} onZoomTo={zoomTo} onLoadState={onLoadState}
-        darkPage={shared?.darkPage} hideEmbeddedAnnots={shared?.hideEmbeddedAnnots} pageFlow={shared?.pageFlow} pageId={pageId} fileId={fileId} />
+        {...shared?.pdfReading} pageId={pageId} fileId={fileId} />
     </div>
   );
 }
@@ -291,7 +291,7 @@ function FileView({ view, pageId, doc, children_, zoomIn, scroll, onScroll, onZo
   zoomRef.current = zoom;
   const [place] = useState(scroll);
   const fileUrl = documentFileUrl(doc, { asset: assetUrl });
-  const regions = useMemo(() => pageHighlights(children_, flattenBlocks(children_), NO_COUNTS, positionKeyOf(doc), fileHash(doc)), [children_, doc]);
+  const regions = useMemo(() => pageHighlights(children_, NO_COUNTS, positionKeyOf(doc), fileHash(doc)), [children_, doc]);
   const surface = useMemo(() => ({
     doc, fileUrl, pageId, readOnly: true, preview: true, place, onPlace: (p) => onScroll?.(pageId, p), reportRef, regions,
     scale: { value: zoom, onZoomTo: (z) => { setZoom(z); onZoom?.(pageId, z); }, onEffectiveScale: noop },
@@ -333,13 +333,13 @@ function BookView({ pageId, sheets, marks, zoomIn, place, onScroll, onZoom, repo
 // buttons at rest, and the tree in BlockTree's preview. Inside a group it
 // stands where the live notes stand when a page has no viewer (div.main
 // pdfHidden); in the dock it is the window's body.
-function NotesView({ pageId, block, children_, title, dock, doc, hasSheets, notebookView, marks, url, notesPlace, shared, canWrite, press,
+function NotesView({ pageId, block, children_, flat, title, dock, doc, hasSheets, notebookView, marks, url, notesPlace, shared, canWrite, press,
   foldsRef, onNotesPlace, onScroll, reportRef }) {
   const listRef = useRef(null);
   const [folds, setFolds] = useState(() => ({}));
   foldsRef.current = Object.keys(folds).length ? folds : null;
   const view = useMemo(() => ({ editingId: null, folds }), [folds]);
-  const byId = useMemo(() => new Map(flattenBlocks(children_).map((b) => [b.id, b])), [children_]);
+  const byId = useMemo(() => blocksById(flat), [flat]);
   const prevLabelsRef = useRef(null);
   const refLabelsById = useMemo(() => {
     const next = refLabelsByBlock(children_, byId, shared?.refCache, prevLabelsRef.current);
@@ -415,12 +415,13 @@ function NotesView({ pageId, block, children_, title, dock, doc, hasSheets, note
   const chips = shared?.libTree ? filingChips(shared.libTree, { folders: props.folders || [], labels: props.labels || [] }) : { folders: [], labels: [] };
   const flags = shared?.libTree ? pageFlags(shared.libTree, props.labels) : [];
   const sidebar = (
-    <div className="sidebar">
+    <div className={`sidebar${canWrite ? "" : " readOnly"}`}>
       <div className="pageTitleRow">
         <div className="pageTitleMain">
-          <h3 className={canWrite ? "titleText editable" : "titleText"} onClick={canWrite ? () => press({ title: true }) : undefined}>
+          <PageTitle collapsed={folds[pageId]} onCollapsedChange={(folded) => setFolds((f) => ({ ...f, [pageId]: folded }))}
+            onRename={canWrite ? () => press({ title: true }) : undefined}>
             {block?.content || title || t("Untitled")}
-          </h3>
+          </PageTitle>
           {shared?.labels ? (
             <div className="categoryFrontmatter">
               <span className="categoryIcon" title={t("Labels")}><LabelIcon size={14} /></span>
@@ -439,10 +440,10 @@ function NotesView({ pageId, block, children_, title, dock, doc, hasSheets, note
         {/* in the Notes window, its title bar, as the live page's (InWindowHeader) */}
         <div className="pageHeadSide">
           <InWindowHeader>
-          <div className="pageActionCol">
+          <div className="pageActionCol" {...(shared?.openBarMenu ? barPress("page-header", (menu) => shared.openBarMenu({ ...menu, offered: header.all })) : {})}>
             {/* the live page's flag slot, as it draws it; a press makes the pane live */}
             {shared?.labels ? (
-              <FlagSlot flags={flags} first={defaultFlag(treeFlags(shared.libTree))} size={16} className="pageFlags"
+              <FlagSlot flags={flags} first={defaultFlag(shared.libTree.flags)} size={16} className="pageFlags"
                 {...(shared.canWrite ? { onSet: () => press(), onClear: () => press(), onMenu: () => press() } : {})} />
             ) : null}
             {/* the account's mode, as the live page's header has it where it may be changed */}
@@ -451,11 +452,16 @@ function NotesView({ pageId, block, children_, title, dock, doc, hasSheets, note
               <button type="button" className="uiBtn sm ghost" tabIndex={-1} onClick={() => press()}><NotebookIcon size={16} /> {t("Notebook")}</button>
             ) : null}
             {/* the live page's buttons in the account's order (pageHeaderPlaces), then its ⋯ */}
-            {header.shown.map((id) => (
-              <button key={id} type="button" tabIndex={-1} disabled={id === "delete" && !canWrite} onClick={() => press()}
-                className={`pageActionBtn${{ comment: " pageCommentBtn", attach: doc ? " active" : "", delete: " pageDeleteBtn" }[id] || ""}`}>{HEADER_ICONS[id]}</button>
-            ))}
-            {header.more.length ? <button type="button" className="pageActionBtn" tabIndex={-1} onClick={() => press()}><MoreIcon size={16} /></button> : null}
+            {header.shown.map((id) => {
+              const Icon = barIcon("page-header", PAGE_HEADER.item(id));
+              return (
+                <BarItem key={id} id={id}>
+                  <button type="button" tabIndex={-1} disabled={id === "delete" && !canWrite} onClick={() => press()}
+                    className={`pageActionBtn${{ comment: " pageCommentBtn", delete: " pageDeleteBtn" }[id] || ""}${header.folds.includes(id) ? " pageFold" : ""}`}><Icon size={16} /></button>
+                </BarItem>
+              );
+            })}
+            {header.more.length || header.folds.length ? <button type="button" className={`pageActionBtn${header.more.length ? "" : " pageFoldMore"}`} tabIndex={-1} onClick={() => press()}><MoreIcon size={16} /></button> : null}
           </div>
           </InWindowHeader>
         </div>

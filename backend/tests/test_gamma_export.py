@@ -163,6 +163,23 @@ def test_gamma_folder_export_merges_into_another_account(gx_export, greceiver):
     assert folder_names(greceiver) == paths and label_names(greceiver) == {label: "gxtag"}
 
 
+def test_a_merged_chat_attaches_no_extension(client):
+    """Another person's saved question must not arm an extension of the
+    account that takes the page in."""
+    for name in ("gxfrom", "gxto"):
+        _make_user(name, "gxpw")
+    donor, receiver = _login("gxfrom", "gxpw"), _login("gxto", "gxpw")
+    page = make_page(donor, "gxattached")
+    asked = [{"role": "user", "text": "Count it", "contextExtensions": [{"id": "example.digest", "title": "Digest"}]}]
+    donor.post("/api/chat-history/archive", json={"bucket": page["id"], "messages": asked}).raise_for_status()
+    donor.put(f"/api/chats/{page['id']}", json={"messages": asked}).raise_for_status()
+    assert _merge(receiver, donor.get(f"/api/pages/{page['id']}/export", params={"mode": "gamma"}).content)["chats_added"] == 2
+    shown = receiver.get(f"/api/chats/{page['id']}").json()["messages"]
+    earlier = receiver.get("/api/chat-history", params={"bucket": page["id"]}).json()["sessions"][0]["id"]
+    opened = receiver.post(f"/api/chat-history/{earlier}/open", json={"bucket": page["id"], "messages": []}).json()["messages"]
+    assert shown == opened == [{"role": "user", "text": "Count it"}]
+
+
 def test_gamma_folder_export_reports_where_its_folder_went(gx_export, gdonor):
     """The merge's report names the workspace's id for the exported folder
     (the manifest's scope.folder); a backup whose scope is not shaped so

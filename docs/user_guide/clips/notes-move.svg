@@ -193,6 +193,7 @@ svg { --accent: #92620e; --accent-bg: #f4e8cf; --accent-fill: #80530a; --accent-
       <path class="m-glyph" d="M22 98h8M26 94v8" />
       <rect class="m-chip" x="33" y="90" width="14" height="16" rx="3" />
       <path class="m-glyph" d="M38 94h.01M42 94h.01M38 98h.01M42 98h.01M38 102h.01M42 102h.01" />
+      <path class="m-glyph" d="M270 94h9v6.5h-5l-2.5 2.2v-2.2h-1.5zM288 95.5l5 5M293 95.5l-5 5" />
     </g>
   </g>
   <rect class="m-line-dim" x="64" y="48" width="164" height="4" rx="2" />

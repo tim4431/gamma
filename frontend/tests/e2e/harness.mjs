@@ -87,8 +87,8 @@ const baseEnv = () => Object.fromEntries(Object.entries(process.env).filter(([ke
 // and a server context made from that class refuses every handshake.
 const SERVE = "import os, sys, threading, uvicorn; "
   + "threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start(); "
-  + "uvicorn.run('app:app', host='127.0.0.1', port=int(sys.argv[1]), "
-  + "**({'ssl_certfile': sys.argv[2], 'ssl_keyfile': sys.argv[3]} if len(sys.argv) > 3 else {}))";
+  + "uvicorn.run(sys.argv[2], host='127.0.0.1', port=int(sys.argv[1]), "
+  + "**({'ssl_certfile': sys.argv[3], 'ssl_keyfile': sys.argv[4]} if len(sys.argv) > 4 else {}))";
 
 // A failed run's folder is kept to be read; a killed run could not remove its own.
 const KEPT_FOR = 3 * 24 * 60 * 60 * 1000;
@@ -110,16 +110,18 @@ export function sweepRuns() {
 // scenarios/https.mjs); a scenario may change it between two starts.
 // The server options a test server starts with (gamma/server_options.py,
 // set by manage.py set-option before it starts): nothing goes out to the
-// paper registries, models.dev or the CSL style repository (OFFLINE), and no
+// paper registries, models.dev, the CSL style repository or the extension
+// directory (OFFLINE), and no
 // scan an upload stores is recognized by itself (gamma/ocr_auto.py;
 // scenarios/scanLayer.mjs turns it on for its automatic steps). A
 // scenario's `options` add to them.
-const OFFLINE = { metadata_lookup: "off", model_catalog: "off", citation_styles: "off" };
+const OFFLINE = { metadata_lookup: "off", model_catalog: "off", citation_styles: "off", extension_directory: "off" };
 const NO_AUTO_OCR = { ocr_auto: "off" };
 
 export class Server {
-  constructor({ env = {}, options = {}, static: serveApp = true, tls = null } = {}) {
+  constructor({ application = "app:app", env = {}, options = {}, static: serveApp = true, tls = null } = {}) {
     servers.push(this);
+    this.application = application;
     this.env = env;
     this.options = { ...OFFLINE, ...NO_AUTO_OCR, ...options };
     this.serveApp = serveApp;
@@ -177,7 +179,7 @@ export class Server {
     this.port = port || await freePort();
     this.agent = null;
     const log = fs.openSync(this.logPath, "a");
-    this.proc = spawn(PYTHON, ["-c", SERVE, String(this.port), ...(this.tls ? [this.tls.cert, this.tls.key] : [])], {
+    this.proc = spawn(PYTHON, ["-c", SERVE, String(this.port), this.application, ...(this.tls ? [this.tls.cert, this.tls.key] : [])], {
       cwd: BACKEND, stdio: ["pipe", log, log],
       env: { ...baseEnv(), GAMMA_DATA_DIR: this.dataDir, ...(this.serveApp ? { GAMMA_STATIC_DIR: dist } : {}), TMPDIR: this.tmpDir, PYTHONIOENCODING: "utf-8", GAMMA_UPDATE_CHECK: "off", ...this.env },
     });
@@ -306,24 +308,42 @@ export class Account {
 // installed once with `npx playwright install <name>`). `scrollbars`:
 // Chromium shows its scrollbars, which then take room in their scroller as
 // on Windows, Linux and a Mac with a mouse. Playwright hides them by
-// default.
-export async function launchBrowser({ scrollbars = false } = {}) {
+// default. `pixelRatio`: every context at that device pixel ratio. Chromium
+// gets it as a real screen's (`--force-device-scale-factor`, with a
+// 1280 × 860 window in place of Playwright's viewport, which would set the
+// ratio back to 1): a context's deviceScaleFactor only emulates it, and
+// lays text out at the CSS size where a real screen lays it out at the
+// device size. Other engines take the emulation. A context then takes no
+// deviceScaleFactor or isMobile of its own.
+export async function launchBrowser({ scrollbars = false, pixelRatio = 0 } = {}) {
   const headless = { headless: !flags.headed };
   if (process.env.GAMMA_E2E_BROWSER === "webkit") {
     console.log(`  ${WEBKIT_TOUCH_NOTE}`);
-    return english(await webkit.launch(headless));
+    return atRatio(english(await webkit.launch(headless)), pixelRatio);
   }
-  if (process.env.GAMMA_E2E_BROWSER === "firefox") return english(await firefox.launch(headless));
-  const opts = scrollbars ? { ...headless, ignoreDefaultArgs: ["--hide-scrollbars"] } : headless;
+  if (process.env.GAMMA_E2E_BROWSER === "firefox") return atRatio(english(await firefox.launch(headless)), pixelRatio);
+  const opts = scrollbars ? { ...headless, ignoreDefaultArgs: ["--hide-scrollbars"] } : { ...headless };
+  if (pixelRatio) opts.args = [`--force-device-scale-factor=${pixelRatio}`, "--window-size=1280,860"];
   try {
-    return english(await chromium.launch(opts));
+    return atRatio(english(await chromium.launch(opts)), pixelRatio);
   } catch (e) {
     if (!/Executable doesn't exist/.test(String(e.message))) throw e;
     console.log("  (downloading Playwright's Chromium once)");
     execFileSync(process.platform === "win32" ? "npx.cmd" : "npx", ["playwright", "install", "chromium-headless-shell"],
       { cwd: path.join(ROOT, "frontend"), stdio: "inherit", shell: process.platform === "win32" });
-    return english(await chromium.launch(opts));
+    return atRatio(english(await chromium.launch(opts)), pixelRatio);
   }
+}
+
+function atRatio(browser, pixelRatio) {
+  if (!pixelRatio) return browser;
+  const newContext = browser.newContext.bind(browser);
+  const real = browser.browserType().name() === "chromium";
+  browser.newContext = (options = {}) => {
+    if ("deviceScaleFactor" in options || "isMobile" in options) throw new Error(`a browser at pixel ratio ${pixelRatio} takes no deviceScaleFactor or isMobile per context`);
+    return newContext(real ? { ...options, viewport: null } : { ...options, deviceScaleFactor: pixelRatio });
+  };
+  return browser;
 }
 
 // The suite selects by English text, and the interface follows the
@@ -350,6 +370,14 @@ function english(browser) {
       await ctx.addInitScript(touchPoints);
       if (!bareWebkitTap) await ctx.addInitScript(clickAfterCancelledTap);
     }
+    ctx.on("page", settleRoutes);
+    const route = ctx.route.bind(ctx);
+    ctx.route = async (...args) => {
+      await keepCatching(route, args[2]);
+      const made = await route(...args);
+      for (const page of ctx.pages()) await page.routesLive?.();
+      return made;
+    };
     const close = ctx.close.bind(ctx);
     ctx.close = async ({ lastLook: look = true, ...options } = {}) => {
       if (look) for (const page of ctx.pages()) await lastLook(page);
@@ -360,6 +388,47 @@ function english(browser) {
     return ctx;
   };
   return browser;
+}
+
+// The first route on a loaded page turns interception on, and Chromium
+// answers before the page's own requests go that way: one sent at once can
+// still reach the server past the route, and Playwright then reports neither
+// the request nor its response. So a route on a loaded page, or on its
+// context, waits until a request of that page is caught.
+const LIVE = "/__e2e-route-live";
+function settleRoutes(page) {
+  const route = page.route.bind(page);
+  page.routesLive = async () => {
+    if (!/^https?:/.test(page.url())) return;
+    let caught = false;
+    const handler = (r) => { caught = true; return r.fulfill({ status: 204 }); };
+    await route("**" + LIVE, handler);
+    try {
+      await until(async () => {
+        if (page.isClosed()) return true;
+        await page.evaluate((url) => fetch(url).then(() => {}, () => {}), LIVE);
+        return caught;
+      }, { every: 20, what: "the page's requests to reach its routes" });
+    } finally {
+      if (!page.isClosed()) await page.unroute("**" + LIVE, handler);
+    }
+  };
+  page.route = async (...args) => {
+    await keepCatching(route, args[2]);
+    const made = await route(...args);
+    await page.routesLive();
+    return made;
+  };
+}
+
+// A route with `times` takes itself off as it answers its last request.
+// Playwright, left with no route, then turns interception off without
+// waiting for it, and a route set meanwhile goes off with it: it never
+// catches a request. So an idle route, whose path no page asks for, stays
+// beside a `times` one and the list is never empty.
+const IDLE = "/__e2e-route-idle";
+async function keepCatching(route, { times } = {}) {
+  if (times) await route("**" + IDLE, (r) => r.fallback());
 }
 
 // A scenario closes its context in `finally`, which runs before step()'s
@@ -456,7 +525,8 @@ export function aiModelsAnswer(models, picks = {}) {
   const role = (pick, fallback) => (!pick ? { pick: "", model: fallback, state: "follows" }
     : offered(pick) ? { pick, model: pick, state: "ok" } : { pick, model: fallback, state: "missing" });
   const chat = role(picks.chat, models[0]?.id || "");
-  const roles = { chat, ...Object.fromEntries(["metadata", "translate", "ink"].map((r) => [r, role(picks[r], chat.model)])) };
+  const roles = { chat, ...Object.fromEntries(["metadata", "translate", "ink"].map((r) => [r, role(picks[r], chat.model)])),
+    decision: role(picks.decision, picks.decision ? "" : chat.model) };
   return { enabled: models.length > 0, default: chat.model, efforts: ["low", "medium", "high"], models, roles,
     favorites: [], chat_migrated: false };
 }
@@ -660,8 +730,13 @@ export async function assertMenuRoles(menu, what, around = 0) {
 // same font as a Chinese PDF's fonts often are: CID-keyed (Type0,
 // Identity-H), naming Adobe-GB1 and with no ToUnicode map, so pdf.js reads
 // its text through the Adobe-GB1-UCS2 CMap, whose CIDs 1 to 95 are printable
-// ASCII (the run's text is written as those CIDs, each drawn with its glyph);
-// `rgb` its colour (0 to 1), over `fills`: [{x, y, w, h, rgb}].
+// ASCII (the run's text is written as those CIDs, each drawn with its glyph),
+// or "F8", Chinese text in STSong-Light with a full em per character;
+// `rgb` its colour (0 to 1), over `fills`: [{x, y, w, h, rgb}]. `links` are
+// links to a place in the PDF, [{x, y, w, h, to: [page, left, top]}] (pages
+// from 1; the same coordinates, x and y the link's lower left corner), and
+// `rotate` is the page's /Rotate.
+// A page's own padBytes must be read to paint it. The file's need not be.
 export function makePdf(pages, { padBytes = 0 } = {}) {
   const esc = (s) => s.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
   const objs = [];
@@ -685,19 +760,33 @@ export function makePdf(pages, { padBytes = 0 } = {}) {
       fonts += ` /F7 ${add(`<< /Type /Font /Subtype /Type0 /BaseFont /GAMMAE+LiberationSans /Encoding /Identity-H /DescendantFonts [${cidFont} 0 R] >>`)} 0 R`;
     }
   }
-  const shown = (r) => (r.font === "F7"
+  if (uses("F8")) {
+    const descriptor = add("<< /Type /FontDescriptor /FontName /STSong-Light /Flags 5 /FontBBox [-25 -254 1000 880] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 880 /StemV 80 >>");
+    const cidFont = add(`<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 4 >> /FontDescriptor ${descriptor} 0 R /DW 1000 >>`);
+    fonts += ` /F8 ${add(`<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H /DescendantFonts [${cidFont} 0 R] >>`)} 0 R`;
+  }
+  const shown = (r) => (r.font === "F8"
+    ? `<${Buffer.from(r.text, "utf16le").swap16().toString("hex")}>`
+    : r.font === "F7"
     ? `<${[...r.text].map((c) => (c.charCodeAt(0) - 31).toString(16).padStart(4, "0")).join("")}>`
     : `(${esc(r.text)})`);
-  const kids = [];
+  const kids = [], linked = [];
   for (const pg of pages) {
     const [w, h] = (Array.isArray(pg) ? null : pg.box) || [612, 792];
     const colour = (r) => (r.rgb ? `${r.rgb.join(" ")} rg ` : "");
-    const content = pg.runs
+    let content = pg.runs
       ? [...(pg.fills || []).map((f) => `q ${colour(f)}${f.x} ${f.y} ${f.w} ${f.h} re f Q`),
         ...pg.runs.map((r) => `q BT ${colour(r)}/${r.font || "F2"} ${r.size || 10} Tf 1 0 0 1 ${r.x} ${r.y} Tm ${shown(r)} Tj ET Q`)].join("\n")
       : ["BT", "/F1 20 Tf", `72 ${h - 72} Td`, "26 TL", ...(Array.isArray(pg) ? pg : pg.lines).map((l) => `(${esc(l)}) Tj T*`), "ET"].join("\n");
+    if (pg.padBytes) content += " ".repeat(pg.padBytes);
     const stream = add(`<< /Length ${Buffer.byteLength(content, "latin1")} >>\nstream\n${content}\nendstream`);
-    kids.push(add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /Font << ${fonts} >> >> /Contents ${stream} 0 R >>`));
+    const annots = pg.links ? add("") : 0;
+    if (annots) linked.push({ annots, links: pg.links });
+    kids.push(add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${w} ${h}]${pg.rotate ? ` /Rotate ${pg.rotate}` : ""}${pg.links ? ` /Annots ${annots} 0 R` : ""} /Resources << /Font << ${fonts} >> >> /Contents ${stream} 0 R >>`));
+  }
+  for (const { annots, links } of linked) {
+    objs[annots - 1] = `[${links.map(({ x, y, w, h, to: [n, left, top] }) =>
+      `<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [${x} ${y} ${x + w} ${y + h}] /Dest [${kids[n - 1]} 0 R /XYZ ${left} ${top} null] >>`).join(" ")}]`;
   }
   if (padBytes > 0) add(`<< /Length ${padBytes} >>
 stream

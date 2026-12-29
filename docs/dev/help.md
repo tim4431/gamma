@@ -391,7 +391,7 @@ the interface's language and in English side by side (`translate` is `t`).
 
 | Section | What it matches | At most |
 |---|---|---|
-| Topics | In tiers, each in Help's order: the title (a title starting with the first word first, so "folder" finds Folders and labels before Synced folders), the keywords, the summary, then the parts' titles and steps (markup dropped, `{key:x}` read as x). | 12 |
+| Topics | Titles come first, with those starting with the first word ahead. A phrase in the keywords comes before matches spread across the title and keywords, followed by the summary, then part titles and steps (markup dropped, `{key:x}` read as x). Ties follow Help's order. | 12 |
 | Tips | `tipsOf(TOURS)`: every hint with a `topic`, by its one sentence. The row opens its topic; its ghost **Show me** rings the tip's anchor. | 4 |
 | Shortcuts | By label, group or the keys typed (`Mod` reads as ctrl, cmd and ⌘); label matches first. | 6 |
 | Settings | settingsSearch.js `searchSettings` over the panes this account may open. The catalog is `import()`ed with the first word typed, never on Help's home. | 6 |
@@ -582,12 +582,13 @@ The Settings kits and the dock window take a `help` prop: a topic id, or
 | Where | What it draws |
 |---|---|
 | `Section help` | The (?) as a sibling right after the h3, never inside it. The header gets `hasHelp`. Only a named section shows it. |
-| `PaneHead help` | Learn more at the end of the description line (`.settingsPaneHint`). |
+| `PaneHead help` | Learn more on the title's line, at its end, before the pane's action. |
 | `SubDialog help` | The (?) in the title row, before the ×. |
 | `DockWindow` / `DockHeader help` | The (?) before the header's buttons. |
 
 Elsewhere, put `<HelpButton topic="…"/>` where it belongs, as the library's
-view toggle, the chat settings popover and the sync pill popover do. Never in a
+view toggle, the share popover, the chat settings popover and the sync
+pill popover do. Never in a
 `role="menu"` surface (the vault chip's popover): a (?) is no `menuitem`, so
 a screen reader in menu mode cannot reach it ([ui-design.md](ui-design.md)).
 
@@ -598,6 +599,12 @@ topic as **Learn more**. The pane has at most one (?) besides, on a section
 whose topic is not the pane's. Places outside Settings get a (?)
 only where a feature needs explaining in place: a dialog, a popover, a
 window's header.
+
+`TextFileBar` opens **Code editor** from the file toolbar. During a save
+conflict or while offering an earlier draft it opens the comparison part
+(index 2). Show me points to the save status and, when present, the file's
+mode button. The guide's `editable` fact describes the notes, whose mode
+is independent of the file's.
 
 To find every placement, search the source for `help=` and `<HelpButton`.
 `helpPlacements.test.mjs` holds them to the rule. Not placed on purpose:

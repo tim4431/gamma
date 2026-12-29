@@ -106,12 +106,11 @@ import json
 import os
 import sys
 import tempfile
-import threading
 import time
 
 from .. import version
 from ..logbuf import log
-from . import events, procs
+from . import events, procs, rpc
 
 LABEL = "Codex"
 INITIALIZE_S = 30
@@ -151,15 +150,7 @@ APPROVAL_POLICY = "on-request"   # a turn with ask: Codex asks to step outside i
 
 
 TurnFailed = events.TurnFailed
-
-
-class RequestError(TurnFailed):
-    """Codex answered a request with a JSON-RPC error (``code`` its code)."""
-
-    def __init__(self, message: str, code=None):
-        super().__init__(message)
-        self.code = code
-
+RequestError = rpc.RequestError
 
 HELD = "already has an active writer"   # a thread/resume refused: another process holds the thread
 
@@ -346,7 +337,7 @@ def _ask(child: procs.Child, request_id: int, method: str, params, deadline: flo
             line = child.line(events.POLL_S)
         except EOFError:
             return None
-        message = _parse(line) if line else None
+        message = rpc.parse(line) if line else None
         if not message:
             continue
         if message.get("id") == request_id and "method" not in message:
@@ -458,15 +449,7 @@ def item_steps(item: dict, cwd: str, *, started: bool, gamma: bool) -> list[dict
     return []
 
 
-def _parse(line: str) -> dict | None:
-    try:
-        message = json.loads(line)
-    except ValueError:
-        return None
-    return message if isinstance(message, dict) else None
-
-
-class CodexTurn(events.Turn):
+class CodexTurn(rpc.RpcTurn):
     label = LABEL
 
     def __init__(self, argv: list[str], *, cwd: str, prompt: str, session: str, images: list[str],
@@ -479,11 +462,8 @@ class CodexTurn(events.Turn):
         self.stream = stream
         self._model, self._effort, self._tier = model, effort, TIERS.get(speed, "")
         self._images = list(images or ())[:MAX_IMAGES]
-        self._next_id = 0
-        self._ids = threading.Lock()     # a steer is sent from the thread that answers
         self._thread = ""
         self._turn_id = ""
-        self._pending: list[dict] = []   # events met while a request waited for its response
         self._changes: dict[str, list] = {}   # a fileChange item's id -> its changes, for its ask
         self._commands: dict[str, str] = {}   # a commandExecution item that started -> its command
         self._last_text = ""
@@ -492,40 +472,6 @@ class CodexTurn(events.Turn):
         self._steering: set[str] = set()   # the ids of the messages steered in that Codex has not reported taking
 
     # --- the protocol -------------------------------------------------------------
-
-    def _request(self, method: str, params, timeout: float, *, wait: bool = True) -> dict:
-        """Send a request; with ``wait``, its result, every other message
-        dispatched meanwhile. TurnFailed for a JSON-RPC error or no answer
-        within ``timeout`` seconds."""
-        message = self._message(method, params)
-        request_id = message["id"]
-        self._send(message)
-        if not wait:
-            return {}
-        deadline = time.monotonic() + timeout
-        while True:
-            line = self._read(deadline)
-            if line is None:
-                raise TurnFailed(f"Codex did not answer {method} within {int(timeout)} seconds.")
-            message = _parse(line)
-            if message is None:
-                continue
-            if message.get("id") == request_id and "method" not in message:
-                if "error" in message:
-                    error = message.get("error") or {}
-                    raise RequestError(str(error.get("message") or f"Codex refused {method}."), error.get("code"))
-                return message.get("result") or {}
-            self._dispatch(message)
-
-    def _message(self, method: str, params) -> dict:
-        """A request of the next id, not sent."""
-        with self._ids:
-            self._next_id += 1
-            request_id = self._next_id
-        message = {"id": request_id, "method": method}
-        if params is not None:
-            message["params"] = params
-        return message
 
     def _dispatch(self, message: dict) -> None:
         method = message.get("method")
@@ -700,10 +646,6 @@ class CodexTurn(events.Turn):
                       0, wait=False)
         return True
 
-    def _flush(self):
-        pending, self._pending = self._pending, []
-        return pending
-
     def _on_stop(self) -> float:
         for held in self._all_asks():  # a stop declines what waits, and cancel interrupts the turn
             try:
@@ -785,7 +727,7 @@ class CodexTurn(events.Turn):
             yield from self._flush()
             if self._completed is not None:
                 break
-            message = _parse(self._read())
+            message = rpc.parse(self._read())
             if message is not None:
                 self._dispatch(message)
         turn = self._completed

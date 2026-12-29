@@ -48,7 +48,7 @@ from .textnorm import normalize_text
 # The data-directory schema version this code expects (users.db
 # ``PRAGMA user_version``). Bump it together with a new step in
 # gamma/migrations.py — never without one, never without bumping.
-SCHEMA_VERSION = 74
+SCHEMA_VERSION = 79
 # A workspace's pages.db keeps a version of its own (its ``PRAGMA
 # user_version``): the newest step whose per-workspace part has run on it
 # (gamma/migrations.py WORKSPACE_STEPS). One stamped 0 is at this version:
@@ -110,7 +110,53 @@ def safe_doc_id(doc_id: str) -> str:
     return doc_id
 
 
+EXTENSION_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS extension_accounts (
+        user_id TEXT NOT NULL,
+        extension_id TEXT NOT NULL,
+        revision TEXT NOT NULL,
+        enabled INTEGER NOT NULL,
+        settings TEXT NOT NULL,
+        zone TEXT NOT NULL,
+        storage_version INTEGER NOT NULL DEFAULT 0,
+        grants TEXT NOT NULL DEFAULT '{}',
+        ai_model TEXT NOT NULL DEFAULT '',
+        ai_day TEXT NOT NULL DEFAULT '',
+        ai_calls INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(user_id, extension_id)
+    )""",
+    """CREATE TABLE IF NOT EXISTS extension_schedules (
+        user_id TEXT NOT NULL,
+        extension_id TEXT NOT NULL,
+        action TEXT NOT NULL,
+        cron TEXT NOT NULL,
+        last TEXT NOT NULL,
+        attempted TEXT NOT NULL DEFAULT '',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        retry_after REAL NOT NULL DEFAULT 0,
+        PRIMARY KEY(user_id, extension_id, action)
+    )""",
+    """CREATE TABLE IF NOT EXISTS extension_storage (
+        user_id TEXT NOT NULL,
+        extension_id TEXT NOT NULL,
+        key TEXT NOT NULL,
+        updated TEXT NOT NULL,
+        data TEXT NOT NULL,
+        PRIMARY KEY(user_id, extension_id, key)
+    )""",
+)
+
 USERS_SCHEMA = [
+    *EXTENSION_SCHEMA,
+    # A token belongs to one owner on this server, outside workspace backups.
+    """CREATE TABLE IF NOT EXISTS github_tokens (
+        workspace_id TEXT NOT NULL,
+        folder_id TEXT NOT NULL,
+        owner TEXT NOT NULL,
+        scope TEXT NOT NULL,
+        token TEXT NOT NULL,
+        PRIMARY KEY (workspace_id, folder_id, owner)
+    )""",
     # One row per AI call an account made, from the provider's own token
     # report (gamma/ai_usage.py); Settings -> AI sums them. ``billing``: how
     # it was paid for ('' = before step 71 kept it), ``cost``: USD for a call
@@ -769,6 +815,14 @@ VAULTS_SCHEMA = [
         PRIMARY KEY (link_id, path)
     )""",
     "CREATE INDEX IF NOT EXISTS idx_vault_files_page ON vault_files(page_id)",
+    "CREATE INDEX IF NOT EXISTS idx_vault_files_pending ON vault_files(link_id) WHERE pending IS NOT NULL",
+    """CREATE TABLE IF NOT EXISTS vault_bases (
+        link_id TEXT NOT NULL,
+        page_id TEXT NOT NULL,
+        hash TEXT NOT NULL,
+        data BLOB NOT NULL,
+        PRIMARY KEY (link_id, page_id)
+    )""",
     """CREATE TABLE IF NOT EXISTS vault_review (
         link_id TEXT NOT NULL,
         page_id TEXT NOT NULL,
@@ -787,7 +841,8 @@ VAULTS_SCHEMA = [
         link_id TEXT NOT NULL,
         path TEXT NOT NULL,
         at TEXT NOT NULL,
-        data BLOB NOT NULL
+        data BLOB NOT NULL,
+        conflict TEXT
     )""",
     """CREATE TABLE IF NOT EXISTS agent_folders (
         link_id TEXT PRIMARY KEY,
@@ -975,28 +1030,30 @@ BLOCK_HOT_COLUMNS = {
 # that names its condition as written.
 SQL_IN_LISTING = ("(work_folder IS NULL OR json_type(properties, '$.library') = 'true' "
                   "OR (json_type(properties, '$.pinned') = 'text' AND json_extract(properties, '$.pinned') != ''))")
-# A work folder's file by its name (GET /api/files): its ``file_name``, or
-# its title for a note made in Gamma that its vault has not named yet. Here
-# for SQL_IN_LISTING's reason: idx_ub_file_name repeats it, and SQLite uses
-# an expression index only for a query that names the expression as written.
-SQL_FILE_NAME = "COALESCE(json_extract(properties, '$.file_name'), content)"
+# A card takes text from the page's direct children. Index just those
+# candidates so a page full of highlights needs no JSON reads on every visit.
+SQL_IN_PREVIEW = "parent_id = page_id AND content != '' AND kind != 'highlight'"
+# A directory sorts by file_name, then title. A search uses the title
+# when the vault has not named the file yet. SQLite needs the expressions
+# in these queries to match their indexes exactly.
+SQL_STORED_FILE_NAME = "json_extract(properties, '$.file_name')"
+SQL_FILE_NAME = f"COALESCE({SQL_STORED_FILE_NAME}, content)"
 BLOCK_HOT_INDEXES = [
     "CREATE INDEX IF NOT EXISTS idx_ub_page ON unified_blocks(page_id)",
     "CREATE INDEX IF NOT EXISTS idx_ub_kind ON unified_blocks(kind)",
     "CREATE INDEX IF NOT EXISTS idx_ub_doc ON unified_blocks(doc_id) WHERE doc_id IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS idx_ub_parent_page ON unified_blocks(parent_page) WHERE parent_page IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS idx_ub_deleted_with ON unified_blocks(deleted_with) WHERE deleted_with IS NOT NULL",
-    # the library listing in its order; a work folder's directory, its files
-    # and their counts; a work folder's files, those in Recently deleted
-    # too; quick open's files by name, the name's expression covered. Once
-    # ANALYZE (db_maintenance's PRAGMA optimize) has its numbers,
-    # idx_ub_parent's few rows a parent on average win the planner over the
-    # first two, and the planner never takes the fourth unaided, so their
-    # readers name them (INDEXED BY), and the lookups of the third write
-    # +parent_id.
+    # After ANALYZE, the few rows per parent on average can make the
+    # planner favour idx_ub_parent even for the root. Listing and file
+    # queries name their indexes. Work folder lookups use +parent_id.
     "CREATE INDEX IF NOT EXISTS idx_ub_listing ON unified_blocks(parent_id, position) "
     f"WHERE parent_id = 'root' AND {SQL_IN_LISTING}",
+    f"CREATE INDEX IF NOT EXISTS idx_ub_preview ON unified_blocks(parent_id, position) WHERE {SQL_IN_PREVIEW}",
     "CREATE INDEX IF NOT EXISTS idx_ub_dir ON unified_blocks(parent_id, first_folder) "
+    "WHERE parent_id = 'root' AND work_folder IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS idx_ub_dir_name ON unified_blocks(first_folder, "
+    f"{SQL_STORED_FILE_NAME} COLLATE NOCASE, content COLLATE NOCASE, id) "
     "WHERE parent_id = 'root' AND work_folder IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS idx_ub_work_folder ON unified_blocks(work_folder) WHERE work_folder IS NOT NULL",
     f"CREATE INDEX IF NOT EXISTS idx_ub_file_name ON unified_blocks({SQL_FILE_NAME}, first_folder, id) "
@@ -1251,6 +1308,15 @@ WORKSPACE_PREFS_SCHEMA = """CREATE TABLE IF NOT EXISTS workspace_prefs (
     PRIMARY KEY (user_id, key)
 )"""
 
+# The notes and the source file of a page can each be set to Reading.
+# Step 75 creates the file's table before the schema statements run.
+READING_SCHEMA = """CREATE TABLE IF NOT EXISTS {table} (
+    user_id TEXT NOT NULL,
+    page_id TEXT NOT NULL,
+    at TEXT NOT NULL,
+    PRIMARY KEY (user_id, page_id)
+) WITHOUT ROWID"""
+
 
 def copy_chats(src: sqlite3.Connection, dst: sqlite3.Connection, where: str = "1", args=(),
                tables=tuple(_CHAT_COLUMNS)) -> int:
@@ -1272,6 +1338,18 @@ def copy_chats(src: sqlite3.Connection, dst: sqlite3.Connection, where: str = "1
 
 
 PAGES_SCHEMA = [
+    # A GitHub baseline is installed in the same transaction as its files.
+    """CREATE TABLE IF NOT EXISTS github_repos (
+        folder_id TEXT PRIMARY KEY,
+        repo TEXT NOT NULL,
+        repo_id INTEGER NOT NULL,
+        branch TEXT NOT NULL,
+        directory TEXT NOT NULL,
+        head TEXT NOT NULL,
+        manifest TEXT NOT NULL,
+        skipped TEXT NOT NULL,
+        UNIQUE(repo_id, branch, directory)
+    )""",
     # The implicit rowid is the notes index's key (BLOCK_FTS_SCHEMA): never
     # VACUUM a pages.db.
     f"""CREATE TABLE IF NOT EXISTS unified_blocks (
@@ -1512,19 +1590,11 @@ PAGES_SCHEMA = [
         by TEXT NOT NULL,
         PRIMARY KEY (stroke_id, by)
     ) WITHOUT ROWID""",
-    # page_reading (gamma/page_reading.py, docs/dev/ai.md "Reading a page"):
-    # the pages an account set to Reading, for itself only, `at` when it
-    # did. Each account's own: a backup carries none
-    # (ws_backup.PRIVATE_TABLES), the rows go with its membership
-    # (delete_workspace_prefs) and with the page deleted for good; a page in
-    # Recently deleted keeps its rows. Additive: no step
-    # (docs/dev/migrations.md rule 2).
-    """CREATE TABLE IF NOT EXISTS page_reading (
-        user_id TEXT NOT NULL,
-        page_id TEXT NOT NULL,
-        at TEXT NOT NULL,
-        PRIMARY KEY (user_id, page_id)
-    ) WITHOUT ROWID""",
+    # Reading (gamma/page_reading.py): each account's own. A backup carries
+    # none (ws_backup.PRIVATE_TABLES), the rows go with its membership
+    # (delete_workspace_prefs) and with the page deleted for good.
+    READING_SCHEMA.format(table="page_reading"),
+    READING_SCHEMA.format(table="file_reading"),
     # agent_changes (gamma/agent_changes.py, docs/dev/ai.md "Reviewing
     # changes"): each change an agent made here, Gamma AI's in the
     # chat and an MCP connection's, and each change a person made in
@@ -2049,6 +2119,12 @@ def _new_connection(path: str, ws: str) -> Connection:
     return conn
 
 
+def _apply_schema(conn: Connection, schema) -> None:
+    """Run setup on a newly opened connection, after any migration commits.
+    executescript keeps one-off DDL out of the connection's statement cache."""
+    conn.executescript(";\n".join(schema))
+
+
 def _settle(conn: Connection, *, mmap: bool = False) -> None:
     """A new connection's settings: WAL (``_wal``; only a connection in WAL
     mode is cached), the page cache (CACHE_KIB), temp tables in memory, the
@@ -2111,8 +2187,9 @@ def connect_vaults_db() -> Connection:
 # ``(table, column, declaration)``: each added where its table lacks it, as
 # a connection opens, the one change its statements make that ``IF NOT
 # EXISTS`` cannot say. vault_files.writer: who wrote a note's bytes from
-# this computer (gamma/vault/store.py ``set_writer``).
-VAULTS_COLUMNS = [("vault_files", "writer", "TEXT")]
+# this computer (gamma/vault/store.py ``set_writer``). vault_history.conflict
+# identifies a server version saved outside the size budget (``keep``).
+VAULTS_COLUMNS = [("vault_files", "writer", "TEXT"), ("vault_history", "conflict", "TEXT")]
 
 
 def _added_vault_columns(conn) -> None:
@@ -2131,8 +2208,7 @@ def _open_vaults_db(path: str, ws: str) -> Connection:
     conn = _new_connection(path, ws)
     try:
         _settle(conn)
-        for stmt in VAULTS_SCHEMA:
-            conn.execute(stmt)
+        _apply_schema(conn, VAULTS_SCHEMA)
         _added_vault_columns(conn)
         conn.commit()
         return _opened(conn)
@@ -2164,8 +2240,7 @@ def _open_users_db(path: str, ws: str) -> Connection:
                 f"the data directory is at schema version {version}, this Gamma expects "
                 f"{SCHEMA_VERSION} — run `python manage.py migrate` (the server does so at startup)")
         _settle(conn)
-        for stmt in USERS_SCHEMA:
-            conn.execute(stmt)
+        _apply_schema(conn, USERS_SCHEMA)
         if not has_users:
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
@@ -2193,6 +2268,10 @@ USER_PREF_KEYS = frozenset({"ai-settings", "translate-engines", "search-services
                             # Zotero account, its API key sealed; never served
                             # by /api/prefs, never in the synced profile.
                             "zotero-account",
+                            # gamma/github_sync/account.py PREF_KEY: the
+                            # connected GitHub account, its tokens sealed;
+                            # kept from both the same way.
+                            "github-account",
                             # gamma/skills.py PREF_KEY: the account's own
                             # skills; only routers/skills.py reads or writes
                             # it, never synced to Gamma Cloud.
@@ -2202,12 +2281,9 @@ USER_PREF_KEYS = frozenset({"ai-settings", "translate-engines", "search-services
                             # /api/ai/models/roles and /import write it,
                             # never synced to Gamma Cloud.
                             "ai-models",
-                            # gamma/agent_changes.py REVIEW_PREF_KEY: true
-                            # while the account reviews its agents' changes
-                            # (Reviewing), else Editing; read and written
-                            # through /api/prefs, never synced to Gamma Cloud
-                            # (the suggestions are this server's).
-                            "ai-review"})
+                            # Reviewing notes and source files independently
+                            # (gamma/agent_changes.py), never synced to Gamma Cloud.
+                            "ai-review", "file-review"})
 
 
 def pref_scope(key: str, ws: str) -> str:
@@ -2325,7 +2401,7 @@ def restamp_pref(user_id: str, key: str, old: str, new: str, ws: str = "") -> bo
 def delete_workspace_prefs(ws: str, user_id: str) -> int:
     """Delete the account's prefs kept in the workspace (``workspace_prefs``),
     the pages it follows there (``page_follows``) and set to Reading
-    (``page_reading``), and its conversations with the agent on this
+    (``page_reading``, ``file_reading``), and its conversations with the agent on this
     computer (``computer_chats``, its alone, and their turns run on
     another, ``computer_chat_runs``): its membership ended, or the account
     is deleted. Returns how many prefs went; a workspace without a pages.db
@@ -2335,6 +2411,7 @@ def delete_workspace_prefs(ws: str, user_id: str) -> int:
     with connect_pages_db(ws) as db:
         db.execute("DELETE FROM page_follows WHERE user_id = ?", (user_id,))
         db.execute("DELETE FROM page_reading WHERE user_id = ?", (user_id,))
+        db.execute("DELETE FROM file_reading WHERE user_id = ?", (user_id,))
         db.execute("DELETE FROM computer_chats WHERE user_id = ?", (user_id,))
         db.execute("DELETE FROM computer_chat_runs WHERE user_id = ?", (user_id,))
         return db.execute("DELETE FROM workspace_prefs WHERE user_id = ?", (user_id,)).rowcount
@@ -2459,8 +2536,7 @@ def _open_ws_db(path: str, ws: str, schema, pages: bool) -> Connection:
             if workspace_version(conn) < SCHEMA_VERSION:
                 from . import migrations  # local: migrations imports this module
                 migrations.upgrade_workspace(conn)
-        for stmt in schema:
-            conn.execute(stmt)
+        _apply_schema(conn, schema)
         return _opened(conn)
     except BaseException:
         conn.close()  # a locked or damaged file: never leave the handle open

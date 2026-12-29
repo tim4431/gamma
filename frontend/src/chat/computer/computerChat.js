@@ -537,12 +537,13 @@ export function agentHint(agent) {
 // names it: the work folder's id (`folder_id`) where the reader made its
 // vault (the server's `dir` then names its `path` on this computer;
 // another computer keeps the reader's own alone), an offered directory's
-// id, the one picked for a conversation that begins; "" for none: a
+// id, the one picked for a conversation that begins; "" for none: an
+// agent whose sessions no terminal opens (`info.sessions` false), a
 // co-author's agent, a directory of its own (it holds Gamma's sessions
 // alone), a vault another account made on this computer (its directory is
 // its maker's).
 export function sessionsDir(info, place = null) {
-  if (!info || info.lent) return "";
+  if (!info || info.lent || info.sessions === false) return "";
   if (info.dir?.kind === "vault") return info.dir.path || isRemote(info) ? String(info.folder_id || "") : "";
   if (info.dir?.kind === "offered") return String(info.dir.id || "");
   return place?.pick ? String(place.value || "") : "";

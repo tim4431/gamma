@@ -162,6 +162,16 @@ rows compare within a run, not across them.
 | chat scroll: frames over 33 / over 50 ms | 36–41 / 1–2 | 42–49 / 9 | |
 | chat scroll: worst frame / task time | 83–100 / 7,586–8,034 ms | 150–183 / 7,237–7,446 ms | |
 
+## December follow-up
+
+On a page of 1,000 notes, both navigation and the thread location
+provider changed on every key. Navigation actions now call the latest
+handlers through stable functions. The citation lookup changes when its
+sources do. A thread reads its block and document through the links its
+editor already has, so it needs no separate provider. See the
+[typing results](performance.md#december-2026). `topDialog` also now
+reads a live collection of overlays.
+
 ## Left open
 
 - **Scrolling the chat itself into old, math-heavy replies.** A reply drawn
@@ -174,13 +184,6 @@ rows compare within a run, not across them.
   ahead, so what the counter sees may not show. KaTeX writes both HTML and
   MathML, which doubles the DOM; the MathML stays, because the copy handler
   reads its TeX annotation and screen readers read it.
-- **App's contexts change on every keystroke.** `gammaNav` depends on
-  `blocks` and `placeOf` on `treeById`, so every bailed-out subtree under
-  them is walked per key: the notes' tree and the PDF's too. Making them
-  stable would need their consumers (citation pills, a thread's place) to
-  read the current pages another way, as the link cards' getters do
-  (`useLinkCardValue`).
-- **`topDialog`'s query per key**, which still grows with the page's DOM.
 - **The row-height guess.** A row never drawn stands at 120 px, so the
   scrollbar's thumb moves as old rows are first drawn. On Safari 26 and
   older, a picture that loads after its row was drawn above the view still

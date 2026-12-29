@@ -137,6 +137,7 @@ class _Uninterrupted:
 
     def __init__(self, conn):
         self.execute = conn.execute
+        self.create_function = conn.create_function
 
     def set_progress_handler(self, *_):
         pass
@@ -167,6 +168,23 @@ def test_a_scan_cut_short_goes_on_from_its_cursor(owner, monkeypatch):
             after = blocks_router._after(cursor)
     assert rounds > 2
     assert [r[0] for r in found] == [r[0] for r in whole]
+
+
+def test_search_and_paging_after_trashing_a_large_page(guest):
+    keep = guest.post("/api/blocks", json={"parent_id": "root", "content": "Keep"}).json()["id"]
+    gone = guest.post("/api/blocks", json={"parent_id": "root", "content": "Gone"}).json()["id"]
+    for page, count in [(keep, 3), (gone, 1200)]:
+        r = guest.put(f"/api/blocks/{page}/children", json={"blocks": [
+            {"content": f"needle {i}"} for i in range(count)]})
+        assert r.status_code == 200, r.text
+    assert guest.delete(f"/api/blocks/{gone}").is_success
+    recent = guest.get("/api/block-search", params={"limit": 10}).json()["blocks"]
+    first = guest.get("/api/block-search", params={"q": "needle", "limit": 2}).json()
+    last = guest.get("/api/block-search", params={"q": "needle", "limit": 2, "cursor": first["next"]}).json()
+    blocks = first["blocks"] + last["blocks"]
+    assert len(blocks) == 3 and all(b["page_root_id"] == keep for b in blocks)
+    assert [b["id"] for b in blocks] == [b["id"] for b in recent if b["content"].startswith("needle")]
+    assert "next" not in last
 
 
 def test_the_recent_blocks_are_the_library_lists(owner):

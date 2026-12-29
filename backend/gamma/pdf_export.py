@@ -57,6 +57,8 @@ import hashlib
 import io
 import json
 import re
+import shutil
+from pathlib import Path
 
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
@@ -221,6 +223,42 @@ def copy_pdf(reader) -> PdfWriter:
     writer = PdfWriter()
     writer.append(reader)
     return writer
+
+
+def working_copy(source: Path | bytes | PdfWriter) -> PdfWriter:
+    """Read a stored or translated PDF once. Later layers share the writer."""
+    if isinstance(source, PdfWriter):
+        return source
+    # PdfReader(path) first reads the entire file into a BytesIO. Let it
+    # seek in the file instead, and release its objects after the copy.
+    stream = source.open("rb") if isinstance(source, Path) else io.BytesIO(source)
+    with stream, PdfReader(stream) as reader:
+        return copy_pdf(reader)
+
+
+def pdf_data(pdf: Path | bytes | PdfWriter, dest: Path | None = None) -> bytes | Path:
+    """A readable snapshot. Write directly to the caller's file when supplied."""
+    if isinstance(pdf, Path):
+        return shutil.copyfile(pdf, dest) if dest is not None else pdf.read_bytes()
+    if isinstance(pdf, bytes):
+        if dest is None:
+            return pdf
+        dest.write_bytes(pdf)
+        return dest
+    with dest.open("wb") if dest is not None else io.BytesIO() as out:
+        pdf.write(out)
+        return dest if dest is not None else out.getvalue()
+
+
+def finish_pdf(pdf: Path | bytes | PdfWriter, dest: Path | None = None) -> bytes | Path:
+    """The last write consumes the writer. Its objects point back to it and
+    pypdf's close() does nothing. Release the streams before the next paper
+    in a folder export, even when the write failed."""
+    try:
+        return pdf_data(pdf, dest)
+    finally:
+        if isinstance(pdf, PdfWriter):
+            pdf._objects.clear()
 
 
 # --- embedded annotations as the importer takes them --------------------------------
@@ -800,10 +838,18 @@ def _mark_annotation(writer, page_index: int, h, author: str = "", zotero: bool 
     return True
 
 
-def annotate_pdf(pdf_bytes: bytes, highlights, author: str = "", ink=(),
-                 text_boxes=(), replaced=(), resolve_ref=None, pictures=(), stored=None,
-                 zotero: bool = False) -> tuple[bytes, int]:
-    """Return (annotated pdf bytes, number of annotations written).
+def annotate_pdf(pdf_bytes: Path | bytes, highlights, *args, dest: Path | None = None,
+                 **kwargs) -> tuple[bytes | Path, int]:
+    """Save ``annotated_copy`` and return the PDF and its annotation count."""
+    writer, written = annotated_copy(pdf_bytes, highlights, *args, **kwargs)
+    return finish_pdf(writer, dest), written
+
+
+def annotated_copy(source: Path | bytes, highlights, author: str = "", ink=(),
+                   text_boxes=(), replaced=(), resolve_ref=None, pictures=(), stored=None,
+                   zotero: bool = False) -> tuple[PdfWriter, int]:
+    """Return (working PDF copy, number of annotations written).
+    The notes layer can draw on this writer without a second copy.
 
     Annotations paint in the order they are written, so they are written as
     the page stacks them: the highlights and area notes under everything
@@ -835,7 +881,7 @@ def annotate_pdf(pdf_bytes: bytes, highlights, author: str = "", ink=(),
     from .pdf_image import XObjectStore
     from .pdf_typeset import finalize_cid
 
-    writer = copy_pdf(PdfReader(io.BytesIO(pdf_bytes)))
+    writer = working_copy(source)
     glyphs = GlyphFonts(writer)
     if replaced:
         keys = set(replaced)
@@ -883,9 +929,7 @@ def annotate_pdf(pdf_bytes: bytes, highlights, author: str = "", ink=(),
 
     glyphs.finalize()
     finalize_cid(writer)
-    out = io.BytesIO()
-    writer.write(out)
-    return out.getvalue(), written
+    return writer, written
 
 
 def page_with_ink(src, page_no: int, inks, *, pictures=(), text_boxes=(), replaced=(), stored=None,

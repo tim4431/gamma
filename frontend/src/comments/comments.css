@@ -5,37 +5,28 @@
    before any popover opens. */
 
 /* --- The row control (editor/BlockTree.jsx BlockRow) -----------------------
-   A ctlBtn after the body, beside the ×: shown with its count while the
-   block has open threads, else revealed with the row like the ×. Hidden, it
-   takes no press; where nothing hovers it is always there. */
-.blockRow .commentCtl {
-  align-self: flex-start;
+   A ctlBtn after the row's first line, before the ×, which it comes and
+   goes with (app.css .rowTools). With open threads it stays, with their
+   count; so does it while its thread is open. */
+.rowTools > .commentCtl {
   flex-shrink: 0;
   width: auto;
   min-width: var(--ctl-icon-btn-xs);
   height: var(--ctl-icon-btn-xs);
-  margin-top: 1px;
   padding: 0 var(--space-2);
   gap: var(--space-1);
   font-size: var(--fs-2xs);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
-  opacity: 0;
-  pointer-events: none;
   transition: opacity var(--dur-fast), background var(--dur-fast), color var(--dur-fast);
 }
-.blockRow:hover .commentCtl,
-.blockRow.focused .commentCtl,
-.blockRow .commentCtl:focus-visible,
-.blockRow .commentCtl.has,
-.blockRow .commentCtl.on {
+.rowTools > .commentCtl:is(.has, .on) {
   opacity: 1;
   pointer-events: auto;
+  --row-icon-display: block;
 }
-.blockRow .commentCtl.has { color: var(--accent); }
-/* where nothing hovers (html[data-hover], shared/lib/pointer.js), always there */
-:where([data-hover=none]) .blockRow .commentCtl { opacity: 1; pointer-events: auto; }
+.rowTools > .commentCtl.has { color: var(--accent); }
 
 /* The page's own thread: a page action beside the title's buttons, with its
    count when the page has open threads. */
@@ -70,7 +61,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-3) var(--space-2) var(--space-5);
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-5);
   border-bottom: 1px solid var(--border);
 }
 .commentPopTitle {
@@ -84,8 +75,8 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-5);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -94,23 +85,30 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding-bottom: var(--space-4);
-  border-bottom: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+/* In the popover's list a thread's words start on the title's edge, and its
+   hover fill reaches past them. A straight hairline stands between two
+   threads, in the middle of the gap, clear of either's fill. */
+.commentPopBody > .commentThread {
+  position: relative;
+  margin-inline: calc(-1 * var(--space-4));
+  padding: var(--space-2) var(--space-4) var(--space-3);
+}
+.commentPopBody > .commentThread + .commentThread::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--space-2)) var(--space-4) auto;
+  height: 1px;
+  background: var(--border);
 }
 .commentThread.resolved { opacity: 0.8; }
 /* A thread one may reply to shows its field once pressed: until then it
    reads as something to press. */
-.commentThread.canReply {
-  cursor: pointer;
-  margin: 0 calc(-1 * var(--space-2));
-  padding-inline: var(--space-2);
-  padding-top: var(--space-2);
-  border-radius: var(--radius-md);
-  transition: background var(--dur-fast);
-}
+.commentThread.canReply { cursor: pointer; transition: background var(--dur-fast); }
 .commentThread.canReply:hover { background: var(--bg-hover); }
 .commentThread.canReply:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.commentThread.focused { animation: commentLanded 1.2s ease-out; border-radius: var(--radius-md); }
+.commentThread.focused { animation: commentLanded 1.2s ease-out; }
 @keyframes commentLanded {
   0%, 25% { background: var(--accent-bg); }
   100% { background: transparent; }
@@ -135,6 +133,7 @@
   color: var(--text-muted);
 }
 .commentMeta .rowMenuBtn { width: var(--ctl-icon-btn-xs); height: var(--ctl-icon-btn-xs); }
+.commentMeta > .ctlBtn:last-child { margin-inline-end: calc(-1 * var(--space-2)); } /* its glyph, not its box, ends on the text's edge, as the popover's close does */
 /* Resolve / Reopen on the thread's first author line, beside the "⋯": always
    shown (it is the thread's main action), quiet until pointed at; so is
    the newest agent reply's Open in chat. */
@@ -178,7 +177,13 @@
 .commentBody > :first-child { margin-top: 0; }
 .commentBody > :last-child { margin-bottom: 0; }
 .commentDeleted { font-size: var(--fs-sm); font-style: italic; color: var(--text-muted); }
-.commentShowResolved, .commentNewBtn { align-self: flex-start; gap: var(--space-2); }
+/* The buttons after the threads start on the threads' edge, their hover fill past it. */
+.commentPopBody > .uiBtn {
+  align-self: flex-start;
+  gap: var(--space-3);
+  margin-inline-start: calc(-1 * var(--space-4));
+  padding-inline: calc(var(--space-4) - 1px);
+}
 .commentSignIn {
   display: flex;
   justify-content: center;
@@ -224,9 +229,7 @@
   transition: top var(--dur-slow) var(--ease-out), box-shadow var(--dur-fast);
 }
 .commentCard.active { z-index: 1; box-shadow: var(--shadow-2); border-color: var(--border-light); }
-/* The thread fills the card: no list rule under it, and its press area
-   is the card's. */
-.commentCard .commentThread { padding-bottom: 0; border-bottom: none; }
+/* The thread's press area is the card's. */
 .commentCard .commentThread.canReply { margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)); padding: var(--space-3) var(--space-4); }
 .commentCard .commentThread.canReply:hover { background: transparent; }
 .commentCard:has(.commentThread.canReply:hover) { border-color: var(--border-light); }

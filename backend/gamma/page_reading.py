@@ -1,30 +1,21 @@
-"""Reading: a page one account set to read only, for itself (docs/dev/ai.md
-"Reading a page"). A row of the workspace's ``page_reading`` table
-(db.PAGES_SCHEMA) per account and page; collaborators are unaffected.
-SDK-free, like ``agent_changes``.
-
-On a page the account set to Reading nothing it does changes the page:
-its own UI is locked in the client, and the server refuses its agents
-(Gamma AI in the chat, an MCP connection, a computer agent) when a call
-would change the page (``refusal``, read on every call so a lock set
-mid-reply stops the reply's next write), its own session's op batches
-(``PageReading``, from gamma/ops.py), its decisions on the page's
-suggestions and any undo or redo that would write the page, a move's
-from another page included (``record_lock``), the deletion of a page
-with it inside, the Gamma Connector's appends and the imports it starts
-into the page. Commenting on the page or a note, filing it and the
-machines' writes (the vault, a mirror, the background jobs) go on. Each switch tells the account's open tabs
-(``{t: "reading", ws, page_id, on}``). Private to the account, as its
-prefs are: a backup carries none (ws_backup.PRIVATE_TABLES), and the rows
-go with its membership (db.delete_workspace_prefs) and with the page
-deleted for good.
+"""Reading for one account on one page (docs/dev/ai.md "Reading a page").
+The notes and annotations (``page_reading``) and the source file's bytes
+(``file_reading``) are locked independently. A decision follows the kind
+of change. Agent tools write notes only and check on each call so a
+switch mid-reply stops the next write. Commenting, filing, collaborators'
+edits and the machines' writes (vault, mirror, background jobs) go on.
 """
+
+from typing import Literal
 
 from fastapi import HTTPException
 
 from . import collab
 from .blocks_store import page_descendants, page_root_id
 from .db import connect_pages_db, page_now
+
+Surface = Literal["notes", "file"]
+_TABLES = {"notes": "page_reading", "file": "file_reading"}
 
 # What an agent's refused call reads, starting ``error:`` so its chip is an
 # error and MCP answers isError (ai_tools.registry ``settled_action`` marks
@@ -34,10 +25,11 @@ _REFUSAL = (READING_PREFIX + " (“{title}”) in Gamma, so nothing on it can be
             "drawings, text boxes, pictures, pages of paper or its title. Do not change it another way. Commenting on "
             "the page or on a note still works. Say what you would have changed, and that they can switch the page "
             "back to Editing or Reviewing in its header.")
-# The header a refusal carries, which the web app's fetch wrapper learns the
-# page's lock from (frontend shared/lib/utils.js).
+# The web app learns which surface is locked from a refusal's headers
+# (frontend shared/lib/utils.js). The page id alone means notes.
 HEADER = "X-Gamma-Page-Reading"
-DETAIL = "You set this page to Reading."
+SURFACE_HEADER = "X-Gamma-Reading-Surface"
+DETAIL = {"notes": "You set this page to Reading.", "file": "You set this file to Reading."}
 
 
 class PageReading(HTTPException):
@@ -45,19 +37,22 @@ class PageReading(HTTPException):
     batch, the Connector's append, an import), 403 for a decision on a
     suggestion, an undo or a redo.
     The app's handler answers ``{detail, error: "page_reading", page_id}``
-    with the ``HEADER`` (gamma/app.py), as it does for
-    ``workspaces.WorkspaceDeleting``."""
+    with the page id header and, for file writes, the surface header."""
 
-    def __init__(self, page_id: str, status: int = 423):
-        super().__init__(status_code=status, detail=DETAIL, headers={HEADER: page_id})
+    def __init__(self, page_id: str, status: int = 423, *, surface: Surface = "notes"):
+        headers = {HEADER: page_id}
+        if surface == "file":
+            headers[SURFACE_HEADER] = surface
+        super().__init__(status_code=status, detail=DETAIL[surface], headers=headers)
         self.page_id = page_id
 
 
-def reading(conn, account: str, page_id: str) -> bool:
-    """Whether ``account`` (users.id) set the page to Reading, on the
+def reading(conn, account: str, page_id: str, surface: Surface = "notes") -> bool:
+    """Whether ``account`` (users.id) set this surface to Reading, on the
     workspace's pages.db ``conn``."""
     return bool(account and page_id) and conn.execute(
-        "SELECT 1 FROM page_reading WHERE user_id = ? AND page_id = ?", (account, page_id)).fetchone() is not None
+        f"SELECT 1 FROM {_TABLES[surface]} WHERE user_id = ? AND page_id = ?",
+        (account, page_id)).fetchone() is not None
 
 
 def refusal(conn, account: str, page_id: str, title: str = "") -> str:
@@ -104,6 +99,11 @@ def _written(conn, kind: str, block_id: str, revert: dict) -> list:
     return pages
 
 
+def surface_of(kind: str) -> Surface:
+    """Only a file hunk changes the source file. Annotations on it are notes."""
+    return "file" if kind == "file" else "notes"
+
+
 def record_lock(conn, account: str, kind: str, block_id: str, revert: dict, *, page_id: str = "") -> str:
     """The first page ``account`` set to Reading among those a revert or a
     redo of a recorded change writes (``_written``), ``page_id`` first (the
@@ -114,28 +114,29 @@ def record_lock(conn, account: str, kind: str, block_id: str, revert: dict, *, p
         return ""
     written = _written(conn, kind, block_id, revert if isinstance(revert, dict) else {})
     for page in dict.fromkeys(p for p in [page_id, *written] if isinstance(p, str) and p):
-        if reading(conn, account, page):
+        if reading(conn, account, page, surface=surface_of(kind)):
             return page
     return ""
 
 
-def pages(ws: str, account: str) -> list[str]:
-    """The pages of ``ws`` the account set to Reading, oldest first."""
+def pages(ws: str, account: str, surface: Surface = "notes") -> list[str]:
+    """The pages of ``ws`` with this surface set to Reading, oldest first."""
     if not account:
         return []
     with connect_pages_db(ws) as conn:
-        return [r[0] for r in conn.execute("SELECT page_id FROM page_reading WHERE user_id = ? ORDER BY at",
+        return [r[0] for r in conn.execute(f"SELECT page_id FROM {_TABLES[surface]} WHERE user_id = ? ORDER BY at",
                                            (account,))]
 
 
-def set_reading(ws: str, account: str, page_id: str, on: bool) -> None:
-    """Set the page to Reading for the account, or lift it (``on`` false),
+def set_reading(ws: str, account: str, page_id: str, on: bool, surface: Surface = "notes") -> None:
+    """Set this surface to Reading for the account, or lift it (``on`` false),
     and tell the account's open tabs."""
+    table = _TABLES[surface]
     with connect_pages_db(ws) as conn:
         if on:
-            conn.execute("INSERT OR IGNORE INTO page_reading (user_id, page_id, at) VALUES (?, ?, ?)",
+            conn.execute(f"INSERT OR IGNORE INTO {table} (user_id, page_id, at) VALUES (?, ?, ?)",
                          (account, page_id, page_now()))
         else:
-            conn.execute("DELETE FROM page_reading WHERE user_id = ? AND page_id = ?", (account, page_id))
+            conn.execute(f"DELETE FROM {table} WHERE user_id = ? AND page_id = ?", (account, page_id))
         conn.commit()
-    collab.publish_account(account, {"t": "reading", "ws": ws, "page_id": page_id, "on": on})
+    collab.publish_account(account, {"t": "reading", "ws": ws, "page_id": page_id, "on": on, "surface": surface})

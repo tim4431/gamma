@@ -12,10 +12,12 @@ from fastapi.responses import JSONResponse
 
 from . import backup_schedule, cloud_auth, cloud_deletions, cloud_sync, comments, config, db_maintenance, downloads
 from . import email_invites, guests, hosted, import_staging, inbox, jobs, migrations, net_proxy, ocr_auto, ocr_engine, offsite
-from . import ai_roles, page_reading, reports
+from . import ai_roles, lan_access, page_reading, reports
 from . import spa, standby, sync_engine, trash, upload_gc, version, workspaces, ws_backup, zotero_stream
 from .annotations import listeners as annotation_listeners
 from .computers import channel as computer_channel
+from .extensions import discover as discover_extensions, market as extension_market, runner as extension_runner
+from .extensions import store as extension_store
 from . import local_agents
 from .local_agents import runner as local_agents_runner
 from .publish import check_config as check_publish_config
@@ -40,7 +42,9 @@ from .routers import (
     collab,
     comments as comments_router,
     export,
+    extensions,
     folders,
+    github,
     imports,
     inbox as inbox_router,
     integrations,
@@ -54,6 +58,7 @@ from .routers import (
     notices,
     ocr as ocr_router,
     page_reading as page_reading_router,
+    page_text,
     pages,
     pdf,
     prefs,
@@ -78,6 +83,7 @@ from .routers import remote_servers as remote_servers_api
 from .routers import folder_links as folder_links_api
 from .routers import local_agents as local_agents_api
 from .seed import ensure_admin_seed
+from .work_folders import marks
 
 # Worker threads for sync endpoints, streamed replies and file responses
 # (AnyIO's default limiter holds 40). Slow outbound work — the PDF proxy, an
@@ -279,6 +285,15 @@ async def every(seconds, fn, failed: str):
 
 
 @asynccontextmanager
+async def account_tasks(app):
+    async with every(inbox.SWEEP_INTERVAL_S, inbox.sweep, "[inbox] sweep failed"), \
+            every(60, lambda: extension_market.follow_saved_switch(app.state.extensions),
+                  "[extensions] cannot follow the install switch"), \
+            every(60, lambda: extension_runner.tick(app.state.extensions), "[extensions] round failed"):
+        yield
+
+
+@asynccontextmanager
 async def zotero_live():
     """While the app runs: Zotero's streaming API (gamma/zotero_stream.py),
     which starts the rounds of Live Zotero links as soon as their library
@@ -309,7 +324,7 @@ def create_app() -> FastAPI:
         raise SystemExit(1)
     guide = _upgrade_data_directory()
     if guide:
-        return standby.standby_app(guide)
+        return lan_access.guarded(standby.standby_app(guide))
     mcp = LazyMCP()
     @asynccontextmanager
     async def lifespan(app):
@@ -325,7 +340,7 @@ def create_app() -> FastAPI:
                 every(comments.SWEEP_INTERVAL_S, comments.sweep, "[comments] sweep failed"), \
                 every(email_invites.SWEEP_INTERVAL_S, email_invites.sweep, "[invites] sweep failed"), \
                 every(reports.SWEEP_INTERVAL_S, reports.tick, "[reports] round failed"), \
-                every(inbox.SWEEP_INTERVAL_S, inbox.sweep, "[inbox] sweep failed"), \
+                account_tasks(app), \
                 every(ws_backup.STALE_TEMP_S, sweep_temp, "[temp] sweep failed"), \
                 every(jobs.SWEEP_INTERVAL_S, sweep_jobs, "[jobs] sweep failed"), \
                 every(db_maintenance.EVERY_S, db_maintenance.tick, "[db] maintenance failed"), \
@@ -339,6 +354,7 @@ def create_app() -> FastAPI:
                 yield state
 
     app = FastAPI(title="Gamma PDF Annotator", lifespan=lifespan)
+    app.state.extensions = discover_extensions()
 
     @app.exception_handler(migrations.MigrationError)
     async def workspace_not_upgraded(request: Request, exc: migrations.MigrationError):
@@ -362,6 +378,12 @@ def create_app() -> FastAPI:
         # shape the chat's error card and the translator read.
         return JSONResponse({"detail": exc.detail, "kind": exc.kind}, status_code=exc.status_code)
 
+    @app.exception_handler(extension_store.Changed)
+    async def extension_changed(request: Request, exc: extension_store.Changed):
+        # An extension route's 409 that names what changed since the page
+        # read it ("settings", "build", "storage"), for the package's page.
+        return JSONResponse({"detail": exc.detail, "kind": exc.kind}, status_code=exc.status_code)
+
     @app.exception_handler(workspaces.WorkspaceDeleting)
     async def workspace_deleting(request: Request, exc: workspaces.WorkspaceDeleting):
         # A change to a workspace a delete holds (workspaces.refuse_writes):
@@ -369,6 +391,10 @@ def create_app() -> FastAPI:
         # the web app's fetch wrapper turns the tab read-only on.
         return JSONResponse({"detail": exc.detail, "error": "workspace_deleting", "workspace": exc.ws},
                             status_code=exc.status_code, headers=exc.headers)
+
+    @app.exception_handler(marks.WriterNotKeeper)
+    async def not_keeper(request: Request, exc: marks.WriterNotKeeper):
+        return JSONResponse({"error": "not_keeper"}, status_code=409)
 
     @app.exception_handler(page_reading.PageReading)
     async def page_reading_refused(request: Request, exc: page_reading.PageReading):
@@ -408,6 +434,7 @@ def create_app() -> FastAPI:
     app.include_router(prefs.router)
     app.include_router(notices.router)
     app.include_router(inbox_router.router)
+    app.include_router(extensions.router)
     app.include_router(mentions.router)
     app.include_router(integrations.router)
     app.include_router(mcp_oauth_router)
@@ -423,6 +450,7 @@ def create_app() -> FastAPI:
     app.include_router(recordings.router)
     app.include_router(blocks.router)
     app.include_router(pages.router)
+    app.include_router(page_text.router)
     app.include_router(ocr_router.router)
     app.include_router(trash_router.router)
     app.include_router(imports.router)
@@ -430,6 +458,7 @@ def create_app() -> FastAPI:
     app.include_router(links.router)
     app.include_router(clip.router)
     app.include_router(folders.router)
+    app.include_router(github.router)
     app.include_router(collab.router)
     app.include_router(comments_router.router)
     app.include_router(annotations_router.router)
@@ -456,7 +485,7 @@ def create_app() -> FastAPI:
     sync_engine.start_loop()
     upload_gc.start()
     ocr_engine.start_check()  # whether this server's engine starts, known before anyone asks for a run
-    return app
+    return lan_access.guarded(app)
 
 
 app = create_app()

@@ -26,8 +26,9 @@ export async function computerScenarios(env) {
   const computer = new Server({ env: {
     GAMMA_DESKTOP_SERVER: "1", GAMMA_FOLDER_LINKS: "1", GAMMA_SHELL_SECRET: "", GAMMA_LOCAL_AGENTS: "1",
     GAMMA_AGENT_CODEX: JSON.stringify([PYTHON, path.join(FAKES, "fake_codex.py")]),
-    // no Claude Code here: a path that is no file, so the computer finds none
+    // no Claude Code or Antigravity here: paths that are no files, so the computer finds none
     GAMMA_AGENT_CLAUDE: path.join(disk, "no-claude.exe"),
+    GAMMA_AGENT_ANTIGRAVITY: path.join(disk, "no-agy.exe"),
   } });
   let computerUp = false;
   try {

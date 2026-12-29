@@ -1,5 +1,5 @@
 // What the status pill says of the page's Accept and Reject steps
-// (chat/noteReview.js, its decision log; chat/useDecisionUndo.js says it):
+// (chat/decisionLog.js; chat/useDecisionUndo.js says it):
 // the notice a step gets when it is made, and the answer to its Undo or
 // Redo. Pure, for its node test.
 import { t, tn } from "../shared/i18n/i18n.js";
@@ -17,7 +17,7 @@ export const decisionNotice = (step) => (step.kind === "accept"
   : tn("Suggestion rejected.", "{n} suggestions rejected.", step.decided.length));
 
 // What an Undo (or, `redo`, a Redo) of `step` answers, from its result
-// (noteReview.undoStep's {ok, busy, error}); null while another step of
+// (decisionLog.undoStep's {ok, busy, error}); null while another step of
 // the page was on its way, which said nothing. A file's refusal is said
 // in the words its row uses; a note's conflict, one a revert could force,
 // in the server's own sentence.

@@ -35,8 +35,9 @@
 // never go among a line's leading markers (quotes, list items, a task box,
 // a callout's type, a heading's hashes), only inside a formula's dollars
 // and a fence's code, so every construct parses as it does without them.
+import { Text } from "@codemirror/state";
 import { codeFences, codeSpans } from "../shared/lib/mdCode.js";
-import { characters, diffIndices, diffRuns, foldKept, refineChange } from "../shared/lib/wordDiff.js";
+import { characters, diffRuns, foldKept, refineChange, width } from "../shared/lib/wordDiff.js";
 import { scanMathSpans, scanTables } from "./mdScan.js";
 import { scanMentions } from "./mentions.js";
 
@@ -76,17 +77,8 @@ function lineUnit(text) {
 // on) one unit, its constructs' offsets in `spans`.
 function unitsOf(text) {
   const lines = text.split("\n");
-  const starts = [];
-  let off = 0;
-  for (const line of lines) { starts.push(off); off += line.length + 1; }
-  const lineOf = (pos) => {
-    let lo = 0, hi = lines.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (starts[mid] <= pos) lo = mid; else hi = mid - 1;
-    }
-    return lo;
-  };
+  const doc = Text.of(lines);
+  const lineOf = (pos) => doc.lineAt(pos).number - 1;
   const spans = [
     ...codeFences(text).map((f) => ({ kind: "fence", from: f.from, to: f.end, inner: f.inner, body: f.to })),
     ...scanMathSpans(text).filter((s) => s.display && text.slice(s.from, s.to).includes("\n"))
@@ -106,7 +98,7 @@ function unitsOf(text) {
   for (let i = 0, gi = 0; i < lines.length;) {
     const g = groups[gi];
     if (g && g.first === i) {
-      const at = starts[i];
+      const at = doc.line(i + 1).from;
       const shift = (n) => (n == null ? n : n - at);
       units.push({ kind: "unit", text: lines.slice(i, g.last + 1).join("\n"),
         spans: g.spans.map((s) => ({ ...s, from: s.from - at, to: s.to - at, inner: shift(s.inner), body: shift(s.body) })) });
@@ -237,7 +229,6 @@ function markWords(words, kind, inline = false) {
   return out;
 }
 
-const size = (words) => words.reduce((n, w) => n + w.t.length, 0);
 const text = (words) => words.map((w) => w.t).join("");
 const spaceOnly = (words) => words.every((w) => w.k === "space");
 
@@ -349,11 +340,10 @@ function emphasis(line) {
 // emphasis read otherwise than the new text's (`emphasis`: a mark between
 // "word" and its closing "**" with a letter after it) is marked whole.
 function mergeLine(a, b) {
-  const widest = (run) => Math.max(size(a.slice(...run.a)), size(b.slice(...run.b)));
-  const runs = foldKept(diffRuns(a.map((w) => w.t), b.map((w) => w.t)), (kept, left, right) => {
-    const stretch = b.slice(...kept.b);
-    return spaceOnly(stretch) || size(stretch) <= Math.min(widest(left), widest(right));
-  });
+  const A = a.map((w) => w.t), B = b.map((w) => w.t);
+  const widest = (run) => Math.max(width(A, run.a), width(B, run.b));
+  const runs = foldKept(diffRuns(A, B), (kept, left, right) =>
+    spaceOnly(b.slice(...kept.b)) || width(B, kept.b) <= Math.min(widest(left), widest(right)));
   const whole = runs.map((run) => (run.same ? text(b.slice(...run.b)) : changed(a.slice(...run.a), b.slice(...run.b))));
   const fine = runs.map((run, k) => (run.same ? whole[k] : refined(a, b, run) ?? whole[k]));
   const want = emphasis(text(b));
@@ -485,25 +475,11 @@ function written(item, words) {
 export function diffMarkdown(before, after) {
   const clean = (s) => String(s || "").replace(/\r\n?/g, "\n").replace(MARKS, "");
   const a = unitsOf(clean(before)), b = unitsOf(clean(after));
-  const cache = new Map();
-  const words = (u) => {
-    if (!cache.has(u)) cache.set(u, wordsOf(u.rest));
-    return cache.get(u);
-  };
+  const words = (u) => (u.words ??= wordsOf(u.rest));
   const items = [];
-  const ops = diffIndices(a.map((u) => u.text), b.map((u) => u.text));
-  for (let k = 0; k < ops.length;) {
-    if (ops[k][0] === "same") {
-      items.push({ op: "same", unit: b[ops[k][2]] });
-      k++;
-      continue;
-    }
-    const gone = [], came = [];
-    for (; k < ops.length && ops[k][0] !== "same"; k++) {
-      if (ops[k][0] === "del") gone.push(a[ops[k][1]]);
-      else came.push(b[ops[k][2]]);
-    }
-    items.push(...changeItems(gone, came, words));
+  for (const run of diffRuns(a.map((u) => u.text), b.map((u) => u.text))) {
+    if (run.same) for (const unit of b.slice(...run.b)) items.push({ op: "same", unit });
+    else items.push(...changeItems(a.slice(...run.a), b.slice(...run.b), words));
   }
   // A blank line that went stays only beside text that went, which it kept
   // apart from what stands around it. A table that went, or one beside text

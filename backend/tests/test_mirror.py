@@ -15,10 +15,12 @@ import pytest
 from fastapi.testclient import TestClient
 from fractional_indexing import generate_key_between
 
-from conftest import account_of, doc_props, login, make_user
-from gamma import gamma_sync, migrations, sync_engine
+from conftest import account_of, doc_props, login, make_page, make_user
+from gamma import gamma_sync, migrations, storage, sync_engine, upload_gc
 from gamma.db import connect_pages_db, connect_users_db, page_now, ws_uploads_dir
+from gamma.documents.model import stored_name
 from gamma.integrations import create_token
+from gamma.storage import content_digest
 
 PDF = b"%PDF-1.4 mirror test\n" + b"m" * 1500
 REAL_BACKGROUND = sync_engine.sync_in_background  # before ``_transport`` stubs it
@@ -435,6 +437,33 @@ def test_documents_of_any_format_travel_by_their_stored_name():
     assert remote.pages()[jpage["id"]]["properties"]["doc"]["ext"] == ".jpeg"
 
 
+def test_a_clone_keeps_a_text_files_replaced_versions_an_hour_as_its_origin_does(monkeypatch):
+    """Each save of a text file on the origin reaches the clone as a new
+    ``doc``; the version it replaced there is kept the hour the save gave
+    it on the origin (``upload_gc.SHORT_S``), not the month of a file let
+    go of, so an editing session's autosaves leave the clone too."""
+    remote, local, _ = _pair()
+    stem = content_digest(b"v0\n")
+    storage.put_upload(remote.ws, stored_name(stem, ".tex"), b"v0\n")
+    page = make_page(remote.client, "c.tex", properties=doc_props(stem, name="c.tex", format="text", ext=".tex",
+                                                                   size=3))["id"]
+    _sync(local)
+    names, base = [stored_name(stem, ".tex")], stem
+    for text in ("v1\n", "v2\n"):
+        r = remote.client.put(f"/api/pages/{page}/text", json={"hash": base, "text": text})
+        assert r.status_code == 200, r.text
+        base = r.json()["hash"]
+        names.append(stored_name(base, ".tex"))
+        _sync(local)
+    with connect_pages_db(local.ws) as conn:
+        kept = dict(conn.execute("SELECT name, keep_s FROM upload_retention").fetchall())
+    assert {n: kept.get(n) for n in names} == {**{n: upload_gc.SHORT_S for n in names[:-1]}, names[-1]: None}
+    later = time.time() + 2 * 3600
+    monkeypatch.setattr(upload_gc.time, "time", lambda: later)
+    assert sorted(upload_gc.reconcile(local.ws)["purged"]) == sorted(names[:-1])
+    assert (ws_uploads_dir(local.ws) / names[-1]).read_bytes() == b"v2\n"
+
+
 def _recorded(monkeypatch):
     """The paths the engine asks the remote for, recorded around the
     in-process transport."""
@@ -519,6 +548,24 @@ def test_a_file_missing_from_the_copy_is_fetched_again():
     status = _sync(local)  # nothing changed on either side, the file still comes back
     assert status["files_pulled"] == 1 and path.read_bytes() == PDF
     assert sync_engine.missing_uploads(local.ws) == set()
+
+
+def test_missing_uploads_checks_shown_files_only_on_the_selected_pages():
+    local = Side("copy")
+    first = local.page("One", **doc_props("a" * 24, copy=True))["id"]
+    other = local.page("Two")["id"]
+    local.insert(first, "photo", "![](/api/uploads/11111111.png)")
+    local.insert(other, "drawing", "")
+    with connect_pages_db(local.ws) as conn:
+        # A writer can escape slashes. The previous position's file stays local.
+        props = r'{"ink_url":"\/api\/uploads\/22222222.ink","pdf_position":{"prev":{"doc_id":"33333333"}}}'
+        conn.execute("UPDATE unified_blocks SET properties = ? WHERE id = 'drawing'", (props,))
+        conn.commit()
+    shown = {"a" * 24 + ".pdf", "11111111.png"}
+    assert sync_engine.missing_uploads(local.ws) == shown | {"22222222.ink"}
+    assert sync_engine.missing_uploads(local.ws, {first}) == shown
+    assert sync_engine.missing_uploads(local.ws, {other}) == {"22222222.ink"}
+    assert sync_engine.missing_uploads(local.ws, set()) == set()
 
 
 def test_rounds_reuse_whoami_until_one_fails(monkeypatch):
@@ -1806,6 +1853,73 @@ def test_a_redirect_from_the_remote_is_never_followed(monkeypatch):
         for server in (here, there):
             server.shutdown()
             server.server_close()
+
+
+class _Page(BaseHTTPRequestHandler):
+    """A real server on loopback that answers every request ``status`` and
+    ``body``, as something in front of a Gamma server does."""
+
+    status, body = 200, b""
+
+    def _answer(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        self.send_response(self.status)
+        self.send_header("Content-Length", str(len(self.body)))
+        self.end_headers()
+        self.wfile.write(self.body)
+
+    do_GET = do_POST = _answer
+
+    def log_message(self, *_args):
+        pass
+
+
+HTML = b"<html><head><title>nginx</title></head><body>no</body></html>"
+
+
+@pytest.mark.parametrize("status, body, answered, said", [
+    (403, HTML, 502, "127.0.0.1 answered 403 with a page that is not Gamma's: a proxy or firewall in front of it "
+                     "refused this computer"),
+    (502, HTML, 502, "127.0.0.1 answered 502 with a page that is not Gamma's: the proxy in front of it could not "
+                     "reach Gamma"),
+    (200, HTML, 502, "127.0.0.1 answered with a page that is not Gamma's: a sign-in or proxy in front of it, or "
+                     "another server at that address"),
+    (404, HTML, 502, "the remote answered 404: a page that is not Gamma's, from 127.0.0.1"),
+    (401, b'{"detail": "Invalid token"}', 400, "the remote did not accept the token"),
+])
+def test_a_clone_through_a_proxy_says_who_refused_it(monkeypatch, status, body, answered, said):
+    """Only Gamma's own 401 or 403 is the token's; a page of something in
+    front is named, never quoted (issue #210)."""
+    monkeypatch.setattr(sync_engine, "default_fetch", None)
+    local = Side("mirror_front")
+    server, url = _serving(type("Front", (_Page,), {"status": status, "body": body}))
+    try:
+        r = local.client.post("/api/mirrors", json={"remote_url": url, "token": "gamma_secret"})
+        assert (r.status_code, r.json()["detail"]) == (answered, said)
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_a_proxys_body_limit_and_its_dead_upstream_are_named_in_the_status(monkeypatch):
+    monkeypatch.setattr(sync_engine, "default_fetch", None)
+    handler = type("Front", (_Page,), {"status": 413, "body": HTML})
+    server, url = _serving(handler)
+    try:
+        remote = sync_engine.Remote(url, "w1", "gamma_secret")
+        with pytest.raises(sync_engine.RemoteError) as e:
+            remote.post_file("/api/uploads", "a.pdf", PDF)
+        assert e.value.status == 413 and "client_max_body_size" in str(e.value) and "<" not in str(e.value)
+        handler.status = 502
+        for ask in (lambda: remote.get("/api/sync/changes"), lambda: remote.post_file("/api/uploads", "a.pdf", PDF),
+                    lambda: remote.get_bytes("/api/uploads/a.pdf")):
+            with pytest.raises(sync_engine.RemoteError) as e:
+                ask()
+            assert e.value.status == 0
+            assert gamma_sync.status_fields(e.value) == {"error_kind": "blocked", "blocked": "gateway"}
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_a_round_the_remote_redirects_says_where_and_a_clean_one_forgets_it(monkeypatch):

@@ -66,7 +66,8 @@ from pathlib import Path
 from . import backups, bibtex, bibtex_keys, bibtex_parse, config, meta_fields, names, version
 from .blocks_store import FOLDERS, folder_by_path
 from .colors import normalize_color
-from .db import (BUSY_TIMEOUT_S, SCHEMA_VERSION, USERS_SCHEMA, WORKSPACE_PREFS_SCHEMA, WS_VERSION_BASE,
+from .db import (BUSY_TIMEOUT_S, READING_SCHEMA, SCHEMA_VERSION, USERS_SCHEMA,
+                 WORKSPACE_PREFS_SCHEMA, WS_VERSION_BASE,
                  connect_pages_db, connect_users_db, new_account_id, page_now, register_functions, safe_ws_id,
                  users_db_version,
                  workspace_ids, workspace_version, ws_dir)
@@ -2462,6 +2463,159 @@ def _v74_review_mode(ws: str, pages: sqlite3.Connection, data) -> None:
         pages.execute("ALTER TABLE agent_changes DROP COLUMN cleared_at")
 
 
+def _v75_file_modes(conn: sqlite3.Connection) -> None:
+    """Start each account's source files in the mode it chose for notes."""
+    if "user_id" in _columns(conn, "user_prefs"):
+        conn.execute("INSERT OR IGNORE INTO user_prefs (user_id, workspace_id, key, value, updated_at) "
+                     "SELECT user_id, '', 'file-review', value, updated_at FROM user_prefs "
+                     "WHERE workspace_id = '' AND key = 'ai-review'")
+    conn.commit()
+
+
+def _v75_file_modes_workspace(ws: str, pages: sqlite3.Connection, data) -> None:
+    """Keep Reading on text files, including those in Recently deleted.
+    A direct upgrade runs before the schema and may lack either table."""
+    pages.execute(READING_SCHEMA.format(table="file_reading"))
+    if _columns(pages, "page_reading"):
+        pages.execute("INSERT OR IGNORE INTO file_reading (user_id, page_id, at) "
+                      "SELECT r.user_id, r.page_id, r.at FROM page_reading r JOIN unified_blocks b ON b.id = r.page_id "
+                      "WHERE b.parent_id IN ('root', 'trash') AND json_extract(b.properties, '$.doc.format') = 'text'")
+
+
+def _v76_gemini_signin(conn: sqlite3.Connection) -> None:
+    """Remove retired Google sign-ins from personal and shared connections.
+    Only the protocol is needed, even when the tokens are sealed. Keep API
+    keys, model choices (a removed model reads as missing) and usage history.
+    Unreadable and unchanged settings stay untouched on every run."""
+    def cleaned(raw):
+        value = _json_or_none(raw)
+        entries = value.get("providers") if isinstance(value, dict) else None
+        if not isinstance(entries, list):
+            return None
+        kept = [e for e in entries if not (isinstance(e, dict) and e.get("protocol") == "gemini-signin")]
+        return json.dumps({**value, "providers": kept}) if len(kept) != len(entries) else None
+
+    if "user_id" in _columns(conn, "user_prefs"):
+        rows = conn.execute("SELECT user_id, value FROM user_prefs WHERE workspace_id = '' AND key = 'ai-settings'")
+        for user_id, raw in rows.fetchall():
+            if updated := cleaned(raw):
+                conn.execute("UPDATE user_prefs SET value = ? WHERE user_id = ? AND workspace_id = '' "
+                             "AND key = 'ai-settings'", (updated, user_id))
+    if _columns(conn, "settings"):
+        row = conn.execute("SELECT value FROM settings WHERE key = 'ai_providers'").fetchone()
+        if row and (updated := cleaned(row[0])):
+            conn.execute("UPDATE settings SET value = ? WHERE key = 'ai_providers'", (updated,))
+    conn.commit()
+
+
+EXTENSION_SCHEMA_77 = (
+    """CREATE TABLE IF NOT EXISTS extension_accounts (
+        user_id TEXT NOT NULL,
+        extension_id TEXT NOT NULL,
+        revision TEXT NOT NULL,
+        enabled INTEGER NOT NULL,
+        settings TEXT NOT NULL,
+        zone TEXT NOT NULL,
+        daily TEXT NOT NULL DEFAULT '',
+        due_day TEXT NOT NULL DEFAULT '',
+        attempt_day TEXT NOT NULL DEFAULT '',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        retry_after REAL NOT NULL DEFAULT 0,
+        PRIMARY KEY(user_id, extension_id)
+    )""",
+    """CREATE TABLE IF NOT EXISTS extension_results (
+        user_id TEXT NOT NULL,
+        extension_id TEXT NOT NULL,
+        day TEXT NOT NULL,
+        updated TEXT NOT NULL,
+        data TEXT NOT NULL,
+        seen TEXT NOT NULL,
+        PRIMARY KEY(user_id, extension_id, day)
+    )""",
+)
+
+
+def _v77_extensions(conn: sqlite3.Connection) -> None:
+    """Private extension preferences, schedules and recent daily results."""
+    for statement in EXTENSION_SCHEMA_77:
+        conn.execute(statement)
+    conn.commit()
+
+
+EXTENSION_SCHEMA_78 = (
+    """CREATE TABLE IF NOT EXISTS extension_accounts (
+        user_id TEXT NOT NULL,
+        extension_id TEXT NOT NULL,
+        revision TEXT NOT NULL,
+        enabled INTEGER NOT NULL,
+        settings TEXT NOT NULL,
+        zone TEXT NOT NULL,
+        storage_version INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(user_id, extension_id)
+    )""",
+    """CREATE TABLE IF NOT EXISTS extension_schedules (
+        user_id TEXT NOT NULL,
+        extension_id TEXT NOT NULL,
+        action TEXT NOT NULL,
+        cron TEXT NOT NULL,
+        last TEXT NOT NULL,
+        attempted TEXT NOT NULL DEFAULT '',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        retry_after REAL NOT NULL DEFAULT 0,
+        PRIMARY KEY(user_id, extension_id, action)
+    )""",
+    """CREATE TABLE IF NOT EXISTS extension_storage (
+        user_id TEXT NOT NULL,
+        extension_id TEXT NOT NULL,
+        key TEXT NOT NULL,
+        updated TEXT NOT NULL,
+        data TEXT NOT NULL,
+        PRIMARY KEY(user_id, extension_id, key)
+    )""",
+)
+
+
+def _v78_extension_storage(conn: sqlite3.Connection) -> None:
+    """Keep private values with their original keys and timestamps. A
+    package now owns the meaning and retention of each key."""
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+    if "daily" in _columns(conn, "extension_accounts"):
+        conn.execute("ALTER TABLE extension_accounts RENAME TO extension_accounts_v77")
+    for statement in EXTENSION_SCHEMA_78:
+        conn.execute(statement)
+    if _columns(conn, "extension_accounts_v77"):
+        conn.execute("INSERT OR IGNORE INTO extension_accounts (user_id, extension_id, revision, enabled, settings, zone) "
+                     "SELECT user_id, extension_id, revision, enabled, settings, zone FROM extension_accounts_v77")
+        # A bare due date sorts before all wall minutes of that date. An
+        # unnamed legacy trigger resumes only with one eligible action.
+        conn.execute("""INSERT OR IGNORE INTO extension_schedules
+                        (user_id, extension_id, action, cron, last, attempted, attempts, retry_after)
+                        SELECT user_id, extension_id, '',
+                               printf('%d %d * * *', substr(daily, 4, 2), substr(daily, 1, 2)),
+                               due_day, attempt_day || 'T' || daily, attempts, retry_after
+                        FROM extension_accounts_v77 WHERE daily != ''""")
+        conn.execute("DROP TABLE extension_accounts_v77")
+    if _columns(conn, "extension_results"):
+        conn.execute("INSERT OR IGNORE INTO extension_storage (user_id, extension_id, key, updated, data) "
+                     "SELECT user_id, extension_id, day, updated, data FROM extension_results")
+        conn.execute("DROP TABLE extension_results")
+    conn.commit()
+
+
+def _v79_extension_permissions(conn: sqlite3.Connection) -> None:
+    """What each person allows a package, the AI model they picked for it and
+    its requests of the day. Nobody was asked yet, so nothing is allowed."""
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+    present = _columns(conn, "extension_accounts")
+    for column in ("grants TEXT NOT NULL DEFAULT '{}'", "ai_model TEXT NOT NULL DEFAULT ''",
+                   "ai_day TEXT NOT NULL DEFAULT ''", "ai_calls INTEGER NOT NULL DEFAULT 0"):
+        if column.split()[0] not in present:
+            conn.execute(f"ALTER TABLE extension_accounts ADD COLUMN {column}")
+    conn.commit()
+
+
 def _v71_entry_lists(conn: sqlite3.Connection) -> tuple[dict, dict]:
     """``(own, shared)``: every account's own AI provider entries as
     ``{account id: {entry id: entry}}`` (its ``ai-settings`` pref) and the
@@ -2767,6 +2921,11 @@ STEPS = [
     (68, "far_chats", _v68_computer_dirs),
     (70, "integration_deletes", _v70_integration_deletes),
     (71, "ai_models", _v71_ai_models),
+    (75, "file_modes", _v75_file_modes),
+    (76, "gemini_signin", _v76_gemini_signin),
+    (77, "extensions", _v77_extensions),
+    (78, "extension_storage", _v78_extension_storage),
+    (79, "extension_permissions", _v79_extension_permissions),
 ]
 
 # The workspace parts of the steps from version 34 on: (version, name,
@@ -2797,6 +2956,7 @@ WORKSPACE_STEPS = [
     (72, "citations", _v72_citation_fields),
     (73, "agent_changes", _v73_agent_changes),
     (74, "review_mode", _v74_review_mode),
+    (75, "file_modes", _v75_file_modes_workspace),
 ]
 
 # The workspace steps that only add a column SQLite derives from the rows
@@ -2808,4 +2968,4 @@ DERIVED_STEPS = {47, 48, 53}
 # in step with another (comments, the Inbox's rows, the Sends of before step 65, a computer
 # agent's conversations): a mirror never sends them, so two copies on either
 # side of one still agree.
-LOCAL_STEPS = {54, 58, 59, 60, 62, 63, 64, 65, 66, 68, 69, 73, 74}
+LOCAL_STEPS = {54, 58, 59, 60, 62, 63, 64, 65, 66, 68, 69, 73, 74, 75}

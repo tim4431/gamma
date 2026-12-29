@@ -108,6 +108,8 @@ button.aiConnModel:disabled { cursor: default; }
 .aiServiceCaption svg { flex-shrink: 0; }
 /* A chip's × is a button: the chips 8 apart. */
 .aiModelChips { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.aiModelChips .categoryTag, .aiConnModel { min-width: 0; max-width: 100%; }
+.aiConnModel { white-space: normal; overflow-wrap: anywhere; }
 /* The search and its refresh, the name and its Add: two buttons' room apart. */
 .aiConnForm .aiProvPwForm { gap: var(--space-4); }
 /* The checklist is a grid whose rows share its columns (subgrid): the

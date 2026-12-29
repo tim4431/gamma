@@ -110,8 +110,9 @@ function setup({ drafts = [], blocks = null, reply = answer, room = 56 * KiB, ke
     return promise;
   };
   const ka = { room, asked: [] };
+  const page = blocks || drafts.map((d) => block(d.id, d.base || ""));
   const saver = createInkSaver({
-    blocksRef: { current: blocks || drafts.map((d) => block(d.id, d.base || "")) },
+    blockOf: (id) => page.find((b) => b.id === id),
     setStatus: (...call) => { statuses.push(call); log.push(`status: ${call[0]}`); },
     liveSaved: (ink) => log.push(`liveSaved ${idOf.get(ink)}`),
     inkStore: store,

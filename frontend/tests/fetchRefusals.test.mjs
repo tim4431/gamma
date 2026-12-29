@@ -26,14 +26,14 @@ const refused = (status, headers = {}) => new Response(JSON.stringify({ detail: 
   { status, headers: { "Content-Type": "application/json", ...headers } });
 const pageEvents = () => heard.filter(([type]) => type === "gamma:page-reading");
 
-test("a change refused for a page set to Reading names the page to the window, a batch's 423 and a decision's 403 alike", async () => {
+test("a change refused for a page set to Reading names the page and its surface to the window, a batch's 423 and a decision's 403 alike", async () => {
   answer = refused(423, { "X-Gamma-Page-Reading": "p1" });
   await window.fetch("/api/pages/p1/ops", { method: "POST" });
-  answer = refused(403, { "X-Gamma-Page-Reading": "p2" });
+  answer = refused(403, { "X-Gamma-Page-Reading": "p2", "X-Gamma-Reading-Surface": "file" });
   await window.fetch("/api/ai/changes/c1", { method: "POST" });
   answer = refused(423);
   await window.fetch("/api/blocks/b1", { method: "PUT" });
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.deepEqual(pageEvents(), [["gamma:page-reading", { pageId: "p1" }], ["gamma:page-reading", { pageId: "p2" }]],
-    "no header: nothing");
+  assert.deepEqual(pageEvents(), [["gamma:page-reading", { pageId: "p1", surface: "notes" }],
+    ["gamma:page-reading", { pageId: "p2", surface: "file" }]], "no header: nothing");
 });

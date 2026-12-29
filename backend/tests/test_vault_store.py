@@ -39,6 +39,19 @@ def test_a_base_reads_back_as_written(own_vaults_db):
     assert own_vaults_db.is_file()
 
 
+def test_lookup_by_page_separates_links_live_files_and_tombstones(own_vaults_db):
+    base("old.md", page_id="old")
+    store.bury_in_place(LINK, "old.md")
+    base("a.md", page_id="a")
+    base("b.md", page_id="b")
+    base("c.md", page_id="c")
+    store.put("another link", "copy.md", kind="notes", page_id="a")
+    assert set(store.files(LINK, page_ids=iter(["a", "b", "old"]))) == {"a.md", "b.md"}
+    assert store.files(LINK, page_ids=[]) == {}
+    assert store.tombstones(LINK, page_ids=["a"]) == []
+    assert [t["was"] for t in store.tombstones(LINK, page_ids=["old"])] == ["old.md"]
+
+
 # --- the journal ----------------------------------------------------------------
 
 def test_a_new_files_pending_is_its_row_until_promoted(own_vaults_db):
@@ -223,6 +236,17 @@ def test_history_goes_after_its_days_and_past_its_bytes(own_vaults_db, monkeypat
     kept = [k for k in range(6) if store.history(LINK, f"f{k}.md")]
     assert kept and kept == list(range(6 - len(kept), 6))      # the oldest went first
     assert not store.keep(LINK, "huge.md", bytes(range(256)) * 20, now=10**7)
+
+
+def test_conflict_copies_ignore_the_size_and_time_limits_but_still_expire(own_vaults_db, monkeypatch):
+    monkeypatch.setattr(store, "HISTORY_BYTES", 16)
+    data = bytes(range(256))
+    assert store.keep(LINK, "a.tex", b"base", now=1)
+    assert store.keep(LINK, "a.tex", data, now=2, conflict="server")
+    assert store.keep(LINK, "a.tex", data, now=3, conflict="server")
+    assert [h["data"] for h in store.history(LINK, "a.tex")] == [data, b"base"]
+    store.keep(LINK, "b.tex", b"next", now=store.KEEP_HISTORY_DAYS * 86400 + 4)
+    assert not store.history(LINK, "a.tex")
 
 
 def test_forgetting_a_vault_leaves_nothing_of_it(own_vaults_db):

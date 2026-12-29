@@ -1,17 +1,17 @@
 // The code view's buttons and key labels. Use the same icons, language
 // and keybinding conventions as the rest of the app.
-import React, { forwardRef, useEffect, useLayoutEffect, useRef } from "react";
+import React, { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { EditorView } from "@codemirror/view";
 import { ariaShortcut, chordFromEvent, chordLabel, normalizeChord } from "../../shared/lib/hotkeys.js";
 import { localeTag } from "../../shared/i18n/i18n.js";
 import { AlertCircleIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, CircleIcon, DownloadIcon, HistoryIcon,
-  LockIcon, RefreshIcon, SearchIcon, SplitColumnsIcon, WrapTextIcon, XIcon } from "../../shared/ui/Icons";
+  LockIcon, RefreshIcon, SearchIcon, SplitColumnsIcon, TypeIcon, WrapTextIcon, XIcon } from "../../shared/ui/Icons";
 
 const icons = {
   find: SearchIcon, wrap: WrapTextIcon, download: DownloadIcon, close: XIcon, chevronUp: ChevronUpIcon,
   chevronDown: ChevronDownIcon, warning: AlertCircleIcon, error: AlertCircleIcon, check: CheckIcon,
   history: HistoryIcon, compare: SplitColumnsIcon, lock: LockIcon, retry: RefreshIcon, ring: CircleIcon,
-  spinner: RefreshIcon,
+  spinner: RefreshIcon, render: TypeIcon,
 };
 const glyphs = { matchCase: "Aa", wholeWord: "ab", regex: ".*" };
 
@@ -65,6 +65,41 @@ export function usePrevious(value) {
   const ref = useRef(undefined);
   useEffect(() => { ref.current = value; });
   return ref.current;
+}
+
+// Read a slice of CodeMirror's state (or focus). React checks the
+// snapshot on each update and renders only when that slice changes.
+export function useFileSnapshot(updates, snapshot) {
+  const subscribe = useCallback((notify) => {
+    updates.add(notify);
+    return () => { updates.delete(notify); };
+  }, [updates]);
+  return useSyncExternalStore(subscribe, snapshot);
+}
+
+// Whether the offset `pos` of `view` is on screen: its character inside
+// the scroller's box. CodeMirror draws lines past the screen too, which
+// view.visibleRanges counts; a line it has not drawn is not on screen. A
+// jump scrolls to what is not (TextViewer.jsx), and Find's typing starts
+// from the selection only while it is (FindPanel.jsx).
+export function inSight(view, pos) {
+  const at = view.coordsAtPos(pos), box = view.scrollDOM.getBoundingClientRect();
+  return !!at && at.top >= box.top && at.bottom <= box.bottom;
+}
+
+// How long what a jump lands on flashes in a file's view (ms; the PDF's).
+export const FLASH_MS = 1200;
+
+// A state that goes back to `empty` `ms` after each new value: a jump's
+// flash, a passing notice.
+export function useFleeting(ms, empty = null) {
+  const [value, set] = useState(empty);
+  useEffect(() => {
+    if (!value) return undefined;
+    const timer = setTimeout(() => set(empty), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms, empty]);
+  return [value, set];
 }
 
 // Compare and Find resize the scroller. Reveal the caret once CodeMirror

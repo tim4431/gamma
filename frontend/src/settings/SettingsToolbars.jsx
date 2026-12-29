@@ -1,8 +1,9 @@
 // Settings → Toolbars: what the bars offer, in which order and where —
-// the top bar's buttons, the page header's and the viewer strip's tools,
-// each arranged as tiles dragged between where they show and where they
-// are hidden (BarConfigurator over the shared TileEditor,
-// docs/dev/settings.md "Bars: order and modes"), then the text
+// the top bar's buttons, an extension's own among them, the page header's
+// and the viewer strip's tools, each arranged as tiles dragged between
+// where they show and where they are hidden (BarConfigurator over the shared
+// TileEditor, docs/dev/settings.md "Bars: order and modes"), as a right-click on a
+// button arranges them in place (app/BarMenu.jsx), then the text
 // highlighters, the strip's and the selection bar's buttons, on the same
 // editor (TextHighlighters). How things look stays in Appearance; the
 // `topbar`, `page-header`, `viewer-tools` and `highlighters` entry points
@@ -14,32 +15,16 @@ import { PaneHead } from "./SettingsPaneKit";
 import { BarConfigurator, GlyphStack } from "./BarConfigurator";
 import { TextHighlighters } from "./TextHighlighters";
 import { SECTION_PREFS } from "./sectionPrefs.js";
-import { BAR_ITEM_WORDS } from "./barItemWords.js";
 import { useSettingsNav } from "./settingsNav.js";
-import {
-  ExportIcon, FileTextIcon, FitWidthIcon, HighlightIcon, InfoIcon, LanguagesIcon, MessageSquareIcon, MicIcon, PanelTopIcon,
-  PaperclipIcon, PenIcon, SettingsIcon, SheetIcon, SlidersIcon, TextCursorIcon, TrashIcon, ZoomInIcon, ZoomOutIcon,
-} from "../shared/ui/Icons";
+import { FitWidthIcon, SettingsIcon, SlidersIcon, ZoomInIcon, ZoomOutIcon } from "../shared/ui/Icons";
 import { MenuItem } from "../shared/ui/Menus";
-import { TOPBAR } from "../app/topbarItems.js";
-import { TOPBAR_ICONS } from "../app/topbarIcons.js";
-import { PAGE_HEADER, pageHeaderLayout } from "../app/pageHeaderItems.js";
-import { VIEWER_TOOLS, toolWhere } from "../app/viewerToolItems.js";
+import { toolWhere } from "../app/viewerToolItems.js";
+import { extensionChoices, extensionDetails } from "../extensions/ExtensionButton";
 import { VIEWERS } from "../documents/viewers.js";
 import { HighlighterGlyph } from "../pdf/MarkTools.jsx";
 import { DEFAULT_PALETTE, normalizePalette } from "../shared/model/palette.js";
 import { t } from "../shared/i18n/i18n.js";
 
-// The strip's glyph per item of app/viewerToolItems.js (the top bar's are
-// app/topbarIcons.js, which the panes' stand-ins share): a new item there
-// is a new tile here, given its glyph below. The Inbox's tile is only for
-// an account that has one.
-const VIEWER_TOOL_ICONS = {
-  zoom: ZoomInIcon, ink: PenIcon, record: MicIcon, highlighter: HighlightIcon, translate: LanguagesIcon, paper: SheetIcon, notesView: FileTextIcon,
-  selectMode: TextCursorIcon,
-};
-// The page header's, per item of app/pageHeaderItems.js, as the header draws them.
-const PAGE_HEADER_ICONS = { comment: MessageSquareIcon, attach: PaperclipIcon, info: InfoIcon, export: ExportIcon, delete: TrashIcon };
 // The strip's previews: each viewer whose strip has tools
 // (documents/viewers.js), by its word.
 const STRIP_PREVIEWS = Object.keys(VIEWERS).filter((kind) => VIEWERS[kind].tools.length).map((kind) => [kind, VIEWERS[kind].word]);
@@ -52,11 +37,21 @@ const topbarNote = (item) => (item.phone === false ? t("On a phone it is always 
 const stripNote = (item) => toolWhere(item);
 const stripFade = (item, kind) => (VIEWERS[kind]?.tools.includes(item.id) ? "" : t("Not in the {viewer} viewer", { viewer: t(VIEWERS[kind].word) }));
 
-export function ToolbarSettings({ value }) {
+// `extensions` App's host of them (extensions/useExtensions.js); `leave`
+// closes Settings and then acts (an extension's details).
+export function ToolbarSettings({ value, extensions, leave }) {
   const nav = useSettingsNav();
   const palette = normalizePalette(value.palette) || DEFAULT_PALETTE;
   const hl = value.textHighlighter;
-  const strip = VIEWER_TOOLS.read(value.viewerTools);
+  const { bars, setStatus } = value;
+  const strip = bars["viewer-tools"];
+  // A guest has no Inbox and no extensions.
+  const offered = (item) => !item.account || value.hasInbox;
+  // An extension's tile has the choices its button's own menu has.
+  const topbarExtra = ({ launcher }, close) => (launcher ? [
+    ...extensionChoices({ host: extensions, launcher, close }),
+    extensionDetails({ launcher, close, host: { browse: (id) => leave(() => extensions.browse(id)) } }),
+  ] : []);
   // The strip draws Zoom's three buttons together, and a button per shown
   // text highlighter, in its look.
   const stripGlyph = (item) => {
@@ -79,29 +74,29 @@ export function ToolbarSettings({ value }) {
   }];
   return (
     <div className="toolbarSettings">
-      <PaneHead icon={PanelTopIcon} title={t("Toolbars")} />
+      <PaneHead title={t("Toolbars")}>
+        {t("You can also right-click a button on any of these bars, or hold it with a finger, to move or hide it in place.")}
+      </PaneHead>
 
-      <BarConfigurator frame="topbar" itemWords={BAR_ITEM_WORDS.topbar} title={t("Top bar")} scope="account" prefs={SECTION_PREFS.toolbars["Top bar"]}
-        bar={TOPBAR} value={value.topbar} onChange={value.setTopbar} setStatus={value.setStatus} icons={TOPBAR_ICONS}
-        filter={(item) => item.id !== "inbox" || value.hasInbox} note={topbarNote}
+      <BarConfigurator name="topbar" title={t("Top bar")} scope="account" prefs={SECTION_PREFS.toolbars["Top bar"]}
+        bar={bars.topbar} setStatus={setStatus} filter={offered} note={topbarNote} extra={topbarExtra}
         resetSaid={t("Top bar reset.")}
-        resetTitle={t("Every button back on the bar in the default order, the sync pill on synced pages, and the page's own buttons in each pane while pages are side by side")} />
+        resetTitle={t("Every button back on the bar in the default order, the sync pill on synced pages, and the page's own buttons in each pane while pages are side by side. An extension's button stays if it has one.")} />
 
-      <BarConfigurator frame="header" itemWords={BAR_ITEM_WORDS["page-header"]} title={t("Page header")} scope="account" prefs={SECTION_PREFS.toolbars["Page header"]}
-        bar={PAGE_HEADER} value={pageHeaderLayout(value.pageHeader, value.pageExportButton)} onChange={value.setPageHeader}
-        setStatus={value.setStatus} icons={PAGE_HEADER_ICONS} fixed={headerFixed}
+      <BarConfigurator name="page-header" title={t("Page header")} scope="account" prefs={SECTION_PREFS.toolbars["Page header"]}
+        bar={bars["page-header"]} setStatus={setStatus} fixed={headerFixed}
         resetSaid={t("Page header reset.")}
         resetTitle={t("Every button back beside the page's title, in the default order")} />
 
-      <BarConfigurator frame="strip" itemWords={BAR_ITEM_WORDS["viewer-tools"]} title={t("Viewer tools")} scope="account" prefs={SECTION_PREFS.toolbars["Viewer tools"]}
-        bar={VIEWER_TOOLS} value={value.viewerTools} onChange={value.setViewerTools} setStatus={value.setStatus} icons={VIEWER_TOOL_ICONS}
+      <BarConfigurator name="viewer-tools" title={t("Viewer tools")} scope="account" prefs={SECTION_PREFS.toolbars["Viewer tools"]}
+        bar={strip} setStatus={setStatus}
         previews={STRIP_PREVIEWS} fade={stripFade} glyph={stripGlyph} note={stripNote} extra={stripExtra}
         resetSaid={t("Viewer tools reset.")}
         resetTitle={t("Every tool back on the viewer's strip, in the default order")} />
 
       <TextHighlighters hl={hl} presets={value.highlightPresets} palette={palette}
-        stripHidden={strip.modes.highlighter === "hidden"}
-        onShowStrip={() => value.setViewerTools(VIEWER_TOOLS.setMode(strip, "highlighter", "always"))} />
+        stripHidden={strip.value.modes.highlighter === "hidden"}
+        onShowStrip={() => strip.edit((layout) => strip.bar.setShown(layout, "highlighter", true))} />
     </div>
   );
 }

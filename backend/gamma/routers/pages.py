@@ -54,7 +54,7 @@ from ..blocks_store import (
 )
 from ..db import connect_pages_db, connect_users_db, get_profile, safe_doc_id
 from ..documents import text_anchors
-from ..documents.formats import SNIFF_BYTES, stored_format
+from ..documents.formats import SNIFF_BYTES, stored_format, vault_extension
 from ..documents.model import (FORMAT_EXT, document, document_props, document_title, file_hash, in_place, is_listed,
                                is_pdf, own_hash, page_document, parse_upload_url, stored_name, upload_url)
 from ..json_response import OrjsonResponse
@@ -63,8 +63,9 @@ from ..logbuf import log
 from ..storage import UNSTORED, find_upload_file
 from ..ops import MAX_OPS, OpError, after_commit, after_commits, apply_batches, apply_ops, client_props, props_patch
 from ..search import index as text_index
+from ..work_folders import elsewhere
 from ..work_folders.library import work_folder_of
-from ..work_folders.marks import Tree, filing_targets
+from ..work_folders.marks import Tree, check_keeper, filing_targets
 from .blocks import SUMMARY_COLUMNS, op_refusal, page_preview, page_summary, summaries
 from .imports import originals_gone
 
@@ -91,6 +92,11 @@ class PageCreate(BaseModel):
     properties: dict = {}     # ...and its page properties
 
 
+class ListedFile(BaseModel):
+    format: str
+    size: int = Field(ge=0)
+
+
 class AttachRequest(BaseModel):
     doc_id: str = ""              # content hash of an uploaded PDF, or the URL hash a proxied one gets
     source_url: str = ""          # where the viewer loads it from (not stored when it is doc_id's own upload path)
@@ -99,6 +105,8 @@ class AttachRequest(BaseModel):
     # PUT only: how long the replaced stored file is kept once nothing needs it
     # (upload_gc.retain; a sync sending each new build keeps a day of the ones before)
     keep_old_days: int | None = Field(default=None, ge=1, le=30)
+    base: str | None = None  # PUT: the current hash, required in a folder open to online edits
+    listed: ListedFile | None = None  # keeper PUT: a file past the computer's keep limit
 
 
 class HeldElsewhere(OpError):
@@ -343,7 +351,7 @@ def page_summaries(payload: SummariesLookup, request: Request):
 
 class FromFile(BaseModel):
     filename: str          # a stored upload, ``<hash>.md`` / ``.markdown``
-    original: str = ""     # the chip's display name (the page title when there is no front-matter title)
+    original: str = ""     # the chip's display name (the page title when the file has none: no front-matter title, no H1)
     folder: str = ""       # a folder id: files the new page; ignored when the page exists
 
 
@@ -490,6 +498,10 @@ def _attachment_body(ws: str, payload: AttachRequest, vault: bool = False) -> tu
     file = (payload.file or "").strip()
     doc_id = (payload.doc_id or "").strip()
     source_url = (payload.source_url or "").strip()
+    if payload.listed:
+        if not vault or file or doc_id or source_url or not payload.original_filename or payload.base is None:
+            raise HTTPException(status_code=400, detail="a listed file needs a vault, its name and its base alone")
+        return "", "", payload.listed.format, vault_extension(payload.original_filename), payload.listed.size
     if file:
         if doc_id or source_url:
             raise HTTPException(status_code=400, detail="file names the stored file: no doc_id or source_url with it")
@@ -674,7 +686,10 @@ def replace_pdf(page_id: str, payload: AttachRequest, request: Request):
         done = replace_attachment(ws, page_id, hash, source_url, payload.original_filename,
                                   actor=actor_of(request), client=client, owner=request.state.user_id,
                                   keep_old_days=payload.keep_old_days, format=format, ext=ext, size=size,
-                                  keep_format=client != DISK_CLIENT)
+                                  keep_format=client != DISK_CLIENT, base=payload.base,
+                                  at="listed" if payload.listed else None)
+    except file_changes.Refused as e:
+        return JSONResponse(e.body(), status_code=e.status)
     except HeldElsewhere as e:
         return e.answer()
     except OpError as e:
@@ -710,7 +725,8 @@ def replace_attachment(ws: str, page_id: str, hash: str, url: str = "", name: st
                        actor: str, client: str = "", owner, check_held: bool = True, props: dict | None = None,
                        check=None, rows=None, check_zotero: bool = True,
                        keep_old_days: int | None = None, format: str = "pdf", ext: str | None = None,
-                       size: int | None = None, keep_format: bool = False, settle_files: bool = True) -> dict | None:
+                       size: int | None = None, keep_format: bool = False, settle_files: bool = True,
+                       base: str | None = None, text_save: bool = False, batch_id: str = "") -> dict | None:
     """Make the file ``hash`` / ``url`` named ``name``, of ``format`` with
     the stored extension ``ext`` and ``size`` bytes (a PDF's by default:
     the callers that name a PDF pass nothing), the page's document, in
@@ -723,6 +739,12 @@ def replace_attachment(ws: str, page_id: str, hash: str, url: str = "", name: st
     both go through here, and so do a synced vault's (gamma/vault/, a file
     of any format, whose format may change when its name's says nothing and
     its bytes sniff otherwise) and gamma-sync's new builds of a file.
+
+    A PUT's ``base`` names the version it replaces. A text save checks the
+    full document in ``check``, changes only hash and size, drops ``copy``
+    (the saved version is the page's own, a duplicated page's too) and
+    keeps the outgoing upload for an hour. The keeper's optional
+    ``batch_id`` names the document op in the page's log.
 
     In the transaction: ``check(conn)``, a caller's compare-and-set, runs
     first (False: nothing is written, and the answer is None); the page is
@@ -804,14 +826,34 @@ def replace_attachment(ws: str, page_id: str, hash: str, url: str = "", name: st
                 props = {**(props or {}), "zotero_pdf": None}
             old_doc = page_document(page["properties"])
             old = own_hash(old_doc)
+            outgoing = file_hash(old_doc)
+            work = work_folder_of(page["properties"])
+            if at == "listed" and base is not None and not work:
+                raise OpError(400, "only a work folder lists files without their bytes")
+            if work and not text_save:
+                mark = Tree.read(conn).mark(work)
+                if client == DISK_CLIENT:
+                    check_keeper(mark)
+                    if mark and mark["edit"] and (reason := elsewhere.kept_elsewhere(ws)):
+                        raise OpError(403, reason)
+                if mark and mark["edit"] and base is None:
+                    raise file_changes.changed(outgoing)
+            if base is not None and base != outgoing:
+                raise file_changes.changed(outgoing)
             if keep_format and old_doc is not None and old_doc["format"] != format:
                 raise OpError(400, f"This page's document is {old_doc['format']}; detach it first")
             if check_held and hash and hash != old:
                 other = page_for_file(conn, hash, ext or FORMAT_EXT.get(format, ""))
                 if other:
                     raise HeldElsewhere(other[0])
-            had = old_doc is not None
-            op, content, after, moved = _attachment_op(page, hash, url, name, at=at, format=format, ext=ext, size=size)
+            if text_save:
+                content, moved = page["content"], hash != outgoing
+                own = {k: v for k, v in page["properties"]["doc"].items() if k != "copy"}
+                after = {**page["properties"], "doc": {**own, "hash": hash, "size": size}}
+                op = {"op": "set", "id": page_id, "props": props_patch(page["properties"], after)}
+            else:
+                op, content, after, moved = _attachment_op(page, hash, url, name, at=at, format=format, ext=ext,
+                                                           size=size)
             if props:
                 for key, value in props.items():
                     if value is None:
@@ -819,7 +861,6 @@ def replace_attachment(ws: str, page_id: str, hash: str, url: str = "", name: st
                     else:
                         after[key] = value
                 op["props"] = props_patch(page["properties"], after)
-            outgoing = file_hash(old_doc)
             incoming = file_hash(page_document(after))
             if not op["props"] and "content" not in op:
                 if rows is not None:
@@ -830,25 +871,10 @@ def replace_attachment(ws: str, page_id: str, hash: str, url: str = "", name: st
                 return {"page": page, "content": page["content"], "props": page["properties"], "results": [],
                         "placed": [], "incoming": incoming, "outgoing": outgoing, "job": None,
                         "relocation": None, "relocation_error": "", "text_not_recognized": False}
-            marks = originals_gone(conn, page_id) if had and moved else []
-            swapped = had and moved and not (outgoing and outgoing == incoming)  # another file, not another address
-            pdfs = is_pdf(old_doc) and format == "pdf"  # the highlights' file is a PDF before and after
-            texts = old_doc is not None and old_doc["format"] == format == "text"  # a text file before and after
-            placed = highlight_relocate.page_highlights(conn, page_id) if swapped and pdfs else []
-            ranges = text_anchors.page_ranges(conn, page_id) if swapped and texts else []
-            stamps = []
-            for bid, p in placed:
-                # the file its rects were measured on, where it names none, and no closest place a lost one kept:
-                # that is a place in the outgoing file (the run finds the new file's)
-                stamped = {k: v for k, v in p["pdf_position"].items() if k != "closest"}
-                if not stamped.get("doc_id"):
-                    stamped["doc_id"] = outgoing or UNSTORED
-                if stamped != p["pdf_position"]:
-                    stamps.append({"op": "set", "id": bid, "props": {"pdf_position": stamped}})
-            batches = [(page_id, [op])]
-            for extra in (marks, stamps):
-                batches += [(page_id, extra[i:i + MAX_OPS]) for i in range(0, len(extra), MAX_OPS)]
-            results = apply_batches(conn, batches, actor=actor, client=client)
+            batches, placed, ranges, changed_text, changed_pdf = attachment_batches(
+                conn, page_id, op, old_doc, moved, incoming, outgoing, format)
+            results = apply_batches(conn, batches, actor=actor, client=client, batch_id=batch_id, text_save=text_save,
+                                    conditional=base is not None and client == DISK_CLIENT)
             if rows is not None:
                 rows(conn)
             conn.commit()
@@ -858,30 +884,62 @@ def replace_attachment(ws: str, page_id: str, hash: str, url: str = "", name: st
         after_commits(ws, conn, results)
         if old and old != hash:
             text_index.purge_doc(ws, None, conn, old)
-    if keep_old_days and outgoing and outgoing != incoming:
+    keep_s = upload_gc.SHORT_S if text_save else (keep_old_days or 0) * 86400
+    if keep_s and outgoing and outgoing != incoming:
         replaced = stored_name(outgoing, old_doc["ext"])
         try:  # after the commit: retain takes the purge's lock, which never waits on the write lock
-            upload_gc.retain(ws, replaced, keep_old_days * 86400)
+            upload_gc.retain(ws, replaced, keep_s)
         except Exception as e:  # noqa: BLE001 — a shorter life missed is no failed replacement
             log.warning(f"[uploads] {page_id}: could not shorten the life of {replaced}: {e}")
+    job, relocation, reason = relocate_attachment(owner, ws, page_id, content, after, incoming, outgoing, placed, ranges)
+    if changed_text and settle_files:  # a local vault folds external saves before settling, after promotion
+        file_changes.settle(ws, page["id"])  # an agent's suggestions in the file, measured on its new version
+    return {"page": page, "content": content, "props": after, "results": results, "placed": placed,
+            "incoming": incoming, "outgoing": outgoing, "job": job, "relocation": relocation,
+            "relocation_error": "" if job or relocation else reason,
+            "text_not_recognized": bool(changed_pdf and outgoing) and _recognition_left(ws, outgoing, incoming)}
+
+
+def attachment_batches(conn, page_id, op, old_doc, moved, incoming, outgoing, format):
+    """Include the existing annotations in the transaction replacing a document.
+    Also used for a GitHub pull that replaces several documents atomically."""
+    had = old_doc is not None
+    marks = originals_gone(conn, page_id) if had and moved else []
+    swapped = had and moved and not (outgoing and outgoing == incoming)  # another file, not another address
+    pdfs = is_pdf(old_doc) and format == "pdf"  # the highlights' file is a PDF before and after
+    texts = old_doc is not None and old_doc["format"] == format == "text"  # a text file before and after
+    placed = highlight_relocate.page_highlights(conn, page_id) if swapped and pdfs else []
+    ranges = text_anchors.page_ranges(conn, page_id) if swapped and texts else []
+    stamps = []
+    for bid, p in placed:
+        # the file its rects were measured on, where it names none, and no closest place a lost one kept:
+        # that is a place in the outgoing file (the run finds the new file's)
+        stamped = {k: v for k, v in p["pdf_position"].items() if k != "closest"}
+        if not stamped.get("doc_id"):
+            stamped["doc_id"] = outgoing or UNSTORED
+        if stamped != p["pdf_position"]:
+            stamps.append({"op": "set", "id": bid, "props": {"pdf_position": stamped}})
+    batches = [(page_id, [op])]
+    for extra in (marks, stamps):
+        batches += [(page_id, extra[i:i + MAX_OPS]) for i in range(0, len(extra), MAX_OPS)]
+    return batches, placed, ranges, swapped and texts, swapped and pdfs
+
+
+def relocate_attachment(owner, ws, page_id, content, after, incoming, outgoing, placed, ranges):
+    """Start the relocation only after the full transaction has committed."""
     job, relocation, reason = None, None, ""
     if placed:
-        job, reason = (_start_relocation(owner, ws, page["id"], content, incoming, outgoing=outgoing)
+        job, reason = (_start_relocation(owner, ws, page_id, content, incoming, outgoing=outgoing)
                        if incoming else (None, NOT_STORED))
     elif ranges:
         if not incoming:
             reason = LISTED
         elif (page_document(after)["size"] or 0) > text_anchors.TEXT_INLINE_BYTES:
-            job, reason = _start_relocation(owner, ws, page["id"], content, incoming, outgoing=outgoing,
+            job, reason = _start_relocation(owner, ws, page_id, content, incoming, outgoing=outgoing,
                                             format="text")
         else:
-            relocation, reason = _relocate_text(owner, ws, page["id"], incoming)
-    if swapped and texts and settle_files:  # a local vault folds external saves before settling, after promotion
-        file_changes.settle(ws, page["id"])  # an agent's suggestions in the file, measured on its new version
-    return {"page": page, "content": content, "props": after, "results": results, "placed": placed,
-            "incoming": incoming, "outgoing": outgoing, "job": job, "relocation": relocation,
-            "relocation_error": "" if job or relocation else reason,
-            "text_not_recognized": bool(swapped and pdfs and outgoing) and _recognition_left(ws, outgoing, incoming)}
+            relocation, reason = _relocate_text(owner, ws, page_id, incoming)
+    return job, relocation, reason
 
 
 def _recognition_left(ws: str, outgoing: str, incoming: str) -> bool:

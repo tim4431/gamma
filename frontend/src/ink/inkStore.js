@@ -1,5 +1,5 @@
-// The ink files behind the page's handwriting blocks, for the document's
-// life: loaded files by URL, and per-block DRAFTS — the strokes as edited
+// The ink files behind the page's handwriting blocks: loaded files by
+// URL, and per-block DRAFTS — the strokes as edited
 // here, ahead of (or between) uploads. A draft wins over the block's file
 // until the upload replaces the block's `ink_url` with the draft's; a
 // remote change of `ink_url` on a block with no unsaved strokes drops the
@@ -111,6 +111,52 @@ export function fileState(url) {
 }
 // The loaded drawing of a file, else null.
 export const fileOf = (url) => files.get(url) || null;
+
+// One list of groups per open view, including split panes and the dock.
+// Trim after React has swapped all the views: a group can go straight
+// from a preview to the live page. A file holds its decoded samples and
+// outlines too, so bound the spare files by samples as well as count.
+const views = new Set();
+const SPARE_FILES = 16, SPARE_SAMPLES = 60_000;
+export function retainInk(groups) {
+  const view = { groups };
+  views.add(view);
+  return () => {
+    views.delete(view);
+    queueMicrotask(trimInk);
+  };
+}
+function trimInk() {
+  const open = new Set(), keep = new Set();
+  for (const { groups } of views) {
+    for (const { id, properties } of groups) {
+      open.add(id);
+      keep.add(properties.ink_url);
+    }
+  }
+  for (const [id, url] of blockUrls) {
+    if (restoring.has(id)) keep.add(url);
+    else if (!open.has(id)) {
+      blockUrls.delete(id);
+      shown.delete(id);
+    }
+  }
+  for (const [id, d] of drafts) {
+    // A clean copy on a closed page is just its file. A draft still
+    // saving, awaiting the merged file or ahead of its echo needs both.
+    if (open.has(id) || d.dirty || d.sent?.length || d.url !== d.base || behindSave(d)) {
+      keep.add(d.base);
+      keep.add(d.url);
+    } else drafts.delete(id);
+  }
+  let room = SPARE_SAMPLES, slots = SPARE_FILES;
+  for (const [url, ink] of [...files].reverse()) {
+    if (!ink || keep.has(url)) continue;  // failures have their own retry rules
+    const samples = (ink.strokes || []).reduce((n, s) => n + (s.pts?.length || 0) / (s.ch || "xy").length, 0);
+    if (slots && samples <= room) { slots--; room -= samples; }
+    else files.delete(url);
+  }
+}
 
 // A fetch that failed is asked again later, not cached as missing for the
 // tab's life: a network blip, a server restarting, or a file whose upload

@@ -47,7 +47,7 @@ def disk(tmp_path, monkeypatch):
     """This server as the desktop app runs it, a place on "this computer",
     files settled at once and a missing file removed at its second scan, and
     no round but the test's own: none in the background, none from the app's
-    tick (``due``) or its hot loop (``HOT_S``). The links a test leaves go
+    tick (``due``) or its hot loop (``session_client``). The links a test leaves go
     with their rows."""
     monkeypatch.setenv("GAMMA_FOLDER_LINKS", "1")
     monkeypatch.setattr(folder_links, "run_in_background", lambda link_id, **kw: None)
@@ -182,6 +182,8 @@ def test_a_vault_made_from_a_directory_writes_only_its_marker_into_a_new_folder(
     same_name = make_folder(owner, "Lab notes")       # a folder of the name: never the one a directory fills
     link = _create(owner, path=str(root), new_folder=True, push="everything")
     assert link["folder_id"] not in ("", same_name) and link["push"] == "everything" and link["pull"] is True
+    assert link["online_edit"] is None
+    assert owner.patch(f"/api/folder-links/{link['id']}", json={"online_edit": True}).status_code == 400
     assert "state" not in link and folder_links.engine(folder_links.get_link(link["id"]))
     with connect_pages_db(link["workspace_id"]) as conn:
         assert conn.execute("SELECT content FROM unified_blocks WHERE id = ? AND page_id = ?",
@@ -200,7 +202,7 @@ def test_a_vault_made_from_a_directory_writes_only_its_marker_into_a_new_folder(
                                               "path": str(root.resolve() / "Ideas.md"), "pull": True,
                                               "push": "everything", "problem": "", "conflicts": 0, "paused": False,
                                               "work_folder": True, "choosing": False, "library": False, "mine": True,
-                                              "text_editor": True, "page": {"library": False, "file_name": "Ideas.md"}},
+                                              "page": {"library": False, "file_name": "Ideas.md"}},
                                     "reader": None}
     assert owner.get(f"/api/folder-links/{link['id']}").json()["status"]["folder_path"] == ["Lab notes"]
 
@@ -252,8 +254,6 @@ def test_preview_and_making_refuse_what_a_vault_may_not_be(owner, disk):
                       ({"path": str(config.DATA_DIR / "x")}, "data directory")):
         r = owner.post("/api/folder-links", json={"new_folder": True, "push": "everything", **body})
         assert r.status_code == 400 and why in r.json()["detail"], body
-    r = owner.post("/api/folder-links", json={"path": str(disk / "far"), "new_folder": True, "remote_url": "http://x"})
-    assert r.status_code == 400 and "another server" in r.json()["detail"]
 
     # from a folder with pages into a directory with notes: pushing everything would mix them
     folder = make_folder(owner, "VR full folder")
@@ -279,6 +279,7 @@ def test_pushing_everything_is_refused_in_a_clone_and_a_zotero_workspace_and_pul
             _put(root / "n.md", "n\n")
             r = c.post("/api/folder-links", json={"path": str(root), "new_folder": True, "push": "everything"})
             assert r.status_code == 400 and "cannot push everything" in r.json()["detail"], table
+            assert r.json()["error_kind"] == "pushes", "a vault that pushes less is not refused it: the desktop app offers one"
             pulled = _create(c, path=str(root), new_folder=True, push="pdfs")
             r = c.patch(f"/api/folder-links/{pulled['id']}", json={"push": "everything"})
             assert r.status_code == 400 and "cannot push everything" in r.json()["detail"]
@@ -286,6 +287,25 @@ def test_pushing_everything_is_refused_in_a_clone_and_a_zotero_workspace_and_pul
         finally:
             with connect_users_db() as conn:
                 conn.execute(f"DELETE FROM {table} WHERE workspace_id = ?", (ws,))
+
+
+@pytest.mark.parametrize("remote", [False, True])
+def test_the_folder_limit_takes_precedence_over_a_push_conflict(owner, disk, over_http, monkeypatch, remote):
+    ws = workspace_of(OWNER)
+    target = {"folder": make_folder(owner, f"VR limit {remote}")}
+    if remote:
+        token = create_token(account_of(OWNER), ws, "vr-limit", 1, scope="write")
+        target.update(remote_url=over_http, token=token["token"])
+    _create(owner, **target, path=str(disk / "First"), push="pdfs")
+    body = {**target, "path": str(disk / "Second"), "push": "everything", "choose": True}
+    r = owner.post("/api/folder-links", json=body)
+    assert r.status_code == 400 and r.json()["error_kind"] == "pushes"
+
+    count = sum(link["workspace_id"] == ws and link["kind"] == "folder" for link in folder_links.all_links())
+    monkeypatch.setattr(folder_links, "MAX_LINKS", count)
+    r = owner.post("/api/folder-links", json=body)
+    assert r.status_code == 400 and f"at most {count} synced folders" in r.json()["detail"]
+    assert "error_kind" not in r.json()
 
 
 def test_a_clone_or_a_zotero_link_is_refused_a_workspace_a_vault_pushes_everything_into(owner, disk, monkeypatch):
@@ -415,7 +435,7 @@ def test_a_round_asked_for_while_one_runs_follows_it(owner, disk, monkeypatch):
         assert folder_links.run_link(link["id"], force="pull") == folder_links.get_link(link["id"])["status"]
     assert started == []                                    # kept, not lost
     folder_links.run_link(link["id"])                      # the round that ran first runs it after itself
-    assert started == [(link["id"], {"force": "pull", "direction": "both", "confirm": False})]
+    assert started == [(link["id"], {"force": "pull", "direction": "both", "confirm": False, "retry_refused": False})]
     folder_links.run_link(link["id"])
     assert len(started) == 1
 
@@ -456,6 +476,64 @@ def _clash(owner, disk, name):
     _put(root / "C.md", "A slow red fox leaps across a cat\n", age=5)
     assert _sync(owner, link["id"])["counts"]["conflicts"] == 1
     return link, page, _find(link, page, "A slow red fox leaps across a cat")
+
+
+def test_conflicts_are_limited_inside_each_vault(owner, disk, monkeypatch):
+    link, page, block = _clash(owner, disk, "Scoped")
+    url = f"/api/folder-links/{link['id']}/conflicts"
+    with connect_pages_db(link["workspace_id"]) as conn:
+        conn.executemany("INSERT INTO sync_conflicts (page_id, block_id, kind, at) VALUES (?, ?, 'file_won', '')",
+                         [("other", f"outside{i}") for i in range(500)])
+    listed = owner.get(url).json()["conflicts"]
+    assert [c["block_id"] for c in listed] == [block]
+    monkeypatch.setattr(folder_links, "_vault_pages", lambda _: pytest.fail("unexpected whole-vault read"))
+    assert owner.get(url, params={"page": page}).json()["conflicts"] == listed
+    owner.post(f"{url}/{listed[0]['id']}", json={"choice": "keep"}).raise_for_status()
+
+
+def test_a_stale_choice_cannot_overwrite_a_decision_from_another_tab(owner, disk, monkeypatch):
+    link, page, block = _clash(owner, disk, "Two tabs")
+    conflict, = folder_links.conflicts(link, page)
+    url = f"/api/folder-links/{link['id']}/conflicts/{conflict['id']}"
+    choose = sync_engine._chosen_text
+
+    def another_tab(*args):
+        text = choose(*args)
+        owner.post(url, json={"choice": "keep"}).raise_for_status()
+        return text
+
+    monkeypatch.setattr(sync_engine, "_chosen_text", another_tab)
+    assert owner.post(url, json={"choice": "mine"}).status_code == 409
+    assert not folder_links.conflicts(link, page)
+    _edit(link, page, block, "new words")
+    assert owner.post(url, json={"choice": "mine"}).status_code == 409
+    assert _texts(link, page) == ["new words"]
+
+
+def test_refused_resolution_leaves_both_the_block_and_decision_intact(owner, disk, monkeypatch):
+    link, page, block = _clash(owner, disk, "Refused choice")
+    conflict, = folder_links.conflicts(link, page)
+    url = f"/api/folder-links/{link['id']}/conflicts/{conflict['id']}"
+    apply = sync_engine.apply_batches
+
+    def fail_after_edit(*args, **kwargs):
+        apply(*args, **kwargs)
+        raise sync_engine.OpError(409, "failed after the edit")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sync_engine, "apply_batches", fail_after_edit)
+        response = owner.post(url, json={"choice": "mine"})
+        assert response.status_code == 409 and "failed after the edit" in response.text
+    assert _texts(link, page) == [conflict["theirs"]]
+    assert folder_links.conflicts(link, page) == [conflict]
+    _edit(link, page, block, "a later rewrite of the same words")
+    assert owner.post(url, json={"choice": "mine"}).status_code == 409
+    assert _texts(link, page) == ["a later rewrite of the same words"]
+    assert folder_links.conflicts(link, page) == [conflict]
+    _edit(link, page, block, conflict["theirs"] + "!")
+    owner.post(url, json={"choice": "mine"}).raise_for_status()
+    assert _texts(link, page) == [conflict["mine"] + "!"]
+    assert not folder_links.conflicts(link, page)
 
 
 def test_a_vaults_conflicts_and_a_mirrors_are_kept_apart(owner, disk):
@@ -526,11 +604,7 @@ def test_a_page_written_in_gamma_has_a_round_of_its_own_once_its_writes_rest(own
     with folder_links._lock(link["id"]):                        # a round of the vault runs: the mark waits
         folder_links.hot_tick()
     assert (root / "h.md").read_text(encoding="utf-8") == "first\n" and (ws, page) in folder_links._dirty
-    for _ in range(50):          # the app's hot loop runs too now
-        folder_links.hot_tick()
-        if (root / "h.md").read_text(encoding="utf-8") == "typed in gamma\n":
-            break
-        time.sleep(0.05)
+    folder_links.hot_tick()
     assert (root / "h.md").read_text(encoding="utf-8") == "typed in gamma\n" and (ws, page) not in folder_links._dirty
     assert (root / "other.md").read_text(encoding="utf-8") == "other\n"
     # the vault's own writes mark nothing; a page of no vault's loses its mark
@@ -554,11 +628,7 @@ def test_a_page_open_in_a_window_follows_its_file_without_a_scan(owner, disk, mo
     assert _texts(link, page) == ["on screen"]
     _put(root / "o.md", "saved in an editor\n", age=4)
     os.remove(root / "gone.md")
-    for _ in range(50):
-        folder_links.hot_tick()
-        if _texts(link, page) == ["saved in an editor"]:
-            break
-        time.sleep(0.05)
+    folder_links.hot_tick()
     assert _texts(link, page) == ["saved in an editor"]
     remote = LocalRemote(link["workspace_id"], link["folder_id"], link["created_by"])
     assert remote.state(gone) == "live"                        # a hot round never removes
@@ -762,11 +832,7 @@ def test_a_notes_file_is_read_and_written_from_gamma_through_the_write_path(owne
     assert r.status_code == 200 and r.json() == {"hash": _sha(root / "E.md"), "path": got["path"]}
     assert (root / "E.md").read_text(encoding="utf-8") == "# Title\n\nline two\n"
     assert [h["data"] for h in vault_store.history(link["id"], "E.md")] == [b"# Title\n\nline one\n"]
-    for _ in range(50):          # its page's round comes at the next hot tick (the app's own may take it)
-        folder_links.hot_tick()
-        if _texts(link, page) == ["# Title", "line two"]:
-            break
-        time.sleep(0.05)
+    folder_links.hot_tick()     # the editor's write is due at the next tick
     assert _texts(link, page) == ["# Title", "line two"]
 
     assert owner.get(f"/api/folder-links/page/{_page_of(link, 'Paper.pdf')}/file").status_code == 404
@@ -826,7 +892,7 @@ def test_a_page_of_no_vault_and_a_page_of_a_followed_file(owner, disk):
     vault = _state(owner, followed)["vault"]
     assert vault == {"id": link["id"], "name": "follows.pdf", "scope": "file", "path": str(f.resolve()), "pull": False,
                      "push": "pdfs", "problem": "", "conflicts": 0, "paused": False, "work_folder": False,
-                     "choosing": False, "library": False, "mine": True, "text_editor": True,
+                     "choosing": False, "library": False, "mine": True,
                      "page": {"library": False, "file_name": ""}}
     folder = make_folder(owner, "VR kept")
     kept = make_page(owner, "VR kept page", {"folders": [folder]})["id"]
@@ -984,7 +1050,7 @@ def test_requests_made_while_a_round_runs_add_up(owner, disk, monkeypatch):
         folder_links.run_link(link["id"], confirm=True, direction="push")
         folder_links.run_link(link["id"], wait=True)
     folder_links.run_link(link["id"])
-    assert started == [{"force": "pull", "direction": "both", "confirm": True}]
+    assert started == [{"force": "pull", "direction": "both", "confirm": True, "retry_refused": False}]
 
 
 def test_a_page_round_that_finds_its_file_being_written_keeps_its_mark(owner, disk, monkeypatch):
@@ -999,12 +1065,8 @@ def test_a_page_round_that_finds_its_file_being_written_keeps_its_mark(owner, di
     folder_links.hot_tick()
     assert (ws, page) in folder_links._dirty and _texts(link, page) == ["s"]
     monkeypatch.setattr(kinds, "SETTLE_NOTE_S", 0)
-    for _ in range(50):
-        folder_links.hot_tick()
-        if (ws, page) not in folder_links._dirty:
-            break
-        time.sleep(0.05)
-    assert _texts(link, page) == ["s, from the editor"]
+    folder_links.hot_tick()
+    assert (ws, page) not in folder_links._dirty and _texts(link, page) == ["s, from the editor"]
 
 
 def test_a_tick_asked_for_while_one_runs_runs_again_after_it(monkeypatch):
@@ -1520,7 +1582,7 @@ def test_a_request_that_misses_the_lock_as_the_round_lets_it_go_still_runs(owner
         time.sleep(0.01)
     folder_links.run_link(link["id"], force="pull")
     first.join(10)
-    assert started == [{"force": "pull", "direction": "both", "confirm": False}]
+    assert started == [{"force": "pull", "direction": "both", "confirm": False, "retry_refused": False}]
 
 
 def test_a_tick_while_a_new_vault_takes_in_its_file_vaults_runs_no_round(owner, disk, monkeypatch):
@@ -1696,5 +1758,5 @@ def test_a_round_asked_for_while_a_relink_holds_the_vault_starts_when_it_lets_go
         return real(self, old, new)
     monkeypatch.setattr(LocalRemote, "relink", asking)
     folder_links.relink(link["id"], str(disk / "Relinking"))
-    assert started[0] == {"force": "pull", "direction": "both", "confirm": True}
+    assert started[0] == {"force": "pull", "direction": "both", "confirm": True, "retry_refused": False}
     assert link["id"] not in folder_links._again

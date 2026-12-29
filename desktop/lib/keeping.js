@@ -68,7 +68,7 @@ const bytesText = (n) => (n >= 1e6 ? `${Math.round(n / 1e5) / 10} MB` : `${Math.
 // as the link's `work` says (a server from before it: a folder of the
 // server's own that pushes everything), with its library switch (`library`)
 // and whether its files wait to be chosen in Gamma (`choosing`). A work
-// folder of another server, made from an empty folder there, pushes
+// folder of another server, made from a new or an empty folder there, pushes
 // everything and pulls, both locked (REMOTE_WORK_RULE). `letGo`: a work
 // folder of another server that server detached (the list's `let_go`),
 // which the shell forgets as Detach… does (lib/thisComputer.js forgetDetached).
@@ -269,7 +269,7 @@ function linkAsksSaid(remote, on) {
 
 // The agents of this computer, by name, in the server's catalog's order
 // (gamma/local_agents/catalog.py).
-const AGENT_LABELS = { codex: 'Codex', claude: 'Claude Code' };
+const AGENT_LABELS = { codex: 'Codex', claude: 'Claude Code', antigravity: 'Antigravity' };
 
 // A vault of a workspace its maker is no longer in, as its row says it.
 function awayState(item) {
@@ -383,30 +383,65 @@ function itemsOf(server, { mirrors = [], links = [], zotero: zoteroLinks = [], r
 
 // --- what the shell says about a vault ---------------------------------------------
 
-// What a vault of another server may be: it pulls, and pushes PDFs at most,
-// unless it is a work folder there, which is made from an empty folder of
-// that server (lib/vaults.js makeRemoteWorkFolder) and only then pushes
-// everything. The dialog, the vault's view and the shell's switches
-// (lib/vaults.js setPull, changePush) keep to it.
-const REMOTE_RULE = 'A vault of another server pulls, and pushes PDFs at most: a synced folder there is made from an empty folder.';
+// What a vault of another server that is no synced folder there (a kept
+// folder) may be, whatever its switches are asked. Pull stays on: the
+// folder is that server's, and the host has its pages only to write them
+// to the directory. Push goes as far as PDFs: everything would make that
+// server's pages the directory's, which takes the takeover no round runs
+// over HTTP. A synced folder there is made anew (lib/remoteFolders.js
+// makeRemoteWorkFolder), of a new folder or an empty one.
+const REMOTE_RULE = 'A vault of another server pulls, and pushes PDFs at most: a synced folder there is made from a new or an empty folder.';
 
-// What a work folder of another server is, whatever its switches are asked:
-// it pushes everything and pulls, until it is removed (the server refuses
-// the rest too: its release would read this computer's library).
+// What a synced folder (a work folder) of another server is, whatever its
+// switches are asked. Pull stays on: what its workspace's editors change
+// there, edits of its text files online among them, reaches the directory
+// only by pull. Push stays everything: its files are that server's pages
+// only through the directory, and letting them go reads its library there
+// (the server refuses the rest too), so stopping is removing it.
 const REMOTE_WORK_RULE = 'A synced folder of another server pushes everything and pulls: stop syncing it to end that.';
 
 // Why the empty folder `folder` of server `remote` did not become a work
 // folder there (`reason`: that server older than this app, the account only
-// a viewer there, or that server's or the host's refusal), for the bar while
-// the vault dialog asks how it is synced instead (lib/vaults.js addFolderVault).
+// a viewer there, or that server's or the host's refusal; on a local server
+// its own, a clone's or a Zotero-linked workspace's), for the bar while the
+// vault dialog asks how it is synced instead (lib/vaults.js addFolderVault).
 function remoteWorkRefused(remote, folder, reason) {
   return `“${folder}” cannot be a synced folder of ${remote}: ${said(String(reason || `${remote} refused it`))} It can be synced as a vault that pulls instead.`;
 }
+
+// Why a directory holding the marker of a vault no link holds any more
+// (a synced folder before) is no vault of another server: only a vault of
+// the host's own takes the marker up again (`adopt`, which the host never
+// does for another server's folder).
+// `here`: the vault dialog offers This computer, the place that takes it.
+const farOrphan = (dir, here = false) => `${dir} was a synced folder before: only this computer takes it up again. ${here ? 'Choose This computer, or pick another directory.' : 'Pick another directory.'}`;
 
 // What a vault of the whole library may not be: a work folder, which needs
 // a folder of its own (the server's words, gamma/folder_links.py). One that
 // pushed everything before goes on as it is.
 const WHOLE_RULE = 'A vault of the whole library cannot push everything: make one of a folder.';
+
+// The vault dialog of *Add a synced folder…* asked in the window of another
+// server (lib/remoteFolders.js newRemoteFolder): what making the directory `dir`
+// a synced folder does in the destination `place` (`{ name, remote,
+// refusal }`, the workspace as the dialog names it, there or on this
+// computer's host, and why that server takes none), a new folder named
+// `folder`, from what `POST /api/folder-links/preview` found. `{ ok, text }`,
+// as firstRound's: the preview's refusal shuts it, so does a place's, and a
+// marker no link holds shuts the places of another server (farOrphan).
+function newFolderSaid({ path: dir, folder, place, preview = {} }) {
+  const p = preview || {};
+  if (p.refusal) return { ok: false, text: p.refusal };
+  if (place.refusal) return { ok: false, text: said(place.refusal) }; // that server takes no synced folder (lib/remoteFolders.js remoteWorkRefusal)
+  if (place.remote && p.marker && !p.marker.link_id) return { ok: false, text: farOrphan(dir, true) };
+  const main = place.remote
+    ? `A new folder “${folder}” is made in ${place.name}: the files you choose next are uploaded there, and what its editors change there is written to ${dir}.`
+    : `A new folder “${folder}” is made in ${place.name}, kept in step with ${dir}: you choose the files it tracks next.`;
+  const marker = p.marker || null;
+  const more = !marker ? 'Gamma adds .gamma/ there, to know the directory again, and nothing else of its own.'
+    : !marker.link_id ? `${dir} was a synced folder before: it is taken up again.` : '';
+  return { ok: true, text: [main, more].filter(Boolean).join(' ') };
+}
 
 // The dialog's sentence: what the first round of a vault would do, from
 // what `POST /api/folder-links/preview` found in the directory `path` and
@@ -548,10 +583,17 @@ function goOnAsk(item) {
 
 // What each agent may do in a directory it works in, as the question
 // before turning one on says it: Codex runs commands in its sandbox; Claude
-// Code gets no shell (docs/dev/local_agents.md "Trust").
+// Code and Antigravity run none (docs/dev/local_agents.md "Trust").
 const AGENT_DOES = {
   codex: 'it edits files in the directory it works in and runs commands in its sandbox, without network',
   claude: 'it edits files in the directory it works in and runs no commands',
+  antigravity: 'it edits files in the directory it works in and runs no commands',
+};
+
+// What a person should know of an agent's vendor before turning it on, a
+// paragraph of its own in that question; an agent with nothing to add has none.
+const AGENT_NOTES = {
+  antigravity: "Antigravity uses your Google account's allowance. You can’t lend it to co-authors. Each turn includes up to 400 file names from the working folder. Google may review prompts from personal accounts to improve its products. Check your data settings in Antigravity before sharing sensitive material.",
 };
 
 // --- plain http and an address that moves ------------------------------------
@@ -598,14 +640,14 @@ function moveSaid(from, to, moved = {}) {
 // The question before agent `name` is turned on for this computer, the
 // computer's decision (lib/thisComputer.js setAgent): what it does in your chats on
 // this computer (in a synced folder's directory, a directory offered to it
-// or one of its own), and what a server this computer is shown on can then
-// do with it: `{ message, detail, buttons }`, button 0 turning it
-// on.
+// or one of its own), what a server this computer is shown on can then do
+// with it, and its AGENT_NOTES: `{ message, detail, buttons }`, button 0
+// turning it on.
 function agentAsk(name) {
   const label = AGENT_LABELS[name] || name;
   return { message: `Turn on ${label} on this computer?`,
     detail: `${label} will work for you in your chats on this computer, in a synced folder's directory for a page in one, else in a directory you offer it, else in an empty directory of its own: ${AGENT_DOES[name] || 'it edits files in the directory it works in'}. ` +
-      `It talks with you in the chat and answers the comments you send it. On a server this computer is shown on, whoever can sign in there as you, and whoever runs it, can send work to ${label} here: ${label} reads your files, and its answers are stored on that server.`,
+      `It talks with you in the chat and answers the comments you send it. On a server this computer is shown on, whoever can sign in there as you, and whoever runs it, can send work to ${label} here: ${label} reads your files, and its answers are stored on that server.${AGENT_NOTES[name] ? `\n\n${AGENT_NOTES[name]}` : ''}`,
     buttons: [`Turn on ${label}`, 'Cancel'] };
 }
 
@@ -617,10 +659,11 @@ function agentSaid(name, on) {
 }
 
 // What each agent may ask for when it may ask (docs/dev/local_agents.md):
-// Codex to go past its sandbox, Claude Code to run a command at all.
+// Codex to go past its sandbox, the others to run a command at all.
 const AGENT_ASKS = {
   codex: 'to run a command with the network or to change files outside the directory it works in',
   claude: 'to run a command, such as your build',
+  antigravity: 'to run a command, such as your build',
 };
 
 // The question before agent `name` may ask to run what its confinement
@@ -647,6 +690,8 @@ function runsSaid(name, runs) {
 // signed-in CLI (docs/research/agents-as-participants.md "A co-author's
 // use and the vendors' terms"): both forbid making a personal plan's
 // account available to anyone else; an API key's use is billed to its owner.
+// An agent that serves its owner alone (`lends` false) has no entry:
+// lib/thisComputer.js agentPerson refuses it before this question.
 const AGENT_TERMS = {
   codex: "OpenAI's terms for ChatGPT plans say you may not make your account available to anyone else",
   claude: "Anthropic's terms for Claude plans say you may not make your account available to anyone else",
@@ -703,7 +748,7 @@ function roundSaid(item, status) {
   return `${item.name} is up to date${parts.length ? `: ${parts.join(', ')}` : ''}.`;
 }
 
-module.exports = { PUSH, pushWord, clone, zotero, vault, itemsOf, summarize, REMOTE_RULE, REMOTE_WORK_RULE, remoteWorkRefused, WHOLE_RULE, firstRound, removalAsk, farRemovalAsk, forceAsk,
+module.exports = { PUSH, pushWord, clone, zotero, vault, itemsOf, summarize, REMOTE_RULE, REMOTE_WORK_RULE, remoteWorkRefused, farOrphan, WHOLE_RULE, firstRound, newFolderSaid, removalAsk, farRemovalAsk, forceAsk,
   goOnAsk, roundSaid, AGENT_LABELS, agentAsk, agentSaid, runsAsk, runsSaid, personAsk, personSaid, placeName, dirSaid,
   computerLine, computerFailed, computerSaid, serverAsk, serverSignIn, serverPlaceAsk, linkAsksAsk, linkAsksSaid,
   computerStranded, computerOtherAccount, upgradeOf, failureOf, plainAsk, moveAsk, moveSaid };

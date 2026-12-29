@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { remarkGfmParse as remarkGfm, remarkMathParse as remarkMath } from "../src/shared/lib/markdown.js";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
-import { codeFences, codeSpans, codeTest, mapProse } from "../src/shared/lib/mdCode.js";
+import { codeFences, codeRanges, codeSpans, codeTest, mapProse } from "../src/shared/lib/mdCode.js";
 import { findMathAtCursor } from "../src/editor/latexCompletion.js";
 import { protectedSpans, scanMathSpans, scanTables } from "../src/editor/mdScan.js";
 import { scanMarks, toggleMark } from "../src/editor/mdMarks.js";
@@ -103,10 +103,14 @@ test("a fence's new lines start with its own marks", () => {
   assert.equal(cont("[^note]: ```\nx"), "    ", "a footnote's 4, however long its label");
 });
 
-test("codeTest: a fence with its delimiters and a code span are code, asked in order", () => {
+test("codeTest: a fence with its delimiters and a code span are code, asked in order, its ranges read once for many askings", () => {
   const text = "a `b` c\n```\nd\n```\ne";
-  const inCode = codeTest(text);
-  assert.deepEqual([0, 2, 4, 5, 8, 11, 12, 16, 17, 18].map(inCode), [false, true, true, false, true, true, true, true, false, false]);
+  const at = [0, 2, 4, 5, 8, 11, 12, 16, 17, 18];
+  const code = [false, true, true, false, true, true, true, true, false, false];
+  assert.deepEqual(at.map(codeTest(text)), code);
+  const ranges = codeRanges(text);
+  assert.deepEqual(at.map(codeTest(text, true, ranges)), code);
+  assert.deepEqual(at.map(codeTest(text, true, ranges)), code, "the ranges kept as they were");
   assert.equal(codeTest("no code here")(3), false);
   assert.equal(codeTest("")(0), false);
 });

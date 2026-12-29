@@ -8,7 +8,7 @@
 // text file, and in the desktop app Ctrl+W and Zotero's Ctrl+Shift+A / C
 // (the citation copies); the rest are palette entries until the account
 // gives them a chord.
-// ctx: { shareMode, homeMode, hasPage, hasPdf (the open page shows a PDF),
+// ctx: { shareMode, homeMode, hasPage, hasTab (page or extension), hasPdf (the open page shows a PDF),
 // hasDoc (it carries a document of any format), readOnly, commentsOn (the
 // page shows comments: not a publication, readable), homePick (the one
 // page selected on the home library), homePicks (how many), organize (the
@@ -113,8 +113,9 @@ export const APP_COMMANDS = [
   cmd("app.back", t("Back to where you were"), GROUP_NAVIGATION, "Alt-ArrowLeft", (c) => { c.back(); }),
   // The active tab, as the tab's own Close. Ctrl+W is the desktop app's
   // alone: a browser keeps it for its own tab, so there it starts unbound.
-  cmd("app.closeTab", t("Close tab"), GROUP_NAVIGATION, IS_DESKTOP ? "Mod-w" : null, (c) => { c.closeTab(); }, { when: (c) => c.hasPage && !c.shareMode }),
+  cmd("app.closeTab", t("Close tab"), GROUP_NAVIGATION, IS_DESKTOP ? "Mod-w" : null, (c) => { c.closeTab(); }, { when: (c) => (c.hasTab ?? c.hasPage) && !c.shareMode }),
   cmd("app.settings", t("Open settings"), GROUP_NAVIGATION, "Mod-,", (c) => { c.openSettings(); }, { when: (c) => !c.shareMode }),
+  cmd("app.extensions", t("Browse extension marketplace"), GROUP_NAVIGATION, null, (c) => { c.openExtensions(); }, { when: (c) => !!c.openExtensions }),
   // Help (help/helpBus.js key): closed, it opens with its search focused;
   // open with the focus elsewhere, the focus goes into it; with the focus in
   // it, it closes. F1 and ⌘? as the platforms have them; over a dialog too
@@ -130,8 +131,9 @@ export const APP_COMMANDS = [
   // command declines there.
   cmd("app.undo", t("Undo"), GROUP_PAGE, "Mod-z", (c) => c.undo(false)),
   cmd("app.redo", t("Redo"), GROUP_PAGE, ["Mod-y", "Mod-Shift-z"], (c) => c.undo(true)),
+  // the file's own permission (App's canSaveText), never the notes' Reading
   cmd("app.saveTextFile", t("Save text file"), GROUP_PAGE, "Mod-s", (c) => c.saveTextFile(),
-    { edits: true, when: (c) => !!c.canSaveText?.() }),
+    { when: (c) => !!c.canSaveText?.() }),
   cmd("app.renameTitle", t("Rename page"), GROUP_PAGE, "F2", (c) => {
     if (isTextField(document.activeElement) && !document.activeElement.closest(".cm-editor")) return false;
     c.renameTitle();
@@ -153,7 +155,7 @@ export const APP_COMMANDS = [
   // Panes (docs/dev/tab_groups.md): the page's place splits once, the open
   // page's tab into a pane of its own on the right, and every tab back in
   // one pane. A phone has one view at a time, so no panes.
-  cmd("app.splitRight", t("Split right"), GROUP_VIEW, null, (c) => { c.splitTab("right"); }, { when: (c) => !c.shareMode && !c.phone && c.hasPage && c.groups < 2 }),
+  cmd("app.splitRight", t("Split right"), GROUP_VIEW, null, (c) => { c.splitTab("right"); }, { when: (c) => !c.shareMode && !c.phone && (c.hasTab ?? c.hasPage) && c.groups < 2 }),
   cmd("app.joinGroups", t("Join panes"), GROUP_VIEW, null, (c) => { c.joinGroups(); }, { when: (c) => c.groups > 1 }),
 
   cmd("app.newPage", t("New page"), GROUP_LIBRARY, null, (c) => { c.newPage(); }, { when: (c) => !c.shareMode }),

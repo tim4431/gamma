@@ -33,8 +33,7 @@ export const SERVICE_WORDING = [
   T("API key"), T("API key (China)"), T("Coding plan subscription"), T("Coding plan subscription (China)"),
   T("Pay as you go"), T("Subscription"), T("On this computer or network"),
   T("Alibaba's terms allow the Coding Plan only inside coding tools such as Qwen Code, and other use may get the plan suspended."),
-  // A protocol's note (gamma/ai_protocols/gemini.py GeminiSignIn.note).
-  T("Since June 2026 Google serves this sign-in only to Gemini Code Assist Standard and Enterprise, through your organization's Google Cloud project. Google's terms forbid using Gemini CLI's sign-in in other apps, and accounts have been suspended for it. A Gemini API key from Google AI Studio is the supported way."),
+  T("To chat with Gemini on your Google AI plan, open Settings → AI → Local agents in the desktop app. Sign in with Google and turn on Antigravity. API keys use separate billing and may qualify for monthly credits."),
 ];
 
 // The page runs at a loopback address, so this browser shares the server's
@@ -42,8 +41,7 @@ export const SERVICE_WORDING = [
 export const onThisMachine = () => /^(localhost|127(\.\d+){3}|\[::1\])$/.test(window.location.hostname);
 
 // A form's sign-in fields once it is connected, or before a new start
-// (`oauthReady`: the server holds the sign-in, so Connect completes it, a
-// setup Google refused tried again; the Gemini project typed stays).
+// (`oauthReady`: the server holds the sign-in, so Connect completes it).
 const SIGN_IN_CLEARED = { oauthState: "", oauthCallback: "", oauthLocal: false, oauthDevice: null, oauthWaitError: "",
   oauthReady: false };
 
@@ -72,7 +70,7 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
   const [customModel, setCustomModel] = React.useState(""); // the Models step's "Add by name" field
   const catalogRequest = React.useRef(0);
   const protocolOf = (id) => info?.protocols?.find((p) => p.id === id);
-  // Sign-in protocols (ChatGPT, Gemini) have no key/base-URL fields — the
+  // Sign-in protocols (ChatGPT) have no key/base-URL fields — the
   // server marks them with auth: "oauth" in the protocols payload.
   const isOauth = (id) => protocolOf(id)?.auth === "oauth";
   const signInAt = (protocol) => `${signIn}/${encodeURIComponent(protocol)}`;
@@ -82,6 +80,8 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
   const target = JSON.stringify([form?.id, form?.protocol, form?.api_key, form?.base_url, form?.oauthConnectedAt]);
   const targetRef = React.useRef(target);
   targetRef.current = target;
+  // The form keeps one ordered list of picks, including those reserved
+  // for decisions. Split it on save, so switching a pick never moves it.
   const formModels = modelList(form?.models);
 
   // API protocols list live from the provider (the typed key, the stored
@@ -120,12 +120,11 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
   }, [target, stored?.oauth_connected, keyless]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => { setCustomModel(""); }, [form?.id, form?.protocol]);
 
-  // "Open ChatGPT sign-in" / "Open Google sign-in": the OAuth page in a new
-  // tab. The server listens for its redirect when this browser shares its
-  // machine (`oauthLocal`), and otherwise ChatGPT offers a device code
-  // (`oauthDevice`); either way the form asks `status` until the server has
-  // the sign-in. Elsewhere ChatGPT's redirect page fails to load and its
-  // address is pasted, and Google's page shows a code to paste.
+  // "Open ChatGPT sign-in": the OAuth page in a new tab. The server listens
+  // for its redirect when this browser shares its machine (`oauthLocal`), and
+  // otherwise offers a device code (`oauthDevice`); either way the form asks
+  // `status` until the server has the sign-in. Elsewhere the redirect page
+  // fails to load and its address is pasted.
   async function startSignIn() {
     setError("");
     const protocol = form?.protocol;
@@ -161,8 +160,7 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
       await run(async () => {
         const next = await apiJson(`${signInAt(f.protocol)}/complete`, {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ state: f.oauthState, callback, provider_id: f.id || "", name: f.name.trim(), models: f.models.trim(),
-            ...((f.oauthProject || "").trim() ? { project: f.oauthProject.trim() } : {}) }),
+          body: JSON.stringify({ state: f.oauthState, callback, provider_id: f.id || "", name: f.name.trim(), models: f.models.trim() }),
         });
         const connected = f.id ? next.providers.find((p) => p.id === f.id)
           : next.providers.find((p) => !(latest.current.info?.providers || []).some((old) => old.id === p.id));
@@ -252,8 +250,7 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
     const oauth = isOauth(f.protocol);
     const callback = oauth ? (f.oauthCallback || "").trim() : "";
     // A typed callback completes the sign-in (or a reconnect), and so does
-    // Connect on a sign-in the server already holds: a setup Google refused
-    // (a Gemini project to name) is tried again without signing in again.
+    // Connect on a sign-in the server already holds.
     if (callback || (oauth && f.oauthState && f.oauthReady)) { await connectSignIn(callback); return; }
     if (oauth && !f.id) {
       setError(f.oauthState ? signInWords(f.protocol).unfinished : signInWords(f.protocol).unstarted);
@@ -266,9 +263,12 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
     // open on the new entry) is handed on once saved.
     let made = null;
     await run(async () => {
+      const dedicated = f.protocol === "openai" ? f.decisionOnly : [];
       const next = await apiJson(`${base}${f.id ? `/${encodeURIComponent(f.id)}` : ""}`, {
         method: f.id ? "PUT" : "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ protocol: f.protocol, name: f.name.trim(), base_url: f.base_url.trim(), models: f.models.trim(),
+        body: JSON.stringify({ protocol: f.protocol, name: f.name.trim(), base_url: f.base_url.trim(),
+          models: formModels.filter((name) => !dedicated.includes(name)).join(", "),
+          decision_models: formModels.filter((name) => dedicated.includes(name)).join(", "),
           test_model: (f.test_model || "").trim(), ...(f.api_key.trim() ? { api_key: f.api_key.trim() } : {}),
           ...(oauth ? {} : { billing: f.billing || "" }),
           ...(f.access ? { access: f.access } : {}) }),
@@ -295,7 +295,7 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
     const protocol = preset?.protocol || (custom ? protocols.find((p) => p.auth !== "oauth")?.id : service) || "";
     setForm({
       id: "", protocol: protocols.some((p) => p.id === protocol) ? protocol : (protocols.find((p) => p.auth === "oauth") || protocols[0])?.id || "chatgpt",
-      name: "", api_key: "", base_url: preset?.base_url || "", models: "", test_model: "", billing: "",
+      name: "", api_key: "", base_url: preset?.base_url || "", models: "", decisionOnly: [], test_model: "", billing: "",
       ...(custom ? { custom: true } : {}),
       ...(fromChat ? { fromChat: true } : {}),
       ...(shared ? { access: DEFAULT_ACCESS } : {}),
@@ -322,9 +322,12 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
     addCatalogModel: (m) => m && setForm((f) => {
       if (!f) return f;
       const cur = modelList(f.models);
-      return cur.includes(m) ? f : { ...f, models: [...cur, m].join(", ") };
+      if (cur.includes(m)) return f;
+      const dedicated = f.protocol === "openai" && catalog?.facts?.[m]?.decision_only === true;
+      return { ...f, models: [...cur, m].join(", "), decisionOnly: dedicated ? [...f.decisionOnly, m] : f.decisionOnly };
     }),
-    removeModel: (m) => setForm((f) => f ? { ...f, models: modelList(f.models).filter((x) => x !== m).join(", ") } : f),
+    removeModel: (m) => setForm((f) => f ? { ...f, models: modelList(f.models).filter((x) => x !== m).join(", "),
+      decisionOnly: f.decisionOnly.filter((x) => x !== m), test_model: f.test_model === m ? "" : f.test_model } : f),
     submitAiProvider: submit,
     run,
     startAdd,
@@ -333,7 +336,8 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
     // key or the sign-in instead (a failure's Update key / Sign in again).
     startEdit: (p, { open = "" } = {}) => {
       setError("");
-      setForm({ id: p.id, protocol: p.protocol, name: p.name || "", api_key: "", base_url: p.base_url || "", models: p.models || "",
+      setForm({ id: p.id, protocol: p.protocol, name: p.name || "", api_key: "", base_url: p.base_url || "",
+        models: [p.models, p.decision_models].filter(Boolean).join(", "), decisionOnly: modelList(p.decision_models),
         test_model: p.test_model || "", billing: p.billing_override || "", ...(shared ? { access: p.access || DEFAULT_ACCESS } : {}),
         ...(open ? { open } : {}) });
     },

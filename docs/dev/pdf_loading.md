@@ -91,11 +91,17 @@ A4 and Letter pages merged into one file, differ by a few points. The viewer's l
    reads each page's text from pdf.js once per parsed document and caches it
    per parsed document (`SEARCH_TEXT`, a WeakMap freed with the document): the
    first query over a book extracts every page, the next is a regex over
-   strings. A query the panel has moved past stops at its next page and
+   strings. `pageSearchText` maps each normalized position directly to a
+   pdf.js run and character offset. Both source and match offsets count
+   UTF-16 code units. Most pages need four bytes per position for the pair.
+   Pages with more than 32,768 runs or source units use wider indices.
+   A query the panel has moved past stops at its next page and
    answers `stale`, which the panel ignores.
 2. **Otherwise the manifest and the bytes are fetched in parallel.** On a
    cold open (nothing on screen yet) the manifest alone commits a
-   **skeleton**: page boxes of exact size, no document. The host's `"layout"`
+   **skeleton**: page boxes of exact size, no document, at the zoom the
+   document is read at from its first frame (`commitSkeleton` sets the fit in
+   the commit that brings the boxes). The host's `"layout"`
    phase applies the pending exact tab position on it, and the last-read-page
    restore (the `read-pos` pref, what a reload or a cold reopen uses) accepts
    the skeleton as "pages in the DOM", so the reader is on their page before
@@ -110,28 +116,44 @@ A4 and Letter pages merged into one file, differ by a few points. The viewer's l
    HEAD of the file, whichever answers first: a manifest computed for the
    first time (a long book opened the moment it was uploaded) can take
    seconds, and the open must not wait on it. At or under `WHOLE_MAX_BYTES`
-   (12 MB) the file is one plain GET, as before: it stays in the browser's
-   HTTP cache and lands in IndexedDB. Above that, pdf.js opens the URL itself
+   (4 MiB) one GET puts the file in the browser's HTTP cache and
+   IndexedDB. Above that, pdf.js opens the URL itself
    by **range requests**
-   (`disableRange: false`, `disableStream: true`, `disableAutoFetch: true`,
-   256 KB chunks): the xref, the page tree and only the pages being drawn.
+   (`disableRange: false`, `disableStream: true`, `disableAutoFetch: true`).
+   The usual chunk size is 256 KiB. A multi-page file averaging at least
+   192 KiB per page uses 64 KiB chunks in the viewer. On scans with page
+   dictionaries spread throughout the file, this fetches less of each
+   image as pdf.js walks the page tree. Long books with lighter pages
+   benefit from fewer round trips. When HEAD wins, the viewer gives the
+   manifest up to 40 ms more to supply a page count, then uses 256 KiB
+   if it still has none.
    `disableStream` is the flag that matters; with autofetch off but streaming
    on, pdf.js's full-file reader keeps running underneath and saturates the
    link the ranges race. pdf.js resolves the URL to an absolute one before
    fetching, and the fetch wrapper in `shared/lib/utils.js` tags absolute same-origin
    URLs with the workspace header too — without that the ranges of a document
    in a non-default workspace came back 404, which pdf.js reports as
-   "Missing PDF". Browsers never store 206 responses, so three seconds
-   after the commit the whole file is fetched once, quietly, into IndexedDB
-   (`backfillLocalCopy`), and the second open is warm. The `/api/pdf` proxy
-   streams from its upstream and cannot answer ranges: it always downloads
-   whole, and it redirects to `/api/uploads` once a local copy exists.
+   "Missing PDF". The `/api/pdf` proxy streams from its upstream and
+   cannot answer ranges. It always downloads whole, and redirects to
+   `/api/uploads` once a local copy exists.
+
+   A range open needs a full copy for IndexedDB only if the file fits
+   the cache. Larger files stay on ranges. After **first
+   paint**, `backfillLocalCopy` gives the reader's range requests three
+   seconds to finish the file. If `getDownloadInfo()` reports completion,
+   `getData()` supplies all the bytes already in the worker, as on a
+   one-page scan. Otherwise a separate GET fills the cache. Asking the
+   worker to read every missing byte then could leave a jump waiting for
+   a large download. The [December measurements](../research/performance.md#december-2026)
+   cover the cutoff and the extra traffic on a partial read.
+
    The IndexedDB cache (`gamma-pdf-cache`, version 2) keeps the newest
-   `DISK_CACHE_MAX` papers (30) and at most `DISK_CACHE_MAX_BYTES` (512 MB)
+   `DISK_CACHE_MAX` papers (30) and at most `DISK_CACHE_MAX_BYTES` (512 MiB)
    of them: the buffers sit in one store and their dates and sizes in
-   another (`meta`), so the eviction walk reads sizes, never a buffer. A
-   buffer that is also handed to pdf.js is copied before it is stored (pdf.js
-   transfers it to the worker); the backfill's download is stored as it is.
+   another (`meta`), so the eviction walk reads sizes, never a buffer.
+   On a whole download, the memory and disk caches share the original
+   buffer. Only the worker gets a copy because pdf.js transfers its buffer.
+   An oversized whole download goes straight to the worker.
 4. **Layout from the manifest, or measured.** When the manifest describes
    the opened file (same page count) its sizes are used and the eight-page
    measure loop and the 50-page background refinement are skipped, which also
@@ -139,8 +161,11 @@ A4 and Letter pages merged into one file, differ by a few points. The viewer's l
    caused. Without a manifest (proxy URLs, a failed read) the old path
    measures the first eight pages, estimates the rest from the typical one
    among them (`typicalPageIndex`, so a cover of another size does not set
-   the layout or the fit-width zoom) and refines in the background. Bytes from the cache wait at most
-   250 ms for the manifest; measuring is still correct, only slower.
+   the layout or the fit-width zoom) and refines in the background. Once
+   pdf.js opens the document, the viewer waits at most 250 ms for a late
+   manifest before measuring. The parsed document keeps the number of pages
+   already measured. Leaving the tab pauses refinement and returning to it
+   resumes with the first unmeasured page.
 
 **Coming back to a document.** A page with no PDF unmounts the viewer
 (a notes page's tab, the library), and a document taking another's place
@@ -384,13 +409,10 @@ and measurements behind it are in
   up with `inherit` (`app.css`), as its translation layer does. Highlights,
   badges, link boxes and find marks are percentages of the box. So a wheel
   train, a pinch's commit or a pane drag at fit-width re-renders the viewer
-  and none of its pages. What needs the scale as a number reads the
-  viewer's store (`pdf/pageScale.js`). The raster gets the live value from
-  `get()` and keeps its own settle. A page reads the settled value,
-  `rest()`, through `useSyncExternalStore`, subscribed only inside the
-  look-ahead. A live change is no new snapshot, so the page renders once
-  per zoom, once it rests, and a page away from the view renders not at
-  all.
+  and none of its pages. The raster reads the live value from the viewer's
+  store (`pdf/pageScale.js`) and keeps its own redraw timer. The new base
+  bitmap tells the page when it lands, so a translation can refresh its
+  formula crops.
 - **What still renders per zoom frame.** The pages of a document in
   comment-margin mode, whose card column sits at an offset worked out in px
   (`marginLeft`, `pageTop`, `marginScale`). An ink layer that redraws on a
@@ -412,15 +434,43 @@ and measurements behind it are in
   and `--viewer-scale: inherit` on it inline, which also overrides
   pdf_viewer.css's rotation transforms. React never writes the layer's size
   or transform. Until it is built, the layer is pdf.js's `inset: 0` and
-  fills the box, and an empty layer restyles nothing on a zoom. After a
-  zoom settles (`rest()`) `TextLayer.update` re-measures the spans at the
-  new size. A text selection
-  and the citation marks survive a zoom. Only a page far from the view
+  fills the box, and an empty layer restyles nothing on a zoom. A text
+  selection and the citation marks survive a zoom. Only a page far from the view
   drops it. A second observer with `FAR_MARGIN` (four viewport lengths each
   way, down and across; pdf.js's own viewer keeps about ten pages) empties the layer, takes
   off what the build set on it, and forgets the paint, and the next paint
-  builds it again. A book read
-  through would otherwise leave every page's spans in the DOM.
+  builds it again. All three observers start outside their margins, so
+  only nearby pages need an update on the first report. A page with
+  restored pixels or a forced render counts as visible immediately.
+- **Text widths.** pdf.js stretches each span of two or more characters,
+  or one drawn stretched, to the PDF's width (`scaleX`). It takes the width
+  from a canvas measure at the viewport scale times the device pixel
+  ratio. The layer is built at scale 1, so it measures at the span's font
+  size times the ratio. That is the size Chromium and Firefox lay
+  text out at on a high-DPI screen (WebKit uses the CSS size). It measures
+  once: re-measuring at the viewer zoom moved the selection two characters
+  along a line of Chinese (#208), and measuring at the CSS size moved it
+  along English lines at 125%. Hinting, whole-pixel advances and kerning
+  still separate the canvas from the layout, by several percent on some
+  Windows screens. So `fitSpans` reads the horizontal spans pdf.js
+  stretches, in any script, together after layout, and corrects any still
+  off by more than 0.05 pt to the PDF's width. A lone character's
+  error cannot add up along a line. At another pixel ratio (another
+  screen, the desktop app's View zoom) the browser lays the text out again
+  and the spans are fitted again. A cited page can finish loading with the
+  PDF pane hidden. Its fit waits for the page to have a width again. The
+  fit puts a span's ends in place, but inside it the system font's
+  advances still differ from the PDF's own. The spans and the measuring
+  canvas keep the full spacing of adjacent punctuation (`text-spacing-trim:
+  space-all`). In a Chinese run without ASCII, quotes and dashes take
+  their full width from a CJK face when available. A narrow Latin quote
+  would shift the characters inside the line even with both ends in place.
+  The `pdf-load` browser group checks adjacent punctuation and the final
+  two characters of Chinese and English lines at two zooms. It runs in a
+  Chromium at a real pixel ratio of 1.25, since the emulated one hides the
+  difference ([debugging.md](debugging.md#browser-end-to-end-suite)). The
+  measurements behind this are in
+  [research/pdf-text-widths.md](../research/pdf-text-widths.md).
 - **One renderer.** Every raster goes through `renderRegion`: the base, the
   detail canvas, the highlight capture (`captureRef`) and the area-note
   snapshot (`cropPage`). The last two are drawn from the document, not copied
@@ -458,10 +508,9 @@ cited page). A touch-first device or WebKit keeps nothing past the
 look-ahead. A page past the keep margin releases both backing
 stores (`show(null)`) and calls `page.cleanup()`, which frees pdf.js's
 operator list and decoded images for the page. The next render asks the
-worker again. Its ink and text-box layers are mounted only
-inside the look-ahead unless the page carries marks (`MarkupLayers`'s
-`active`: each layer listens on the window and the document, and a book has
-hundreds of pages). Its highlights, find marks and link boxes are drawn only
+worker again. `PdfPage` mounts `MarkupLayers` only inside the look-ahead
+or on pages with ink, text boxes or pictures. This keeps distant blank
+pages out of the live ink subscriptions. Its highlights, find marks and link boxes are drawn only
 inside the look-ahead, whatever the page carries: each is a positioned
 element, Blink gives each its own paint layer, and every hit test, layout and
 pre-paint walks them all. 3,200 highlights over 160 pages cost 28.6 ms per
@@ -486,7 +535,8 @@ offsets mid-gesture fights WebKit's native scroll animation
 
 `shared/lib/smoothWheel.js` is the opt-in smooth wheel (Settings → Reading &
 editing › Viewing PDFs › Smooth wheel scrolling, the account pref `smoothWheel`, off by
-default; `installSmoothWheel`, installed by the viewer while it is on), and
+default; `installSmoothWheel`, installed by the viewer while it is on, the
+live page's and a tab group's alike), and
 the wheel over pages that run across (`installWheelAcross`, installed
 while they do, after the smooth wheel). With nothing to scroll down, a
 wheel turned down or up moves pages that run across sideways, which it
@@ -895,6 +945,9 @@ each of two papers' tabs read at different zooms, with no "Rendering
 page…", and an anonymous share
 visitor opens the large document by ranges with no request rejected (the
 share token rides on the ranges, the manifest and the HEAD).
+Another case puts 5 MiB in the first page's content stream. The ranges
+alone fill IndexedDB, and a fresh tab draws the page and its text from
+that copy without a PDF request.
 
 | Open | Before | After (four runs) | On the wire |
 |---|---|---|---|

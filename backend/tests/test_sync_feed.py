@@ -62,7 +62,7 @@ def test_a_change_is_listed_once(guest):
     a, b = make_page(guest, "Once A"), make_page(guest, "Once B")
     cursor = _caught_up(guest)
     assert _feed(guest, cursor) == {"since": cursor, "cursor": cursor, "more": False, "pages": [], "deleted": [],
-                                    "format": migrations.workspace_format()}
+                                    "format": migrations.workspace_format(), "vault_listing": 1}
     _insert(guest, a["id"], "sfOnce1")
     once = _feed(guest, cursor)
     assert _ids(once) == [a["id"]]

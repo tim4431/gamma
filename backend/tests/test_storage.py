@@ -38,8 +38,11 @@ def test_the_store_keeps_files_in_the_uploads_directory(local_ws):
     assert storage.find_upload_file(name, local_ws) == path and storage.find_upload_file(name, "") is None
     assert storage.exists(local_ws, name) and storage.size(local_ws, name) == len(data)
     listed = {n: (size, mtime) for n, size, mtime in storage.list(local_ws)}
+    assert storage.stored_names(local_ws) == set(listed)
     assert listed[name] == (len(data), path.stat().st_mtime) == storage.stat(local_ws, name)
     assert storage.usage(local_ws) == sum(size for size, _ in listed.values())
+    assert storage.list(local_ws, names=[]) == []
+    assert storage.list(local_ws, names=[name.upper(), "absent.png"]) == [(name, *listed[name])]
 
     os.utime(path, (time.time() - 86400,) * 2)
     assert storage.touch(local_ws, name) and time.time() - path.stat().st_mtime < 60
@@ -86,6 +89,14 @@ def test_a_work_folder_s_build_is_held_but_never_leaves_the_computer():
     assert storage.upload_refs("![f](/api/uploads/p1.png)", build, held=False) == {"p1.png"}
 
 
+def test_one_block_can_both_show_and_retain_a_file():
+    props = {"pdf_position": {"doc_id": "now", "prev": {"doc_id": "old"}}, "ink_url": "/api/uploads/pen.ink"}
+    for value in (props, json.dumps(props)):
+        shown, retained = storage.upload_refs_by_use("/api/uploads/now.pdf", value)
+        assert shown == {"now.pdf", "pen.ink"}
+        assert retained == {"now.pdf", "old.pdf"}
+
+
 def test_a_name_is_one_path_segment(local_ws):
     for bad in ("", ".partial", "../users.db", "a/b.png", "a\\b.png", "x\0.png", "a" * 256):
         with pytest.raises(ValueError):
@@ -116,6 +127,7 @@ def test_a_write_is_whole_or_nothing_and_dead_temp_files_go(local_ws, monkeypatc
     storage.put(local_ws, name, b"replaced")  # a second put replaces the file at once
     assert storage.open_path(local_ws, name).read_bytes() == b"replaced"
     assert all(n != ".partial" for n, _, _ in storage.list(local_ws))  # the temp folder is no stored file
+    assert ".partial" not in storage.stored_names(local_ws)
 
     old, fresh = partial / "dead", partial / "writing"
     old.write_bytes(b"x")

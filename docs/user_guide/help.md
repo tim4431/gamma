@@ -156,7 +156,7 @@ Follow links, translate pages and check a paper's details.
 
 **Follow a citation**
 
-1. Click a citation to jump to its reference
+1. Rest on a citation to preview its reference; click to jump there
 2. A paper's link opens it, or offers **Fetch into Gamma** if it's new
 3. The fetched paper opens in a tab of its own
 4. **Back** (<kbd>Alt+←</kbd>) returns you to each place you were
@@ -232,7 +232,7 @@ More: [Outline and links between pages](user_guide.md#outline-and-links-between-
 
 Suggest changes for someone else to accept, or read without editing.
 
-1. Press **Editing** among the page's buttons, choose **Reviewing**
+1. For notes, choose **Editing** → **Reviewing** in the page header
 2. Edit a note as usual: an accent edge runs down its left
 3. Click away: what went is struck out, what came is tinted
 4. Anyone who edits the page can accept **✓** or reject **✗** it
@@ -298,11 +298,11 @@ More: [Skills](user_guide.md#skills)
 
 <img alt="Codex, picked in the chat, edits a file of your synced folder on this computer" src="clips/agent-chat.svg" width="480" height="300">
 
-Let Codex or Claude Code on this computer work on your files from Gamma's chat.
+Let Codex, Claude Code or Antigravity on this computer work on your files from Gamma's chat.
 
 **Chat with your agent**
 
-1. Pick **Codex** or **Claude Code** in the chat's header
+1. Pick **Codex**, **Claude Code** or **Antigravity** in the chat's header
 2. Ask in your own words, and send
 3. It edits the files of your synced folder, on this computer
 4. It sums up its steps, and lists the files it changed: open a step to see what it ran
@@ -316,9 +316,9 @@ Let Codex or Claude Code on this computer work on your files from Gamma's chat.
 
 **Turn an agent on**
 
-1. In **Settings › Local agents**, turn on **Codex** or **Claude Code**
-2. The desktop app asks you first: press **Turn on Codex**
-3. **Sandbox only** keeps it in its directory; **Ask first** lets it ask
+1. In **Settings › AI › Local agents**, turn on **Codex**, **Claude Code** or **Antigravity**
+2. Review what the agent can do and confirm in the desktop app
+3. Choose **Ask first** to review commands outside Codex's sandbox or any command from Claude Code or Antigravity
 4. A chat outside any synced folder works in a directory you offer under **Directories**
 
 More: [Agents on your computer](user_guide.md#agents-on-your-computer)
@@ -332,7 +332,7 @@ Open a step of its turn: the command it ran and its output, or the lines it chan
 1. When a turn ends, press its steps under your message to list them
 2. Open a command: the line it ran, with **Copy**, its exit code and its output, which grows while it runs
 3. Open an edit: the lines it took out and the lines it put in
-4. While it works, its plan ticks off under its steps (Codex's plan, Claude Code's to-do list)
+4. While it works, its plan ticks off under its steps (Codex's and Antigravity's plan, Claude Code's to-do list)
 
 More: [What it did](user_guide.md#what-it-did)
 
@@ -417,7 +417,7 @@ A library folder and a folder on your disk, kept in step.
 **Work in a project folder**
 
 1. **Open with Gamma** on a folder, then tick files in **Choose files**
-2. On this computer, set **Track external file changes** to **While Reviewing** and press **Save**
+2. Set **Track external file changes** to **While Reviewing** and press **Save**
 3. Open a file in the tree or pick **Review external changes…** from the folder menu
 4. Select lines and press the speech bubble to comment on them
 
@@ -428,6 +428,35 @@ A library folder and a folder on your disk, kept in step.
 3. Highlights move with their text; your notes stay
 
 More: [Synced folders and files](user_guide.md#synced-folders-and-files)
+
+### Code editor
+
+<img alt="Open main.tex, type a section heading and use Save now to save it" src="clips/code-save.svg" width="480" height="300">
+
+Edit a text file, review suggestions and resolve conflicts.
+
+**Edit and save a file**
+
+1. Use <kbd>Ctrl+P</kbd> to open a text file like `main.tex`
+2. Choose **Editing** in the file toolbar and type. The page header controls notes and highlights.
+3. Pause to autosave or press <kbd>Ctrl+S</kbd> to **Save now**
+4. Wait for **Saved** before highlighting or quoting lines in chat
+
+**Review changes to the file**
+
+1. Choose **Editing** → **Reviewing** in the file toolbar
+2. Type a change. Gamma saves it in the file as a suggestion.
+3. Use the toolbar arrows to step through suggestions
+4. Choose **✓** to keep the change or **✗** to restore the previous text
+
+**Resolve a conflict or recover a draft**
+
+1. When you see **Changed elsewhere**, open **Compare**
+2. For each difference, choose **Keep yours** or the other version (**Use disk** or **Use server's copy**)
+3. Press **Apply choices** to save, or <kbd>Esc</kbd> to close without saving
+4. Reopening a file? Choose **Restore unsaved edits** or **Compare** to recover selected changes.
+
+More: [Code editor](user_guide.md#code-editor)
 
 ### Zotero
 
@@ -541,12 +570,13 @@ Dock windows, put pages side by side and group your tabs.
 1. Drag a window by its title; a lit box shows where it will dock
 2. Drop it there: the window docks and the page makes room
 3. Double-click a title to fold the window to a bar; click the bar to open it
+4. Enable a tool in **Settings › Extensions** to see its windows and layouts in **View**
 
 **Two pages side by side**
 
 1. Right-click a tab, then **Split right**
-2. Its page opens in a pane of its own; pages open in the ringed pane
-3. Click in the other pane to work there: the ring moves with you
+2. Its page opens in a pane of its own; pages open in the marked pane
+3. Click in the other pane to work there: the mark moves with you
 4. Drag a tab onto the other pane's tabs to move it across
 
 **Group your tabs**

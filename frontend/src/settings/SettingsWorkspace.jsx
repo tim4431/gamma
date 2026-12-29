@@ -33,6 +33,7 @@ import { AccountPicker } from "./AccountPicker";
 import { PaneHead, QuotaMeter, UnitInput, WorkspaceFolder } from "./SettingsPaneKit";
 import { duplicateName, zoteroPdfsNote } from "../transfers/workspaceCopy.js";
 import { copyPreview } from "../transfers/exportApi";
+import { GitHubSection } from "../github/GitHubAccount.jsx";
 import { ZoteroSection, syncKeywords, useMirrors, useSyncLinks, useZoteroLinks } from "./SettingsMirrors";
 import { ACCESS_OPTIONS, NewWorkspaceDialog, OrphanDirs, PUBLIC_ROLE_OPTIONS, useAdminWorkspaces } from "./SettingsWorkspacesAdmin";
 import { WorkspaceList } from "./WorkspaceList.jsx";
@@ -383,7 +384,7 @@ export function NameDialog({ title, label, hint, initial, submitLabel, busy, err
 // "Workspaces › <name>" whose first crumb goes back.
 function WorkspacePage({ title, subtitle, action, onClose, children }) {
   return <>
-    <PaneHead icon={FoldersIcon} title={title} action={action}
+    <PaneHead title={title} action={action}
       crumbs={[{ label: t("Workspaces"), ariaLabel: t("Back to workspaces"), onClick: onClose }]}>{subtitle}</PaneHead>
     {children}
   </>;
@@ -906,7 +907,7 @@ export function WorkspacesSettings({ value }) {
   ];
   return (
     <>
-      <PaneHead icon={FoldersIcon} title={t("Workspaces")} help="workspaces">{t("Your libraries: open, share, export and sync them")}</PaneHead>
+      <PaneHead title={t("Workspaces")} help="workspaces" />
       {/* while the list is read, its section's card holds the loading line,
           as a row, where the list will stand */}
       {!data && !error ? <Section title={t("Your workspaces")}><Empty icon={FoldersIcon} loading>{t("Loading…")}</Empty></Section> : null}
@@ -944,6 +945,7 @@ export function WorkspacesSettings({ value }) {
             <OrphanDirs orphans={admin.orphans} />
           </Section>
           <ZoteroSection sync={sync} listLabel={listLabel} setStatus={setStatus} confirm={confirm} />
+          <GitHubSection setStatus={setStatus} confirm={confirm} />
         </>
       ) : null}
 

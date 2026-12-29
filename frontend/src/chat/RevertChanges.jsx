@@ -6,16 +6,17 @@
 // the reply does (`sendRevert`), and stops at the first that asks: it says
 // why and offers to undo it anyway where that can be forced, or to skip
 // it. The list is the one the dialog opened with, so a row undone here
-// stays, marked, and nothing moves under the pointer. A change on a page
-// the account set to Reading (editor/pageReading.js) is neither ticked nor
-// taken back: its box is disabled and says why, as its row's Undo under the
-// reply is. AgentChanges' "Undo…" opens it; ChatDock holds it.
+// stays, marked, and nothing moves under the pointer. A change whose
+// surface (a file's text, else a page's notes) the account set to Reading
+// (editor/pageReading.js) is neither ticked nor taken back: its box is
+// disabled and says why, as its row's Undo under the reply is.
+// AgentChanges' "Undo…" opens it; ChatDock holds it.
 import React, { useMemo, useState } from "react";
 import { t, tn } from "../shared/i18n/i18n.js";
 import { DialogOverlay } from "../shared/ui/Surfaces";
 import { backdropPress } from "../shared/ui/press.js";
 import { CheckIcon, PencilIcon, UndoIcon } from "../shared/ui/Icons";
-import { useReadingPages } from "../editor/pageReading.js";
+import { heldBy, useReadingSets } from "../editor/pageReading.js";
 import { refusalCopy, revertible, revertRefusal } from "./aiRevert.js";
 import { ACTION_ICONS, changeText, sendRevert } from "./AgentChanges";
 import { WordDiff } from "./ApprovalShell";
@@ -38,9 +39,9 @@ export default function RevertChanges({ messages, fromId, busy = false, onRevert
   // key → {working} | {done, kept?} | {refusal}
   const [rows, setRows] = useState({});
   const [running, setRunning] = useState(false);
-  const readingPages = useReadingPages();
-  // why the change can't be taken back here: its page is set to Reading
-  const held = (item) => (readingPages.has(item.action.page_id) ? t("This page is set to Reading") : null);
+  const reading = useReadingSets();
+  // why the change can't be taken back here: what it changes is set to Reading
+  const held = (item) => heldBy(reading, item.action) || null;
   const groups = useMemo(() => {
     const asked = {};
     let last = "";

@@ -6,20 +6,39 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepaliveFetch } from "../shared/lib/keepalive.js";
 import { API, apiJson, usePersistedState } from "../shared/lib/utils";
 import { PROFILE_SEEN_KEY } from "./boot.js";
-import { ACCOUNT_PREFS, PREFS, profileOf, readProfile, setterName } from "./prefDefs.js";
+import { ACCOUNT_PREFS, PREFS, profileOf, profileValue, readProfile, setterName } from "./prefDefs.js";
 
 export { FREE_TRANSLATE_ENGINE, TRANSLATE_LANGS, TRANSLATE_PARALLEL_MAX, UI_SCALE, themeScheme } from "./prefDefs.js";
 
 const PREF_NAMES = Object.keys(PREFS);
 
+// The browser normally seeds an account that has no saved preference.
+// For an explicit opt-in, only reuse the last value for the same account.
+// The owner belongs to the local cache, never to the synced profile.
+function useAccountCache(key, initial, def, user) {
+  const [entry, save] = usePersistedState(key, null, {
+    parse(raw) {
+      const { owner, value } = JSON.parse(raw);
+      return { owner, value: profileValue(def, value) ?? initial };
+    },
+    serialize: JSON.stringify,
+  });
+  const current = (row) => user && row?.owner === user ? row.value : initial;
+  const set = useCallback((next) => {
+    if (user) save((prev) => ({ owner: user, value: typeof next === "function" ? next(current(prev)) : next }));
+  }, [user, initial, save]);
+  return [current(entry), set];
+}
+
 // {name, setName} for every preference. The loop runs the same hooks in the
 // same order on every render (PREFS is a constant).
-export function useAppPrefs() {
+export function useAppPrefs(user) {
   const prefs = {};
   for (const name of PREF_NAMES) {
     const def = PREFS[name];
+    const useValue = def.cacheByAccount ? useAccountCache : usePersistedState;
     // biome-ignore lint/correctness/useHookAtTopLevel: PREF_NAMES is a constant, so the loop runs the same hooks in the same order every render
-    const [value, setValue] = usePersistedState(def.key, def.default, def);
+    const [value, setValue] = useValue(def.key, def.default, def, user);
     prefs[name] = value;
     prefs[setterName(name)] = setValue;
   }
@@ -30,15 +49,15 @@ const PROFILE_URL = `${API}/prefs/profile`;
 
 // The first load's preference reads (the profile, open tabs, recents,
 // reading positions, the AI key) go out as one request, GET /api/prefs?keys=,
-// as soon as the session is known (App.jsx checkSession), right behind the
-// library listing: five requests would queue for the browser's six
-// connections to the server and hold the listing back. A key the answer
-// leaves out is read on its own: the server leaves out the profile of an
-// account whose profile syncs with Gamma Cloud, since reading it may wait
-// on that sync, a round trip to the account server. Each reader takes its
-// key's answer once, for the account it was read for; any later read asks
-// for its key alone. A guest's preferences stay in its browser, so it reads
-// no profile.
+// as soon as the session is known (App.jsx checkSession), just ahead of the
+// library listing, whose rows are drawn under the recents: five requests
+// would queue for the browser's six connections to the server and hold the
+// listing back. A key the answer leaves out is read on its own: the server
+// leaves out the profile of an account whose profile syncs with Gamma Cloud,
+// since reading it may wait on that sync, a round trip to the account server.
+// Each reader takes its key's answer once, for the account it was read for;
+// any later read asks for its key alone. A guest's preferences stay in its
+// browser, so it reads no profile.
 const FIRST_LOAD_PREFS = ["profile", "open-tabs", "recent-views", "read-pos"];
 const preloads = new Map(); // key -> {user, read}
 export function preloadPrefs(user, { guest = false } = {}) {

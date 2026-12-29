@@ -406,7 +406,7 @@ export async function shareScenarios({ server, browser, alice, bob, step, until,
     const page = await openPage(ctx, `${server.base}/?page=${pg.id}&ws=${alice.ws}`);
     await page.click("button[aria-label='Share']");
     const pop = page.locator(".sharePopover");
-    const noLink = "Not shared yet. Share makes a link you can send.";
+    const noLink = "Not shared yet";
     await pop.getByText(noLink).waitFor();
     await until(async () => (await pop.textContent()).includes("Share “Invite first”"), { what: "the page's name in the title" });
     assertEq((await alice.api(`/api/share-settings/${pg.id}`)).token, null, "opening the popover shares nothing");
@@ -453,7 +453,7 @@ export async function shareScenarios({ server, browser, alice, bob, step, until,
       await page.click("button[aria-label='Share']");
       await pop.locator("[data-share-via]")
         .getByText("The link of “Reach top” opens this page too, as a page inside it: anyone with the link can edit it.").waitFor();
-      await pop.getByText("Not shared yet. Share makes a link you can send.").waitFor();
+      await pop.getByText("Not shared yet").waitFor();
       await page.keyboard.press("Escape");
       await pop.waitFor({ state: "detached" });
       // the shared page's own summary counts the page inside it
@@ -523,7 +523,7 @@ export async function shareScenarios({ server, browser, alice, bob, step, until,
     await page.getByRole("dialog", { name: "Open a page" }).getByRole("option", { name: /Palette plain/ }).click();
     await until(async () => (await page.locator(".pageTitleRow .titleText").textContent()).includes("Palette plain"), { what: "the second page open" });
     await shareFromPalette();
-    await pop.getByText("Not shared yet. Share makes a link you can send.").waitFor();
+    await pop.getByText("Not shared yet").waitFor();
     assertEq(await pop.getByRole("button", { name: "Copy link" }).count(), 0, "not the first page's link");
     assertEq((await alice.api(`/api/share-settings/${plain.id}`)).token, null, "opening the popover shares nothing");
     assertNoProblems(page);

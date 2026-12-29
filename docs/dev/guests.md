@@ -39,9 +39,11 @@ container — and the row is then read-only. A hosted container
 Two predicates, because a server that *cannot* take guests is not the same
 as one whose admin turned them off:
 
-- `guests.logins_possible()` — the cap is above 0 and this is no share
-  host. False means no switch could bring guests back, so Settings → Users
-  leaves its Guests section out (`guest_logins_available: false` in
+- `guests.logins_possible()` — the cap is above 0, this is no share host
+  and no desktop library opened to the local network
+  ([desktop.md](desktop.md#open-to-the-local-network)). False means no
+  switch could bring guests back, so Settings → Users leaves its Guests
+  section out (`guest_logins_available: false` in
   `GET /api/admin/settings`, [hosted.md](hosted.md));
 - `guests.logins_open()` — that, and the **Guest sign-in** switch admins
   set in Settings → Users › Sign-in (`settings` KV `guest_logins`, on until
@@ -59,7 +61,9 @@ IP per hour.
 
 Everything keyed on `is_guest` applies: no export of every workspace at
 once (its workspace and its pages export as anyone's do), no workspace creation,
-no cloud link, no integrations, no notices, no provider editing, the
+no cloud link, no integrations, no notices, no provider editing, no text
+editor (`GET`/`PUT /pages/{id}/text` refuse it, and App's `fileWritable`
+opens no session, so its uploads show read-only), the
 bounded default quota (`server_settings.user_limits` decides by `is_guest`,
 never by name), and the shared AI keys only while the admin's switch is on.
 `workspaces.is_guest_workspace` means "a personal workspace whose owner is

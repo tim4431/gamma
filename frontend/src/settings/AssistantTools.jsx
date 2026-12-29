@@ -11,8 +11,8 @@ import { MenuSelect } from "../shared/ui/Menus";
 import { Chevron } from "../shared/ui/MotionWidgets";
 import { IconChoices } from "./DialogKit";
 import { BanIcon, BookIcon, CheckIcon, CloudDownloadIcon, EyeIcon, FilePlusIcon, FileTextIcon, FolderIcon,
-  FolderMinusIcon, FoldersIcon, GlobeIcon, HelpCircleIcon, HistoryIcon, ListIcon, LocateIcon, MessageSquareIcon, OutlineIcon,
-  PagesIcon, PenIcon, PencilIcon, SearchIcon, ShapesIcon, ShieldIcon, SlashIcon, TrashIcon, UnlockIcon } from "../shared/ui/Icons";
+  FolderMinusIcon, FoldersIcon, GlobeIcon, GridIcon, HelpCircleIcon, HistoryIcon, ListIcon, LocateIcon, MessageSquareIcon, OutlineIcon,
+  PagesIcon, PenIcon, PencilIcon, SearchIcon, ShapesIcon, ShieldIcon, SlashIcon, TrashIcon, UnlockIcon, ZapIcon } from "../shared/ui/Icons";
 import { permGroup, permState, permStates, permissionPreset, presetPermissions, presetsForKind, toolsForKind } from "../chat/chatSettings.js";
 import { CHAT_KIND_TEXT, PERMISSION_GROUPS, PERMISSION_TEXT, countsLine, permissionCounts, permissionText } from "../chat/toolCatalog.js";
 
@@ -21,7 +21,7 @@ const ICONS = {
   skills: SlashIcon, web_search: GlobeIcon, web_read: CloudDownloadIcon, publisher_cookies: ShieldIcon,
   save: FilePlusIcon, create: PagesIcon, rename: PenIcon, move: FolderIcon, restore: HistoryIcon, delete: TrashIcon,
   organize: FoldersIcon, organize_delete: FolderMinusIcon, block_edit: PencilIcon, comment: MessageSquareIcon,
-  draw: ShapesIcon,
+  draw: ShapesIcon, extension_read: GridIcon, extension_act: ZapIcon,
 };
 export const permissionLabel = (key) => { const text = permissionText(key); return text ? t(text.label) : key; };
 export const permissionIcon = (key) => ICONS[key] || ShieldIcon;

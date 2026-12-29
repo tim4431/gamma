@@ -140,6 +140,24 @@ def test_a_term_scores_by_where_it_is_in_the_name():
     assert points("figures/", "data.csv", "figures/raw") == 20
 
 
+def test_rank_counts_all_hits_and_keeps_the_best_with_their_spans():
+    rows = [("old-graph.pdf", "a", "a"), ("graph.png", "a", "b"), ("other", "unused", "c"),
+            ("graph.pdf", "b", "d"), ("graph.pdf", "b", "e"), ("graph.pdf", "b", "a")]
+    paths = {"a": "old/sub/plots", "b": "old/plots"}
+    looked_up = []
+
+    def directory(folder):
+        looked_up.append(folder)
+        return paths[folder]
+
+    query = file_search.parse("old/plot/graph")
+    best, total = file_search.rank(iter(rows), query, directory, 2)
+    assert total == 5
+    assert looked_up == ["a", "b"]
+    assert best == [(row, 140, [[0, 5]], [[0, 3], [4, 8]]) for row in (rows[5], rows[3])]
+    assert file_search.rank(iter(rows), query, paths.get, 0) == ([], 5)
+
+
 # ---- GET /api/files ------------------------------------------------------------------------
 
 def test_a_file_is_found_by_its_name(f):

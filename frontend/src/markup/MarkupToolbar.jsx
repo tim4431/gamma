@@ -66,8 +66,9 @@ const SIZE_LABELS = [t("Small"), t("Medium"), t("Large")];
 // tool's `shapeKind`, `shapeFill`, onShape({kind} | {fill}),
 // onToggleShape() and `stylusPen` (the preset a stylus writes with, whose
 // look its shapes take); the zoom window's `zoomOpen`, `zoomAvailable` (a
-// PDF page is in view), and onToggleZoom() when the panel fits. Each shows in the second
-// group as a pressed button only while on, and has its row in More;
+// PDF page is in view) and onToggleZoom() (null where the panel does not
+// fit the viewer). Each shows in the second group as a pressed button only
+// while on, and has its row in More;
 // onToggleOptions(which) opens or closes the armed tool's row, or with
 // "ruler" the ruler's.
 const SHAPE_CHOICES = [

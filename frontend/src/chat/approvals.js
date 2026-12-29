@@ -19,6 +19,13 @@ export const isBatchPreview = (tool, preview) => BATCH_TOOLS.has(tool) && typeof
 // A call that deletes something: its card's Allow once is the red button.
 export const isDeletion = (tool) => /^delete_/.test(tool || "");
 
+// What the card of an extension's action says under its answers: how far
+// the two lasting ones reach, and that Gamma keeps no revert for it.
+export function extensionNote({ changes }) {
+  const scope = t("“Allow in this chat” and “Always allow” cover every extension you attach, not only this one.");
+  return changes ? `${scope} ${t("Gamma can't undo what an extension does.")}` : scope;
+}
+
 // The answers that allow a tool call on its card (chat/ApprovalShell.jsx
 // adds Don't allow): Allow once, red for a deletion, then Allow in this
 // chat and Always allow, titled with the permission's label and the kind of
@@ -57,6 +64,7 @@ export function approvalTitle(approval, { titleOf = () => "", permission = "" } 
   const args = approval?.args || {};
   const title = preview.title || (args.page_id ? titleOf(args.page_id) : "") || t("Untitled");
   if (isBatchPreview(approval?.tool, preview)) return batchTitle(approval.tool, preview);
+  if (preview.extension) return t("{name}: {action}", { name: preview.extension.name, action: title });
   switch (approval?.tool) {
     case "rename_page": return t("Rename “{title}”", { title });
     case "move_page":
@@ -233,7 +241,7 @@ export function batchNotes(preview = {}) {
 export function declinedSummary(action, titleOf = () => "") {
   const why = action?.approval === "expired" ? t("Not answered in time") : t("Not allowed by you");
   const change = approvalTitle({ tool: action?.tool, args: action?.args,
-    preview: { title: action?.title, mode: action?.mode, to: action?.args?.folder, count: action?.count } },
+    preview: { title: action?.title, mode: action?.mode, to: action?.args?.folder, count: action?.count, extension: action?.extension } },
   { titleOf, permission: action?.tool });
   return `${why}: ${change}`;
 }

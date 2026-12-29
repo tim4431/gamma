@@ -62,6 +62,8 @@ export const GROUPS = [
   { id: "diagrams", files: ["diagrams.mjs"], s: 31 },
   { id: "explorer", files: ["explorer.mjs"], s: 31 },
   { id: "text-anchors", files: ["textAnchors.mjs"], s: 30 },
+  // estimated with the extension steps and their server, not yet from CI
+  { id: "mentions", files: ["mentions.mjs"], s: 30 },
   { id: "auth", files: ["auth.mjs"], s: 28 },
   { id: "block-properties", files: ["blockProperties.mjs"], s: 28 },
   { id: "text-search", files: ["textSearch.mjs"], s: 28 },
@@ -69,11 +71,12 @@ export const GROUPS = [
   { id: "recording", files: ["recording.mjs"], s: 27 },
   { id: "pen", files: ["pen.mjs"], s: 25 },
   { id: "review", files: ["review.mjs"], s: 25 }, // measured in a run of three workers, not yet from CI
-  { id: "mentions", files: ["mentions.mjs"], s: 24 },
   { id: "chat-skills", files: ["chatSkills.mjs"], s: 24 },
   { id: "collab-soak", files: ["collabSoak.mjs"], s: 23 },
   { id: "ink-shapes", files: ["inkShapes.mjs"], s: 23 },
   { id: "folders", files: ["folders.mjs"], s: 23 },
+  { id: "github", files: ["github.mjs"], s: 18 },
+  { id: "extensions", files: ["extensions.mjs"], s: 12 },
   { id: "remote-work", files: ["remoteWork.mjs"], s: 22 },
   { id: "ink-zoom", files: ["inkZoom.mjs"], s: 22 },
   { id: "ink-ai", files: ["inkAi.mjs"], s: 21 },
@@ -84,6 +87,8 @@ export const GROUPS = [
   { id: "contextual-guide", files: ["contextualGuide.mjs"], s: 18 },
   { id: "note-mentions", files: ["noteMentions.mjs"], s: 17 },
   { id: "mirror", files: ["mirror.mjs"], s: 15 },
+  // measured alone (one worker), not yet from CI
+  { id: "link-preview", files: ["linkPreview.mjs"], s: 10 },
   { id: "trash", files: ["trash.mjs"], s: 14 },
   { id: "standby", files: ["standby.mjs"], s: 8 },
   { id: "i18n", files: ["i18n.mjs"], s: 7 },
@@ -108,7 +113,7 @@ const ALL = "all";
 const GUIDES = ["guide", "contextual-guide", "triggered-guide"];
 const CHAT = ["chat-navigation", "mentions", "chat-skills", "contextual-guide", "triggered-guide", "notes-pdf-share", "touch"];
 // every group that opens a PDF in the viewer
-const PDF_VIEW = ["notes-pdf-share", "translation", "scan-layer", "pdf-load", "pdf-touch", "ink", "ink-editing", "ink-shapes", "ink-zoom", "pen", "textbox", "pictures", "collab", "comments", "files", "transfers", "touch", "zotero-link", "citations", ...GUIDES];
+const PDF_VIEW = ["notes-pdf-share", "link-preview", "translation", "scan-layer", "pdf-load", "pdf-touch", "ink", "ink-editing", "ink-shapes", "ink-zoom", "pen", "textbox", "pictures", "collab", "comments", "files", "transfers", "touch", "zotero-link", "citations", ...GUIDES];
 const EXPORTS = ["transfers", "files", "ink", "diagrams"];
 // what a change to the handwriting (src/ink/) can break: a text box's menu and a
 // picture's are placed and labelled by the ink layer's helpers; ipad, android: the host
@@ -134,6 +139,7 @@ export const RULES = [
   ["frontend/tests/e2e/harness.mjs", ALL],
   ["frontend/tests/e2e/webkit.mjs", ALL],
   ["frontend/tests/e2e/run.mjs", ALL],
+  ["frontend/tests/e2e/packages/**", ["extensions", "mentions"]],
   ["frontend/tests/e2e/**", []],
   ["frontend/tests/**", []],
   ["frontend/tools/**", []],
@@ -196,6 +202,26 @@ export const RULES = [
   ["frontend/src/comments/**", ["comments", "collab", "inbox", "work-folders", "local-agents", "text-anchors", "remote-chat"]],
   // the bell, its panel and the jumps (a thread's opens through comments/)
   ["frontend/src/inbox/**", ["inbox", "work-folders"]],
+  // mentions: what the chat's "@" offers, an extension's open view after its action ran in the chat
+  ["frontend/src/extensions/client.js", ["extensions", "mentions"]],
+  ["frontend/src/extensions/permissions.js", ["extensions", "mentions"]],
+  ["frontend/src/extensions/useExtensions.js", ["extensions", "mentions"]],
+  ["frontend/src/extensions/**", ["extensions"]],
+  ["examples/gamma-extension/**", ["extensions"]],
+  ["backend/gamma/extensions/**", ["extensions", "mentions"]],
+  ["backend/gamma/routers/extensions.py", ["extensions", "mentions"]],
+  ["backend/gamma/ai_tools/extensions.py", ["mentions"]],
+  ["backend/tests/extensions_e2e.py", ["extensions", "mentions"]],
+  ["sites/extensions.mjs", ["extensions"]],
+  ["sites/migrations/", ["extensions"]],
+  ["sites/src/", ["extensions"]],
+  ["sites/test/d1.mjs", ["extensions"]],
+  ["sites/site/site.js", ["extensions"]],
+  ["frontend/src/shared/lib/usePanelHistory.js", ["extensions", "help"]],
+  // a PDF link's preview, and where its click goes (LinkPreview.jsx, mounted
+  // in every viewer with listeners on the window, is the viewer's, below)
+  ["frontend/src/pdf/linkTarget.js", ["link-preview"]],
+  ["frontend/src/pdf/linkPreview*", ["link-preview"]], // linkPreviews.js, linkPreview.css
   ["frontend/src/pdf/**", PDF_VIEW],
   // (a text box's editor and read mode are the notes')
   // the "N pages inside" panel and the crumbs over a sub-page's title (/page makes one in notes)
@@ -251,9 +277,14 @@ export const RULES = [
   ["frontend/src/chat/ApprovalCard.jsx", [...CHAT, "local-agents", "remote-asks"]],
   ["frontend/src/chat/AgentChanges.jsx", [...CHAT, "local-agents", "remote-chat"]],
   ["frontend/src/chat/ChatHistoryPop.jsx", [...CHAT, "local-agents", "remote-chat"]],
-  // the page's suggestions, anyone's, as the notes and the page's layers draw them, and the account's mode
+  // the page's suggestions, anyone's, as the notes and the page's layers draw them
   // (mcp: a connection's drawn where they land; review: a person's and a collaborator's)
   ["frontend/src/chat/noteReview.js", [...CHAT, "ink-zoom", "text-search", "text-anchors", "remote-chat", "mcp", "review"]],
+  // their Accept and Reject as steps of the page's undo, made in that store (viewers: the code view's
+  // Ctrl+Z takes back a Reject all)
+  ["frontend/src/chat/decisionLog.js", [...CHAT, "ink-zoom", "text-search", "text-anchors", "remote-chat", "mcp", "review", "viewers"]],
+  // what a row draws and where it lands, which the same surfaces read
+  ["frontend/src/chat/reviewChanges.js", [...CHAT, "ink-zoom", "text-search", "text-anchors", "remote-chat", "mcp", "review"]],
   // ink-zoom: a selection's Transcribe reaches the chat's request; text-search: a reply's line link;
   // text-anchors: a selection of lines as the chat's chip
   ["frontend/src/chat/**", [...CHAT, "ink-zoom", "text-search", "text-anchors", "remote-chat"]],
@@ -269,6 +300,8 @@ export const RULES = [
   ["frontend/src/settings/answeredServers.js", ["settings", "remote-asks"]],
   // Settings → Chat's skills sections, whose writes reach the chat's "/" menu
   ["frontend/src/settings/SettingsSkills.jsx", ["settings", "chat-skills", "i18n"]],
+  // signing in with a code: a backup destination's Connect, and the GitHub account's
+  ["frontend/src/settings/CodeDialog.jsx", ["settings", "github"]],
   // Settings → Citations, and the style menus and the Add style dialog it shares with the Export
   // dialog's Formatted bibliography: the citations group drives both
   ["frontend/src/settings/SettingsCitations.jsx", ["settings", "i18n", "citations"]],
@@ -311,6 +344,11 @@ export const RULES = [
   // a file's path, its crumbs and a note's relative link (BlockTree's renderer asks isRelativeHref)
   ["frontend/src/explorer/workPaths.js", ["work-folders", "vaults", "explorer", "notes-pdf-share", "sub-pages"]],
   // a work folder's folder view and the tracking dialog; the Files window, its owner and the rows both trees draw
+  ["frontend/src/github/**", ["github"]],
+  ["backend/gamma/github_sync/**", ["github"]],
+  ["backend/gamma/routers/github.py", ["github"]],
+  ["backend/tests/github_e2e.py", ["github"]],
+  ["backend/tests/github_fake.py", ["github"]],
   // remote-work: the tracking dialog of a work folder of another server (what goes there, its secrets, the
   // window handed back), the folder view there and the folder menu's Stop syncing… there; viewers: the folder
   // view's Format column
@@ -385,7 +423,7 @@ export const RULES = [
   ["backend/tessdata/**", ["scan-layer"]],
   // the 20,000 files the explorer group's quick open searches
   ["backend/tests/seed_work_folder.py", ["explorer"]],
-  // the stand-ins for Codex and Claude Code the local agents scenario's server starts
+  // the stand-ins for the agents' CLIs the local agents scenario's server starts
   ["backend/tests/fake_agents/**", ["local-agents", "remote-chat", "remote-asks"]],
   ["backend/tests/**", []],
   ["backend/gamma/ai_protocols/**", [...CHAT, "settings"]],
@@ -428,6 +466,7 @@ export const RULES = [
   // (https: a vault of a NAS over https, what is in its way named in its status)
   ["backend/gamma/vault/http_remote.py", ["vaults", "work-folders", "viewers", "explorer", "text-anchors", "remote-work", "https"]],
   ["backend/gamma/vault/**", ["vaults", "work-folders", "viewers", "explorer", "text-anchors", "remote-work"]],
+  ["backend/gamma/filenames.py", ["extensions", "vaults", "work-folders", "remote-work"]],
   // the annotations of a page or a folder: the reader, the pictures, the SyncTeX map, the files and the routes
   // (viewers: a region of a picture and a thread on a picture's page as entries with their pictures)
   // (local-agents: a thread a turn of an agent on this computer is told of and answers)
@@ -477,6 +516,10 @@ export const RULES = [
   // (remote-work: whoami's work_folders, which the computer asks before it marks a folder there)
   ["backend/gamma/routers/sync.py", ["mirror", "publish", "remote-work", "remote-asks"]], // remote-asks: whoami's computer_asks
   ["backend/gamma/routers/mirrors.py", ["mirror", "publish"]],
+  // what the backup destinations share: HTTP, OAuth (the GitHub account signs in with it too), the connection
+  ["backend/gamma/cloud_http.py", ["settings"]],
+  ["backend/gamma/cloud_oauth.py", ["settings", "github"]],
+  ["backend/gamma/cloud_account.py", ["settings"]],
   ["backend/gamma/cloud_*.py", ["cloud-sign-in", "publish"]],
   ["backend/gamma/routers/cloud_auth.py", ["cloud-sign-in", "publish", "scan-layer"]], // scan-layer: /api/server-config's ocr
   ["backend/gamma/hosted.py", ["cloud-sign-in"]], // a hosted container's plan (read-only gates every write only there)
@@ -556,6 +599,7 @@ export const RULES = [
   ["backend/gamma/jobs.py", [...EXPORTS, "settings", "notes-pdf-share", "scan-layer"]], // exports, backups, the search indexer, the recognition's lane
   ["backend/gamma/routers/jobs.py", [...EXPORTS, "settings", "remote-chat", "remote-asks"]], // remote-chat: a chat turn on another computer; remote-asks: one that waits there
   ["backend/gamma/backup_schedule.py", ["settings"]],
+  ["backend/gamma/cron.py", ["extensions", "settings"]],
   ["backend/gamma/backups.py", ["settings"]],
   ["backend/gamma/ws_backup.py", ["settings"]],
   ["backend/gamma/routers/backup_tasks.py", ["settings"]],
@@ -572,6 +616,7 @@ export const RULES = [
   ["backend/gamma/join_requests.py", ["cloud-sign-in", "inbox", "settings"]],
   ["backend/gamma/routers/links.py", ["notes-pdf-share", "guide"]],
   ["backend/gamma/routers/metadata.py", ["notes-pdf-share", "guide"]],
+  ["backend/gamma/registry_http.py", ["extensions", "notes-pdf-share", "guide"]],
   ["backend/gamma/translate_engines.py", ["settings", "notes-pdf-share", "translation"]],
   ["backend/gamma/translate_context.py", ["translation", "notes-pdf-share"]],
   ["backend/gamma/translate.py", ["translation", "notes-pdf-share"]],
@@ -599,7 +644,6 @@ export const RULES = [
   ["backend/gamma/offsite.py", ["settings"]], // the Off-site copies section of Backups
   ["backend/gamma/gdrive.py", ["settings"]], // Backups › Backup destinations › Google Drive
   ["backend/gamma/onedrive.py", ["settings"]], // … › OneDrive
-  ["backend/gamma/cloud_*.py", ["settings"]], // what the clouds share: HTTP, OAuth, the connection
   ["backend/gamma/snapshot_copies.py", ["settings"]], // the copies in every backup destination
   ["backend/gamma/s3.py", ["settings"]],
   ["backend/gamma/backup_store.py", ["settings"]], // what every backup destination shares

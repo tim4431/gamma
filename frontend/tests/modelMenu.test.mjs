@@ -57,4 +57,9 @@ test("a row's facts: what it can't do, pictures, context and a price only where 
   // the handwriting task marks a model that sees no pictures, without hiding it
   assert.deepEqual(kinds({ ...A2, images: false }, "ink"), ["ink"]);
   assert.deepEqual(kinds({ ...A2, images: false }), []);
+  // Native decisions do not use the chat model's tariff or tool support.
+  const ranked = { ...B1, tools: false, decisions: "native", price: { input: 3, output: 15 } };
+  assert.deepEqual(kinds(ranked, "decision"), ["decision"]);
+  assert.deepEqual(kinds({ ...ranked, decisions: "chat" }, "decision"), ["decision", "price"]);
+  assert.deepEqual(kinds(ranked), ["tools", "price"]);
 });

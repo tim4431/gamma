@@ -859,6 +859,7 @@ def test_a_connection_undoes_its_own_changes(client, connection):
         made_page = new["structuredContent"]["page_id"]
         changes = c.get(f"/api/integrations/tokens/{item['id']}/changes").json()["changes"]
         assert changes[0]["summary"] == "Made the page “McpMadePage”"
+        assert [x["kind"] for x in changes] == ["made", "edit", "create"]
         assert [x["undone"] for x in changes] == [False, True, True]
         assert changes[0]["state"] == "kept"
         assert "Made the page “McpMadePage” (kept)" in call(client, token, "list_changes", {})["content"][0]["text"]

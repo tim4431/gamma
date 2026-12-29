@@ -12,7 +12,6 @@ is never shown or pasted and the command holds no secret.
 """
 
 import secrets
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
@@ -20,7 +19,7 @@ from pydantic import BaseModel, Field
 
 from .. import agent_changes, ratelimit
 from ..ai_revert import RevertError
-from ..auth import SESSION_COOKIE, actor_of, require_personal_user_id, require_ws, ws_role
+from ..auth import SESSION_COOKIE, actor_of, refuse_other_origin, require_personal_user_id, require_ws, ws_role
 from ..computers import registry
 from ..db import connect_users_db
 from ..integrations import (ALL, EDITING_ROLES, TURN, comment_grant, create_token, edit_grant, grant, granted, named,
@@ -37,9 +36,7 @@ CODE_LETTERS = "BCDFGHJKLMNPQRSTVWXZ"
 
 def _owner(request: Request) -> tuple[str, str]:
     user_id = require_personal_user_id(request, "Sign in with a personal account to connect an assistant.")
-    origin = request.headers.get("origin")
-    if origin and urlsplit(origin).netloc != request.url.netloc:
-        raise HTTPException(403, "Cross-origin token management is not allowed.")
+    refuse_other_origin(request, "Cross-origin token management is not allowed.")
     return user_id, require_ws(request)
 
 
@@ -169,13 +166,14 @@ def token_workspaces(user_id: str, token_id: str) -> list[str]:
 def token_changes(token_id: str, request: Request, response: Response):
     """The changes the connection made through MCP in the workspaces it
     reads (gamma/agent_changes.py), newest first, the latest 100: each one's
-    id, workspace, time, tool, summary, page, whether it was undone and its
+    id, workspace, time, tool, kind (``file`` for a file's text, whose
+    Reading is the file's), summary, page, whether it was undone and its
     state (kept, undone, or open: a suggestion that waits for the person)."""
     user_id, _ws = _owner(request)
     response.headers["Cache-Control"] = "no-store"
     names = {w["id"]: w["name"] for w in list_for_user(user_id)}
     found = [{"id": c["id"], "workspace_id": ws, "workspace": names.get(ws, ""), "at": c["at"], "tool": c["tool"],
-              "summary": c["summary"], "page_id": c["page_id"], "page_title": c["page_title"], "undone": c["undone"],
+              "kind": c["kind"], "summary": c["summary"], "page_id": c["page_id"], "page_title": c["page_title"], "undone": c["undone"],
               "state": c["state"]}
              for ws in token_workspaces(user_id, token_id) for c in agent_changes.listed(ws, token_id, 100)]
     return {"changes": sorted(found, key=lambda c: c["at"], reverse=True)[:100]}

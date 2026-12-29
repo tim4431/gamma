@@ -13,7 +13,7 @@ import StopSlider from "../shared/ui/StopSlider.jsx";
 import { IS_DESKTOP } from "../shared/lib/connector.js";
 import { PREFS } from "../app/prefDefs.js";
 import {
-  ArrowUpDownIcon, BookIcon, ChevronRightIcon, CloudDownloadIcon, CornerDownLeftIcon, FolderPlusIcon, HardDriveIcon, HighlightIcon,
+  ArrowUpDownIcon, ChevronRightIcon, CloudDownloadIcon, CornerDownLeftIcon, EyeIcon, FolderPlusIcon, HardDriveIcon, HighlightIcon,
   HistoryIcon, LinkIcon, MicIcon, MoveHorizontalIcon, MoveVerticalIcon, PagesIcon, PaperIcon, TextCursorIcon, TextSearchIcon,
 } from "../shared/ui/Icons";
 import { DIFF_LAYOUTS } from "../documents/diffLayout.js";
@@ -85,13 +85,12 @@ function TranscribeRecordings({ value }) {
 // The pane: App's papers bag (`value`).
 export function ReadingPane({ value }) {
   return <>
-    <PaneHead icon={BookIcon} title={t("Reading & editing")} />
+    <PaneHead title={t("Reading & editing")} />
     <Section title={t("Viewing PDFs")} scope="account" prefs={SECTION_PREFS.reading["Viewing PDFs"]}>
       {/* The row's icon stays put; each choice draws its own direction. */}
       <Row
         icon={PagesIcon}
         label={t("Page direction")}
-        hint={t("Pages one under another, or side by side")}
         title={t("Down lays a PDF's pages one under another and scrolls them up and down. Across lays them side by side and scrolls them sideways, each page fitting the viewer whole at Fit page; a mouse wheel turned down moves them across.")}
       >
         <Segmented value={value.pdfFlow} onChange={value.setPdfFlow}
@@ -100,10 +99,19 @@ export function ReadingPane({ value }) {
       <Toggle
         icon={ArrowUpDownIcon}
         label={t("Smooth wheel scrolling")}
-        hint={t("Glide one mouse-wheel notch at a time instead of jumping")}
         title={t("In the PDF viewer, each notch of a mouse wheel scrolls in a short glide. Touchpads and precise wheels scroll smoothly either way and are left as they are.")}
         checked={value.smoothWheel}
         onChange={value.setSmoothWheel}
+      />
+      {/* Hover only: a right-click or a held finger opens the card either
+          way (pdf/LinkPreview.jsx), and a touch screen has no other way. */}
+      <Toggle
+        icon={EyeIcon}
+        label={t("Preview links on hover")}
+        hint={t("Resting on a citation or a figure's number shows where it leads")}
+        title={t("In the PDF viewer, resting the pointer on a link the paper holds (a citation, “Fig. 3”, an equation, a section, a footnote) opens a card with the place it leads to; a click still goes there. Off, the card opens only on a right-click or a held finger.")}
+        checked={value.linkPreviewHover}
+        onChange={value.setLinkPreviewHover}
       />
     </Section>
     <Section title={t("Opening & replacing PDFs")} help="add-papers" scope="account" prefs={SECTION_PREFS.reading["Opening & replacing PDFs"]}>
@@ -189,8 +197,7 @@ export function ReadingPane({ value }) {
       <Row
         icon={TextSearchIcon}
         label={t("Suggestions in text files")}
-        hint={t("Marked in the text, or line by line as git shows them")}
-        title={t("How a suggested change to a work folder's text file is drawn, in the code view and in the chat. In the text marks what was added and strikes what was removed where it stands, as Overleaf and Word track changes. Line by line puts the removed lines above the lines that replaced them, as git and GitHub show a diff.")}
+        title={t("How a suggested change to a text file is drawn, in the code view and in the chat. In the text marks what was added and strikes what was removed where it stands, as Overleaf and Word track changes. Line by line puts the removed lines above the lines that replaced them, as git and GitHub show a diff.")}
       >
         <Segmented value={value.fileDiffLayout} onChange={value.setFileDiffLayout} options={DIFF_LAYOUTS} />
       </Row>

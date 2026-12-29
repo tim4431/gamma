@@ -74,28 +74,33 @@ function sameLabel(a, b) {
 
 const sameLabels = (a, b) => sameObject(a, b, sameLabel);
 
+// The blocks of `tree` whose content names a ref, each before the ones under
+// it. The walk stays out of refLabelsByBlock: V8 drops the optimized code of
+// a function made inside it at each full garbage collection, and the timing
+// budget (tests/perf/keystroke.perf.mjs) runs one before every run.
+function refRows(tree, out = []) {
+  for (const block of tree || []) {
+    if (refIdsOf(block).length) out.push(block);
+    if (block.children?.length) refRows(block.children, out);
+  }
+  return out;
+}
+
 // Map block id → {refId: label} for every block of `tree` whose content
 // names a ref: `byId` resolves a page's own blocks, `refCache` the ones
 // fetched from elsewhere. An entry equal to the one in `prev` is the same
 // object.
 export function refLabelsByBlock(tree, byId, refCache, prev) {
   const next = new Map();
-  const walk = (list) => {
-    for (const block of list || []) {
-      const ids = refIdsOf(block);
-      if (ids.length) {
-        const labels = {};
-        for (const [id, ref] of ids) {
-          if (labels[id]) continue;
-          const rb = byId.get(id) || refCache?.[id];
-          if (rb && (ref || !(rb.trashed || rb.missing))) labels[id] = refLabelOf(rb);
-        }
-        const old = prev?.get(block.id);
-        next.set(block.id, old && sameLabels(old, labels) ? old : labels);
-      }
-      if (block.children?.length) walk(block.children);
+  for (const block of refRows(tree)) {
+    const labels = {};
+    for (const [id, ref] of refIdsOf(block)) {
+      if (labels[id]) continue;
+      const rb = byId.get(id) || refCache?.[id];
+      if (rb && (ref || !(rb.trashed || rb.missing))) labels[id] = refLabelOf(rb);
     }
-  };
-  walk(tree);
+    const old = prev?.get(block.id);
+    next.set(block.id, old && sameLabels(old, labels) ? old : labels);
+  }
   return next;
 }

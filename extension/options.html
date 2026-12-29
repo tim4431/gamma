@@ -11,22 +11,8 @@
   <div class="section">
     <h2>Server</h2>
     <div id="saved-servers" class="serverList hidden" role="group" aria-label="Saved servers"></div>
-    <dialog id="rename-server" aria-labelledby="rename-title" aria-describedby="rename-address">
-      <form id="rename-form">
-        <h2 id="rename-title">Rename in Gamma Connector</h2>
-        <p id="rename-address"></p>
-        <label class="row stack">Server name
-          <input id="server-name" class="field" type="text" maxlength="64" placeholder="Leave blank to use the address" autocomplete="off" autofocus>
-        </label>
-        <div id="rename-error" class="status err" role="alert"></div>
-        <div class="inline">
-          <button id="rename-cancel" type="button" class="uiBtn">Cancel</button>
-          <button id="rename-save" type="submit" class="uiBtn primary">Save</button>
-        </div>
-      </form>
-    </dialog>
     <p>The address you open Gamma at. Self-hosted, plain-HTTP LAN and Tailscale addresses all work.</p>
-    <p>Connect an address to save it, or choose a saved server to switch.</p>
+    <p>Connect an address to save it. Click a saved server to switch, or use Rename to set or clear its name.</p>
     <div class="inline">
       <input id="server" class="field" type="url" placeholder="http://host:9001" autocomplete="url" aria-label="Server address">
       <button id="connect" class="uiBtn">Connect</button>

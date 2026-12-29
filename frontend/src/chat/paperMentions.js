@@ -1,13 +1,14 @@
-// The chat's page mentions: the @“title” the composer's "@" picker writes
-// (chat/ChatComposerInput.jsx), found again in a sent message, and the
-// pages a sent message carried, as the chips over its text
+// The chat's mentions of pages and extensions: the @“title” the composer's
+// "@" picker writes (chat/ChatComposerInput.jsx), found again in a sent
+// message, and what a sent message carried, as the chips over its text
 // (chat/ChatTranscript.jsx).
 
 // The API accepts these references plus the current page (seven pages total).
 export const MAX_CHAT_REFERENCES = 6;
 
-// A page's mention as insertMention writes it: "@", then its title in curly
-// quotes, which no title holds (a pick turns them into spaces).
+// A mention as insertMention writes it: "@", then the page's title or the
+// extension's name in curly quotes, which neither holds (a pick turns them
+// into spaces).
 export const PAGE_MENTION = /@“[^”\n]*”/g;
 
 // Only trigger at a word boundary, with a collapsed caret. Queries may contain
@@ -37,13 +38,15 @@ export function pageMentions(text) {
 // as {kind: "file", name}, except a page attached to its context
 // (`contextPages`, [{id, title}]), which is one {kind: "page", id, title,
 // pdf} after them, `pdf` when its PDF went along (its title among the
-// names, as the send recorded it).
-export function sentChips({ pdfs = [], contextPages = [] } = {}) {
+// names, as the send recorded it); then the extensions attached
+// (`contextExtensions`) as {kind: "extension", id, title, icon}.
+export function sentChips({ pdfs = [], contextPages = [], contextExtensions = [] } = {}) {
   const names = [...pdfs];
   const pages = contextPages.map((page) => {
     const at = names.indexOf(page.title);
     if (at >= 0) names.splice(at, 1);
     return { kind: "page", id: page.id, title: page.title, pdf: at >= 0 };
   });
-  return [...names.map((name) => ({ kind: "file", name })), ...pages];
+  const extensions = contextExtensions.map(({ id, title, icon }) => ({ kind: "extension", id, title, icon }));
+  return [...names.map((name) => ({ kind: "file", name })), ...pages, ...extensions];
 }

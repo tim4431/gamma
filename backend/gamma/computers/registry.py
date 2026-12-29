@@ -34,8 +34,8 @@ what a window shows. A poll is answered ``{announce: true}`` when the
 computer is unknown here (a restart) or announced another version; held
 polls are woken by ``wake``: to announce again, ``chat`` when a turn of its
 account's agent there (a chat's, a comment's sent to it) is begun or asked
-to stop (step 4d), ``let_go`` when a work folder
-it keeps is detached here (gamma/work_folders/detach.py, ``keepers``), or
+to stop (step 4d), ``files:<folder_id>`` when a person edits a file here,
+``let_go`` when the folder is detached (gamma/work_folders/detach.py), or
 ``sessions`` when this server asks of its agents' sessions
 (gamma/computers/sessions.py, which only a computer that says it answers
 is asked: ``answers``, in memory), a wake while no poll is held answering
@@ -60,6 +60,7 @@ from .. import collab, workspaces
 from ..blocks_store import folder_chain, page_in_folder, page_top
 from ..db import connect_pages_db, connect_users_db, page_now
 from ..folder_sync import ROOT
+from ..local_agents import catalog
 from ..logbuf import log
 from ..work_folders.marks import Tree
 
@@ -74,7 +75,7 @@ MAX_EFFORTS = 8        # efforts one model announces
 MAX_PEOPLE = 50        # people one assistant names (local_agents.store.MAX_PEOPLE)
 MAX_DIRS = 50          # directories one announce offers (local_agents.store.MAX_DIRS)
 MAX_DIR_NAME = 80      # characters of an offered directory's name (local_agents.store.MAX_DIR_NAME)
-AGENTS = ("codex", "claude")                     # the catalog's, in its order
+AGENTS = tuple(catalog.AGENTS)
 RUNS = ("never", "ask")                          # what an assistant may run (local_agents.store.RUNS)
 CODES = ("", "missing", "signed_out", "not_ready", "checking")   # an assistant's problem, as a code
 NUDGE = {"t": "computer"}
@@ -251,7 +252,7 @@ def normalise(body) -> dict:
                       "version": _text(agent.get("version"), "version"),
                       "code": code if code in CODES else "not_ready", "models": _models(agent.get("models")),
                       "enabled": on, "runs": agent.get("runs") if on and agent.get("runs") in RUNS else "never",
-                      "people": _people_of(agent.get("people")) if on else []})
+                      "people": _people_of(agent.get("people")) if on and catalog.AGENTS[agent["name"]].lends else []})
     dirs = _dirs_of(body.get("dirs"))
     return {"computer": {"id": computer_id, "name": name.strip()}, "app": _text(body.get("app"), "app"),
             "vaults": kept, "assistants": there, "asks": bool(_flag(body.get("asks"), "asks")),
@@ -416,10 +417,9 @@ def answer(reasons: list) -> dict:
 def wake(token_id: str, reason: str) -> None:
     """Answer the computer's held polls now, with ``reason``: ``announce``
     to have it announce again, ``chat`` for its turns, ``sessions`` for
-    what this server asks of its agents' sessions, or ``let_go`` for a
-    work folder it keeps
-    that was detached; while none is held, its next poll is answered at
-    once. Safe from any thread."""
+    what this server asks of its agents' sessions, ``files:<folder_id>`` for
+    an online edit or ``let_go`` for a detach. While none is held, its next
+    poll is answered at once. Safe from any thread."""
     with _lock:
         live = _live.get(token_id)
         waiters = list(live.waiters) if live else []
@@ -494,6 +494,8 @@ def _people(assistants: list, agent: str | None = None) -> set[str]:
     """The people the computer's agent ``agent`` (else its first agent on,
     ``_agent``) serves beside its owner, as announced."""
     agent = agent or _agent(assistants)
+    if agent not in AGENTS or not catalog.AGENTS[agent].lends:
+        return set()
     said = next((a for a in assistants if isinstance(a, dict) and a.get("name") == agent and a.get("enabled")), {})
     people = said.get("people")
     return {p for p in people if isinstance(p, str)} if isinstance(people, list) else set()
@@ -801,8 +803,6 @@ def seat_of(ws: str, bucket: str, user_id: str, computer_id: str = "", agent: st
 # channel (gamma/routers/computers.py), and their messages are written here.
 
 def _label(agent: str) -> str:
-    from ..local_agents import catalog  # local: the agents' package is loaded where an agent is named
-
     return catalog.label(agent)
 
 
@@ -825,8 +825,7 @@ def keepers(ws: str, folder_id: str) -> list[dict]:
     """The computers that announced a folder vault of ``folder_id`` of the
     workspace ``ws``, whosever they are, as a valid token's: ``[{token_id,
     user_id, name, online}]``, online ones first, then the most recently
-    seen. Who may detach a work folder and whom its detach wakes
-    (gamma/work_folders/detach.py)."""
+    seen. Who may detach a work folder and whom a detach or edit wakes."""
     with connect_users_db() as conn:
         rows = _valid_rows(conn, "c.workspace_id = ? AND c.vaults LIKE ?", (ws, f'%"{folder_id}"%'))
     found = []
@@ -840,6 +839,15 @@ def keepers(ws: str, folder_id: str) -> list[dict]:
     found.sort(key=lambda pair: pair[1], reverse=True)
     found.sort(key=lambda pair: (bool(pair[0].get("lent_by")), not pair[0]["online"]))
     return [computer for computer, _seen in found]
+
+
+def files_changed(ws: str, folder_id: str) -> None:
+    """Hurry the next round after an online edit. The change feed covers a missed wake."""
+    try:
+        for computer in keepers(ws, folder_id):
+            wake(computer["token_id"], f"files:{folder_id}")
+    except Exception:  # noqa: BLE001 — the edit is committed
+        log.exception(f"[computers] could not wake the computers keeping {folder_id}")
 
 
 def of_folders(user_id: str, ws: str) -> dict[str, dict]:

@@ -13,7 +13,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t, tn } from "../shared/i18n/i18n.js";
 import { ActivityIcon, PencilIcon, TerminalIcon } from "../shared/ui/Icons";
-import { approvalTitle, batchNotes, deletionNotes, placeText, toolAnswers } from "./approvals.js";
+import { approvalTitle, batchNotes, deletionNotes, extensionNote, placeText, toolAnswers } from "./approvals.js";
+import { extensionIcon } from "../extensions/ExtensionButton";
 import ApprovalShell, { WordDiff } from "./ApprovalShell";
 import { pictureSrc } from "./pictureSrc.js";
 import { permissionIcon, permissionLabel } from "../settings/AssistantTools";
@@ -23,7 +24,21 @@ import DiffBox from "./computer/DiffBox";
 
 const DRAWING_TOOLS = new Set(["draw", "add_text_box", "place_picture", "add_sheet"]);
 
+// The arguments an extension's action would run with, in the words of its
+// author: each one's name and what it is for, over its value.
+const ArgumentRows = ({ rows }) => (rows.length ? (
+  <dl className="chatApprovalDiff chatApprovalRows">
+    {rows.map(({ name, text, value }) => (
+      <div key={name}>
+        <dt><span className="chatApprovalArg">{name}</span>{text ? ` · ${text}` : null}</dt>
+        <dd>{value || <span className="chatApprovalArg">{t("empty")}</span>}</dd>
+      </div>
+    ))}
+  </dl>
+) : null);
+
 function ApprovalPreview({ tool, preview = {}, args = {} }) {
+  if (preview.extension) return <ArgumentRows rows={preview.rows} />;
   // The pictures a change embeds (a clip's region, a note's new pictures),
   // drawn by the server from the same URLs the notes and the chat use.
   const pictures = preview.pictures?.length ? preview.pictures : preview.picture ? [preview.picture] : [];
@@ -67,13 +82,15 @@ function ApprovalPreview({ tool, preview = {}, args = {} }) {
 // them), which a card drawn again says as if just given.
 export default function ApprovalCard({ approval, kindLabel, titleOf, onDecide, answered = "", agent = "" }) {
   const permission = permissionLabel(approval.perm);
+  const extension = approval.preview?.extension;
   // The card is up: the hint that explains the four answers may show
   // beside it (guide/tours/hints.js). It goes again with the card.
   useEffect(() => {
     if (!approval.once) guideEvents.emit("approval.shown", { tool: approval.tool });
   }, [approval.id, approval.tool, approval.once]);
   return (
-    <ApprovalShell permission={permission} icon={permissionIcon(approval.perm)} guide="chat.approval"
+    <ApprovalShell permission={permission} icon={extension ? extensionIcon(extension) : permissionIcon(approval.perm)} guide="chat.approval"
+      footnote={extension ? extensionNote(approval.preview) : null}
       title={approvalTitle(approval, { titleOf, permission })}
       answers={toolAnswers({ tool: approval.tool, permission, kind: kindLabel, agent, once: approval.once })} agent={agent || t("Gamma AI")}
       onDecide={(decision, note) => onDecide(approval, decision, note)} answered={answered}>

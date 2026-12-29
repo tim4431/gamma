@@ -504,16 +504,17 @@ def import_markdown(request: Request, file: UploadFile = File(...),
 
 
 def _markdown_zip(data, ws, folder, *, actor="", preview=False, selection=None, progress=jobs.no_progress,
-                  vault=False):
+                  vault=False, lone=False):
     """A zip of Markdown notes → one page per .md (see markdown_zip_import);
-    ``vault``: read as an Obsidian vault, ``.obsidian/`` in it or not."""
+    ``vault``: read as an Obsidian vault, ``.obsidian/`` in it or not;
+    ``lone``: one file, wrapped (``_markdown_file``)."""
     try:
         zf = zipfile.ZipFile(data)
     except zipfile.BadZipFile:
         raise HTTPException(status_code=400, detail="not a zip file")
     with zf, connect_pages_db(ws) as conn:  # the import commits page by page
         return {"ok": True, **import_markdown_zip(ws, zf, conn, folder, actor=actor, preview=preview,
-                                                  selected=selection, progress=progress, vault=vault)}
+                                                  selected=selection, progress=progress, vault=vault, lone=lone)}
 
 
 def _preview_markdown_zip(ws, data, meta, progress=jobs.no_progress, *, vault=False):
@@ -536,7 +537,7 @@ def _markdown_file(ws, data, meta, *, actor="", preview=False, selection=None, p
         zf.writestr(name_segment(display_filename(meta.get("filename"), "note.md")), raw)
     buf.seek(0)
     return _markdown_zip(buf, ws, meta.get("folder", ""), actor=actor, preview=preview, selection=selection,
-                         progress=progress)
+                         progress=progress, lone=True)
 
 
 def _preview_markdown_file(ws, data, meta, progress=jobs.no_progress):
@@ -1353,6 +1354,14 @@ def _mark_from_annotation(obj, subtype, pnum, pw, ph, contents, glyphs):
             "quote": quote, "color": color, "position": position, **({"style": style} if style else {})}
 
 
+def _in_github_folder(ws: str, doc_id: str) -> bool:
+    """Whether a GitHub folder holds this file: what its sync compares and
+    publishes is the exact bytes, so nothing may rewrite them."""
+    with connect_pages_db(ws) as conn:
+        return conn.execute("SELECT 1 FROM unified_blocks WHERE doc_id = ? AND parent_id = 'root' AND work_folder IN "
+                            "(SELECT folder_id FROM github_repos)", (doc_id,)).fetchone() is not None
+
+
 def _strip_embedded_annotations(ws: str, name: str, pdf_path, keep=frozenset()) -> tuple[int, set]:
     """Rewrite the stored PDF without the annotations the import turns into
     blocks (``_extract_pdf_annotations``, folded replies included), with
@@ -1565,8 +1574,9 @@ def import_embedded_annotations(ws: str, block_id: str, name: str, pdf_path, str
 
     # Strip AFTER the blocks are committed: if the rewrite fails the file is
     # untouched and the import still stands; a re-run can strip again. Only a
-    # file stored here is ever rewritten: a linked one is a person's own.
-    strip = strip and stored_exists(ws, name)
+    # file stored here is ever rewritten: a linked one is a person's own, and
+    # a GitHub folder's is the repository's.
+    strip = strip and stored_exists(ws, name) and not _in_github_folder(ws, Path(name).stem)
     stripped, gone = 0, set()
     if strip:
         try:
@@ -2253,7 +2263,7 @@ def _commit_zotero(ws, actor, data, meta, selection, progress=jobs.no_progress):
                 try:
                     there = _zotero_existing_page(conn, item)
                     if there and page_reading.reading(conn, actor, there[0]):
-                        skip(item, page_reading.DETAIL)  # its page takes nothing in
+                        skip(item, page_reading.DETAIL["notes"])  # its page takes nothing in
                         return
                     prep = _zotero_prepare(conn, ws, zf, item, dest, report)
                     if prep["created"]:

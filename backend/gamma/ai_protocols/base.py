@@ -6,8 +6,7 @@ the credential check, the account's quota, what the provider accepts — so
 the routes and the chat loop never branch on a protocol id. ``conf`` is one
 resolved provider entry (``ai_settings.ai_runtime``): ``{protocol,
 base_url, api_key, name}`` plus a sign-in's ``account_id``, what its calls
-name the account by (the ChatGPT account, the Gemini sign-in's Code Assist
-project).
+name the account by.
 
 Messages come in one common shape: ``{role, content}`` turns, an assistant
 turn may carry ``tool_calls`` ([{id, name, arguments-dict}]) and
@@ -42,6 +41,17 @@ OPENAI_PICTURE_TOKENS = 800
 
 EMPTY_REPLY_HINT = ("a reasoning model may have spent the whole token budget thinking; "
                     "try effort: low or a shorter request")
+
+
+class EmptyReply(RuntimeError):
+    """The provider finished a call without any usable content. ``stop`` is
+    the stop reason it gave ("" for none): a truncated one
+    (``truncated_stop``) says the output cap ended the reply before anything
+    usable came, which a caller reports as cut off rather than unreadable."""
+
+    def __init__(self, message: str = "", stop: str = ""):
+        super().__init__(message)
+        self.stop = str(stop or "")
 
 
 class NotAnAIStream(RuntimeError):
@@ -395,41 +405,6 @@ def sse_json(response):
             continue
 
 
-def _sse_json(lines: list):
-    data = "\n".join(lines).strip()
-    if not data or data == "[DONE]":
-        return None
-    try:
-        return json.loads(data)
-    except ValueError:
-        return None
-
-
-def sse_events(response):
-    """The JSON events of a server-sent-events response read by the
-    standard's rule: an event's ``data:`` lines joined, up to the blank line
-    that ends it (Google's Code Assist backend may spread one over several).
-    A ``data:`` line after a whole event begins the next one, for a server
-    that leaves the blank lines out."""
-    lines = []
-    for raw in response:
-        line = raw.decode("utf-8", "replace").rstrip("\r\n")
-        if line.startswith("data:"):
-            event = _sse_json(lines) if lines else None
-            if event is not None:
-                lines.clear()
-                yield event
-            lines.append(line[5:].lstrip(" "))
-        elif not line.strip():
-            event = _sse_json(lines)
-            lines.clear()
-            if event is not None:
-                yield event
-    event = _sse_json(lines)
-    if event is not None:
-        yield event
-
-
 def bearer_json_request(url: str, key: str, **headers) -> URLRequest:
     return URLRequest(url, headers={**bearer(key), "Accept": "application/json",
                                     "User-Agent": "Gamma/model-catalog", **headers})
@@ -443,28 +418,24 @@ class Protocol:
     id = ""
     label = ""
     auth = "key"         # "oauth": the entry holds sign-in tokens, refreshed by ``oauth``
-    # The sign-in module of an "oauth" protocol (gamma/chatgpt_oauth.py,
-    # gamma/gemini_oauth.py): begin / status / redeem, the sign-in in
+    # The sign-in module of an "oauth" protocol (gamma/chatgpt_oauth.py)
+    # implements begin / status / redeem for a sign-in in
     # progress (routers/ai.py), needs_refresh(oauth), and refresh(oauth) ->
     # the new oauth dict, None when the grant is refused, or raises
     # chatgpt_oauth.RefreshUnavailable when there was no verdict.
     oauth = None
     entry_name = ""      # a sign-in's: the name its new entry gets when the user gives none
-    # A sign-in's fields beyond its callback, which the form asks for and
-    # ``oauth.redeem`` takes by name (the Gemini sign-in's Google Cloud project).
-    signin_fields: tuple = ()
     entry = True         # an entry may name it (False: a variant another protocol switches to)
     native_pdf = True    # the provider takes the PDF file itself, not only extracted text
     streams_only = False # the reply always arrives as SSE, even for a caller that wants it whole
+    # Whether ``request`` sends the reply cap it is given (``max_tokens``);
+    # a backend that takes none lets the provider decide (ChatGPT).
+    sends_reply_cap = True
     # The connect form's API-key field: what the provider's keys look like
     # (the placeholder) and where to make one. Only for the provider's own
     # endpoint — a custom base URL on the same wire shows neither.
     key_placeholder = ""
     key_url = ""
-    # A sentence the connect dialog shows under the protocol's card (the
-    # Gemini sign-in's terms warning); a protocol with one is left off the
-    # chat's setup card.
-    note = ""
     # The speed tiers this wire can ask for: canonical name (SPEED_ORDER) ->
     # the value it sends. Empty = the wire has no speed control.
     speeds: dict = {}
@@ -479,6 +450,25 @@ class Protocol:
     def base_url(self) -> str:
         """The default endpoint (config.AI_BASE_URLS)."""
         return AI_BASE_URLS.get(self.id, "")
+
+    # --- decisions ---------------------------------------------------------
+
+    def decision_mode(self, conf, model) -> str:
+        """How to ask this model typed questions. A wire with a dedicated
+        endpoint returns "native" for the models it can serve there."""
+        return "chat"
+
+    def decision_request(self, conf, model, payload) -> URLRequest:
+        """A native request for a set of questions over shared input."""
+        raise NotImplementedError
+
+    def decision_usage(self, raw) -> dict | None:
+        """A native decision's token report, normalized as in usage."""
+        raise NotImplementedError
+
+    def decision_price(self, conf, model) -> dict | None:
+        """A native decision's tariff in USD per million tokens, if known."""
+        return None
 
     # --- chat --------------------------------------------------------------
 
@@ -602,7 +592,7 @@ class Protocol:
         the stop reason attached."""
         state = {"got": False, "stop": "", "usage": None}
         seen = False
-        for event in self.sse(response):
+        for event in sse_json(response):
             seen = True
             for out in self.stream_event(event, state):
                 state["got"] = state["got"] or out[0] in ("text", "tool")
@@ -619,12 +609,8 @@ class Protocol:
         if not state["got"] and not seen:
             raise NotAnAIStream("the endpoint answered without any AI stream events — check the connection's base URL")
         if not state["got"]:
-            raise RuntimeError(f"empty response (stop reason={state['stop'] or 'unknown'} — {EMPTY_REPLY_HINT})")
-
-    def sse(self, response):
-        """The parsed events of a streamed reply: one per ``data:`` line
-        (``sse_json``), or by the standard's rule where a wire needs it."""
-        return sse_json(response)
+            raise EmptyReply(f"empty response (stop reason={state['stop'] or 'unknown'} — {EMPTY_REPLY_HINT})",
+                             stop=state["stop"])
 
     def stream_event(self, event, state):
         """The events one parsed SSE event yields; ``state`` is the stream's
@@ -644,8 +630,8 @@ class Protocol:
         return bearer_json_request(api_url(conf["base_url"], "/models"), conf["api_key"])
 
     def models(self, data, conf) -> list:
-        """The chat models of a listing body as ``[{id, context_window,
-        efforts, speeds, images, price}]`` (0 = the listing names no window,
+        """The models of a listing body as ``[{id, context_window,
+        efforts, speeds, images, price, decision_only?}]`` (0 = the listing names no window,
         efforts / speeds None = it names no effort levels / speed tiers —
         listed_efforts, listed_speeds; images None = it doesn't say whether
         the model reads pictures — listed_images; price None = it names

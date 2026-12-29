@@ -14,6 +14,7 @@ import React from "react";
 import { t } from "../shared/i18n/i18n.js";
 import { reducedMotion } from "../shared/ui/motion.js";
 import { useSlidingPill } from "../shared/ui/MotionWidgets";
+import { scrollBox } from "../shared/ui/placement.js";
 import { stepIndex } from "../shared/ui/listKeys.js";
 import { useScrollEdges } from "../shared/ui/scrollEdges.js";
 import { landOn, recentLanding } from "./settingsNav.js";
@@ -30,14 +31,6 @@ function headOf(pane, label) {
     found ||= el;
   }
   return found;
-}
-
-function scrollerOf(el) {
-  for (let box = el?.parentElement; box && box !== document.body; box = box.parentElement) {
-    const { overflowY } = getComputedStyle(box);
-    if (overflowY === "auto" || overflowY === "scroll") return box;
-  }
-  return null;
 }
 
 // Room left between the bar and a section's header it brought up.
@@ -122,7 +115,7 @@ export function PaneIndex({ sections }) {
   React.useEffect(() => {
     const root = rootRef.current;
     const pane = root?.closest(".settingsPane") || root?.parentElement;
-    const scroller = scrollerOf(root);
+    const scroller = scrollBox(root);
     if (!pane || !scroller) return undefined;
     let frame = 0;
     const read = () => {
@@ -174,7 +167,7 @@ export function PaneIndex({ sections }) {
   // with the pane's sections, a render later) is brought out from under it.
   React.useLayoutEffect(() => {
     const root = rootRef.current;
-    const scroller = scrollerOf(root);
+    const scroller = scrollBox(root);
     if (!root || !scroller) return undefined;
     const stuck = new IntersectionObserver(([entry]) => {
       root.toggleAttribute("data-stuck", entry.intersectionRatio < 1 && entry.boundingClientRect.top < entry.rootBounds.top + 1);
@@ -213,7 +206,7 @@ export function PaneIndex({ sections }) {
     const root = rootRef.current;
     const pane = root.closest(".settingsPane") || root.parentElement;
     const head = headOf(pane, name);
-    const scroller = scrollerOf(root);
+    const scroller = scrollBox(root);
     if (!head || !scroller) return;
     setCurrent(name);
     const by = head.getBoundingClientRect().top - (scroller.getBoundingClientRect().top + root.offsetHeight + GAP);

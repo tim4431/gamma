@@ -952,7 +952,9 @@ cannot name the person's servers when the app is built, so the trust is
 the whole app's: the Gamma Cloud sign-in in the WebView trusts a
 user-installed or a company's authority too, as a browser on the device
 would. The embedded Python keeps certifi's bundle, which matters only for
-the device's own server reaching another (a clone's rounds). A
+the device's own server reaching another (a clone's rounds): a server whose
+authority only the device trusts opens here and cannot be cloned, and the
+refusal asks for a public authority's certificate. A
 self-signed certificate trusted by its fingerprint, as the desktop does,
 is not built here (the WebView's `onReceivedSslError` would carry it).
 
@@ -1052,6 +1054,10 @@ the web app's settings. The pieces, in Kotlin:
   on a 401 only for the clone's own calls (`signIn`): a reading or a
   row's action answers it with a refusal, so a person who signed out
   stays signed out.
+- `Clones.mayMint`: before a token is minted, This device's server says
+  whether one may go to that address (`POST /api/remote-servers/check`); an
+  http:// address on the internet is refused with nothing sent
+  ([https.md](https.md#plain-http)).
 - `shell/RemoteTokens.kt`: the remote's write token, minted and taken
   back with the page's cookie there, `X-Gamma-User` and
   `X-Gamma-Workspace`, named "Gamma for Android offline copy";
@@ -1184,7 +1190,8 @@ the tests.
   button clicks, the pose and the haptics; the port's framing and the
   sends tied to their document (`HostWireTest`); the chrome's calls, a
   clone's failure said in a dialog among them; the clones over fakes
-  (`ClonesTest`: only a clone's own calls sign in, the token's cleanup by
+  (`ClonesTest`: only a clone's own calls sign in, no token for an address
+  This device refuses, the token's cleanup by
   the answer, the panel's rows), the readings (`KeepingTest`, with
   `tests/shared/kept.json`'s rows) and their requests against a fake
   server (`RemoteTokensTest`, `LocalApi` among them); the session's reading;

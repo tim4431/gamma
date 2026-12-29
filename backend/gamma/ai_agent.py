@@ -51,8 +51,8 @@ Stop at most the calls already running finish.
 
 Reads of one round run at the same time (:data:`MAX_PARALLEL_CALLS`), since
 four papers fetched one after another cost four round trips of waiting.
-Anything that changes the library, and anything that may stop on a card,
-runs on its own in call order.
+Anything that changes the library, anything that may stop on a card, and
+an attached extension's actions run on their own in call order.
 
 A call of ``update_plan`` (``ai_plan``: the chat's own tool, armed for a
 reply streaming to the person's app) is answered here, on its own in call
@@ -69,11 +69,12 @@ from .ai_client import UpstreamError, failure_kind, meter_usage, partial_json_ob
 from .ai_context import canonical_tool, elide_live_results
 from .ai_protocols.base import reasoning_text, truncated_stop
 from .ai_tools.base import CHANGE_LIMIT, CHANGE_LIMIT_PREFIX, MAX_TOOL_ACTIONS, MAX_TOOL_ROUNDS, ensure_tally
+from .ai_tools.extensions import step_label
 from .ai_tools.folders import TREE_DELETES
 from .ai_tools.notes import find_selection
 from .ai_tools.organizing import listed_pages
-from .ai_tools.registry import (MUTATING_TOOLS, STORING_TOOLS, TRACKED_TOOLS, approval_preview, replayed,
-                                run_agent_tool, settled_action, tool_action, tool_permission)
+from .ai_tools.registry import (MUTATING_TOOLS, PERSONAL_TOOLS, STORING_TOOLS, TRACKED_TOOLS, approval_preview,
+                                replayed, run_agent_tool, settled_action, tool_action, tool_permission)
 from .ai_tools.web import skipped_fetch, unanswered_fetch
 from .logbuf import log
 
@@ -121,12 +122,13 @@ ROUND_LIMIT_NOTE = "\n\n*(stopped: tool-round limit reached)*"
 WINDOW_NOTE = "\n\n*(stopped: the conversation grew past the model's window)*"
 
 
-def step_event(name: str, call: dict) -> dict:
+def step_event(name: str, call: dict, scope: dict | None = None) -> dict:
     """The ``{"step"}`` payload of one call: its tool and the short arguments
     the running label reads — for a call naming several pages (``renames``,
     ``page_ids``, read as its executor reads them: ai_tools.listed_pages)
     how many (``items``), and for one naming a single page that page as the
-    one-page form's ``page_id`` / ``title``."""
+    one-page form's ``page_id`` / ``title``. A call of an extension attached
+    in ``scope`` names it and its action (``extension``)."""
     args = call.get("arguments") if isinstance(call.get("arguments"), dict) else {}
     short = {k: str(args[k])[:120] for k in STEP_ARGS if args.get(k) not in (None, "")}
     listed = listed_pages(args)
@@ -140,6 +142,9 @@ def step_event(name: str, call: dict) -> dict:
     event = {"id": call.get("id") or "", "tool": name, "args": short}
     if len(listed) > 1:
         event["items"] = len(listed)
+    extension = step_label(scope, args) if scope and name in PERSONAL_TOOLS else None
+    if extension:
+        event["extension"] = extension
     return event
 
 
@@ -461,8 +466,9 @@ class AgentLoop:
         """Whether a call of this tool may run beside others: an armed read
         that cannot stop on a card. Changes stay in call order, so the user
         sees them happen one by one and the change budget is exact, and so
-        does the reply's plan (``ai_plan``), which the loop answers itself."""
-        if name == ai_plan.TOOL or name not in self.armed or name in MUTATING_TOOLS:
+        does the reply's plan (``ai_plan``), which the loop answers itself,
+        and an extension's actions (``PERSONAL_TOOLS``)."""
+        if name == ai_plan.TOOL or name not in self.armed or name in MUTATING_TOOLS or name in PERSONAL_TOOLS:
             return False
         return not (self.gate and self.gate.asks(name))
 
@@ -475,7 +481,7 @@ class AgentLoop:
         if group[0].name == ai_plan.TOOL and ai_plan.TOOL in self.armed:
             return (yield from self._plan(group[0]))
         if len(group) == 1:
-            yield ("step", step_event(group[0].name, group[0].call))
+            yield ("step", step_event(group[0].name, group[0].call, self.scope))
             if (yield from self._run_one(group[0])) is None:
                 return None
         else:
@@ -737,9 +743,9 @@ class ApprovalGate:
     unmade and tells the model why — with what to do instead when the user
     said it. A call that could not change anything is answered from its own
     plan without asking anybody. A folder's or label's deletion
-    (``TREE_DELETES``) runs only on the folder or label its card showed. A call naming several pages runs only
-    as its card showed it (its ``digest``; ai_tools.BATCH_CHANGED
-    otherwise).
+    (``TREE_DELETES``) runs only on the folder or label its card showed. A call naming several pages, or an
+    extension's action, runs only as its card showed it (its ``digest``;
+    ai_tools.BATCH_CHANGED, ai_tools.extensions otherwise).
     """
 
     def __init__(self, ws: str, scope: dict, user_id: str, stopped: threading.Event | None = None):
@@ -792,7 +798,8 @@ class ApprovalGate:
         result = (DECLINED_SAYING.format(note=note) if note else DECLINED) if decision == "deny" else UNANSWERED
         return result, tool_action("error", f"Not allowed: {name}", name, args, result,
                                    error=True, declined=True, approval=decision,
-                                   **{k: preview[k] for k in ("title", "mode", "count") if preview.get(k)},
+                                   **{k: preview[k] for k in ("title", "mode", "count", "extension")
+                                      if preview.get(k)},
                                    **({"note": note} if note else {}))
 
 

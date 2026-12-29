@@ -899,6 +899,50 @@ function mergedFile(ours, theirs, strokes) {
   return { ...out, format: FORMAT, version: VERSION, space: theirs.space, strokes };
 }
 
+// A cut replaces a parent with pieces naming its id or the root of its
+// family. Keep parents in base order and pieces in the cutting side's order.
+function cutPieces(base, side) {
+  const byRoot = new Map(), byParent = new Map();
+  for (const s of side.values()) {
+    if (base.has(s.id) || s.from == null) continue;
+    if (!byRoot.has(s.from)) byRoot.set(s.from, { pieces: [], parents: [] });
+    byRoot.get(s.from).pieces.push(s);
+  }
+  if (byRoot.size) {
+    for (const p of base.values()) {
+      if (side.has(p.id)) continue;
+      const direct = byRoot.get(p.id), family = byRoot.get(p.from);
+      const cut = direct || family;
+      if (!cut) continue;
+      cut.parents.push(p);
+      if (direct && family && direct !== family) {
+        // Pieces named both this parent and its original root. Keep the
+        // writer's order across the two sets for conflict reports.
+        family.parents.push(p);
+        byParent.set(p.id, [...side.values()].filter((s) => !base.has(s.id) && (s.from === p.id || s.from === p.from)));
+      } else byParent.set(p.id, cut.pieces);
+    }
+  }
+  return { byRoot, byParent };
+}
+
+// Each run of ours follows its last surviving stroke, after any additions
+// of theirs in the same gap. null is the gap at the start.
+function withAdditions(out, additions, base, ours) {
+  if (!additions.size) return out;
+  const merged = [];
+  let anchor = null;
+  for (const s of out) {
+    if (base.has(s.id) || ours.has(s.id)) {
+      if (additions.has(anchor)) merged.push(...additions.get(anchor));
+      anchor = s.id;
+    }
+    merged.push(s);
+  }
+  if (additions.has(anchor)) merged.push(...additions.get(anchor));
+  return merged;
+}
+
 // Apply the change base → ours to theirs (the group as stored now), stroke
 // by stroke: stroke ids survive every edit, so they play the part text
 // offsets play in the text merge. → {ink, clean, lostOurs, returned}:
@@ -920,12 +964,13 @@ export function mergeInk(base, ours, theirs, baseIds = null) {
   const bList = base?.strokes || [];
   if (base && sameStrokes(theirs.strokes, bList)) return { ink: ours, clean: true, lostOurs: [], returned: [] };
   if (sameStrokes(ours.strokes, bList) || sameStrokes(ours.strokes, theirs.strokes)) return { ink: theirs, clean: true, lostOurs: [], returned: [] };
+  const b = new Map(bList.map((s) => [s.id, s]));
   const o = new Map(ours.strokes.map((s) => [s.id, s]));
   const t = new Map(theirs.strokes.map((s) => [s.id, s]));
   let clean = true;
-  const lostOurs = [], returned = [];
-  const lose = (id) => { clean = false; if (!lostOurs.includes(id)) lostOurs.push(id); };
-  const out = [];
+  const lost = new Set(), returned = [];
+  const lose = (id) => { clean = false; lost.add(id); };
+  let out = [];
   // What a stroke of ours that is not in `out` becomes: the stroke to
   // insert, or null to drop it (the default: an addition inserts itself).
   const oursAs = new Map();
@@ -939,24 +984,8 @@ export function mergeInk(base, ours, theirs, baseIds = null) {
     }
     for (const s of ours.strokes) if (!t.has(s.id) && ids.has(s.id)) { lose(s.id); oursAs.set(s.id, null); }
   } else {
-    const b = new Map(bList.map((s) => [s.id, s]));
-    // A side's pieces: strokes it added whose `from` names a base family
-    // (the root, or a piece of it) the side no longer has — parent id →
-    // the pieces cut from it.
-    const pieces = (side) => {
-      const byParent = new Map();
-      for (const s of side.values()) {
-        if (b.has(s.id) || s.from == null) continue;
-        for (const p of bList) {
-          if ((p.id === s.from || p.from === s.from) && !side.has(p.id)) {
-            if (!byParent.has(p.id)) byParent.set(p.id, []);
-            byParent.get(p.id).push(s);
-          }
-        }
-      }
-      return byParent;
-    };
-    const oursPieces = pieces(o), theirsPieces = pieces(t);
+    const { byParent: oursPieces } = cutPieces(b, o);
+    const { byParent: theirsPieces, byRoot: theirCuts } = cutPieces(b, t);
     // A base stroke's fate on a side: same, look, geom, cut or erased.
     const fate = (p, side, sidePieces) => {
       const s = side.get(p.id);
@@ -975,26 +1004,27 @@ export function mergeInk(base, ours, theirs, baseIds = null) {
       }
       return compose(piece, piece, look);
     });
-    const lostMoves = new Set();
+    // Resolve all pieces of a cut against the same parents once.
+    for (const cut of theirCuts.values()) {
+      const fates = cut.parents.map((p) => fate(p, o, oursPieces));
+      cut.erased = fates.includes("erased");
+      cut.moved = cut.parents.filter((_, i) => fates[i] === "geom");
+      cut.restyled = cut.parents[fates.indexOf("look")];
+    }
     for (const th of theirs.strokes) {
       const was = b.get(th.id), mine = o.get(th.id);
       if (!was) {
-        const parents = bList.filter((p) => theirsPieces.get(p.id)?.includes(th));
-        if (!parents.length) {                    // theirs' addition
+        const cut = theirCuts.get(th.from);
+        if (!cut?.parents.length) {                // theirs' addition
           if (mine && !sameStroke(mine, th)) lose(th.id);
           out.push(th);
-          continue;
-        }
-        // theirs' piece: its parents' fate on ours decides
-        const fates = parents.map((p) => fate(p, o, oursPieces));
-        if (fates.includes("erased")) continue;   // an undo of the drawing beats the cut
-        if (fates.includes("geom")) {              // theirs' pieces stand, ours' move is lost
-          parents.forEach((p, i) => { if (fates[i] === "geom" && !lostMoves.has(p.id)) { lostMoves.add(p.id); lose(p.id); } });
+        } else if (cut.erased) continue;           // an undo of the drawing beats the cut
+        else if (cut.moved.length) {               // theirs' pieces stand, ours' move is lost
+          for (const p of cut.moved) lose(p.id);
           out.push(th);
-          continue;
-        }
-        const i = fates.indexOf("look");
-        out.push(i < 0 ? th : restylePieces([th], parents[i], o.get(parents[i].id), false)[0]);
+        } else if (cut.restyled) {
+          out.push(restylePieces([th], cut.restyled, o.get(cut.restyled.id), false)[0]);
+        } else out.push(th);
         continue;
       }
       const fo = fate(was, o, oursPieces), ft = fate(was, t, theirsPieces);
@@ -1030,19 +1060,18 @@ export function mergeInk(base, ours, theirs, baseIds = null) {
       }
     }
   }
-  const inBase = new Set(bList.map((s) => s.id));
+  const additions = new Map();
   const present = new Set(out.map((s) => s.id));
   let anchor = null;
   for (const s of ours.strokes) {
     if (present.has(s.id)) { anchor = s.id; continue; }
-    const add = oursAs.has(s.id) ? oursAs.get(s.id) : inBase.has(s.id) || t.has(s.id) ? null : s;
+    const add = oursAs.has(s.id) ? oursAs.get(s.id) : b.has(s.id) || t.has(s.id) ? null : s;
     if (!add) continue;
-    let at = anchor ? out.findIndex((x) => x.id === anchor) + 1 : 0;
-    while (at < out.length && !inBase.has(out[at].id) && !o.has(out[at].id)) at++;
-    out.splice(at, 0, add);
-    present.add(s.id);
-    anchor = s.id;
+    if (!additions.has(anchor)) additions.set(anchor, []);
+    additions.get(anchor).push(add);
   }
+  out = withAdditions(out, additions, b, o);
+  const lostOurs = [...lost];
   // a merge that changes nothing is that file itself (a change sent again)
   if (sameStrokes(out, theirs.strokes)) return { ink: theirs, clean, lostOurs, returned };
   if (sameStrokes(out, ours.strokes) && JSON.stringify(ours.space) === JSON.stringify(theirs.space)) return { ink: ours, clean, lostOurs, returned };

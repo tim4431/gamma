@@ -56,6 +56,13 @@ const READ_VERBS = {
   show: (n) => tn("showed you a page", "showed you {n} pages", n),
   export: (n) => tn("exported {n} file", "exported {n} files", n),
   skill: (n) => tn("loaded a skill", "loaded {n} skills", n),
+  // Named while the steps were all one extension's.
+  extension: (n, acts) => {
+    const names = new Set(acts.map((a) => a.extension?.name));
+    const [name] = names;
+    return names.size === 1 && name ? tn("used {name}", "used {name} {n} times", n, { name })
+      : tn("used {n} extension", "used {n} extensions", names.size);
+  },
 };
 
 export function stepsSummary(actions = []) {
@@ -132,7 +139,8 @@ const hostOf = (url) => {
 };
 
 // What the step running right now is doing, from its {"step"} line
-// ({tool, args} — the short arguments the server repeats, ai_agent.STEP_ARGS);
+// ({tool, args} — the short arguments the server repeats, ai_agent.STEP_ARGS;
+// an extension's action comes with both names, `extension`);
 // `titleOf(pageId)` names a page when the library knows it (read_block's
 // block_id is one when it names a whole page). A batch the server ran side
 // by side says how many, since no single call is "the" one running.
@@ -165,6 +173,7 @@ export function runningLabel(step, titleOf = () => "") {
       default: break;
     }
   }
+  if (step?.extension) return t("{name}: {action}…", { name: step.extension.name, action: step.extension.title });
   const title = args.page_id ? titleOf(args.page_id) : "";
   const folder = args.folder || "";
   switch (step?.tool) {

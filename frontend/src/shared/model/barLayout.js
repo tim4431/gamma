@@ -35,7 +35,13 @@
 // the bar, each pane's strip, the menu its hidden items go to; a phone's
 // More keeps what the bar has no room for): `zoneOf` says where an item
 // is drawn, `accepts` which zones take it, and `drop` is a move into a
-// zone, a mode, a place and a move in one edit.
+// zone, a mode, a place and a move in one edit. A hidden item is drawn in
+// the menu's zone, or in one of its own its `tray` names (an extension's
+// button, a row of the Extensions menu).
+//
+// A bar's items may also come and go while the app runs (the top bar's
+// extension buttons, app/topbarLayout.js): `with` is the same bar with
+// more items among its own.
 import { T } from "../i18n/locales.js";
 
 export const BAR_MODES = ["always", "auto", "hidden"];
@@ -71,13 +77,16 @@ export function moveVisible(list, item, to, isVisible) {
 // bar's own tooltip per mode (where its hidden items go); `placeLabels`
 // and `placeTips` the word and tooltip of each place, for a bar whose
 // items offer them.
-export function defineBar(items, { tips = {}, placeLabels = {}, placeTips = {} } = {}) {
+export function defineBar(items, options = {}) {
+  const { tips = {}, placeLabels = {}, placeTips = {} } = options;
   const byId = new Map(items.map((item) => [item.id, item]));
   const item = (id) => byId.get(id) || null;
   const placed = items.filter((x) => x.places?.length);
   // An item's choices in the bar's order, and its defaults.
   const modesOf = (x) => inOrder(BAR_MODES, x.modes);
   const placesOf = (x) => (x.places?.length ? inOrder(BAR_PLACES, x.places) : null);
+  // The tray a hidden item is drawn in.
+  const trayOf = (x) => x.tray || "menu";
   const DEFAULT = Object.freeze({
     order: Object.freeze(items.map((x) => x.id)),
     modes: Object.freeze(Object.fromEntries(items.map((x) => [x.id, x.mode || modesOf(x)[0]]))),
@@ -105,9 +114,17 @@ export function defineBar(items, { tips = {}, placeLabels = {}, placeTips = {} }
   }
   const read = (value) => normalize(value) || DEFAULT;
 
+  // The layout Reset gives: the default, but for whether an item marked
+  // `stays` is shown (an extension's button, there because it was asked
+  // for: Reset puts the bar in order and takes nothing off it).
+  function reset(value) {
+    const { modes } = read(value);
+    return { ...DEFAULT, modes: Object.fromEntries(items.map((x) => [x.id, x.stays ? modes[x.id] : DEFAULT.modes[x.id]])) };
+  }
+
   function isDefault(value) {
     const { order, modes, places } = read(value);
-    return order.every((id, i) => id === DEFAULT.order[i]) && items.every((x) => modes[x.id] === DEFAULT.modes[x.id])
+    return order.every((id, i) => id === DEFAULT.order[i]) && items.every((x) => x.stays || modes[x.id] === DEFAULT.modes[x.id])
       && placed.every((x) => places[x.id] === DEFAULT.places[x.id]);
   }
 
@@ -125,6 +142,19 @@ export function defineBar(items, { tips = {}, placeLabels = {}, placeTips = {} }
     return { ...layout, places: { ...layout.places, [id]: where } };
   }
 
+  // Shown or hidden, the one switch every way of hiding an item turns (a
+  // drop into its tray, its menu's Hide, a tick in the bar's list). Shown
+  // again it takes its default mode where that shows (the sync pill's
+  // "Synced pages"), else its first that does; an item already so, or one
+  // that cannot be hidden, is left as it is.
+  function setShown(value, id, on) {
+    const layout = read(value);
+    const x = byId.get(id);
+    if (!x || on === (layout.modes[id] !== "hidden")) return layout;
+    const back = DEFAULT.modes[id] !== "hidden" ? DEFAULT.modes[id] : modesOf(x).find((m) => m !== "hidden");
+    return setMode(layout, id, on ? back : "hidden");
+  }
+
   // `id` moved to the visible slot `to` among the items `isVisible` keeps
   // (the rows a Settings list draws), the others keeping their places.
   function move(value, id, to, isVisible = () => true) {
@@ -133,12 +163,23 @@ export function defineBar(items, { tips = {}, placeLabels = {}, placeTips = {} }
     return order === layout.order ? layout : { ...layout, order };
   }
 
+  // `id` one place earlier (`by` -1) or later (1) among `ids`, the items
+  // drawn together, in their order: what a bar's menu moves an item past
+  // is the button beside it, whatever stands between them unseen. The
+  // layout as it is at either end, and for an item not among them.
+  function step(value, id, by, ids) {
+    const to = ids.indexOf(id) + by;
+    if (!ids.includes(id) || to < 0 || to >= ids.length) return read(value);
+    return move(value, id, by > 0 ? to + 1 : to, (x) => ids.includes(x.id));
+  }
+
   // Where each item goes, [{id, item, at: "bar" | "pane" | "menu"}] in the
   // layout's order: on the bar, on each pane's strip, or a row of the bar's
   // menu. `phone`, the compact layout, whose bar has no room for the items
   // marked `phone: false`; `split`, the page's place in panes, where an
   // item shown whose place is "pane" goes to the panes; `guide`, a tour or
-  // hint on screen, whose steps point at every item; `open`, the open
+  // hint on screen, whose steps point at the items the bar shows by
+  // default (none at one hidden until asked for); `open`, the open
   // popover's name; `active`, the items with something to say ({id:
   // bool}); `pinned`, the items in use, which stay on the bar whatever
   // their mode. Whether an item applies here at all is the caller's to
@@ -148,35 +189,35 @@ export function defineBar(items, { tips = {}, placeLabels = {}, placeTips = {} }
     return order.map((id) => {
       const x = byId.get(id);
       if (phone && x.phone === false) return { id, item: x, at: "menu" };
-      const shown = guide || !!pinned[id] || barShows(modes[id], { active: !!active[id], open: open != null && open === x.popover });
+      const shown = (guide && DEFAULT.modes[id] !== "hidden") || !!pinned[id] || barShows(modes[id], { active: !!active[id], open: open != null && open === x.popover });
       return { id, item: x, at: !shown ? "menu" : split && places[id] === "pane" ? "pane" : "bar" };
     });
   }
 
   // The zone of Settings' tiles (settings/BarConfigurator.jsx) an item is
-  // drawn in: "menu" (the tray) while it is hidden; in the phone's preview
-  // "more" for one shown that the phone's bar has no room for (a row of
-  // More whatever its mode, drawn muted in its tray); "pane" in the
-  // side-by-side preview (`split`) when its place is the panes; else "bar".
-  // An auto item is drawn on its bar, where it shows whenever it has
-  // something to say. Null for an id the bar lacks.
+  // drawn in: its tray ("menu", or the one it names) while it is hidden; in
+  // the phone's preview "more" for one shown that the phone's bar has no
+  // room for (a row of More whatever its mode, drawn muted in its tray);
+  // "pane" in the side-by-side preview (`split`) when its place is the
+  // panes; else "bar". An auto item is drawn on its bar, where it shows
+  // whenever it has something to say. Null for an id the bar lacks.
   function zoneOf(value, id, { split = false, phone = false } = {}) {
     const x = byId.get(id);
     if (!x) return null;
     const { modes, places } = read(value);
-    if (modes[id] === "hidden") return "menu";
+    if (modes[id] === "hidden") return trayOf(x);
     if (phone && x.phone === false) return "more";
     return split && !phone && places[id] === "pane" ? "pane" : "bar";
   }
 
-  // Whether a zone of Settings' tiles takes `id`: the menu an item that can
+  // Whether a zone of Settings' tiles takes `id`: its tray an item that can
   // be hidden, the panes (side by side alone) one offering that place, a
   // phone's bar any but one it has no room for, and a phone's "more" only
   // those.
   function accepts(id, zone, { split = false, phone = false } = {}) {
     const x = byId.get(id);
     if (!x) return false;
-    if (zone === "menu") return x.modes.includes("hidden");
+    if (zone === trayOf(x)) return x.modes.includes("hidden");
     if (zone === "pane") return split && !phone && !!x.places?.includes("pane");
     const roomless = phone && x.phone === false;
     if (zone === "more") return roomless;
@@ -186,9 +227,8 @@ export function defineBar(items, { tips = {}, placeLabels = {}, placeTips = {} }
   // A drop in Settings' tiles: `id` into `zone` at the slot `to` among the
   // zone's items as they were drawn (the item counted among them when it
   // stood in that zone already, else not), the others keeping their places.
-  // Into the menu it is hidden; out of it, it takes its default mode where
-  // that shows (the sync pill's "Synced pages"), else its first that does,
-  // on a phone's bar or in what its More keeps alike; on the bar or the
+  // Into its tray it is hidden; out of it, it is shown again (setShown), on
+  // a phone's bar or in what its More keeps alike; on the bar or the
   // panes of the side-by-side preview an item offering places takes that
   // place. A zone that does not take the item (`accepts`) leaves the
   // layout as it is. `isVisible` is move's: the items Settings draws
@@ -199,14 +239,9 @@ export function defineBar(items, { tips = {}, placeLabels = {}, placeTips = {} }
     if (!accepts(id, zone, where)) return layout;
     const x = byId.get(id);
     const from = zoneOf(layout, id, where);
-    let next = layout;
-    if (zone === "menu") {
-      if (from !== "menu") next = setMode(next, id, "hidden");
-    } else {
-      const back = DEFAULT.modes[id] !== "hidden" ? DEFAULT.modes[id] : modesOf(x).find((m) => m !== "hidden");
-      if (next.modes[id] === "hidden") next = setMode(next, id, back);
-      if (split && x.places) next = setPlace(next, id, zone === "pane" ? "pane" : "top");
-    }
+    const show = zone !== trayOf(x);
+    let next = setShown(layout, id, show);
+    if (show && split && x.places) next = setPlace(next, id, zone === "pane" ? "pane" : "top");
     const inZone = (y) => isVisible(y) && zoneOf(next, y.id, where) === zone;
     if (from === zone) return move(next, id, to, inZone);
     const shown = next.order.filter((y) => inZone(byId.get(y)));
@@ -221,8 +256,17 @@ export function defineBar(items, { tips = {}, placeLabels = {}, placeTips = {} }
   const placeLabel = (where) => placeLabels[where] || where;
   const placeTip = (where) => placeTips[where] || "";
 
-  return Object.freeze({
-    items, item, DEFAULT, normalize, read, isDefault, setMode, setPlace, move, place, zoneOf, accepts, drop,
-    modesOf, placesOf, modeLabel, modeTip, placeLabel, placeTip,
+  // This bar with `extra` items before its item `at`, or after its own
+  // where it has none of that id (the bar itself while there are none).
+  const withItems = (extra, at) => {
+    if (!extra.length) return bar;
+    const i = items.findIndex((x) => x.id === at);
+    return defineBar(i < 0 ? [...items, ...extra] : [...items.slice(0, i), ...extra, ...items.slice(i)], options);
+  };
+
+  const bar = Object.freeze({
+    items, item, DEFAULT, normalize, read, isDefault, reset, setMode, setPlace, setShown, move, step, place, zoneOf, trayOf, accepts, drop,
+    modesOf, placesOf, modeLabel, modeTip, placeLabel, placeTip, with: withItems,
   });
+  return bar;
 }

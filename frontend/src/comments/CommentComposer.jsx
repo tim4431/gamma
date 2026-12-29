@@ -208,15 +208,11 @@ export function CommentComposer({ initial = "", placeholder, submitLabel, autoFo
     const at = ta.selectionStart;
     const code = codeBreak(ta.value, at, ta.selectionEnd);
     const plan = code === "\n" ? null
-      : code ? { from: at, to: ta.selectionEnd, insert: code, pos: at + code.length }
+      : code ? { changes: { from: at, to: ta.selectionEnd, insert: code }, selection: { anchor: at + code.length }, userEvent: "input" }
       : at === ta.selectionEnd ? enterPlan(ta.value, at) : null;
     if (plan) {
       e.preventDefault();
-      ta.view?.dispatch({
-        changes: { from: plan.from, to: plan.to, insert: plan.insert },
-        selection: { anchor: plan.pos },
-        userEvent: plan.insert.startsWith("\n") ? "input" : "delete",
-      });
+      ta.view?.dispatch(plan);
     }
   };
 

@@ -36,10 +36,8 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { clamp, inkBounds, unionBox } from "../ink/ink.js";
 import * as inkStore from "../ink/inkStore";
 import { Strokes, inkChangeOf, useInkVersion } from "../ink/InkLayer";
-import {
-  CHANGE_STATES, placedBox, placedFrame, shownMark, surfaceKey, useChangesOf, useHighlightChanges, useSurfaceChanges,
-  useWatchPage,
-} from "../chat/noteReview.js";
+import { shownMark, useChangesOf, useHighlightChanges, useSurfaceChanges, useWatchPage } from "../chat/noteReview.js";
+import { CHANGE_STATES, placedBox, placedFrame, surfaceKey } from "../chat/reviewChanges.js";
 import { isYou } from "../chat/agents.js";
 import { ReviewButtons } from "../editor/ReviewButtons";
 import { useMarkTools } from "../pdf/MarkTools.jsx";

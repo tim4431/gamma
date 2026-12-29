@@ -190,8 +190,8 @@ export async function explorerScenarios(env) {
         await search(page, input, "sections method");
         await until(async () => (await fileOptions(dialog).count()) === 0, { timeout: 10000, what: "no file row: words match a name alone" });
         await search(page, input, "zzz-none");
-        await until(async () => ((await dialog.locator(".quickOpenNote").textContent().catch(() => "")) || "").trim() === "No matching pages or files.",
-          { timeout: 10000, what: "the palette's note says nothing matched" });
+        await until(async () => ((await dialog.locator(".quickOpenEmpty").textContent().catch(() => "")) || "").trim() === "No matching pages or files.",
+          { timeout: 10000, what: "the palette says nothing matched" });
         await page.keyboard.press("Escape");
         assertNoProblems(page);
         return `file-01234 answered in ${took} ms`;
@@ -399,6 +399,9 @@ export async function explorerScenarios(env) {
       const page = await openPage(ctx, at(ids.method));
       try {
         await page.locator(".app.phoneUI .phoneBottomBar").waitFor({ timeout: 15000 });
+        // The page open first: its arrival closes a panel opened before it (App.jsx's phone panel reset)
+        await until(async () => (await page.locator(".phoneTabBar .phoneTab").allInnerTexts()).some((s) => s.trim() === "Text"),
+          { timeout: 20000, what: "method.tex open on its Text view" });
         const more = page.getByRole("button", { name: "More", exact: true });
         await more.tap();
         await page.locator(".userPopover").getByRole("menuitemcheckbox", { name: "Files", exact: true }).tap();

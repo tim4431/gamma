@@ -4,8 +4,8 @@
 // `_redirects` and `_headers` inside ./site add the /download/* shortcuts and
 // the cache/security headers. The only script (src/index.js) sends www and
 // plain http to https://gammapdf.com, which `_redirects` cannot do (its
-// sources must be relative), so it runs first and hands everything else to
-// the assets binding.
+// sources must be relative), and answers /extensions/ from the database, so
+// it runs first and hands everything else to the assets binding.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "gammapdf-site",
@@ -18,6 +18,11 @@
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page"
   },
+  // The register of extensions (src/directory.js). Found by its name; the
+  // tables are in ./migrations, the rows only in the database.
+  "d1_databases": [
+    { "binding": "DB", "database_name": "gammapdf-extensions", "migrations_dir": "migrations" }
+  ],
   // `wrangler dev` serves http on localhost but hands the Worker the first
   // route's URL; https keeps the http→https redirect from looping locally.
   "dev": { "upstream_protocol": "https" },

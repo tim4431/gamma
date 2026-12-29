@@ -204,22 +204,25 @@ export function Row({ icon: Icon, label, hint, title, scope, tag = null, wide = 
 // control", item 10). `aria-label` names the switch where its label leans
 // on the row it is nested under (a server's switch under that server's
 // row: "nas.lan may answer what the agents ask"); else the label does.
-export function Toggle({ checked, onChange, disabled, label, "aria-label": name, className = "", ...row }) {
+export function Toggle({ checked, onChange, disabled, label, "aria-label": name, className = "", children, ...row }) {
+  const control = (
+    <span className="switch">
+      <input
+        type="checkbox" checked={checked} disabled={disabled} aria-label={name || label}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      <span className="switchTrack" />
+    </span>
+  );
   return (
     <Row label={label} {...row} className={`switchRow ${className}`}>
-      <span className="switch">
-        <input
-          type="checkbox" checked={checked} disabled={disabled} aria-label={name || label}
-          onChange={(event) => onChange(event.target.checked)}
-        />
-        <span className="switchTrack" />
-      </span>
+      {children ? <span className="setRowControls">{children}{control}</span> : control}
     </Row>
   );
 }
 
-// Joined pill buttons for a single mutually-exclusive choice; the chosen
-// one's frame slides to the next one chosen (useSlidingPill).
+// A tray of buttons for a single mutually-exclusive choice; the chosen
+// one's plate slides to the next one chosen (useSlidingPill).
 // `options` are [value, label, Icon, tooltip]. An option with an icon has
 // a compact form, the icon alone with its word kept as the button's name
 // (and tooltip, without one of its own): a narrow dock window's header

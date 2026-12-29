@@ -43,6 +43,10 @@ text. Everything keys on the page's id: opening, sharing, exporting,
 search, the AI's context, links, tabs, recents and chats. All of it works
 on a page that holds nothing but text.
 
+When the title wraps in Notes, the arrow beside it folds it to one line
+with an ellipsis. Press the arrow again to see the full title. The fold
+lasts for the current view. Renaming always shows the whole title.
+
 **There are no page types.** A page is not "a note" or "a paper". A card
 describes it by what it carries: *PDF*, *Page*, or the kind of file it
 shows (*LaTeX*, *Picture*). A page-type field was considered twice and
@@ -62,8 +66,8 @@ on purpose:
 
 The document decides the viewer. A PDF opens in the reader, with
 highlights, ink and translation; text and code in a code view whose
-lines you can mark, editable when it is a work folder's file on this
-computer; a picture in a view whose regions you can mark;
+lines you can mark, editable when it is a text file you added or a
+synced folder's; a picture in a view whose regions you can mark;
 audio and video in a player; any other file as a card with Download. A
 page without one shows its notes alone. The layout is the same for every
 page: only whether a viewer appears differs.

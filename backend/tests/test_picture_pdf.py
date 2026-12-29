@@ -1083,7 +1083,7 @@ def _tree():
 
 def test_the_markdown_export_writes_the_image_line_then_the_page():
     md = render_readable(_tree())
-    assert "- ![Fig. 1 the setup](/api/uploads/3f2a9c.png)\n  `p.2`\n  - about the figure" in md
+    assert "- ![Fig. 1 the setup](/api/uploads/3f2a9c.png)\n  `p.2`\n\n    about the figure\n" in md
     assert "- ![](/api/uploads/3f2a9c.png)\n" in md and "p.5" not in md
     assert "- ![loose](/api/uploads/3f2a9c.png)\n" in md
     assert "3f2a9c.png" in render_readable(_tree(), highlights=False)

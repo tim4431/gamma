@@ -8,14 +8,15 @@
 // (on a phone a muted line under the name). The keys are the Files
 // window's (useTree.js); what a file's row does
 // (select, open, its menu, its pin, a rename, a drag) is the library's,
-// handed in as `row`: the rows are App's pages like the listing's, found in
-// its lookups.
+// handed in as `library`: the rows are App's pages like the listing's, found
+// in its lookups.
 import { useLayoutEffect } from "react";
 import { t, tn } from "../shared/i18n/i18n.js";
-import { composing } from "../shared/lib/hotkeys.js";
 import { fmtBytes } from "../shared/lib/format.js";
-import { FilePlusIcon, PinIcon } from "../shared/ui/Icons";
+import { FilePlusIcon } from "../shared/ui/Icons";
+import { menuPress } from "../shared/ui/press.js";
 import { SelectCheck } from "../library/FileBrowser";
+import { PinButton, RenameField } from "../library/LibraryItems.jsx";
 import { formatFullDate, formatLabel, formatShortDate, pageFormat } from "../library/libraryUtils";
 import TreeRow from "./TreeRow.jsx";
 import { pagedFor } from "./fileTree.js";
@@ -57,14 +58,14 @@ function Columns({ cells, title, pin, flag = null }) {
 // is not this app's); `keeper`: the name of the computer that keeps it (""
 // where the account is not told, or this one keeps it), where its files
 // are chosen. `onNewPage`: New page, a note written into the
-// directory (null where none is). `row`: what a file's row does —
-// {selecting, selectedPages, folderMenu(id), pageMenu(id, title),
-// menuPress(menu), onPageClick(b, e), onPageOpen(id), editingId,
-// onRename(id, text), onRenameCancel(), onPin(ids, pinned) or null,
-// draggable, onDragStart(e, id), flagSlot(b): a file's flags}; a
-// directory's row opens and closes in place.
-export default function FolderTree({ rows, tree, folderId, pageOf, query, atTop, choosing, onChoose, keeper = "", onNewPage, listRef, onBlank,
-  row }) {
+// directory (null where none is). `library`: what the listing's items are
+// drawn from and pressed through (library/LibraryItems.jsx libraryItem),
+// here a file's row; onDragStart(e, id) starts its drag. A directory's row
+// opens and closes in place.
+export default function FolderTree({ rows, tree, folderId, pageOf, query, atTop, choosing, onChoose, keeper = "", untracked, onNewPage, listRef, onBlank,
+  library, onDragStart }) {
+  const { selecting, renaming, organize, canPin, flags, actions } = library;
+  const picked = library.selected.page;
   const read = tree.dirs.of(folderId);
   const fileOf = (r) => (r.kind === "file" ? pageOf(r.id) : null);
   function press(r) {
@@ -72,14 +73,14 @@ export default function FolderTree({ rows, tree, folderId, pageOf, query, atTop,
     else if (r.kind === "more") tree.dirs.more(r.id);
     else if (r.failed) tree.dirs.retry(r.id);
   }
-  const menuOf = (r) => (r.kind === "folder" ? row.folderMenu(r.id) : r.kind === "file" ? row.pageMenu(r.id, fileOf(r)?.content || r.name) : null);
+  const menuOf = (r) => (r.kind === "folder" ? (e) => actions.menu("folder", r.id, e) : r.kind === "file" ? (e) => actions.menu("page", r.id, e) : null);
   const keys = useTree({
-    rows, active: tree.active, setActive: tree.setActive, selectedId: row.selectedPages.size === 1 ? [...row.selectedPages][0] : "", menuOf,
+    rows, active: tree.active, setActive: tree.setActive, selectedId: picked.size === 1 ? [...picked][0] : "", menuOf,
     act: (kind, r) => {
       const b = fileOf(r);
       if (kind === "toggle") tree.toggle(r.id);
-      else if (kind === "open") { if (b) row.onPageOpen(r.id); else press(r); }
-      else if (kind === "select" && b) row.onPageClick(b, null);
+      else if (kind === "open") { if (b) actions.open("page", r.id); else press(r); }
+      else if (kind === "select" && b) actions.click("page", r.id);
     },
   });
   // A file shown (useFolderTree's showFile): its row scrolled into sight
@@ -108,7 +109,7 @@ export default function FolderTree({ rows, tree, folderId, pageOf, query, atTop,
   const empty = {
     choosing: <>{t("Waiting for the first choice of files.")} {chooseButton}</>,
     nomatch: t("No file here matches “{q}”.", { q: query.trim() }),
-    untracked: chooseButton ? <>{t("Nothing tracked yet.")} {chooseButton}</> : chooseThere,
+    untracked: untracked ?? (chooseButton ? <>{t("Nothing tracked yet.")} {chooseButton}</> : chooseThere),
     none: t("No tracked files here."),
   }[emptyKind({ choosing, query, loaded: read.rows.length, atTop })];
   return (
@@ -138,38 +139,28 @@ export default function FolderTree({ rows, tree, folderId, pageOf, query, atTop,
               if (r.kind === "folder") {
                 return (
                   <TreeRow key={r.key} row={r} {...own} menu={menu} title={r.name} onClick={() => { tree.setActive(r.key); press(r); }}
-                    after={<Columns cells={COLUMNS.map((c) => c[4](r))} />} {...row.menuPress(menu)} />
+                    after={<Columns cells={COLUMNS.map((c) => c[4](r))} />} {...menuPress(menu)} />
                 );
               }
               const b = fileOf(r);
               const id = r.id;
-              const selected = row.selectedPages.has(id);
-              const editing = row.editingId === id;
-              const pinned = !!b?._pinned;
+              const selected = picked.has(id);
+              const editing = renaming === id;
               return (
                 <TreeRow key={r.key} row={r} {...own} selected={selected} menu={menu}
-                  icon={row.selecting && selected ? <SelectCheck /> : null}
-                  name={editing ? (
-                    <input autoFocus className="fileTreeName fileRowRename" defaultValue={b?.content} onClick={(e) => e.stopPropagation()}
-                      onKeyDown={(e) => {
-                        if (composing(e)) return;
-                        if (e.key === "Enter") row.onRename(id, e.currentTarget.value);
-                        else if (e.key === "Escape") row.onRenameCancel();
-                      }}
-                      onBlur={(e) => row.onRename(id, e.currentTarget.value)} />
-                  ) : b ? <span className="fileTreeName">{fileName(b)}</span> : null}
+                  icon={selecting && selected ? <SelectCheck /> : null}
+                  name={editing ? <RenameField kind="page" id={id} name={b?.content} className="fileTreeName fileRowRename" actions={actions} />
+                    : b ? <span className="fileTreeName">{fileName(b)}</span> : null}
                   after={b ? (
-                    <Columns cells={COLUMNS.map((c) => c[3](b))} title={formatFullDate(b._updatedAt)} flag={row.flagSlot(b)} pin={row.onPin ? (
-                      <button type="button" className={`pinBtn fileRowPin ${pinned ? "pinned" : ""}`} title={pinned ? t("Unpin") : t("Pin to top")}
-                        tabIndex={-1} onClick={(e) => { e.stopPropagation(); row.onPin([id], !pinned); }}><PinIcon filled={pinned} size={14} /></button>
-                    ) : null} />
+                    <Columns cells={COLUMNS.map((c) => c[3](b))} title={formatFullDate(b._updatedAt)} flag={flags.slot(b, "fileRowFlags")}
+                      pin={canPin ? <PinButton kind="page" id={id} pinned={!!b._pinned} className="fileRowPin" actions={actions} /> : null} />
                   ) : <Columns cells={COLUMNS.map(() => "")} />}
-                  draggable={row.draggable && !editing} onDragStart={(e) => row.onDragStart(e, id)}
-                  onClick={(e) => { tree.setActive(r.key); if (b) row.onPageClick(b, e); }}
+                  draggable={organize && !editing} onDragStart={(e) => onDragStart(e, id)}
+                  onClick={(e) => { tree.setActive(r.key); if (b) actions.click("page", id, e); }}
                   // ui-allow double-click: a tap opens where a click selects (ui-design.md, Device questions)
-                  onDoubleClick={() => { if (!editing) row.onPageOpen(id); }}
+                  onDoubleClick={() => { if (!editing) actions.open("page", id); }}
                   title={t("{content}\nClick to select · double-click to open", { content: b ? fileName(b) : r.name })}
-                  {...row.menuPress(menu)} />
+                  {...menuPress(menu)} />
               );
             })}
           </div>

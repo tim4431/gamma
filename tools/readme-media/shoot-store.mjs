@@ -136,7 +136,7 @@ try {
   await page.keyboard.press('Control+a');
   await page.keyboard.type(QUERY, { delay: 30 });
   await page.waitForSelector('.searchPopover .searchSection:has-text("Library PDFs")', { timeout: 15000 });
-  await page.waitForFunction(() => ![...document.querySelectorAll('.searchPopover .searchHint')].some(h => h.textContent.startsWith('Searching')), null, { timeout: 15000 }).catch(() => {});
+  await page.waitForSelector('.searchPopover .searchResults[aria-busy="false"]', { timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(1000);
   await shoot('screenshot-3-search');
 

@@ -24,7 +24,8 @@
        left margin, rests there. Beats: 1.25 right-click, 2.55 Add tab to
        new group, 4.15 the editor (the name typed from 4.55), 6.7 the drag,
        8.6 the fold, 9.85 the group opened again. The
-       accent is the group: its chip, its line and its picked colour. -->
+       open tab is joined to the page under it and has the ×; the others are
+       their titles alone (.tab, .tab.active). The accent is the group: its chip, its line and its picked colour. -->
 
   <!-- the window: the strip over the viewer, Paper's page in it -->
   <rect class="m-card" x="12" y="12" width="296" height="176" rx="6" />
@@ -76,7 +77,6 @@
         <g class="m-move" style="--m-at: 2.8; --m-dx: -38; --m-dy: 0">
           <g transform="translate(164 15)">
             <text class="m-label" x="8" y="14">Draft</text>
-            <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
             <path class="m-link m-light" style="--m-at: 3.2" d="M-1 21H60" />
           </g>
         </g>
@@ -88,7 +88,7 @@
       <g class="m-move" style="--m-at: 4.55; --m-dx: -40; --m-dy: 0">
         <g class="m-move" style="--m-at: 2.8; --m-dx: -38; --m-dy: 0">
           <g transform="translate(234 15)">
-            <rect class="m-card" x="0" y="0" width="68" height="20" rx="4" />
+            <path class="m-card" d="M0 21.5V4a4 4 0 0 1 4-4H64a4 4 0 0 1 4 4V21.5" />
             <rect class="m-line" x="8" y="8" width="32" height="4" rx="2" />
             <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
           </g>
@@ -108,7 +108,6 @@
               <rect class="m-card m-light" style="--m-at: 6.7" x="0" y="0" width="68" height="20" rx="4" />
             </g>
             <text class="m-label" x="8" y="14">Report</text>
-            <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
             <path class="m-link m-light" style="--m-at: 7.65" d="M-1 21H70" />
           </g>
         </g>
@@ -121,13 +120,11 @@
   <g class="m-appear" style="--m-at: 10.35">
     <g transform="translate(94 15)">
       <text class="m-label" x="8" y="14">Report</text>
-      <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
     </g>
   </g>
   <g class="m-appear" style="--m-at: 10.6">
     <g transform="translate(164 15)">
       <text class="m-label" x="8" y="14">Draft</text>
-      <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
     </g>
   </g>
   <g transform="translate(26 36)">

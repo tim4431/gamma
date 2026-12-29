@@ -328,6 +328,9 @@ def test_a_sub_page_is_filed_where_its_top_is(owner):
         assert page_in_folder(cx, c, folder) and page_in_folder(cx, b, sub) and not page_in_folder(cx, b, other)
         assert pages_in_scope(cx, [folder]) == {a, b, c, beside}
         assert pages_in_scope(cx, [folder, tag]) == {b}  # a label is the page's own
+        assert set(root_pages(cx, chips=[folder])) == {a, b, c, beside}
+        assert set(root_pages(cx, chips=[folder, tag], keep={a, b, c})) == {b}
+        assert not root_pages(cx, chips=[other], keep={b, c})
         assert set(root_pages(cx, folder)) == {a, b, c, beside} and {a, b, c} <= set(root_pages(cx))
         # a sub-page whose parent goes reads as a library page, filed by its own folders again
         _raw_parent(b, "noSuchPage")
@@ -350,7 +353,10 @@ def test_the_share_scope_reaches_the_pages_inside(owner):
         assert filed.pages(cx) == [a, b, c, d] and filed.allows_page(cx, c) and not filed.allows_page(cx, lone)
         assert top.allows_block(cx, note) and mid.allows_block(cx, note)
         assert not ShareScope(page=d).allows_block(cx, note)
-        assert mid.block_ids(cx) == {b, c, note}
+    token = owner.post(f"/api/share/{b}", json={"audience": "anyone"}).json()["token"]
+    params = {"share": token, "ids": ",".join([a, b, c, d, note])}
+    hits = fresh_client().get("/api/block-search", params=params).json()["blocks"]
+    assert {hit["id"] for hit in hits} == {b, c, note}
     assert owner.delete(f"/api/blocks/{b}").status_code == 200
     with conn() as cx:
         assert not ShareScope(page=b).allows_page(cx, b) and ShareScope(page=b).pages(cx) == []
@@ -480,7 +486,7 @@ def test_step_47_gives_a_workspace_stamped_46_the_parent_page_column(data_dir):
     db.close_workspace_connections("spOld")
     with closing(sqlite3.connect(str(path))) as old:  # the file as release 46 left it
         db.register_functions(old)
-        for index in ("listing", "dir", "work_folder", "file_name", "deleted_with", "parent_page"):
+        for index in ("listing", "dir", "dir_name", "work_folder", "file_name", "deleted_with", "parent_page"):
             old.execute(f"DROP INDEX idx_ub_{index}")
         for column in ("first_folder", "work_folder", "deleted_with", "parent_page"):  # (48's and 53's came after)
             old.execute(f"ALTER TABLE unified_blocks DROP COLUMN {column}")

@@ -28,6 +28,9 @@ export function pressAt(x, y, el) {
 
 // --- right-click, or a held finger ---------------------------------------------------
 
+// The keyboard's way to the same menu, on what has the focus.
+export const isMenuKey = (e) => e.key === "ContextMenu" || (e.shiftKey && e.key === "F10");
+
 let hold = null;       // the finger being held: { press, timer, x, y, drag }
 let held = -Infinity;  // when a hold last opened a menu
 

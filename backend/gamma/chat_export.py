@@ -194,6 +194,10 @@ def _message(message: dict, assets: _Assets) -> list[str]:
     pages = [f"“{p['title']}”" for p in message.get("contextPages") or [] if isinstance(p, dict) and p.get("title")]
     if user and pages:
         out += [f"*Pages in context: {', '.join(pages)}*", ""]
+    extensions = [f"“{e['title']}”" for e in message.get("contextExtensions") or []
+                  if isinstance(e, dict) and e.get("title")]
+    if user and extensions:
+        out += [f"*Extensions attached: {', '.join(extensions)}*", ""]
     if user:
         return out + ([text, ""] if text else [])
     crops = selection_crops(message)

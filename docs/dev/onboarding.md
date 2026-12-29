@@ -137,7 +137,7 @@ that shows what Gamma does one slide at a time (`slides`).
 | Highlights become notes | `highlight-note` |
 | Ask the paper | `chat-figure` |
 | Write on the page | `ink-pen` |
-| Agents and synced folders | `agent-chat`: in the desktop app, Codex or Claude Code working on a synced folder's files from the chat |
+| Agents and synced folders | `agent-chat`: in the desktop app, Codex, Claude Code or Antigravity working on a synced folder's files from the chat |
 
 The deck preloads nothing: the clip index is eager. Zotero, Notability, the
 MCP server, notes and sharing are Help topics and are not on the deck.
@@ -340,7 +340,7 @@ Settings, pictures) has no Learn more.
 | notability (1) | an import that brought Notability notes finishes (`import.finished {source: "notability"}`), desktop layout, not a guest | no anchor: a corner card (the handwriting stays live, and Export → Notability sends a page back) | import-export |
 | synced-folder (1) | Choose files saves a new synced folder's first choice (`track.saved {fresh: true}`); its first round follows | the folder's listing on its page (`explorer.tree`) | synced-folders |
 
-A tip for "the desktop app found Codex or Claude Code while Local agents is
+A tip for "the desktop app found an agent while Local agents is
 off" waits for a fact App does not have yet.
 
 **The other tips**:**The hints** (`hints.js`):

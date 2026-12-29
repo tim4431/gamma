@@ -34,7 +34,7 @@ returns. If the reply is lost, the mirror can already exist.
 the copy, desktop revokes the new token and opens that copy. When the
 list itself fails, the outer error handler also revokes the token.
 
-I ran `keepOffline` with the [desktop server doubles](../../desktop/test/main.test.js).
+I ran `keepOffline` with the [desktop server doubles](../../desktop/test/shellHarness.js).
 For the lost reply, the fake recorded the new mirror before throwing on
 the POST. The remote recorded every request to revoke its token.
 

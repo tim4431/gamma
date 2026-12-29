@@ -2,17 +2,18 @@
 whether it is ready: signed in and, for Codex on Windows, its sandbox set
 up.
 
-Finding one (``command``): ``GAMMA_AGENT_CODEX`` / ``GAMMA_AGENT_CLAUDE``
-(a JSON list, an argv prefix, or a path) first, then the PATH, then the
-places the installers use (``FALLBACKS``: an app opened from the Dock or
+Finding one (``command``): ``GAMMA_AGENT_CODEX``, ``GAMMA_AGENT_CLAUDE`` or
+``GAMMA_AGENT_ANTIGRAVITY`` (a JSON list, an argv prefix, or a path) first,
+then the PATH, then the places the installers use (``FALLBACKS``: an app opened from the Dock or
 the Start menu has no login shell's PATH). An npm shim (a Windows ``.cmd``)
 is started as ``node <the package's script>``, never through ``cmd /c``,
 which parses the arguments again.
 
-Asking (``probe``) runs ``--version`` and the status command, then asks a
-ready agent which models it offers (Codex's ``model/list`` on the
-short-lived app-server that also checks its Windows sandbox, Claude Code's
-``initialize``), none of which uses a model; the answer is kept
+Asking (``probe``) runs ``--version`` (an agent older than its
+``min_version`` is not ready) and the status command, then asks a ready
+agent which models it offers (Codex's ``model/list`` on the short-lived
+app-server that also checks its Windows sandbox, Claude Code's
+``initialize``, ``agy models``), none of which uses a model; the answer is kept
 ``PROBE_TTL_S``, and so is the list of models apart, since a turn's start
 asks only whether the agent is ready (``_listed``). A read path (a listing,
 a page's strip, a comment's tick) uses ``cached``, which never runs a process: a
@@ -22,6 +23,7 @@ stale or missing answer, or models a ready agent has not listed within
 
 import json
 import os
+import re
 import shutil
 import sys
 import threading
@@ -30,20 +32,30 @@ from pathlib import Path
 from typing import NamedTuple
 
 from ..logbuf import log
-from . import procs
+from . import antigravity_acp, procs
 
 
 class Agent(NamedTuple):
-    name: str          # "codex" | "claude"
-    label: str         # "Codex" | "Claude Code"
-    exe: str           # "codex" | "claude"
-    status: tuple      # the status command: ("login", "status") | ("auth", "status")
-    npm_script: str    # the package's script under an npm shim's node_modules
+    name: str          # "codex" | "claude" | "antigravity"
+    label: str         # "Codex" | "Claude Code" | "Antigravity"
+    exe: str           # "codex" | "claude" | "agy"
+    status: tuple      # status command, or () for an ACP account check
+    npm_script: str    # the package's script under an npm shim's node_modules, "" for one npm does not install
+    resume: tuple      # what a terminal gives it before a session's id to go on with it, () where none can
+    min_version: str = ""   # the oldest release Gamma starts, "" for any
+    lends: bool = True      # whether its owner may let another person use it here
 
 
 AGENTS: dict[str, Agent] = {
-    "codex": Agent("codex", "Codex", "codex", ("login", "status"), "@openai/codex/bin/codex.js"),
-    "claude": Agent("claude", "Claude Code", "claude", ("auth", "status"), "@anthropic-ai/claude-code/cli.js"),
+    "codex": Agent("codex", "Codex", "codex", ("login", "status"), "@openai/codex/bin/codex.js",
+                   ("resume",)),
+    "claude": Agent("claude", "Claude Code", "claude", ("auth", "status"), "@anthropic-ai/claude-code/cli.js",
+                    ("--resume",)),
+    # Its sessions are in Gamma's own profile of it (antigravity.profile_dir), which `agy` in a terminal does not
+    # read. Before 1.5.26 it kept an MCP server's headers, the turn's token, in the conversation it saves; before
+    # 1.5.28 it resumed one another process had open.
+    "antigravity": Agent("antigravity", "Antigravity", "agy", (), "", (), "1.5.28",
+                         lends=False),   # Google's terms: no plan shared among people
 }
 PROBE_TTL_S = 600
 PROBE_TIMEOUT_S = 15
@@ -51,7 +63,9 @@ PROBE_TIMEOUT_S = 15
 NOT_SIGNED_IN = {
     "codex": "Codex is not signed in on this computer: run `codex login` in a terminal.",
     "claude": "Claude Code is not signed in on this computer: run `claude` in a terminal and sign in.",
+    "antigravity": antigravity_acp.NOT_SIGNED_IN,
 }
+TOO_OLD = "Gamma needs {label} {version} or newer: run `{exe} update` in a terminal."
 
 
 def _fallbacks(exe: str) -> list[str]:
@@ -60,7 +74,8 @@ def _fallbacks(exe: str) -> list[str]:
         local = Path(os.environ.get("LOCALAPPDATA") or home / "AppData" / "Local")
         profile = Path(os.environ.get("USERPROFILE") or home)
         return {"codex": [str(local / "Programs" / "OpenAI" / "Codex" / "bin" / "codex.exe")],
-                "claude": [str(profile / ".local" / "bin" / "claude.exe")]}[exe]
+                "claude": [str(profile / ".local" / "bin" / "claude.exe")],
+                "agy": [str(local / "agy" / "bin" / "agy.exe")]}[exe]
     return [str(home / ".local" / "bin" / exe), f"/opt/homebrew/bin/{exe}", f"/usr/local/bin/{exe}",
             str(home / ".npm-global" / "bin" / exe)]
 
@@ -77,6 +92,13 @@ _refreshing_lock = threading.Lock()
 def label(name: str) -> str:
     agent = AGENTS.get(name)
     return agent.label if agent else name
+
+
+def keeps_sessions(name: str | None) -> bool:
+    """Whether the agent ``name`` keeps sessions a terminal opens and goes
+    on with (``Agent.resume``)."""
+    agent = AGENTS.get(name or "")
+    return agent is not None and bool(agent.resume)
 
 
 def _runnable(path: str) -> bool:
@@ -138,6 +160,13 @@ def _answer(name: str, *, found, version: str = "", ready, problem: str = "", at
             "problem": problem, "models": list(models or []), "at": time.monotonic() if at is None else at}
 
 
+def _number(version: str) -> tuple[int, ...]:
+    """The first version number in ``version`` (``--version``'s line), ()
+    for none."""
+    found = re.search(r"\d+(?:\.\d+)+", version)
+    return tuple(int(part) for part in found[0].split(".")) if found else ()
+
+
 def _signed_in(agent: Agent, code: int, output: str) -> bool:
     text = output.lower()
     if agent.name == "codex":
@@ -162,9 +191,16 @@ def _probe(agent: Agent, models: bool = True) -> dict:
         return _answer(agent.name, found=True, ready=False,
                        problem=f"{agent.label} did not answer `{agent.exe} --version`.")
     version = next((line.strip() for line in output.splitlines() if line.strip()), "")
-    code, output = procs.run_quick(argv + list(agent.status), timeout=PROBE_TIMEOUT_S)
-    if not _signed_in(agent, code, output):
-        return _answer(agent.name, found=True, version=version, ready=False, problem=NOT_SIGNED_IN[agent.name])
+    if _number(version) < _number(agent.min_version):
+        return _answer(agent.name, found=True, version=version, ready=False,
+                       problem=TOO_OLD.format(label=agent.label, version=agent.min_version, exe=agent.exe))
+    if agent.status:
+        code, output = procs.run_quick(argv + list(agent.status), timeout=PROBE_TIMEOUT_S)
+        problem = "" if _signed_in(agent, code, output) else NOT_SIGNED_IN[agent.name]
+    else:
+        problem = antigravity_acp.account_problem(argv)
+    if problem:
+        return _answer(agent.name, found=True, version=version, ready=False, problem=problem)
     offered: list[dict] = []
     if agent.name == "codex":
         from . import codex
@@ -174,9 +210,9 @@ def _probe(agent: Agent, models: bool = True) -> dict:
             if not ready:
                 return _answer(agent.name, found=True, version=version, ready=False, problem=problem)
     elif models:
-        from . import claude
+        from . import antigravity, claude
 
-        offered = claude.models(argv)
+        offered = (antigravity if agent.name == "antigravity" else claude).models(argv)
     return _answer(agent.name, found=True, version=version, ready=True, models=offered)
 
 

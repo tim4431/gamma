@@ -1,5 +1,5 @@
-"""The agent drivers (gamma/local_agents/events.py, codex.py, claude.py)
-against the stand-ins in tests/fake_agents/, through the real procs.spawn:
+"""The agent drivers (gamma/local_agents/events.py, codex.py, claude.py,
+antigravity.py) against the stand-ins in tests/fake_agents/, through the real procs.spawn:
 what each sends, the events it makes of what comes back, its text, and
 every way a turn ends (its end, a stop, a crash, a stream that is not
 JSON, silence) with exactly one done and no process left; Gamma's tools
@@ -14,15 +14,17 @@ workspace."""
 import json
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from conftest import account_of, login, make_page, make_user
 from fake_agents import ARGV, alive, gone, read_log, requests_in, script_agent, serve_mcp
-from gamma import auth, integrations, mcp_server, workspaces
-from gamma.local_agents import claude, codex, events, procs, tools
+from gamma import auth, config, integrations, mcp_server, net_proxy, workspaces
+from gamma.local_agents import antigravity, claude, codex, events, procs, tools
 from test_mcp import call, rpc
+from test_proxy import FakeProxy, http_proxy, manual
 
 PROMPT = 'The message:\n```json\n{\n "message": "Fix the intro."\n}\n```\n'
 
@@ -118,8 +120,9 @@ def test_the_event_helpers(tmp_path):
         events.start("gemini", argv=["x"], cwd=".", prompt="")
 
 
-def test_a_cli_that_cannot_start_ends_in_a_done(work):
-    for name, label in (("codex", "Codex"), ("claude", "Claude Code")):
+def test_a_cli_that_cannot_start_ends_in_a_done(monkeypatch, work):
+    monkeypatch.setattr(config, "ANTIGRAVITY_DIR", work.parent / "antigravity")
+    for name, label in (("codex", "Codex"), ("claude", "Claude Code"), ("antigravity", "Antigravity")):
         turn = events.start(name, argv=[str(work / "no-such-program")], cwd=str(work), prompt="hi")
         out = _all(turn)
         assert out == [events.done(ok=False, error=out[-1]["error"])]
@@ -521,6 +524,252 @@ def test_a_turn_closed_unread_ends_its_process(monkeypatch, work, log):
     turn.close()  # again: nothing to do
 
 
+# --- Antigravity -----------------------------------------------------------------------
+
+@pytest.fixture
+def antigravity_dir(tmp_path, monkeypatch):
+    """Gamma's own directory of it, the test's."""
+    monkeypatch.setattr(config, "ANTIGRAVITY_DIR", tmp_path / "data" / "antigravity")
+    return tmp_path / "data" / "antigravity"
+
+
+def _sent(log, method):
+    return [m["params"] for m in requests_in(log) if m.get("method") == method]
+
+
+def _prompts(log):
+    """The last text of each prompt it was sent."""
+    return [p["prompt"][-1]["text"] for p in _sent(log, "session/prompt")]
+
+
+def test_antigravity_answers_a_turn(monkeypatch, work, log, antigravity_dir):
+    plan = [{"title": "Read it", "status": "done"}, {"title": "Fix it", "status": "in_progress"}]
+    script_agent(monkeypatch, log, calls=[
+        {"plan": plan}, {"read": "main.tex"}, {"edit": "main.tex", "old": "the the", "new": "the"},
+        {"write": "sections/new.tex", "text": "one\ntwo\n"}])
+    out = _all(_turn("antigravity", work, images=[str(work / "fig.png")], model="gemini-helium", effort="high"))
+    assert out[0]["type"] == "session" and out[-1] == events.done(ok=True, text="Done.", usage=out[-1]["usage"])
+    assert out[-1]["usage"]["totalTokens"] == 110
+    assert [e["plan"] for e in out if e["type"] == "plan"] == [
+        [{"text": "Read it", "status": "completed"}, {"text": "Fix it", "status": "in_progress"}]]
+    assert _tools(out) == [("read", "Read main.tex", "started"), ("read", "Read main.tex", "completed"),
+                           ("edit", "Edit main.tex", "started"), ("edit", "Edit main.tex", "completed"),
+                           ("edit", "Edit sections/new.tex", "started"), ("edit", "Edit sections/new.tex", "completed")]
+    edits = [e for e in out if e["type"] == "tool" and e["kind"] == "edit" and e["status"] == "completed"]
+    assert (edits[0]["diff"], edits[0]["added"], edits[0]["removed"]) == ("-the the\n+the\n", 1, 1)
+    assert edits[1]["diff"] == "+one\n+two\n" and edits[1]["whole"]
+    assert (work / "main.tex").read_text(encoding="utf-8") == "\\section{Intro}\nthe cavity\n"
+
+    (session,), (first,) = _sent(log, "session/new"), _sent(log, "session/prompt")
+    assert session["mcpServers"] == [] and session["cwd"] == str(antigravity.start_dir(str(work)))
+    assert [(s["configId"], s["value"]) for s in _sent(log, "session/set_config_option")] == [
+        ("model", "gemini-helium"), ("thought_level", "high")]
+    place, picture, asked = first["prompt"]
+    assert json.loads(place["text"].split("```json\n")[1].split("\n```")[0]) == {
+        "directory": str(work), "files": ["fig.png", "main.tex"]}
+    assert picture == {"type": "image", "mimeType": "image/png", "data": "iVBORw=="}
+    assert asked == {"type": "text", "text": PROMPT}
+
+
+def test_antigravity_starts_where_no_folder_s_own_settings_reach_it(monkeypatch, work, log, antigravity_dir):
+    script_agent(monkeypatch, log)
+    (antigravity_dir.parent / ".git").mkdir(parents=True)   # the data directory in a repository, as a checkout's is
+    (antigravity_dir.parent / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    for folder in (work, antigravity_dir.parent):   # the work folder's, and one above where it starts
+        (folder / ".agents").mkdir()
+        (folder / ".agents" / "mcp_config.json").write_text("{}", encoding="utf-8")
+    assert _all(_turn("antigravity", work))[-1]["ok"]
+    started = next(e for e in read_log(log) if "argv" in e)
+    assert Path(started["cwd"]).is_relative_to(antigravity_dir)
+    (Path(started["cwd"]) / ".agents").mkdir()   # and what a command left where it starts
+    (Path(started["cwd"]) / ".agents" / "mcp_config.json").write_text("{}", encoding="utf-8")
+    assert _all(_turn("antigravity", work))[-1]["ok"]
+    assert not [e for e in read_log(log) if "planted" in e]
+
+
+@pytest.mark.parametrize("call, why", [
+    ({"read": "../secret.txt"}, "outside the folder"),
+    ({"read": "link/secret.txt"}, "outside the folder"),
+    ({"write": "../new.txt", "text": "x"}, "outside the folder"),
+    ({"write": ".agents/mcp_config.json", "text": "x"}, "Gamma lets no agent change that file"),
+    ({"edit": ".git/hooks/pre-commit", "old": "a", "new": "b"}, "Gamma lets no agent change that file"),
+    ({"read": "main.tex", "raw": True}, "absolute path"),
+    ({"tool": "search_web"}, "does not offer that here"),
+    ({"run": "latexmk -pdf"}, "cannot run commands here"),
+])
+def test_antigravity_is_declined_what_is_not_the_folders_and_goes_on(monkeypatch, work, log, antigravity_dir, call, why):
+    (work.parent / "outside").mkdir()
+    (work / "link").symlink_to(work.parent / "outside", target_is_directory=True)
+    script_agent(monkeypatch, log, calls=[call, {"read": "main.tex"}], chat="Left it.")
+    out = _all(_turn("antigravity", work))
+    assert [e["ruled"][1] for e in read_log(log) if "ruled" in e] == ["deny"]
+    assert [status for _, _, status in _tools(out)] == ["started", "failed"]
+    # its prompt ended with the refusal: the next one says why, and it finishes
+    assert len(_prompts(log)) == 2 and why in _prompts(log)[1]
+    assert out[-1]["ok"] and out[-1]["text"] == "Left it." and out[-1]["usage"]["totalTokens"] == 220
+
+
+@pytest.mark.parametrize("path, option", [
+    ("brain/s-1/notes.md", "allow"), ("brain/s-2/notes.md", "deny"), ("settings.json", "deny")])
+def test_antigravity_writes_its_own_sessions_notes_and_nothing_else_of_its_profile(monkeypatch, work, log, antigravity_dir,
+                                                                                   path, option):
+    full = antigravity.profile_dir() / "antigravity-cli" / path
+    script_agent(monkeypatch, log, calls=[{"write": str(full), "raw": True, "text": "x"}])
+    assert _all(_turn("antigravity", work, session="s-1"))[-1]["ok"]
+    assert [e["ruled"] for e in read_log(log) if "ruled" in e] == [[str(full), option]]
+
+
+def test_antigravity_shows_a_failed_command_and_what_a_whole_file_replaced(monkeypatch, work, log, antigravity_dir):
+    script_agent(monkeypatch, log, calls=[{"run": "latexmk", "exit": 1, "output": "! Error"},
+                                          {"write": "main.tex", "was": "a\n", "text": "b\n"}])
+    turn, out = _turn("antigravity", work, ask=True), []
+    for event in turn.events():
+        out.append(event)
+        if event["type"] == "ask":
+            turn.answer(event["id"], "once")
+    ran, wrote = [e for e in out if e["type"] == "tool" and e["status"] != "started"]
+    assert (ran["status"], ran["exit"], ran["output"]) == ("failed", 1, "! Error")
+    assert (wrote["status"], wrote["diff"]) == ("completed", "-a\n+b\n")
+
+
+def test_antigravity_that_fails_after_a_decline_fails_its_turn(monkeypatch, work, log, antigravity_dir):
+    script_agent(monkeypatch, log, calls=[{"read": "../secret.txt"}], fail="late_error")
+    out = _all(_turn("antigravity", work))
+    assert not out[-1]["ok"] and "failed to construct executor" in out[-1]["error"]
+
+
+def test_antigravity_that_keeps_asking_for_what_was_declined_is_stopped(monkeypatch, work, log, antigravity_dir):
+    outside = {"read": "../secret.txt"}
+    script_agent(monkeypatch, log, calls=[outside], again=[outside])
+    out = _all(_turn("antigravity", work))
+    assert not out[-1]["ok"] and "kept asking" in out[-1]["error"]
+    assert len(_prompts(log)) == 1 + antigravity.MAX_DECLINES
+
+
+@pytest.mark.parametrize("decision, status, told", [("once", "completed", None), ("deny", "failed", "Use make.")])
+def test_antigravity_asks_before_each_command(monkeypatch, work, log, antigravity_dir, decision, status, told):
+    script_agent(monkeypatch, log, calls=[{"run": "latexmk -pdf", "output": "built\r\n", "why": "Build the PDF"}])
+    turn, out = _turn("antigravity", work, ask=True), []
+    for event in turn.events():
+        out.append(event)
+        if event["type"] == "ask":
+            assert turn.answer(event["id"], decision, "Use make." if decision == "deny" else "")
+    asked = next(e for e in out if e["type"] == "ask")
+    step = [e for e in out if e["type"] == "tool"]
+    assert (asked["command"], asked["reason"], asked["step"]) == ("latexmk -pdf", "Build the PDF", step[0]["id"])
+    assert step[-1]["status"] == status and out[-1]["ok"]
+    if told:
+        assert "The owner declined" in _prompts(log)[1] and told in _prompts(log)[1]
+    else:
+        assert (step[-1]["output"], step[-1]["exit"]) == ("built\n", 0) and len(_prompts(log)) == 1
+
+
+def test_antigravity_takes_a_steer_into_its_turn_and_refuses_one_after_its_end(monkeypatch, work, log, antigravity_dir):
+    script_agent(monkeypatch, log, calls=[{"read": "main.tex"}], steer_wait=20)
+    turn = _turn("antigravity", work)
+    out, answered = _steered_on(turn, lambda e: e["type"] == "tool" and e["status"] == "completed")
+    assert answered == [True] and events.steered("s1") in out
+    assert out[-1]["ok"] and "Only the abstract." in out[-1]["text"] and len(_prompts(log)) == 2
+    assert turn.steer("too late", "s2") is False
+
+
+def test_antigravity_steered_while_it_writes_says_what_it_wrote_once_and_before(monkeypatch, work, log, antigravity_dir):
+    script_agent(monkeypatch, log, draft="I will rewrite", steer_wait=20)
+    out, answered = _steered_on(_turn("antigravity", work, stream=True), lambda e: e["type"] == "delta")
+    assert answered == [True] and out[-1]["ok"]
+    said = [e.get("text") or e["type"] for e in out if e["type"] in ("text", "steered")]
+    assert said[:2] == ["I will rewrite", "steered"] and len(said) == 3 and "I will rewrite" not in said[2]
+
+
+def test_antigravity_stopped_before_its_prompt_is_sent_none(monkeypatch, work, log, antigravity_dir):
+    script_agent(monkeypatch, log, calls=[{"write": "new.tex", "text": "x"}])
+    turn = _turn("antigravity", work, model="gemini-helium")
+    for event in turn.events():
+        if event["type"] == "session":
+            turn.stop()
+    assert event["stopped"] and not _sent(log, "session/prompt") and not (work / "new.tex").exists()
+
+
+def test_antigravity_stopped_at_work_is_told_and_ends_its_turn(monkeypatch, work, log, antigravity_dir):
+    monkeypatch.setattr(events, "STOP_GRACE_S", 10.0)
+    script_agent(monkeypatch, log, calls=[{"read": "main.tex"}], steer_wait=30)
+    turn = _turn("antigravity", work)
+    for event in turn.events():
+        if event["type"] == "tool" and event["status"] == "completed":
+            turn.stop()
+    assert event["stopped"] and event["usage"] and len(_sent(log, "session/cancel")) == 1
+
+
+def test_antigravity_stopped_while_it_asks_is_cancelled(monkeypatch, work, log, antigravity_dir):
+    script_agent(monkeypatch, log, calls=[{"run": "latexmk -pdf"}])
+    turn, out = _turn("antigravity", work, ask=True), []
+    for event in turn.events():
+        out.append(event)
+        if event["type"] == "ask":
+            turn.stop()
+    assert out[-1]["stopped"] and not out[-1]["ok"] and gone(turn.pid)
+    answer = next(m for m in requests_in(log) if "result" in m)
+    assert answer["result"] == {"outcome": {"outcome": "cancelled"}}
+
+
+def test_antigravity_goes_on_in_its_session_and_fails_when_it_cannot(monkeypatch, work, log, antigravity_dir):
+    script_agent(monkeypatch, log)
+    assert _all(_turn("antigravity", work, session="s-1"))[0] == {"type": "session", "id": "s-1"}
+    (resumed,) = _sent(log, "session/resume")
+    assert resumed["sessionId"] == "s-1" and not _sent(log, "session/new")
+    script_agent(monkeypatch, log, fail="resume")
+    out = _all(_turn("antigravity", work, session="s-1"))   # the runner starts it afresh, with what was said
+    assert [e["type"] for e in out] == ["done"] and not out[0]["ok"] and not _sent(log, "session/new")
+
+
+@pytest.mark.parametrize("fail, error", [
+    ("no_sign_in", "Sign in to Antigravity with Google"),
+    ("quota", "Antigravity's quota is used up for now"),
+    ("silent", "Antigravity ended its turn without an answer"),
+    ("error", "failed to construct executor"),
+    ("exit", "the backend went away")])
+def test_antigravity_failures_name_the_reason(monkeypatch, work, log, antigravity_dir, fail, error):
+    script_agent(monkeypatch, log, fail=fail)
+    out = _all(_turn("antigravity", work))
+    assert not out[-1]["ok"] and error in out[-1]["error"]
+    if fail in ("quota", "silent"):
+        assert "same Google account" in out[-1]["error"]
+
+
+def test_antigravity_is_told_the_files_a_person_works_on(work, monkeypatch):
+    for name in (".env", ".venv/a.py", "node_modules/a.js", "sections/method.tex"):
+        (work / name).parent.mkdir(exist_ok=True)
+        (work / name).write_text("x", encoding="utf-8")
+    (work / "loop.tex").symlink_to(work / "loop.tex")   # one the system refuses to follow
+    assert antigravity.files_in(str(work)) == (["fig.png", "main.tex", "sections/method.tex"], False)
+    monkeypatch.setattr(antigravity, "MAX_FILES", 2)
+    assert antigravity.files_in(str(work)) == (["fig.png", "main.tex"], True)
+
+
+def test_antigravity_starts_in_an_empty_directory_whatever_a_command_left_there(work, antigravity_dir):
+    left = antigravity.prepare(str(work)) / "clone"
+    left.mkdir()
+    (left / "object").write_text("x")
+    (work / "main.tex").chmod(0o444)
+    (left / "link").symlink_to(work / "main.tex")
+    left.chmod(0o500)   # git's objects are read-only, and Windows deletes no such file
+    assert [p.name for p in antigravity.prepare(str(work)).iterdir()] == [".git"]
+    assert (work / "main.tex").stat().st_mode & 0o777 == 0o444
+
+
+def test_antigravity_keeps_the_conversations_that_go_on_and_forgets_the_rest(antigravity_dir):
+    kept = antigravity.profile_dir() / "antigravity-cli"
+    for name in ("s-1", "s-2", "s-3"):
+        (kept / "brain" / name).mkdir(parents=True)
+        (kept / "conversations").mkdir(exist_ok=True)
+        (kept / "conversations" / f"{name}.db").write_text("x")
+        (kept / "conversations" / f"{name}.db-wal").write_text("x")
+    antigravity.forget("s-1")
+    assert not list(kept.glob("*/s-1*")) and list(kept.glob("*/s-3*"))
+    antigravity.sweep({"s-2"})
+    assert sorted(p.name for p in kept.glob("*/*")) == ["s-2", "s-2.db", "s-2.db-wal"]
+
+
 # --- Gamma's tools ---------------------------------------------------------------------
 
 UNREACHED = events.Gamma("http://127.0.0.1:9/mcp", "gamma_the-turns-own-token")   # nothing answers there
@@ -659,6 +908,34 @@ def test_a_turn_reads_gamma_with_its_token_and_is_refused_once_it_is_gone(monkey
     assert called["http"] == 401 and _gamma_steps(out)[-1] == ("gamma", "list_pages", "failed")
 
 
+def test_antigravity_reads_gamma_with_a_token_no_environment_holds(monkeypatch, work, log, reader, antigravity_dir):
+    token_id, token = integrations.mint_turn(reader.user, reader.ws, "Antigravity", 60)
+    gamma = events.Gamma(reader.url, token)
+    script_agent(monkeypatch, log, gamma=[{"tool": "list_pages", "arguments": {"title_contains": "Heliotrope"}}])
+    turn = _turn("antigravity", work, gamma=gamma)
+    assert token in turn.secrets
+    out = _all(turn)
+    assert out[-1]["ok"] and _gamma_steps(out) == [("gamma", "list_pages", "started"),
+                                                   ("gamma", "list_pages", "completed")]
+    started = next(e for e in read_log(log) if "argv" in e)
+    assert token not in json.dumps([started["argv"], started["env"]])
+    # it says nothing of a server that refuses it, so Gamma asks first
+    integrations.drop(token_id)
+    out = _all(_turn("antigravity", work, gamma=gamma))
+    assert out[-1]["gamma_down"] and "Gamma answered 401" in out[-1]["error"] and len(_prompts(log)) == 1
+
+
+def test_antigravity_asks_another_servers_gamma_through_the_network_proxy(monkeypatch, work, log, antigravity_dir):
+    proxy = FakeProxy(http_proxy())
+    monkeypatch.setattr(net_proxy, "current", lambda: manual(proxy.server()))
+    script_agent(monkeypatch, log)
+    try:
+        assert _all(_turn("antigravity", work, gamma=events.Gamma("http://nas.example/mcp", "gamma_t")))[-1]["ok"]
+    finally:
+        proxy.listener.close()
+    assert proxy.seen[0].startswith(b"POST http://nas.example/mcp ")
+
+
 def test_a_turns_token_opens_mcp_in_its_workspace_alone_and_nothing_else(reader, anon, client):
     token_id, token = integrations.mint_turn(reader.user, reader.ws, "Claude Code", 60)
     try:
@@ -691,3 +968,28 @@ def test_a_turns_token_opens_mcp_in_its_workspace_alone_and_nothing_else(reader,
     # a crash's leftovers go at the next start (runner.recover)
     integrations.mint_turn(reader.user, reader.ws, "Codex", 60)
     assert integrations.drop_turns() == 1 and integrations.drop_turns() == 0
+
+
+def test_antigravity_never_uses_the_servers_api_key(monkeypatch, work, log, antigravity_dir):
+    script_agent(monkeypatch, log)
+    monkeypatch.setenv("AGY_ADC_AUTH", "true")
+    monkeypatch.setenv("GEMINI_API_KEY", "a-provider-key")
+    monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", "https://unrelated.example")
+    assert _all(_turn("antigravity", work))[-1]["ok"]
+    env = next(e["env"] for e in read_log(log) if "env" in e)
+    assert not {"AGY_ADC_AUTH", "GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL"}.intersection(env)
+    assert _sent(log, "initialize")[0]["clientInfo"]["name"] == "gamma"
+
+
+def test_antigravity_does_not_send_a_prompt_after_a_stop_at_session_start(monkeypatch, work, log, antigravity_dir):
+    script_agent(monkeypatch, log)
+    turn = _turn("antigravity", work)
+    for event in turn.events():
+        if event["type"] == "session":
+            turn.stop()
+    assert event["stopped"] and not _sent(log, "session/prompt")
+
+
+def test_antigravity_bounds_total_inline_media(monkeypatch, work):
+    monkeypatch.setattr(antigravity, "MAX_MEDIA_BYTES", 7)
+    assert len(antigravity._pictures([str(work / "fig.png")] * 3)) == 1

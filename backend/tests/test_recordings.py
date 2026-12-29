@@ -223,14 +223,14 @@ def test_the_markdown_export_bundles_the_audio(owner):
     assert z.read(f"assets/{names[0]}") == WEBM_A
     md = next(z.read(n).decode() for n in z.namelist() if n.endswith(".md"))
     assert f"- **Recording · 1:42** [part 1](assets/{names[0]}) [part 2](assets/{names[1]})\n  Bundled\n" in md
-    assert "  - my own note" in md and "/api/uploads/" not in md
+    assert "\n\n    my own note\n" in md and "/api/uploads/" not in md
 
     one = {"id": "p", "content": "One", "properties": {}, "children": [
         {"id": "r", "content": "Talk", "children": [], "properties": {"recording": {
             "dur": 5000, "segments": [{"url": "/api/uploads/ab12.webm", "dur": 5000}]}}}]}
     assert "- **Recording · 0:05** [audio](/api/uploads/ab12.webm)\n  Talk" in render_readable(one)
     off = render_readable(one, highlights=False)  # treated as ink: the caption stays
-    assert "- Talk" in off and "Recording" not in off and "ab12" not in off
+    assert "\nTalk\n" in off and "Recording" not in off and "ab12" not in off
 
 
 def test_the_obsidian_export_embeds_the_audio(owner):

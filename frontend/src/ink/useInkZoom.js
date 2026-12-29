@@ -10,8 +10,10 @@ import { visiblePart } from "./useInkSurfaces.js";
 import { ZOOM_CHROME, moveTo, moveWindow, newLine, openWindow, setMag, zoomFitsViewer } from "./zoomWindow.js";   // the zoom window's rules
 
 // focusedBlockId: the open page; another one closes the window.
-// readOnly: no window opens. stripOpen: measure only while the strip is up. pdfHidden, notebook: the viewer shows no PDF page, or the
-// notebook view's sheets; either closes it. inkZoomHeight: this
+// readOnly: no window opens. stripOpen: the strip is up, the only time
+// the viewer is measured for the panel (`zoomFits`). pdfHidden, notebook:
+// the viewer shows no PDF page, or the notebook view's sheets; either
+// closes it. inkZoomHeight: this
 // browser's height of the panel in css px. viewerWrapRef: the viewer's
 // wrapper, read when the window opens. pasteTarget(): the surface in
 // view (useInkSurfaces.js). setStatus: the status pill.

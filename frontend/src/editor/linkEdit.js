@@ -15,7 +15,7 @@ import { parseGammaLink } from "../shared/model/gammaLinks.js";
 // [label](href "title"): a label of balanced brackets one level deep, an
 // escape kept whole; the target in angle brackets, or holding a "(" only as
 // one of a balanced pair, as on screen (note_markup.py LINK_TARGET).
-const MD_LINK_RE = /(!?)\[((?:[^[\]\\\n]|\\.|\[[^[\]\n]*\])*)\]\(\s*(<[^<>\n]*>|(?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"\n]*")?\s*\)/g;
+export const MD_LINK_RE = /(!?)\[((?:[^[\]\\\n]|\\.|\[[^[\]\n]*\])*)\]\(\s*(<[^<>\n]*>|(?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"\n]*")?\s*\)/g;
 // A bare address and an angle-bracket one. GFM's trailing punctuation and an
 // unbalanced ")" are taken off a bare one (bareEnd).
 const BARE_RE = /<(https?:\/\/[^\s<>]+)>|https?:\/\/[^\s<>]+/gi;
@@ -42,9 +42,12 @@ const inside = (spans, from, to) => spans.some((s) => from < s.to && to > s.from
 //   ref: {id, words}  — words "" for none
 //   md:  {label, href} — href as written, without its angle brackets
 //   bare: {href}
-export function linkSpans(content) {
+// `hidden` is where no link is ({from, to} ranges), by default the
+// content's protectedSpans; a caller reading a slice of a longer text
+// passes the longer text's, since the slice may start inside a fence.
+export function linkSpans(content, hidden = null) {
   const text = String(content || "");
-  const hidden = protectedSpans(text);
+  hidden ??= protectedSpans(text);
   const out = [];
   const taken = [];
   const take = (span) => {

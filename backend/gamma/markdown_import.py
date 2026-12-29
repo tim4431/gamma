@@ -65,9 +65,11 @@ class TooManyBlocks(ValueError):
 
 
 _FRONTMATTER_RE = re.compile(r"^---[ \t]*\n(.*?)\n(?:---|\.\.\.)[ \t]*(?:\n|$)", re.S)
-# What the readable export writes before a note's blocks: the H1, then BibTeX
-# if the page has any.
-_READABLE_HEAD_RE = re.compile(r"\s*#[ \t]+\S[^\n]*(?:\n\s*```bibtex[ \t]*\n.*?\n```[ \t]*(?=\n|$))?", re.S)
+# What the export's outline had in its front matter, and before a note's
+# blocks: the H1, then BibTeX if the page had any (``readable_outline``).
+_SIGNS_RE = re.compile(r"[\W_]+")
+OUTLINE_KEYS = frozenset(("title", "folder", "parent", "source", "doi", "authors", "year"))
+_READABLE_HEAD_RE = re.compile(r"\s*#[ \t]+(\S[^\n]*)(?:\n\s*```bibtex[ \t]*\n.*?\n```[ \t]*(?=\n|$))?", re.S)
 _HEADING_RE = re.compile(r"^(#{1,6})\s+\S")
 # A heading's line as CommonMark reads one, ``#`` alone an empty heading.
 _ATX_RE = re.compile(r"#{1,6}(?:[ \t]|$)")
@@ -95,7 +97,7 @@ LIST_BLOCK_RE = re.compile(r"[-*+] |\d{1,4}[.)] ")
 # The rule under a table's head row.
 _TABLE_RULE_RE = re.compile(r"\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*")
 # A thematic break, which CommonMark reads before a list item (``* * *``).
-_RULE_LINE_RE = re.compile(r"[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*")
+RULE_LINE_RE = re.compile(r"[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*")
 # A footnote's definition, which holds the paragraphs indented below it.
 FOOTNOTE_RE = re.compile(r" {0,3}\[\^[^\]]+\]:")
 # A list item that can start right after a paragraph (``breaks_paragraph``),
@@ -104,6 +106,54 @@ _BREAKS_RE = re.compile(r"[ \t]*(?:[-*+]|1[.)])[ \t]+(?:\[[ xX]\][ \t]*)?+[^ \t]
 _UNDERLINE_RE = re.compile(r"=+|-+")
 # The markers a list block's text starts with, stacked when a bullet wraps one.
 _STACKED_RE = re.compile(r"^(?:(?:[-*+]|\d{1,4}[.)])[ \t]+)+")
+
+
+def file_stem(name: str) -> str:
+    """The title a Markdown file's name gives its page."""
+    return re.sub(r"\.(?:md|markdown)$", "", name, flags=re.I).strip() or "Untitled note"
+
+
+def file_text(raw: bytes | str) -> str:
+    """A Markdown file's text as the parsers here read it: no byte-order mark
+    and ``\\n`` line ends, so a Windows file's front matter is found. Raises
+    UnicodeDecodeError for bytes that are not UTF-8."""
+    text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+    return text.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+
+
+_FRONT_OPEN_RE = re.compile(r"---[ \t]*")
+_FRONT_CLOSE_RE = re.compile(r"(?:---|\.\.\.)[ \t]*")
+# What front matter holds: a blank line, a comment, a list item, an indented
+# line, a key. Anything else, and the ``---`` is a divider.
+_FRONT_LINE_RE = re.compile(r"\s*$|\s*#|\s*-(?:\s|$)|\s|[^\s:#-][^:]*:(?:\s|$)")
+# The same for a file imported on its own, whose front matter another program
+# may have written: a list closed at the left edge, a colon in a key, one with
+# no space after it (a full-width one too) and a template's ``{{`` too.
+_LONE_FRONT_LINE_RE = re.compile(_FRONT_LINE_RE.pattern + r"|[\]}]\s*$|[^\s:#-].*:(?:\s|$)|[\w.-]+[:\uff1a]|\{\{")
+
+
+def front_end(lines: list[str], lone: bool = False) -> int:
+    """How many of a file's ``lines`` (without their ends) its front matter
+    takes, 0 for none: every line up to its close must be what front matter
+    holds. ``parse_frontmatter`` asks less, which hides everything between two
+    ``---`` dividers. ``lone``: a file imported on its own, not a vault's."""
+    holds = _LONE_FRONT_LINE_RE if lone else _FRONT_LINE_RE
+    if not _FRONT_OPEN_RE.fullmatch(lines[0]):
+        return 0
+    for i in range(1, len(lines)):
+        if _FRONT_CLOSE_RE.fullmatch(lines[i]):
+            return i + 1
+        if not holds.match(lines[i]):
+            return 0
+    return 0
+
+
+def file_front(text: str) -> tuple[dict, str]:
+    """``(fields, body)`` of a file imported on its own (``file_text``), its
+    front matter found by ``front_end``."""
+    lines = text.split("\n")
+    end = front_end(lines, lone=True)
+    return parse_frontmatter("\n".join(lines[:end]))[0], "\n".join(lines[end:])
 
 
 def parse_frontmatter(text: str, controls: bool = False, blocks: bool = False):
@@ -325,7 +375,7 @@ def _no_lazy_line(stripped: str) -> bool:
     its own, which ends the item, and not as a lazy line of its paragraph: a
     heading, a fence or ``$$``, a quote or a rule."""
     return bool(_ATX_RE.match(stripped) or _FENCE_LINE_RE.match(stripped) or _opens_math(stripped)
-                or stripped.startswith(">") or _RULE_LINE_RE.fullmatch(stripped))
+                or stripped.startswith(">") or RULE_LINE_RE.fullmatch(stripped))
 
 
 def breaks_paragraph(line: str) -> bool:
@@ -570,18 +620,36 @@ def _item_span(raw: str, found, at: int, wrapped: bool) -> Span:
 
 
 def readable_outline(fields: dict, body: str) -> bool:
-    """Whether a note has the one shape ``render_readable`` writes, every
-    ``- `` of it a block and no list (``outline`` of ``md_to_blocks``): a
-    title in the front matter ``fields``, then in ``body``, its H1 still in
+    """Whether a note has the one shape the Markdown export wrote before it
+    wrote documents, every ``- `` of it a block and no list (``outline`` of
+    ``md_to_blocks``): a title in the front matter ``fields`` and no key but
+    that export's (``OUTLINE_KEYS``), then in ``body``, its H1 still in
     it, that H1, a BibTeX block if any, and only bullets at the start of a
-    line. The H1 need not repeat the title: the export writes a title with
-    quotes or brackets one way in each. A note of another app of this shape
+    line. The H1 repeats the title but for its punctuation: the export wrote a
+    title with quotes or brackets one way in each. A note of another app of this shape
     reads as what it is written as, a list of blocks, and a readable file
-    edited out of this shape keeps its bullets: no text goes either way. A
-    ``gamma_id`` says the folder sync wrote it, whose bullets are lists."""
+    edited out of this shape keeps its bullets: no text goes either way."""
     head = _READABLE_HEAD_RE.match(body)
-    return bool(fm_text(fields, "title") and head) and "gamma_id" not in fields and all(
+    title = fields.get("title") or ""
+    title = ", ".join(title) if isinstance(title, list) else title      # (``[Smith, 2020]``, written bare)
+    return bool(title and head) and _SIGNS_RE.sub("", title) == _SIGNS_RE.sub("", head[1]) \
+        and OUTLINE_KEYS.issuperset(fields) and all(
         not line[:1].strip() or line.startswith("- ") for line in body[head.end():].split("\n"))
+
+
+def file_blocks(body: str, *, outline: bool = False, flat_headings: bool = False) -> list:
+    """The blocks of a Markdown file imported on its own, its front matter
+    off: what the vaults' lens reads in it (``md_to_blocks`` with ``spans``:
+    indented code stays code, a wrapped line opening with ``20)`` stays text),
+    which ``markdown_export.document`` writes back. An export of an older Gamma
+    (``outline``) reads as the outline it is."""
+    if outline:
+        return md_to_blocks(body, outline=True)
+
+    def plain(nodes):
+        return [{"content": obsidian_image_sizes(node["content"]), "children": plain(node["children"])}
+                for node in nodes]
+    return plain(md_to_blocks(body, flat_headings=flat_headings, spans=True))
 
 
 def md_to_blocks(text: str, *, outline: bool = False, flat_headings: bool = False, spans: bool = False) -> list:
@@ -695,7 +763,7 @@ def md_to_blocks(text: str, *, outline: bool = False, flat_headings: bool = Fals
             continue
 
         list_match = (_LIST_SPAN_RE if spans else _LIST_RE).match(raw)
-        rule = spans and list_match and _RULE_LINE_RE.fullmatch(raw)
+        rule = spans and list_match and RULE_LINE_RE.fullmatch(raw)
         if rule or (spans and list_match and para and not lists and not para_lazy
                     and not _UNDERLINE_RE.fullmatch(para[-1]) and not breaks_paragraph(raw)):
             list_match = None

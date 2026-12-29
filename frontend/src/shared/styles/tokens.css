@@ -81,7 +81,8 @@
   --blur-swap: 2px;
   /* Type: one interface face (Inter, bundled in main.jsx) with system and
      CJK fallbacks, and one monospace stack for code, raw math and key caps. */
-  --font-sans: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --font-cjk: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --font-sans: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, var(--font-cjk);
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
   /* The keyboard focus ring: the theme's accent. */
   --focus-ring: var(--accent);
@@ -255,11 +256,13 @@
 /* Surface roles (docs/dev/ui-design.md, "Surfaces"): --bg-page is the
    chrome (topbar, tab strip, settings rail, collapsed docks), --bg-surface
    the content (library, notes, every dock, dialogs) and the lightest thing
-   on screen in a light theme, --bg-block a quiet fill, --bg-selected the
-   focused block, --bg-deeper a sunken well, --bg-elevated what floats
-   (popovers, menus, tips), --bg-field a text box that must stand out on
-   the content (the chat composer): toward white in a light theme, toward
-   the ink in a dark one. */
+   on screen in a light theme, --bg-block a quiet fill, --bg-code the fill
+   under code, --bg-selected the focused block, --bg-deeper a sunken well
+   (a Segmented's tray), --bg-thumb the plate that lies in one, --bg-elevated
+   what floats (popovers, menus, tips), --bg-field a text box that must stand
+   out on the content (the chat composer): toward white in a light theme,
+   toward the ink in a dark one. A light theme's --bg-code is a wash of the
+   ink, so code shows on a focused block. */
 :where(:root, [data-theme]) {
   /* Seed defaults. */
   --accent-fill: var(--accent);
@@ -305,6 +308,8 @@
   --bg-raised: color-mix(in oklab, var(--ground) 91%, var(--ink));
   --bg-hover: color-mix(in oklab, var(--ground) 86%, var(--ink));
   --bg-active: color-mix(in oklab, var(--ground) 82%, var(--ink));
+  --bg-thumb: color-mix(in oklab, var(--ground) 86%, var(--ink));
+  --bg-code: var(--bg-input);
   --bg-subtle: color-mix(in oklab, var(--ground) 79.5%, var(--ink));
   --bg-selected: color-mix(in oklab, var(--accent) 11%, var(--ground));
   --border: color-mix(in oklab, var(--ground) 86%, var(--ink));
@@ -425,6 +430,8 @@
   --bg-hover: color-mix(in oklab, var(--ground) 88%, var(--ink));
   --bg-subtle: color-mix(in oklab, var(--ground) 87%, var(--ink));
   --bg-active: color-mix(in oklab, var(--ground) 83.75%, var(--ink));
+  --bg-thumb: var(--ground);
+  --bg-code: color-mix(in srgb, var(--ink) 4%, transparent);
   --bg-selected: color-mix(in oklab, var(--accent) 6%, var(--ground));
   --border: color-mix(in oklab, var(--ground) 87%, var(--ink));
   --border-subtle: color-mix(in oklab, var(--ground) 88%, var(--ink));
@@ -605,6 +612,7 @@
   --callout-quote: #93a1a1;
   /* hand-tuned */
   --bg-input: #ddd6c1;
+  --bg-code: color-mix(in srgb, var(--ink) 8%, transparent); /* its ink is light: twice the recipe's share */
   --bg-elevated: #eee8d5;
   --bg-block: #f7f0e0;
   --bg-page: #eee8d5;

@@ -2,8 +2,12 @@ import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { AutoGrowTextarea } from "../shared/ui/Widgets";
 import PageOption, { recencySections } from "../library/PageOption";
 import { rankLibraryPages } from "../library/librarySearch";
+import { MarkedText } from "../search/SearchPanel";
+import { extensionIcon } from "../extensions/ExtensionButton";
+import { CheckIcon } from "../shared/ui/Icons";
 import { Matched } from "../editor/LatexEditor";
 import { insertMention, mentionAt, MAX_CHAT_REFERENCES } from "./paperMentions";
+import { MAX_CHAT_EXTENSIONS, rankExtensions } from "./chatExtensions.js";
 import { insertSkill, rankSkills, skillAt, skillDescription, skillHint } from "./skills.js";
 import ComposerPicker, { pickerKey } from "./ComposerPicker.jsx";
 import { composing } from "../shared/lib/hotkeys.js";
@@ -12,22 +16,23 @@ import { t } from "../shared/i18n/i18n.js";
 
 // The chat composer, with the pickers it opens over it (ComposerPicker):
 // "@" anywhere, quick open's page list (rankLibraryPages' rows drawn by
-// PageOption) for the text after the "@", and "/" at the start of a word,
+// PageOption) for the text after the "@", the extensions a message can use
+// above it (chat/chatExtensions.js), and "/" at the start of a word,
 // the skills (chat/skills.js) for the word after it: at the message's
 // start always, saying when none matches; further on only while one does,
 // so a path in the text ("see /etc/hosts") opens nothing.
 // `tree`, `recentViews` and `openTabs` are what the page ranking reads;
-// `selected` the attached page ids, checked in the list. `mentions` false
-// (a computer's agent, which takes no attached pages) opens no page
-// picker; `skills` the skills a message can run (null while unknown or
-// where none are offered: no skill picker), `onManageSkills` opens
-// Settings → Chat at Your skills from the picker that matched none; `label`
-// names the field; `onSteer`, while a reply runs, takes Ctrl/⌘+Enter, the
+// `selected` the attached page ids, checked in the list; `extensions` the
+// ones offered and `attached` the attached ids. `mentions` false (a
+// computer's agent, which takes neither) opens no "@" picker; `skills` the
+// skills a message can run (null while unknown or where none are offered:
+// no skill picker), `onManageSkills` opens Settings → Chat at Your skills
+// from the picker that matched none; `label` names the field; `onSteer`, while a reply runs, takes Ctrl/⌘+Enter, the
 // other way of sending a follow-up than Enter (chat/enterKey.js
 // othersOnEnter, followUpSteers).
 export default function ChatComposerInput({
   value, onChange, pages, tree, recentViews, openTabs, currentPageId, selected, onAttach, onSend, onSteer = null, mentions = true,
-  skills = null, onManageSkills = null, label = "",
+  extensions, attached, onAttachExtension, skills = null, onManageSkills = null, label = "",
   ...props
 }) {
   const input = useRef(null);
@@ -38,6 +43,8 @@ export default function ChatComposerInput({
   const [open, setOpen] = useState(null); // {kind: "page" | "skill", start, end, query}
   const [active, setActive] = useState(0);
   const offersSkills = !!skills?.length;
+  const extensionRows = useMemo(() => (open?.kind === "page" ? rankExtensions(extensions, open.query) : []),
+    [extensions, open?.kind, open?.query]);
   const pageRows = useMemo(
     () => (open?.kind === "page" ? rankLibraryPages(pages, tree, open.query, { recentViews, openTabs }) : []),
     [pages, tree, recentViews, openTabs, open?.kind, open?.query],
@@ -58,7 +65,10 @@ export default function ChatComposerInput({
   };
   const full = selected.length >= MAX_CHAT_REFERENCES;
   const canAttach = (page) => !!page && (!full || selected.includes(page.id));
-  const rows = open?.kind === "skill" ? skillRows : pageRows;
+  const extensionsFull = attached.length >= MAX_CHAT_EXTENSIONS;
+  const canAttachExtension = ({ id }) => !extensionsFull || attached.includes(id);
+  // Every row the keys walk, in the order drawn.
+  const rows = open?.kind === "skill" ? skillRows : [...extensionRows, ...pageRows];
   // A listed row takes Enter even when it cannot be added (the sixth page
   // is the limit): a pick, never a send. With no row listed Enter sends.
   const selectable = rows.length > 0;
@@ -71,13 +81,21 @@ export default function ChatComposerInput({
     el.focus();
     if (el.value === next.text) el.setSelectionRange(next.caret, next.caret);
   });
-  const choosePage = (page) => {
-    if (open?.kind !== "page" || !canAttach(page)) return;
-    onAttach(page.id);
-    const next = insertMention(value, open, page.content || t("Untitled"));
+  const mention = (title) => {
+    const next = insertMention(value, open, title);
     onChange(next.text);
     setOpen(null);
     putCaret(next);
+  };
+  const choosePage = (page) => {
+    if (open?.kind !== "page" || !canAttach(page)) return;
+    onAttach(page.id);
+    mention(page.content || t("Untitled"));
+  };
+  const chooseExtension = (extension) => {
+    if (!canAttachExtension(extension)) return;
+    onAttachExtension(extension);
+    mention(extension.name);
   };
   const chooseSkill = (row) => {
     if (open?.kind !== "skill" || !row) return;
@@ -86,7 +104,11 @@ export default function ChatComposerInput({
     setOpen(null);
     putCaret(next);
   };
-  const choose = (i) => (open?.kind === "skill" ? chooseSkill(skillRows[i]) : choosePage(pageRows[i]?.page));
+  const choose = (i) => {
+    if (open?.kind === "skill") chooseSkill(skillRows[i]);
+    else if (i < extensionRows.length) chooseExtension(extensionRows[i]);
+    else choosePage(pageRows[i - extensionRows.length]?.page);
+  };
   const sectionTitle = recencySections();
   const optionProps = (i) => ({
     role: "option", id: `${listId}-${i}`, tabIndex: -1, "aria-selected": i === active,
@@ -94,20 +116,41 @@ export default function ChatComposerInput({
   });
   return <div className="chatMentionInput">
     {open?.kind === "page" ? (
-      <ComposerPicker id={listId} label={t("Library pages")} active={active}
-        heading={t("Mention a library page")} keys={t("↑↓ choose · Enter add · Esc close")}
-        foot={full ? t("Up to {MAX_CHAT_REFERENCES} attached pages. Remove one to add another.", { MAX_CHAT_REFERENCES }) : t("Adds paper details and text to chat context. Tools can read more.")}>
-        {pageRows.map((r, i) => (
-          <React.Fragment key={r.page.id}>
-            {r.section !== pageRows[i - 1]?.section && sectionTitle[r.section]
-              ? <div className="quickOpenSection" role="presentation">{sectionTitle[r.section]}</div> : null}
-            <PageOption row={r} tree={tree} query={open.query} currentPageId={currentPageId}
-              checked={selected.includes(r.page.id)} type="button" {...optionProps(i)}
-              aria-disabled={!canAttach(r.page)}
-              className={`slashMenuItem chatMentionOption${i === active ? " selected" : ""}`} />
-          </React.Fragment>
-        ))}
-        {!pageRows.length && <div className="popoverHint">{pages.length ? t("No matching pages.") : t("No pages yet.")}</div>}
+      <ComposerPicker id={listId} label={extensions.length ? t("Extensions and library pages") : t("Library pages")} active={active}
+        heading={extensions.length ? t("Mention an extension or a page") : t("Mention a library page")} keys={t("↑↓ choose · Enter add · Esc close")}
+        foot={full ? t("Up to {MAX_CHAT_REFERENCES} attached pages. Remove one to add another.", { MAX_CHAT_REFERENCES })
+          : extensionRows.length && extensionsFull ? t("Up to {n} attached extensions. Remove one to add another.", { n: MAX_CHAT_EXTENSIONS })
+            : extensions.length ? t("A page adds its text to the chat. The assistant can use an extension until you remove it.")
+              : t("Adds paper details and text to chat context. Tools can read more.")}>
+        {extensionRows.length ? <div className="quickOpenSection" role="presentation">{t("Extensions")}</div> : null}
+        {extensionRows.map((extension, i) => {
+          const Icon = extensionIcon(extension);
+          return (
+            <button key={extension.id} type="button" {...optionProps(i)} aria-disabled={!canAttachExtension(extension)}
+              className={`slashMenuItem chatMentionOption${i === active ? " selected" : ""}`}>
+              <Icon size={16} />
+              <span><strong><MarkedText text={extension.name} query={open.query} /></strong>
+                <small>{extension.actions.map((action) => action.title).join(" · ")}</small></span>
+              {attached.includes(extension.id) ? <CheckIcon size={14} /> : null}
+            </button>
+          );
+        })}
+        {pageRows.map((r, at) => {
+          const i = extensionRows.length + at;
+          const title = sectionTitle[r.section] || (extensionRows.length ? t("Library pages") : "");
+          return (
+            <React.Fragment key={r.page.id}>
+              {title && (!at || r.section !== pageRows[at - 1].section)
+                ? <div className="quickOpenSection" role="presentation">{title}</div> : null}
+              <PageOption row={r} tree={tree} query={open.query} currentPageId={currentPageId}
+                checked={selected.includes(r.page.id)} type="button" {...optionProps(i)}
+                aria-disabled={!canAttach(r.page)}
+                className={`slashMenuItem chatMentionOption${i === active ? " selected" : ""}`} />
+            </React.Fragment>
+          );
+        })}
+        {!rows.length && <div className="popoverHint">{!pages.length ? t("No pages yet.")
+          : extensions.length ? t("No matching extensions or pages.") : t("No matching pages.")}</div>}
       </ComposerPicker>
     ) : open?.kind === "skill" ? (
       <ComposerPicker id={listId} label={t("Skills")} active={active}

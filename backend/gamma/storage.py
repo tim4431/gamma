@@ -8,7 +8,7 @@ The store's calls, at the end of the module, each name a workspace and a
 file name (checked by ``check_name``; what a name says about its bytes is
 ``matches_name``, at the callers): ``put``, ``exists``, ``size``, ``stat``
 (``(size, mtime)``), ``open_path``, ``delete``, ``delete_workspace``,
-``list`` (``(name, size, mtime)``), ``touch`` (the upload GC's re-date),
+``stored_names``, ``list`` (``(name, size, mtime)``), ``touch`` (the upload GC's re-date),
 ``usage`` (bytes stored, cached), ``partial_dir`` (where a file is
 assembled before it is stored), ``put_path`` (a file assembled there,
 stored by a rename) and ``sweep_partial`` (dead temp files). A module that
@@ -42,6 +42,8 @@ import urllib.parse
 from pathlib import Path
 from stat import S_ISREG  # not ``import stat``: the module's own stat() would shadow it
 
+import orjson
+
 from . import config, pdf_meta
 from .db import connect_vaults_db, ws_uploads_dir
 from .documents.formats import EXTENSION_RE
@@ -72,6 +74,10 @@ from .work_folders.library import work_folder_of
 # versions do. A name is the whole ``<stem>.<ext>`` run: what follows it
 # ("….png." ending a sentence, "?ws=…", "#page=2") is not part of it.
 UPLOAD_REF_RE = re.compile(r"/api/uploads/([0-9A-Za-z_-]+\.[0-9A-Za-z]{1,12})(?![0-9A-Za-z])")
+# Candidate blocks for a workspace scan. A file shown on the page has a
+# URL or a document. The sweep also checks files held by a position.
+SHOWN_UPLOAD_SQL = """instr(content, '/api/uploads/') OR instr(properties, '/api/uploads/')
+                      OR instr(properties, '"doc"')"""
 _DOC_STEM_RE = re.compile(r"^[0-9A-Za-z_-]{1,128}\Z")
 # The doc_id a PDF replacement (routers/pages.py) writes on the highlights
 # of a page that showed its file from an address alone (a doc at ``url``
@@ -89,10 +95,20 @@ def upload_refs(content: str, props, *, held: bool = True) -> set[str]:
     of a ``doc`` that does not check (``_unread_doc_file``) and the document
     of a work folder's build (``_work_build``): only what the block shows
     and may travel with it."""
+    shown, retained = upload_refs_by_use(content, props)
+    if held:
+        shown.update(retained)
+    return shown
+
+
+def upload_refs_by_use(content: str, props) -> tuple[set[str], set[str]]:
+    """Files shown by the block and files held for recovery or relocation.
+    One file may serve both purposes. The upload sweep needs both sets."""
     raw = props if isinstance(props, str) else json.dumps(props or {})
-    names = set(UPLOAD_REF_RE.findall(content or "")) if "/api/uploads/" in (content or "") else set()
+    shown = set(UPLOAD_REF_RE.findall(content or "")) if "/api/uploads/" in (content or "") else set()
+    retained = set()
     if "/api/uploads/" in raw:
-        names.update(UPLOAD_REF_RE.findall(raw))
+        shown.update(UPLOAD_REF_RE.findall(raw))
     if '"doc"' in raw or '"doc_id"' in raw:
         if isinstance(props, str):
             try:
@@ -101,12 +117,13 @@ def upload_refs(content: str, props, *, held: bool = True) -> set[str]:
                 props = {}
         if isinstance(props, dict):
             view = page_document(props)
-            if view and _DOC_STEM_RE.match(view["hash"]) and (held or not _work_build(props, view)):
-                names.add(view["file"])
-            elif view is None and held:
-                names.update(_unread_doc_file(props.get("doc")))
-            names.update(stored_name(doc, ".pdf") for doc in _position_ids(props, held))
-    return names
+            if view and _DOC_STEM_RE.match(view["hash"]):
+                files = retained if _work_build(props, view) else shown
+                files.add(view["file"])
+            elif view is None:
+                retained.update(_unread_doc_file(props.get("doc")))
+            retained.update(stored_name(doc, ".pdf") for doc in _position_ids(props))
+    return shown, retained
 
 
 def _work_build(props: dict, view: dict) -> bool:
@@ -128,14 +145,14 @@ def _unread_doc_file(doc):
         yield stored_name(hash, ext)
 
 
-def _position_ids(props: dict, held: bool = True):
-    """The stored PDFs a highlight's position holds (``held``): its
+def _position_ids(props: dict):
+    """The stored PDFs a highlight's position holds: its
     ``pdf_position.doc_id`` and ``pdf_position.prev.doc_id``. Malformed ids
     and ``UNSTORED`` name none. A region of a picture names none either: its
     ``image_position.hash`` only says which version it was drawn on, and the
     version a thread on it was commented on is held by the thread's anchor
     (gamma/annotations/kept.py)."""
-    position = props.get("pdf_position") if held else None
+    position = props.get("pdf_position")
     position = position if isinstance(position, dict) else {}
     prev = position.get("prev")
     prev = prev if isinstance(prev, dict) else {}
@@ -627,22 +644,6 @@ def _adjust(ws: str, before: int | None, delta: int) -> None:
             del _usage[ws]
 
 
-def _files(folder: Path):
-    """``(name, stat)`` of each regular file in ``folder``, none when it is
-    missing; the dot files (``.partial/``) are left out."""
-    if not folder.is_dir():
-        return
-    for f in folder.iterdir():
-        if f.name.startswith("."):
-            continue
-        try:
-            st = f.stat()
-        except OSError:
-            continue
-        if S_ISREG(st.st_mode):
-            yield f.name, st
-
-
 def put(ws: str, name: str, data: bytes) -> None:
     """Store ``data`` as ``name``, whole (``write_atomic``): an existing
     file of the name is replaced at once, never left half written."""
@@ -775,17 +776,16 @@ def is_linked(ws: str, name: str) -> bool:
                             (ws, name)).fetchone() is not None
 
 
-def linked_names(ws: str, names) -> set[str]:
-    """Which of ``names`` a linked file goes by (``is_linked`` for many, in
-    one query): what the search index probes before it counts a document
-    pending. Empty where links are not kept."""
-    names = [*names]  # not list(): this module's own list() would shadow it
+def linked_names(ws: str, names: list[str], *, limit: int) -> set[str]:
+    """The first ``limit`` linked names in input order. A file with several
+    paths uses one slot. Empty where links are not kept."""
     if not names or not config.folder_links_enabled():
         return set()
     with connect_vaults_db() as conn:
         return {r[0] for r in conn.execute(
-            "SELECT DISTINCT name FROM linked_files WHERE ws = ? AND name IN (SELECT value FROM json_each(?))",
-            (ws, json.dumps(names)))}
+            "SELECT n.value FROM json_each(?) n WHERE EXISTS "
+            "(SELECT 1 FROM linked_files WHERE ws = ? AND name = n.value) ORDER BY n.key LIMIT ?",
+            (orjson.dumps(names).decode(), ws, limit))}
 
 
 def delete(ws: str, name: str) -> None:
@@ -873,6 +873,36 @@ def sweep_partial(ws: str, max_age_s: float) -> int:
     return removed
 
 
-def list(ws: str):  # noqa: A001 — last in the module: it shadows the builtin below it
-    """``(name, size, mtime)`` of each of the workspace's stored files."""
-    return [(name, st.st_size, st.st_mtime) for name, st in _files(ws_uploads_dir(ws))]
+def _stored_files(ws: str, names=None):
+    """Regular files, excluding dot files. Match dropped names without
+    case before asking the filesystem for sizes and dates."""
+    folder = ws_uploads_dir(ws)
+    if not folder.is_dir():
+        return
+    wanted = None if names is None else {name.lower() for name in names}
+    with os.scandir(folder) as entries:
+        for f in entries:
+            if f.name.startswith(".") or (wanted is not None and f.name.lower() not in wanted):
+                continue
+            try:
+                if f.is_file():
+                    yield f
+            except OSError:
+                continue
+
+
+def stored_names(ws: str) -> set[str]:
+    """Names alone, without a stat for every file in the workspace."""
+    return {f.name for f in _stored_files(ws)}
+
+
+def list(ws: str, *, names=None):  # noqa: A001 — last in the module: it shadows the builtin below it
+    """``(name, size, mtime)`` of the workspace's stored files."""
+    out = []
+    for f in _stored_files(ws, names):
+        try:
+            st = f.stat()
+        except OSError:
+            continue  # gone since the listing
+        out.append((f.name, st.st_size, st.st_mtime))
+    return out

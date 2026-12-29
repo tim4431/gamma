@@ -96,7 +96,7 @@ person's `PersonAvatar` in the icon column.
   own or a lending owner's: [local_agents.md](local_agents.md) "A
   co-author's turn") in People after the people (`mentionRows`'
   `agents`, past their cap of five): a bot icon, its label (*Codex*,
-  *Claude Code*) matched by name or label, and "on this computer" or "on
+  *Claude Code*, *Antigravity*) matched by name or label, and "on this computer" or "on
   TIM-PC", that computer offline (`agentOffline`), or its problem when it
   cannot run. A member of the agent's name gets no row there, since in that
   comment the name is the agent's. Picking it writes `@codex ` and ticks the
@@ -139,12 +139,12 @@ share it:
 
 The rendered view's `mdPreprocess` (BlockTree.jsx) turns each mention,
 outside math and code, into a `mention:` link (`mentionMarkdown`), which
-BlockMarkdown draws as `MentionChip`. The editor's `buildInlineDecos`
-(BlockCmEditor.jsx) replaces a mention with `MentionChipWidget`. It claims
-the range before the inline marks, so a username's `_` never reads as
-emphasis. As with a `[[ref]]`, a caret touching the chip shows the source,
-and a press on it puts the caret after the `@`. To change a date, edit its
-text; there is no date picker.
+BlockMarkdown draws as `MentionChip`. The editor's live Markdown
+(liveMarkdown.js) replaces a mention with `MentionChipWidget`
+(noteWidgets.js). It claims the range before the inline marks, so a
+username's `_` never reads as emphasis. As with a `[[ref]]`, a caret
+touching the chip shows the source, and a press on it puts the caret after
+the `@`. To change a date, edit its text; there is no date picker.
 
 App provides two contexts (`MentionMenu.jsx`). `MentionContext` holds who
 can be mentioned, `{me, people, known}`. It changes rarely, and the rows and
@@ -162,8 +162,9 @@ target's title or first line. The order is Obsidian's and MediaWiki's
 links by id, so a renamed page keeps it, and it counts in backlinks. The
 rules:
 
-- The id comes first. The words run to the `]]`, with no bracket or line
-  break in them.
+- The id comes first. Its underscores stay literal, even in an id like
+  `_abc_` that Markdown would read as emphasis. The words run to the
+  `]]`, with no bracket or line break in them.
 - In a table's row the pipe is `\|`, as Obsidian writes it, since the table
   tools split cells on a bare `|` (`mdScan.js` `splitCells`). Both
   spellings read the same.

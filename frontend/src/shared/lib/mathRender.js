@@ -1,6 +1,6 @@
 // One renderer for every formula Gamma draws: a note's rendered view, a chat
 // reply, a comment, a text box, the backlinks, the block editor's in-place
-// widget (editor/BlockCmEditor.jsx MathWidget), the composer's chips
+// widget (editor/liveRender.js MathWidget), the composer's chips
 // (chat/ChipPreview.jsx), the LaTeX preview and the \command popup
 // (editor/LatexEditor.jsx). KaTeX's own HTML string, made once per formula
 // and kept in one cache, so the view drawn again when the editor closes, a
@@ -30,10 +30,12 @@ const OPTIONS = { throwOnError: false, strict: "ignore" };
 // (`inner`), so the element React makes is KaTeX's own `.katex`,
 // `.katex-display` or `.katex-error`. `height`: a display formula's height
 // in em of the text around it, worked out from the string (displayHeight).
-function render(tex, display) {
+// `macros` is a macro table ({table, key}), given to KaTeX as a copy: a
+// \gdef in the formula writes into the table it is given.
+function render(tex, display, macros) {
   let html;
   try {
-    html = katex.renderToString(tex, { ...OPTIONS, displayMode: display });
+    html = katex.renderToString(tex, { ...OPTIONS, displayMode: display, ...(macros ? { macros: { ...macros.table } } : {}) });
   } catch (err) {
     // KaTeX answers a parse error with its error span (throwOnError false);
     // anything else it throws (an internal error) gets the same look
@@ -72,14 +74,14 @@ const unescapeHtml = (s) => s.replace(/&(amp|lt|gt|quot|#x27);/g, (m) => ({ "&am
 //
 // `.katex-html` is one line box per top-level line (a top-level \\ is a
 // `newline` span; one inside a group draws nothing, and a line with nothing
-// in it takes no room). A line is as tall as the most any of its pieces reaches
-// above the baseline plus the most any reaches below, and at least its own
-// strut: each top-level piece starts with KaTeX's strut, its height the
-// piece's height + depth and its vertical-align -depth; the line's own is
-// KaTeX_Main at line-height 1.2 (0.9155 above), reaching KaTeX_Math's
+// in it takes no room). A line is as tall as the most any of its pieces
+// reaches above the baseline plus the most any reaches below, and at least
+// its own strut: each top-level piece starts with KaTeX's strut, its height
+// the piece's height + depth and its vertical-align -depth; the line's own
+// is KaTeX_Main at line-height 1.2 (0.9155 above), reaching KaTeX_Math's
 // 0.3505 below (the italic letters nearly every formula has), scaled by a
-// \Large…\Huge outside a fraction, radical, box or array. All of it times .katex's 1.21 em; a \tag is
-// positioned out of the line. Against the laid-out heights of the #194
+// \Large…\Huge outside a fraction, radical, box or array. All of it times
+// .katex's 1.21 em; a \tag is positioned out of the line. Against the laid-out heights of the #194
 // page's 236 display formulas, in Chromium, WebKit and Firefox, it is within
 // 1.2 px (2.4 px at twice the text size); \smash, whose strut leaves out
 // what its boxes still take, and a horizontal scrollbar under a formula
@@ -142,22 +144,24 @@ export const skipsFormulasAway = () => typeof CSS !== "undefined"
   && CSS.supports("content-visibility", "auto") && CSS.supports("overflow-anchor", "auto")
   && !/AppleWebKit(?!.*Chrome\/)/.test(navigator.userAgent);
 
-// The cache: the formulas drawn most recently, by their source and mode, up
-// to CACHE_CHARS of HTML in all (a long conversation's 629 formulas are
-// 1.5 MB). A formula read again moves to the newest end.
+// The cache: the formulas drawn most recently, by their source, mode and
+// macro table, up to CACHE_CHARS of HTML in all (a long conversation's 629
+// formulas are 1.5 MB). A formula read again moves to the newest end.
 const CACHE_CHARS = 6_000_000;
 const cache = new Map();
 let cachedChars = 0;
 
-export function formula(tex, display = false) {
-  const key = (display ? "D" : "I") + tex;
+// `macros`: the macro table a .tex file's formulas are drawn with
+// ({table, key}: editor/liveTex.js macroTable), or null for none.
+export function formula(tex, display = false, macros = null) {
+  const key = (macros ? `${macros.key}\u0000` : "") + (display ? "D" : "I") + tex;
   let entry = cache.get(key);
   if (entry) {
     cache.delete(key);
     cache.set(key, entry);
     return entry;
   }
-  entry = render(tex, !!display);
+  entry = render(tex, !!display, macros);
   cache.set(key, entry);
   cachedChars += entry.html.length;
   while (cachedChars > CACHE_CHARS && cache.size > 1) {
@@ -170,7 +174,7 @@ export function formula(tex, display = false) {
 
 // KaTeX's whole string for a formula, or null for one only an internal
 // KaTeX error answers.
-export const formulaHtml = (tex, display = false) => formula(tex, display).html;
+export const formulaHtml = (tex, display = false, macros = null) => formula(tex, display, macros).html;
 
 // The rehype step that takes rehype-katex's place: each formula remark-math
 // read (`code.math-inline`, `pre > code.math-display`, a ```math fence)

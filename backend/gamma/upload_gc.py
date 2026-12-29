@@ -41,8 +41,10 @@ Who notices what:
   (what a trashed copy it replaces held is left to ``reconcile``). A batch
   that drops nothing (typing in a block that keeps its image) costs nothing.
 - ``retain``, after a replacement that asked for a short life for the
-  outgoing file, records that file's row at once when nothing references
-  it: UPLOAD_GRACE_S is for an upload not attached yet, and this one was.
+  outgoing file (and after a mirror's batch carrying a later version of
+  a text document both sides had, ``ops.after_commit``), records that
+  file's row at once when nothing references it: UPLOAD_GRACE_S is for an
+  upload not attached yet, and this one was.
   A file some block still shows gets no short life at all.
 - ``reconcile`` is the whole picture of one workspace in one pass: one scan
   of the blocks that mention an upload, diffed against the stored files
@@ -60,8 +62,11 @@ Who notices what:
   warning, nothing deleted. It deletes at most ``purge_cap`` files, the
   longest due first; the due files past the cap wait for the next full
   pass, a warning saying how many (a big Empty of Recently deleted makes
-  hundreds due on one day, and they go a cap at a time). A purged PDF's
-  recognized text (gamma/pdf_ocr.py) goes with it (``pdf_ocr.drop``).
+  hundreds due on one day, and they go a cap at a time). The versions a
+  text save replaced (``retain`` for at most SHORT_S) are counted apart,
+  up to SHORT_SHARE caps a pass: an hour of autosaves makes hundreds. A
+  purged PDF's recognized text (gamma/pdf_ocr.py) goes with it
+  (``pdf_ocr.drop``).
 
 Docs: docs/dev/user_db.md "Stored files".
 """
@@ -75,9 +80,10 @@ from . import pdf_ocr, storage
 from .db import connect_pages_db, page_now, parse_stamp, workspace_ids, ws_dir
 from .documents.model import stored_name
 from .logbuf import log
-from .storage import UPLOAD_REF_RE, upload_refs
+from .storage import UPLOAD_REF_RE
 
 RETAIN_S = 30 * 86400         # how long an unreferenced file is kept
+SHORT_S = 3600                # a text save's replaced or failed version's life (``retain``), apart from the cap
 UPLOAD_GRACE_S = 15 * 60      # a younger file is never recorded (upload → attach window)
 DEBOUNCE_S = 2.0              # a check runs this long after the last batch that dropped a name
 FIRST_PASS_S = 60             # the first full pass, after startup
@@ -86,10 +92,12 @@ PARTIAL_MAX_AGE_S = 86400     # a temp file (a write, an upload in parts) older 
 
 # One purge deletes at most PURGE_MAX files, and at most PURGE_SHARE of the
 # workspace's files when that is over PURGE_FLOOR (``purge_cap``); the rest
-# wait for the next full pass.
+# wait for the next full pass. The files ``retain`` kept for SHORT_S or less
+# are counted apart, SHORT_SHARE times the cap a pass.
 PURGE_MAX = 100
 PURGE_FLOOR = 10
 PURGE_SHARE = 0.2
+SHORT_SHARE = 10
 
 
 # --- references ----------------------------------------------------------------------
@@ -121,34 +129,32 @@ def _references(conn) -> tuple[set[str], set[str]]:
     The names shown are the same less those only a highlight's position or
     a thread holds, and a work folder's build (``storage.upload_refs`` with
     ``held=False``)."""
-    names, shown = set(), set()
+    shown, retained = set(), set()
+    # The same literal checks as upload_refs_by_use. Reading the virtual
+    # doc_id column here would parse the JSON of every ordinary note.
     for content, props in conn.execute(
-            "SELECT content, properties FROM unified_blocks WHERE instr(content, '/api/uploads/') > 0 "
-            "OR instr(properties, '/api/uploads/') > 0 OR doc_id IS NOT NULL "
-            "OR instr(properties, '\"doc_id\"') > 0 OR instr(properties, '\"doc\"') > 0"):
-        names.update(n.lower() for n in upload_refs(content or "", props or "{}"))
-        shown.update(n.lower() for n in upload_refs(content or "", props or "{}", held=False))
+            f"SELECT content, properties FROM unified_blocks WHERE {storage.SHOWN_UPLOAD_SQL} "
+            "OR instr(properties, '\"doc_id\"')"):
+        visible, held = storage.upload_refs_by_use(content, props)
+        shown.update(n.lower() for n in visible)
+        retained.update(n.lower() for n in held)
     try:
         kept = conn.execute("SELECT base FROM sync_conflicts WHERE resolved = 0 AND kind = 'zotero_file'").fetchall()
     except sqlite3.OperationalError:  # a database from before the table existed
         kept = []
     for (base,) in kept:
-        found = {n.lower() for n in _kept_pdf(base)}
-        names |= found
-        shown |= found
+        shown.update(n.lower() for n in _kept_pdf(base))
     for table, column in (("chats", "messages"), ("chat_history", "messages"), ("agent_changes", "revert")):
         try:
             rows = conn.execute(f"SELECT {column} FROM {table} WHERE instr({column}, '/api/uploads/') > 0")
         except sqlite3.OperationalError:  # a database from before the table existed
             continue
         for (text,) in rows:
-            found = {n.lower() for n in UPLOAD_REF_RE.findall(text or "")}
-            names |= found
-            shown |= found
+            shown.update(n.lower() for n in UPLOAD_REF_RE.findall(text or ""))
     from .annotations.kept import held_files  # local: kept reaches comments and blocks_store, which import this module
 
-    names |= {n.lower() for n in held_files(conn)}
-    return names, shown
+    retained.update(n.lower() for n in held_files(conn))
+    return shown | retained, shown
 
 
 def _kept_pdf(base) -> set[str]:
@@ -265,16 +271,16 @@ def check(ws: str, names) -> list[str]:
     with guard(ws):
         if not _has_pages_db(ws):
             return []
-        files = _stored(ws)
-        by_lower = {n.lower(): n for n in files}
-        wanted = {by_lower[n.lower()] for n in names if n.lower() in by_lower}
+        files = {n.lower(): (n, mtime) for n, _, mtime in storage.list(ws, names=names)}
+        # A stroke saved over a recent upload cannot orphan it yet. Avoid
+        # scanning the workspace's blocks and chats in that common case.
+        cutoff = time.time() - UPLOAD_GRACE_S
+        wanted = [n for n, mtime in files.values() if mtime <= cutoff]
         if not wanted:
             return []
         with connect_pages_db(ws) as conn:
             refs = referenced(conn)
-            now = time.time()
-            recorded = sorted(n for n in wanted
-                              if n.lower() not in refs and now - files[n] >= UPLOAD_GRACE_S)
+            recorded = sorted(n for n in wanted if n.lower() not in refs)
             if recorded:
                 stamp = page_now()
                 conn.executemany("INSERT OR IGNORE INTO upload_orphans (name, since) VALUES (?, ?)",
@@ -354,9 +360,13 @@ def purge_cap(stored: int) -> int:
 def _purge(ws: str, conn, due: list, stored: int, keeps: dict) -> tuple[list, str, int]:
     """Delete the ``due`` files (in the order given) that are still
     unreferenced, under the write lock, each one only once its mtime is as
-    old as its keep (``_keep``), and no more than ``purge_cap(stored)``.
-    Returns ``(purged names, blocker, how many due files wait for a later
-    pass)``."""
+    old as its keep (``_keep``), and no more than ``purge_cap(stored)``,
+    besides SHORT_SHARE times that many of the versions a text save
+    replaced (a keep of at most SHORT_S). Those are no orphans a database
+    that reads wrong could make: ``retain`` named each as replaced, and a
+    restore drops its rows (``restart_clocks``). Their own bound keeps the
+    stats and deletes under the write lock few. Returns ``(purged names,
+    blocker, how many due files wait for a later pass)``."""
     from .blocks_store import write_lock  # local: blocks_store imports this module
 
     write_lock(conn)
@@ -365,14 +375,18 @@ def _purge(ws: str, conn, due: list, stored: int, keeps: dict) -> tuple[list, st
         now = time.time()
         unreferenced = [name for name in due if name.lower() not in refs]
         cap = purge_cap(stored)
+        caps = {False: cap, True: SHORT_SHARE * cap}  # by whether the file's keep is at most SHORT_S
+        taken = {False: 0, True: 0}
         gone, asked = [], 0
         for name in unreferenced:
-            if len(gone) == cap:  # the cap's worth: the rest are not asked about, and wait
-                break
+            short = _keep(keeps, name) <= SHORT_S
+            if taken[short] == caps[short]:  # its bound's worth: the rest are not asked about, and wait
+                continue
             asked += 1
             st = storage.stat(ws, name)  # dated again, the due names alone: re-dated by an upload meanwhile
             if st is not None and now - st[1] >= _keep(keeps, name):
                 gone.append(name)
+                taken[short] += 1
         left = len(unreferenced) - asked
         blocker = purge_blocker(conn) if gone else ""
         if blocker:
@@ -400,7 +414,8 @@ def _purge(ws: str, conn, due: list, stored: int, keeps: dict) -> tuple[list, st
     if left:  # a backlog (a big Empty thirty days on), or a database that reads wrong: an admin should see it
         log.warning(f"[uploads] workspace {ws}: purged {len(purged)} file(s) unreferenced for "
                     f"{_spans(gone, keeps)}: {purged}; {left} more due, left for the next pass "
-                    f"(one purge deletes at most {cap} of its {stored} files)")
+                    f"(one purge deletes at most {cap} of its {stored} files, and {caps[True]} replaced "
+                    f"versions)")
     elif purged:
         log.info(f"[uploads] workspace {ws}: purged {len(purged)} file(s) unreferenced for "
                  f"{_spans(purged, keeps)}: {purged}")

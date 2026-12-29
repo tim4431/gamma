@@ -1,0 +1,31 @@
+/* The preview of a link inside a PDF (pdf/LinkPreview.jsx): the page's
+   picture at the place the link leads to, and its number under it. The
+   surface, the page's paper under each theme (.paperShot) and the mark's
+   blue (a link box's own) are app.css's; the size and the place come from
+   linkPreviews.js. */
+.linkPreview {
+  position: fixed;
+  z-index: var(--z-popover);
+  overflow: hidden;
+  cursor: pointer;
+}
+/* It scrolls to the rest of the page. No bars: there is always more on
+   every side, and they would stand on the text. */
+.linkPreviewView {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.linkPreviewView::-webkit-scrollbar { display: none; }
+.linkPreviewPage { position: relative; overflow: hidden; }
+.linkPreviewPage canvas { display: block; width: 100%; height: 100%; }
+.linkPreviewPage > div:first-child { position: absolute; inset: 0; }
+.linkPreviewMark { position: absolute; border-radius: 2px; pointer-events: none; }
+.linkPreviewFoot {
+  padding: var(--space-1) var(--space-3);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-ui);
+  text-align: right;
+}

@@ -6,7 +6,7 @@ The computer announces itself to that server over a channel of its own,
 and the server shows the vault's maker, in any window (a browser, an iPad, the desktop
 window on that server), that the folder or file is kept on *TIM-PC*,
 whether that computer is online or since when it is not, and which
-assistants are there (Codex, Claude Code). The same channel then carries
+assistants are there (Codex, Claude Code, Antigravity). The same channel then carries
 work the other way: the turns of that computer's agent asked for from the
 server ("The agents' turns there"), and sessions over the channel.
 
@@ -94,7 +94,7 @@ A server older than the scope refuses to mint it (an unknown scope is
 
 | Method | Path | |
 |---|---|---|
-| POST | `/api/computers/announce` | A `computer` token only. `{computer: {id, name}, app, vaults: [{kind: "folder", folder_id, paused} \| {kind: "file", page_id, paused}], assistants: [{name: "codex" \| "claude", label, found, ready, version, code, models, enabled, runs, people}], asks, dirs: [{id, name}]}`: `asks` a flag (false when left out, 400 for another value), `dirs` the directories the computer offers its agents by id (1-64 of `[A-Za-z0-9_-]`, 400 for another, a path among them) and name (one line, at most 80 characters), at most 50, none kept while no assistant is on, the id 1-64 of `[A-Za-z0-9_-]`, the name 1-64 printable characters, at most 500 vaults (deduplicated; one this workspace does not have is dropped), an unknown assistant dropped, an unknown `code` read as `not_ready`, `enabled` a flag (400 for another value), `runs` anything but `ask` read as `never` (and `never` while it is off), `people` at most 50 account ids of this workspace (400 for another shape; none while it is off), every string capped at 64; this server's own computer id (`agents.here_id`) is refused (400 "The computer's id is this server's own."), so a far turn's token never writes as this computer's agent. A work folder's vault also carries its `agent`, which the app still sends for an older server; this server drops it, and reads it only from an announce whose assistants carry no `enabled` (an older app's), where the first agent a folder vault names is on, `runs` `never`. `sessions` a flag: the computer answers what this server asks of its agents' sessions ("Sessions over the channel"; false when left out, an app before that), kept in memory alone (`registry._live`, `answers`). `skills` a flag the same way: the computer runs a turn's skill with the instructions its claim carries (`registry.runs_skills`; a skill turn for a computer without it is refused at its start, 409 "Update Gamma on TIM-PC to run skills there.", [skills.md](skills.md#a-computers-agent)); `several_skills` too: it runs a turn of several, reading the claim's `skills` list (a turn of several for a computer without it is refused at its start, 409 "Update Gamma on TIM-PC to run several skills in one message there."). At most 128 KiB (413). 200 `{account: {id, username}, computer: {id, name}, workspace: {id, name}, version, wait}`: `name` the workspace's, which the computer's Settings shows, `version` is what the computer's polls name, `wait` the longest hold. 400 for a body of another shape. A read-only hosted server lets it through (`hosted.READ_ONLY_ALLOWED`): it holds no data of the library. |
+| POST | `/api/computers/announce` | A `computer` token only. `{computer: {id, name}, app, vaults: [{kind: "folder", folder_id, paused} \| {kind: "file", page_id, paused}], assistants: [{name: "codex" \| "claude" \| "antigravity", label, found, ready, version, code, models, enabled, runs, people}], asks, dirs: [{id, name}]}`: `asks` a flag (false when left out, 400 for another value), `dirs` the directories the computer offers its agents by id (1-64 of `[A-Za-z0-9_-]`, 400 for another, a path among them) and name (one line, at most 80 characters), at most 50, none kept while no assistant is on, the id 1-64 of `[A-Za-z0-9_-]`, the name 1-64 printable characters, at most 500 vaults (deduplicated; one this workspace does not have is dropped), an unknown assistant dropped, an unknown `code` read as `not_ready`, `enabled` a flag (400 for another value), `runs` anything but `ask` read as `never` (and `never` while it is off), `people` at most 50 account ids of this workspace (400 for another shape; none while it is off), every string capped at 64; this server's own computer id (`agents.here_id`) is refused (400 "The computer's id is this server's own."), so a far turn's token never writes as this computer's agent. A work folder's vault also carries its `agent`, which the app still sends for an older server; this server drops it, and reads it only from an announce whose assistants carry no `enabled` (an older app's), where the first agent a folder vault names is on, `runs` `never`. `sessions` a flag: the computer answers what this server asks of its agents' sessions ("Sessions over the channel"; false when left out, an app before that), kept in memory alone (`registry._live`, `answers`). `skills` a flag the same way: the computer runs a turn's skill with the instructions its claim carries (`registry.runs_skills`; a skill turn for a computer without it is refused at its start, 409 "Update Gamma on TIM-PC to run skills there.", [skills.md](skills.md#a-computers-agent)); `several_skills` too: it runs a turn of several, reading the claim's `skills` list (a turn of several for a computer without it is refused at its start, 409 "Update Gamma on TIM-PC to run several skills in one message there."). At most 128 KiB (413). 200 `{account: {id, username}, computer: {id, name}, workspace: {id, name}, version, wait}`: `name` the workspace's, which the computer's Settings shows, `version` is what the computer's polls name, `wait` the longest hold. 400 for a body of another shape. A read-only hosted server lets it through (`hosted.READ_ONLY_ALLOWED`): it holds no data of the library. |
 | GET | `/api/computers/poll?v=<version>&wait=<s>` | A `computer` token only, `async def`: a hold uses no worker thread, and every SQLite read is off the event loop. `{announce: true}` at once when this server does not know the computer (a restart) or `v` is not its last announce's version. Else held up to `min(wait, 25)` s (0 answers at once): `{}` when the hold ends, `{announce: true}` when woken for it, `{wake: [...]}` for later steps' work. After the hold the token is resolved again: revoked meanwhile, or its account gone from the workspace, it is 401 and the computer is forgotten. Not written as a slow request (`auth._finish_request_log`), quiet in uvicorn's access log (`logbuf._QuietPolls`). |
 | GET | `/api/folders/computers` | The signed-in account's computers that keep a folder vault of the workspace, by folder (`registry.of_folders`): `{folders: {folder id: {name, online, since, paused}}}`, each folder's first computer (online ones first, then the most recently seen; the whole library's vault left out), which a synced folder's card, row and Files window row name with its state ([work_folders.md](work_folders.md) "File icons"). A session only, a share's reader 404; `{folders: {}}` for an account none of whose computers keeps one. Read with the listing. |
 | GET | `/api/pages/{page_id}/computer` | The signed-in account's computers for the page, those that keep it and those with an agent on for it (whose agents it talks to on any page, "The agents' turns there"): a session only (`require_personal_user_id`: a token or the guest 403), a share's reader 404. `{computers: [{id, name, online, since, vault: {kind, name, paused, work} \| null, assistants, asks, dirs, lent_by?}]}` (`asks` as announced, `dirs` the directories it offers, `[{id, name}]`; a lent computer's false and `[]`): `vault` a `file` vault of that page, or a `folder` vault the page is filed in or below (`blocks_store.page_in_folder`; the library's root covers every page), the one that keeps it when several do (a vault of that file, else the deepest folder: the computer's own rule), null for a computer that keeps none of it; `work` whether that vault keeps a work folder of the workspace the account may edit (its agents work in that folder there); `since` the time it went offline, null while online; `vault.name` the folder's name or the page's title as this server has it. In the order its turns are given (`registry._ordered`): a computer that keeps the page's work folder first, the account's own before the lent ones, online ones first, then the most recently seen, a computer that keeps the page before one that keeps none. `[]` for none and for any other account. |
@@ -263,7 +263,8 @@ asks unanswered at most, and one never answered goes after 60 s.
 
 Only the account's own computer is asked (`registry.own_computer`: never
 one another account lends it, so a co-author asks nothing), for an agent
-on there, in a directory named by an id: a work folder that computer
+on there that keeps sessions a terminal opens (`catalog.keeps_sessions`:
+not Antigravity), in a directory named by an id: a work folder that computer
 keeps (`{kind: "vault", id}`) or one it offers (`{kind: "offered", id}`),
 never a path; anything else is 404 before anything is asked. A computer
 offline is not asked (`away: "offline"`; an opening 409 "TIM-PC is
@@ -300,7 +301,14 @@ close it there first."). The listing's `ours` is this server's: a session
 whose `conversation` is one of the account's here with that computer's
 agent, titled as it is.
 
-### A work folder detached here
+### A work folder edited or detached here
+
+When a person saves a [stored text file](work_folders.md#editing-a-text-file)
+online, the server wakes each computer that announced its work folder
+(`registry.files_changed`, after the commit). A poll answers
+`{wake: ["files:<folder_id>"]}` with one entry per edited folder. Reject,
+Undo and Redo do the same when they change the bytes. A save of identical
+bytes and a push from the computer send no wake.
 
 A work folder of this server that a computer keeps (an announced folder
 vault of its root) leaves Gamma by its Detach, on this server, from any
@@ -462,13 +470,18 @@ conversation id that server named unless this computer knows that id
 already, its messages without ids, the newest within 2 MiB. The state
 says `sessions: true`.
 
-A poll answered `{wake: ["let_go"]}` (a work folder of that server
-detached there) gives each work folder of that server kept here a round
-at once, in the background (`_Channel._let_go`): it finds the mark gone,
-stops, and records it (`folder_links.LET_GO_THERE`, the list's `let_go`),
-and the desktop shell forgets the vault (below). Paused ones wait, as the
-tick holds them: a paused vault learns of the detach at its next round, a
-sync asked for in the sync panel or the tick's once it is resumed.
+A `files:<folder_id>` wake prompts a background round of just that folder's
+vaults on this channel (`_Channel._sync_folders`). A `let_go` in the same
+poll or on its own checks every work folder on the channel. Neither wake
+carries paths or file contents. Under the link's lock the host checks
+again that the vault is active, its files chosen and its token still the keeper.
+A pause cancels a waiting wake. A manual sync still runs while paused.
+
+The [round](synced_vaults.md#a-round) picks up edits. If the server
+detached a folder, its round finds the mark gone, stops and records it
+(`folder_links.LET_GO_THERE`, the list's `let_go`). The desktop shell
+then forgets the vault. If a wake is lost or the channel is down, the
+host still polls the change feed every 60 seconds.
 
 **An address move** (`POST /api/remote-servers/move`, the shell's word,
 `gamma/remote_servers.py`; [https.md](https.md)) re-points the account's
@@ -667,14 +680,15 @@ off. `backend/tests/test_remote_servers.py`: the address move
 address a new id, the probe with no credential, the channel checked first
 and the first failure stopping the rest, a channel already at the new
 address merged) and plain http refused before any request. `desktop/test/keeping.test.js` (the panel line per
-state, its button, Settings' questions) and `main.test.js` (mint and
+state, its button, Settings' questions), `thisComputer.test.js` (mint and
 hand-over when a vault of another server is made, a failure revoking,
-*Show this computer there*, *Stop showing*, the last vault removed, a work
-folder detached there forgotten with its token revoked; Settings' *Add a
-server…* with no vault, its server and workspace asked, signed out
-offering to sign in, *Reconnect…*, the switch asked first with the shell's
-word, *Remove*). `backend/tests/test_migrations.py` `test_v67_*`, `test_v68_*`, `test_v69_*`. `backend/tests/test_remote_work_folders.py`:
-a work folder a computer keeps detached here, by the workspace's owner or
+*Show this computer there*, *Stop showing*, the last vault removed;
+Settings' *Add a server…* with no vault, its server and workspace asked,
+signed out offering to sign in, *Reconnect…*, the switch asked first with
+the shell's word, *Remove*) and `remoteFolders.test.js` (a work folder
+detached there forgotten with its token revoked). `backend/tests/test_migrations.py` `test_v67_*`, `test_v68_*`, `test_v69_*`. `backend/tests/test_remote_work_folders.py`:
+an online save reaches disk through a wake for its folder alone, a queued wake
+cancelled by a pause, a work folder a computer keeps detached here, by the workspace's owner or
 the computer's account alone, the computer named to its own account, online
 or not, and woken (`let_go`); the woken channel's round of each work folder
 of that server. `frontend/tests/vaultState.test.mjs`

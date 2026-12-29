@@ -63,7 +63,8 @@ one app inside one frame:
 |---|---|---|
 | Chrome | `--bg-page` | the topbar and its tab strip, the Settings rail, collapsed dock bars, the phone's bottom bar, the desktop shell's bar |
 | Content | `--bg-surface` | the library, the notes page, every dock (notes and chat alike), dialogs — in a light theme the lightest thing on screen but the chat composer's field |
-| Quiet fill | `--bg-block` | row hover, code, table heads, a chat bubble |
+| Quiet fill | `--bg-block` | a hovered note, a highlight's quote, a mention's chip, a chat bubble |
+| Code | `--bg-code` | inline code and code cards, in a note, its editor and the chat |
 | Selected | `--bg-selected` | the focused block: the accent at 6 % over the content (11 % in the dark scheme) |
 | Selected text | `--selection` | every text selection (`::selection` in app.css: notes, editors, the chat, fields, a PDF's text unless the highlighter tints it): the accent at 26 % alpha under the text's own colour (40 % in the dark scheme; Solarized names a lighter one), held to 4.5:1 for the body text by `tools/themes.mjs` |
 | Sunken | `--bg-deeper` | wells; the PDF surround in the tinted themes |
@@ -74,7 +75,12 @@ one app inside one frame:
 
 The active tab is the content surface cut out of the chrome: no shadow, and
 a band under it (`.tab.active::after`, over the topbar's padding and bottom
-border) joins it to the page below. `--bg-elevated` is "what floats", not
+border) joins it to the page below. While the library shows and nothing is
+split, the Home button is the strip's first tab, cut out the same way
+(`.homeBtn.homeTab`); with panes side by side it is a filled button. Under
+the pointer a tab in the background is an inset rounded `--bg-hover`. The
+tabs, Home and the topbar's icons stand on one centre line. `--bg-elevated`
+is "what floats", not
 "lighter than the page": in a light theme it equals the content. So a
 control that has to stand out on content (a card, a field, a secondary
 button) carries a border, and a state that has to show on it (the focused
@@ -88,7 +94,9 @@ block) uses `--bg-selected`.
   when text in its range shows. No third-party request, so it works offline
   and in the desktop sidecar. `--font-sans` names it with system and CJK
   fallbacks (Chinese text keeps the OS face). `body` uses it, and form
-  controls inherit the family from a zero-specificity rule.
+  controls inherit the family from a zero-specificity rule. The CJK
+  fallbacks are grouped in `--font-cjk` so a PDF's invisible text layer
+  can give Chinese quotes the same width as the surrounding characters.
 - **One monospace stack**, `--font-mono`: code, raw math, key caps, cron
   fields, workspace folders. Bare `code`/`pre`/`kbd`/`samp` get it from a
   zero-specificity rule.
@@ -97,7 +105,7 @@ block) uses `--bg-selected`.
   digits beside formulas cropped from the page, then the serif CJK faces,
   which `:lang()` rules in `tokens.css` pick for Traditional Chinese, Japanese
   and Korean. It is set in the system's fonts, not bundled.
-- A component rule never names a font family; it uses one of the three tokens.
+- A component rule uses a font token instead of naming a font family.
 - Counts, times and page numbers use `font-variant-numeric: tabular-nums`
   (the grouped rule under `body` in app.css), so they keep their width as
   the digits change.
@@ -113,8 +121,8 @@ block) uses `--bg-selected`.
   | `--fs-md` | 14 | list rows, the settings rail, a setting row's label, a Settings pane's section title, text fields, chat messages (times `--text-scale`) |
   | `--fs-body` | 15 | the notes' reading text (times `--text-scale`), a dialog's title |
   | `--fs-lg` | 17 | section titles, a tile's value |
-  | `--fs-xl` | 20 | the page title, a Settings pane's title |
-  | `--fs-2xl` | 24 | the largest headings (sign-in, the phone library's title) |
+  | `--fs-xl` | 20 | the page title in a dock or on a phone, a Settings pane's title |
+  | `--fs-2xl` | 24 | the largest headings (sign-in, the phone library's title, the page title where the notes have the center) |
 
   Text that follows the panel's Ctrl+scroll size multiplies in place:
   `calc(var(--fs-body) * var(--text-scale, 1))`.
@@ -196,7 +204,7 @@ layer from these scales instead of a number of its own:
 | Scale | Tokens | Use |
 |---|---|---|
 | Radius | `--radius-xs` 4 · `-sm` 6 · `-md` 8 · `-lg` 12 · `-full` | xs: tags, inline code, key caps, small marks; sm: icon buttons, menu and list rows, chips; md: buttons, fields, popovers, menus, floating toolbars; lg: cards, panels, dialogs, the settings modal; full: pills. A circle stays `50%`, a hairline bar 1–2 px |
-| Shadow | `--shadow-1` · `-2` · `-3` | 1: raised controls (buttons, chips, the find box, the composer); 2: what floats (popovers, menus, tips, the guide card, floating toolbars and pills, a hovered card); 3: dialogs and the lightbox. Each scheme defines its own: the dark one shades with black, the light one with a little of the theme's ink. Rings (`0 0 0 Npx`) and inset accent bars are borders, not depth, and stay with their component |
+| Shadow | `--shadow-1` · `-2` · `-3` | 1: what can be pressed or typed in and stands on its own (a framed button, a tile, the composer), a segmented control's plate, a slider's thumb, a margin card; 2: what floats (popovers, menus, tips, the guide card, floating toolbars and pills, the viewer's control boxes); 3: dialogs and the lightbox. Each scheme defines its own: the dark one shades with black, the light one with a little of the theme's ink. Rings (`0 0 0 Npx`) and inset accent bars are borders, not depth, and stay with their component |
 | Spacing | `--space-1`…`-8` = 2 · 4 · 6 · 8 · 12 · 16 · 24 · 32 | the 4 px grid ([below](#grid-and-alignment)): 4 to 32 place blocks, 2 and 6 are half steps within one line of content or one control. Every padding, margin, gap and inset is a step, a `--layout-*` line or a `calc()` of them; the `space` ratchet ([Ratchets](#ratchets)) counts any other length over 2 px and holds the Settings stylesheets at none |
 | Controls | `--ctl-btn` 35 · `-btn-sm` 31 · `-icon-btn` 29 · `-icon-btn-xs` 24 · `-close-sm` 22 · `-close` 26 · `-close-lg` 31 · `-tab` 33 | a `uiBtn` and a `uiBtn sm` (an `iconSq` is that square, a topbar icon button a button tall); the frameless icon button (`ctlBtn`, the viewer's control boxes, search toggles); a compact button inside a line of text (find arrows, metadata rows, the chat's change list); the round × in its three sizes; a tab. One set for a mouse and a finger alike: no pointer media query changes them ([below](#one-behaviour-for-mouse-and-finger)). What sits around a control derives from them with `calc()` (a control box's width, a field's room for its eye button, the gap kept clear of the viewer's control boxes), so a size changes in one place |
 | Motion | durations `--dur-fast` 100 ms · `-base` 160 ms · `-slow` 240 ms · `-long` 400 ms; easings `--ease-out` · `--ease-swap` · `--ease-pop`; travel `--move-sm` 4 · `-md` 8 · `-lg` 16; `--scale-in` 0.97 · `--scale-out` 0.99; `--blur-swap` 2 px | fast: hover, press, a tooltip going; base: a surface leaving, a swap in place, a tooltip coming; slow: a surface arriving, bars and larger moves; long: a toast or panel arriving, a reveal. `--ease-out` for whatever moves, scales or resizes, `--ease-swap` for a cross-fade in place, `--ease-pop` for a badge or a switch's thumb; a colour or opacity fade leaves its easing out. Loops and attention effects of half a second or more (spinners, pulses, the landed flash) keep their own period and easing. How each kind of thing moves is [Motion](#motion) |
@@ -268,7 +276,7 @@ than the space around it, by design.
 for its end, and measured from a card's outer (border-box) edge:
 
 - **S0 and E0**, the pane column. Every card, row of tiles, `PaneIndex` bar
-  and widget frame spans it, and the `PaneHead`'s icon stands on S0. What
+  and widget frame spans it, and the `PaneHead`'s title starts on S0. What
   stands in the pane's flow rather than in a card is on the column's lines
   too: a section header's label starts on S0 and its tag and actions end
   on E0, free text between cards (an intro line, a notice) starts on S0,
@@ -336,9 +344,12 @@ header at `--layout-pane-top` (`scroll-margin-top`, block start).
 
 **The kit, the reference composition.**
 
-- `PaneHead`: a 32 px icon tile on S0, 12 to the title (which is at S0 +
-  44), the title and the description in their type roles, 16 below the
-  head, its hairline, then `--layout-head-gap`.
+- `PaneHead`: the title on S0 with no icon (the rail shows the pane's),
+  a description under it only where the title does not say it, both in
+  their type roles, and on the title's line at E0 *Learn more* and the
+  pane's action. 16 below it a hairline, then `--layout-head-gap`; a pane
+  with a `PaneIndex` has no hairline there, the bar standing in its place
+  and drawing its own once stuck.
 - A section header: its fixed line, the label on S0, the actions ending on
   E0 and 8 apart.
 - A card: its border box on S0 and E0, `--radius-lg`, its content on the
@@ -379,9 +390,10 @@ header at `--layout-pane-top` (`scroll-margin-top`, block start).
   of `--layout-form-label` (160) on S1, the controls from S1 + 160 + 12.
   A tray inside a widget's card (the configurator's hidden items) has an
   inset of its own: its head on the tray's S1.
-- Hit areas: a row's switch, and a lone small button in a row's control
-  cell, take a 44 × 44 hit area (a pseudo-element), their look unchanged
-  and no pointer media query ([Sizes and reveals](#sizes-and-reveals-css-asks-capability)).
+- A row's switch and its lone small button respond across the whole control.
+  Smaller controls get a 44 × 44 px target at normal and larger interface
+  sizes. Below 100% that target scales down with the row to keep adjacent
+  controls separate ([Sizes and reveals](#sizes-and-reveals-css-asks-capability)).
 
 **Logical properties.** A rule on the grid is written with logical
 properties (`padding-inline`, `inset-inline-start`, `margin-inline-start`,
@@ -401,7 +413,7 @@ one card on one text line (S2 or S2m, never both), a frameless control by
 what it draws, the data lines (a timeline's, a log's, a table's, a storage
 breakdown's), a card that is one media row (Account's profile), a
 sticky pane top that holds the pane head (Keyboard's bar, a
-`.setStickyTop` with a `.setHead` in it) as the pane head, its icon on S0
+`.setStickyTop` with a `.setHead` in it) as the pane head, its title on S0
 and the head gap measured from its bottom, a
 widget's own card (Toolbars' `.barCfg`: its blocks from S1 to E1), a
 two-column `.setSplit` as one flow box, and a `PaneIndex`'s first chip's
@@ -439,7 +451,9 @@ only get better.
   deliberate improvement, `node tools/themes.mjs --baseline` records the
   new floor.
 - **Raw values.** `tests/designTokens.test.mjs` scans every stylesheet
-  under `src/` (tokens.css aside) for values that should be tokens: a
+  under `src/` (tokens.css aside) and the desktop shell's chrome
+  (`desktop/ui/theme.css` and the `<style>` blocks of its pages) for
+  values that should be tokens: a
   colour literal, a pixel font size, a corner radius over 2 px, an
   elevation shadow, a z-index above 9, a transition's time under half a
   second or its easing written out (a bezier or keyword: a fade leaves it
@@ -456,7 +470,8 @@ only get better.
   `ch`, `cq*`, a `calc()` of tokens and a 1–2 px hairline or nudge are
   fine; grid tracks, widths and heights are measures, not spaces, and
   `@keyframes` travel is motion. It fails when a file holds more of one
-  kind than `tests/design-baseline.json` records, and lists the new
+  kind than its baseline records (`tests/design-baseline.json`, and
+  `tests/design-baseline-desktop.json` for `desktop/ui/`), and lists the new
   offenders, twenty a file and then the command that lists the rest
   (`node tools/designTokens.mjs --list space settings/` lists one kind
   under one path). The stylesheets under `settings/` hold no raw space at
@@ -486,7 +501,8 @@ only get better.
   - in a stylesheet, a hover reveal that still takes a tap or that
     `@media (hover: …)` decides,
     `text-transform: uppercase`, `transition: all`, `font: inherit` on a
-    control, a `:focus` border and an `accent-color` off the root.
+    control, a `:focus` border, an `accent-color` off the root and a `:has()`
+    on a box that holds the notes.
 
   `tools/uiConventions.mjs` holds the rules, each with its fix and the
   section of this document it comes from. The module a rule points to is
@@ -530,7 +546,9 @@ and `tests/themes.test.mjs` fails while a copy differs from its source.
 `desktop/ui/theme.css` and `extension/popup.css` repeat this page's control
 recipes (buttons, icon buttons, fields, the switch, the focus ring), and
 their pages follow the same type, radius, icon and label rules. The
-extension can't know the app's pinned theme, so `extension/theme.js` sets
+desktop's chrome is under the raw-values ratchet ([Ratchets](#ratchets))
+with a baseline of its own, and its spaces take a `--space-*` step
+wherever one fits. The extension can't know the app's pinned theme, so `extension/theme.js` sets
 Light or Dark from the OS before the stylesheets paint.
 
 ## One control set, everywhere
@@ -545,23 +563,23 @@ already exists. Bespoke CSS classes are for **layout only**.
 | `uiClose` (+ `uiCloseSm`/`uiCloseLg`) | every × close button: round, `--ctl-close` 26 px (Sm 22 for chips and rows, Lg 31 for dialogs and panes) |
 | `MenuButton` ([Menus.jsx](../../frontend/src/shared/ui/Menus.jsx)) | a row's or a card's "⋯": the visible way into the menu its right-click or held finger opens ([below](#one-behaviour-for-mouse-and-finger)) |
 | `aiKeyInput` | every text/number/password input in dialogs and settings; in a settings row one width, and a list or a pair of fields on a line of its own (`Row wide`, [settings.md](settings.md#settings-primitives)) |
-| `Palette` ([shared/ui/Palette.jsx](../../frontend/src/shared/ui/Palette.jsx)) / `PagePicker` ([library/PagePicker.jsx](../../frontend/src/library/PagePicker.jsx)) | every dialog that picks one thing from a long list by typing: a field near the top of the window, the options in sections under it (↑↓ go round, Enter takes, Esc closes), a line saying what a pick does and the keys, led by the `note` when the list cannot say it (quick open's file search under way, failed, or matching nothing). Quick open (Ctrl+P and the command palette) is one; `PagePicker` is the palette over library pages, with quick open's rows (`PageOption`, a sub-page naming the pages it is in) and its ranking: Move to page, Move into page, the PDF's link dialog. A new page picker is a `PagePicker`, never a list of its own |
+| `Palette` ([shared/ui/Palette.jsx](../../frontend/src/shared/ui/Palette.jsx)) / `PagePicker` ([library/PagePicker.jsx](../../frontend/src/library/PagePicker.jsx)) | every dialog that picks one thing from a long list by typing: a field at the head of the dialog, with no frame of its own, the options in sections under it (↑↓ go round, Enter takes, Esc closes, and the row under the pointer is selected), under the list the rows that stay in view (`foot`: quick open's two actions), and last a line of the keys, led by a `note` for what the rows cannot say (what a page move does, a file search that failed). The dialog keeps one height whatever it lists. Quick open (Ctrl+P and the command palette) is one; `PagePicker` is the palette over library pages, with quick open's rows (`PageOption`, a sub-page naming the pages it is in) and its ranking: Move to page, Move into page, the PDF's link dialog. A new page picker is a `PagePicker`, never a list of its own |
 | `switch` / `switchTrack` | every on/off toggle |
 | `MenuSelect` / `ActionMenu` ([Menus.jsx](../../frontend/src/shared/ui/Menus.jsx)) | every dropdown: Codex-style pill trigger + checkmarked `ContextMenu`; a glyph for the choice goes in its options (`[value, label, Icon]`), never in `display`; an option's fourth element is its row's `trailing` hint after the label (the chat picker's muted "offline", amber "not ready") and its fifth the row's title, the row still pickable; `locked`, a sentence, shows the choice and takes none, the sentence each row's title (the composer's folder chip once the conversation has a turn); `actions` end the menu after a rule as plain rows (the folder chip's *Add folder…*), and an `ActionMenu` item that is `{heading}` alone heads a group of the rows after it (`MenuGroup`; the share popover's Copy as); `start` opens it from the trigger's left edge, for a trigger at a bar's start, and a `block` trigger's menu opens from its left edge too, at least as wide as the field (`minWidth`), never a fixed width hung from its far end; `ghost` draws the trigger frameless for a choice inside a line of text or a header (the chat's agent picker); `listbox(at)` opens a surface of the caller's at the menu's place instead of the checkmarked rows (the trigger then says `aria-haspopup` with `popup`, `"listbox"` by default): `TaskModelMenu` opens the model menu through it, a search box over a `ModelMenuList` whose star is a `ctlBtn` sized to `--ctl-icon-btn-xs` ([ai.md](ai.md#the-model-menu)), and the chat's model chip its panel, a `"dialog"` ([ai.md](ai.md#the-model-chip)). A choice no longer available turns the trigger amber (`--warn`), as a task row's missing model does (`.aiTaskMissing .uiSelectBtn`). No native `<select>` anywhere |
 | `useMenuTrigger` ([Menus.jsx](../../frontend/src/shared/ui/Menus.jsx)) | the menus a toolbar's buttons open on the press, one at a time per toolbar: the recording player's mode and speed, the tool strip's More, Tool and Style, the selection menu's Style and Convert, a dock window header's actions and its "⋯" ([below](#menus-and-submenus), [Dock windows](#dock-windows)) |
 | `MenuItem` / `MenuLabel` / `MenuGroup` / `MenuDivider` / `SubMenuItem` ([Menus.jsx](../../frontend/src/shared/ui/Menus.jsx)) | every row inside a menu, context or popover: icon column + ellipsizing label (+ `danger`, `trailing`, `keys`); `MenuGroup` a `MenuLabel` over the rows it heads, in a `group` it names; `MenuDivider` between groups. `SubMenuItem` is the nested flyout — hover-opened, safe-triangle guarded; a popover menu hosts one through `MenuScope` |
-| `StopSlider` ([shared/ui/StopSlider.jsx](../../frontend/src/shared/ui/StopSlider.jsx)) | a choice of one among a few ordered steps (the chat's reasoning effort, [ai.md](ai.md#the-model-chip)): a thick rounded track filled up to a thumb a little larger than it, which glides to the stop picked, with a dot on each stop ahead (`marks`: only on those values, for a slider of many stops, Highlight matching's threshold); with none picked the track is bare. The control is a native range over the paint, so a press, a drag, a finger and the arrow keys work, and it says the stop's name; the thumb takes its focus ring. An unordered choice is a `Segmented`, a text budget a `BudgetSlider` (a popover's compact one a `CharSlider`), a small number a `Stepper` |
+| `StopSlider` ([shared/ui/StopSlider.jsx](../../frontend/src/shared/ui/StopSlider.jsx)) | a choice of one among a few ordered steps (the chat's reasoning effort, [ai.md](ai.md#the-model-chip)): a thick rounded track filled up to a white thumb a little larger than it with a hairline edge, which glides to the stop picked, with a dot on each stop ahead (`marks`: only on those values, for a slider of many stops, Highlight matching's threshold); with none picked the track is bare. The control is a native range over the paint, so a press, a drag, a finger and the arrow keys work, and it says the stop's name; the thumb takes its focus ring. An unordered choice is a `Segmented`, a text budget a `BudgetSlider` (a popover's compact one a `CharSlider`), a small number a `Stepper` |
 | `categoryTag`, `uiTag` | chips and small badges |
 | `StateTag` ([shared/ui/StateTag.jsx](../../frontend/src/shared/ui/StateTag.jsx)) | a `uiTag` whose state changes while it is shown, a thread's turn of an agent (`comments.js` `turnChip`, on the thread and in the Comments window) and a work folder's agent at work in the page chip's card (`vaultState.js` `agentLine`), and a synced folder's keeper and sync on its row, card, Files window root and folder view heading (`vaultState.js` `folderKeeper`, `.keeperTag`): a spinner and `.shimmerText` while work is under way, its label through `MorphText`. `StateDetail` puts the state's `detail` (the agent's progress, why it failed, red then) on a line under what the tag is on, so nothing waits behind the tag's hover title. An agent at work is worded once, `vaultState.js` `agentWorking` ("Codex is working…", "Codex is working: Editing intro.tex"), which the desktop sync panel copies; an agent that cannot run is `.agentProblem` (`--warn`) wherever it is said, only the chosen agent's, but for the chat picker's "not ready" on each agent's row |
 | `FormNotice` ([SettingsKit.jsx](../../frontend/src/settings/SettingsKit.jsx)) | the one line a settings pane, a form or a dialog says what failed or wants care: `tone` `error` (the default, `--danger`, `role="alert"`), `warn` (`--warn`) or `info` (muted), a Try again button after the words where one helps; `role="status"` on a warning or a note that appears on its own (Server › Plan's grace period after a sync), so it is heard too. It sits in the section the thing happened in, just above the actions it came from; a success goes to the status pill, never a line. The sign-in pages have their boxed `LoginError` / `LoginNotice` instead ([Sign-in and status pages](#sign-in-and-status-pages)) |
-| `Stat` / `StatText` with `onClick` ([SettingsPaneKit.jsx](../../frontend/src/settings/SettingsPaneKit.jsx)) | a summary tile that leads to what it sums up (the section, the list filtered): a `<button>` in the tile's look, a quiet `ChevronRight` in its top corner at rest that steps forward on hover and focus, the hover fill and the focus ring of any control; its name is its label and value, then `actionLabel`. With `pressed` it is a filter tile (`aria-pressed`): off, a quiet ring sits in its corner, so a tile that filters differs at rest from one that only reads; on, the ring fills with a check and the tile takes the chosen look (`--bg-selected`, an `--accent` edge). Its edge is the choice's alone: a toned filter tile colours its value instead, so a warning never reads as chosen. A value may be parts, a toned part coloured (`[{text: "1 error", tone: "danger"}]`). Without `onClick` it stays a plain reading. A `data-setting` on it is the search and jump target (Usage's Shared tile); pressed tiles one of which is on at a time are a chart's tabs (Usage's Est. API spend, Tokens, Calls) |
+| `Stat` / `StatText` with `onClick` ([SettingsPaneKit.jsx](../../frontend/src/settings/SettingsPaneKit.jsx)) | a summary tile that leads to what it sums up (the section, the list filtered): a [`uiTile`](#what-can-be-pressed), its `›` in the top corner; its name is its label and value, then `actionLabel`. With `pressed` it is a filter tile (`aria-pressed`): off, a quiet ring sits in its corner, so a tile that filters differs at rest from one that only reads; on, the ring fills with a check and the tile takes the chosen look (`--bg-selected`, an `--accent` edge). Its edge is the choice's alone: a toned filter tile colours its value instead, so a warning never reads as chosen. A value may be parts, a toned part coloured (`[{text: "1 error", tone: "danger"}]`). Without `onClick` it stays a plain reading. A `data-setting` on it is the search and jump target (Usage's Shared tile); pressed tiles one of which is on at a time are a chart's tabs (Usage's Est. API spend, Tokens, Calls) |
 | `PaneOverview` ([SettingsPaneKit.jsx](../../frontend/src/settings/SettingsPaneKit.jsx)) | a pane's summary tiles (Server's, Users') as a plain `Section` titled "Overview", so the pane's index starts at it: the tiles one `.setStats` row, `status` (a loading line, a notice) standing in their place while they are read or could not be, the heading kept |
 | `ScrollBox` / `FilterField` ([settings/ScrollBox.jsx](../../frontend/src/settings/ScrollBox.jsx)) | every Settings list that can grow: past `boundAt` (8) lines a card of a bounded height (`maxHeight`, by default min(420 px, 55 % of the window); a fixed `height` for a log) that scrolls on its own, the wheel going on to the pane at its ends (no overscroll containment: Chromium would hold a wheel over a list with nothing left to scroll), its top edge fading where there is more above (`useScrollEdges`, shared/ui/scrollEdges.js, a mask) and its bottom edge casting `--scroll-shade` with a firmer hairline at the cut where more waits below, in a dark theme too; a shorter list is as tall as it is, never a scroller inside the pane's. A `head` over it and a `foot` under it stay put, the foot's `count` saying "12 of 50" while a filter hides some, a polite live region. `FilterField` is the search box a list puts in its head once it passes about 8 items: the magnifier, an `aiKeyInput`, a × once something is typed; Escape clears it before it closes anything. `Marked` marks the typed words as the settings search does. Its fill is a section card's and its content is `setRows`, so `Row`s in it look as a card's (padded, hairlines from their text, quiet icons): a managed list of rows, Citations › Your styles or the glossary, sits in a `plain` section with the box as its card; straight in a section's card it gives up its frame and is the card's list |
 | `Timeline` / `TimelineDetail` ([settings/Timeline.jsx](../../frontend/src/settings/Timeline.jsx)) | a history, drawn as a git log draws one: one vertical `--border` rail through a column of dots, a dot per item toned by what it is (`accent` filled, `hollow` an accent ring, `warn` an amber diamond, `danger` a red ring, `muted` a dashed ring, `pending` a turning ring; a shape for each, not a colour alone), newest first under sticky month or day heads (the shared section label), one ~30 px line per item with a day column said only where the day changes, in a `ScrollBox`. It is a listbox: one line in the tab order, ↑↓ Home End PageUp PageDown move the selection, which is `--bg-selected` and enlarges its dot and scrolls into the box's view; lines rise in and leave as a row (`ListMotion`). `TimelineDetail` puts the selected item's `TimelinePanel` beside the list on a wide pane and unfolds it under its line (`Collapse`, a tinted well without a frame) on a narrow one, measured by its own width; with no item there is only its `empty` line, no count, legend or panel. Saved snapshots, server backups, a connection's changes |
 | `SearchSelect` ([settings/SearchSelect.jsx](../../frontend/src/settings/SearchSelect.jsx)) | a choice of one among many (workspaces, accounts, connections): a `MenuSelect` trigger (block by default) showing the choice's name, its muted detail and its status, whose `listbox(at)` menu lists the options under group headings, each with its glyph, a trailing detail ("31 · Nov 26") and a status (a spinner, an amber or a red dot), and past 8 options a `FilterField` at its top that narrows them as one types, the matches marked. The keys are the model menu's: ↑↓ go round, Enter picks, Escape closes, the focus in the search box |
-| `PaneIndex` ([settings/PaneIndex.jsx](../../frontend/src/settings/PaneIndex.jsx)) | a long Settings pane's sections as a slim bar of chips under its head, drawn by `PaneHead` for every pane with at least `INDEX_MIN` (3) card sections, read from the pane's own section headers (`usePaneSections`, on the pane's first paint; `PaneHead index={false}` opts out: the search results' head, and Keyboard, whose own bar already sticks under its head), sticky at the pane's top by the shared `setStickyTop` rule (settingsDialog.css, which Keyboard's bar takes too; a hairline once stuck), publishing `--set-stuck` on the scroller so the pane's other sticky things (a tool table's head, a timeline's detail panel) stand under it: the chip of the section in view lit by a pill that slides from chip to chip, a click scrolls the section up under the bar and focuses and marks its header, as a jump does; on a narrow pane the chips scroll sideways, never wrapping. One tab stop, ← → between the chips |
-| `TileEditor` ([settings/TileEditor.jsx](../../frontend/src/settings/TileEditor.jsx)) | things a person arranges as tiles dragged between zones, as a phone's quick settings are edited (Settings › Toolbars' three bars and its text highlighters, [settings.md](settings.md#settings-primitives)): one card with an optional head, a read-only picture beside or over the zones, the zones (a box each, the hidden one a dashed tray) of wrapping tile grids, a caption and an editor of the selected tile (`.tileForm`, an inspector form). A tile is a glyph in a round over its label, the same in every zone, dashed for an auto item, faded for what does not apply, a badge at its corner; a zone's fixed tiles are muted and out of the drag. A hold drags a tile (`useDragOrder` `zones`, the tiles `touch-action: pan-y` so a swipe scrolls), a refusing zone dims and says why; a tap opens the tile's menu (the caller's rows, a move to each other zone, Move earlier / later) or selects it. Each zone a listbox, one tab stop: arrows walk, Alt+arrows move (↑ ↓ to the zone before or after), Shift+F10 the menu, each move said in a live region. `BarConfigurator` ([settings/BarConfigurator.jsx](../../frontend/src/settings/BarConfigurator.jsx)) is its adapter for a `defineBar` bar: the Preview `Segmented` that decides the zones (one pane, side by side, phone; per viewer), the bar's miniature, `bar.drop` as the one edit and `barItemRows` (app/barItemMenu.jsx, App's right-click menu's rows too) in the tile's menu. The frame is `data-frame`, never an app class name |
-| `BudgetSlider` ([settings/BudgetSlider.jsx](../../frontend/src/settings/BudgetSlider.jsx)) | a text budget read in pages (Settings › Chat › What a message reads): a log-scaled native range over 100 … 1,000,000 characters that snaps to round numbers, "≈ 33 pages" beside it in a readout of one width (so the tracks of a card line up), and the exact characters in the kit's `UnitInput`, which commits on blur or Enter; no marks on the track (a preset is the row that sets it); the range says the pages and the characters, both controls named by `label`. The scale is `settings/charBudget.js`'s, which the chat popover's compact `CharSlider` (SettingsKit) shares |
+| `PaneIndex` ([settings/PaneIndex.jsx](../../frontend/src/settings/PaneIndex.jsx)) | a long Settings pane's sections as a slim bar of chips under its head, drawn by `PaneHead` for every pane with at least `INDEX_MIN` (3) card sections, read from the pane's own section headers (`usePaneSections`, on the pane's first paint; `PaneHead index={false}` opts out: the search results' head, and Keyboard, whose own bar already sticks under its head), sticky at the pane's top by the shared `setStickyTop` rule (settingsDialog.css, which Keyboard's bar takes too; a hairline once stuck), publishing `--set-stuck` on the scroller so the pane's other sticky things (a tool table's head, a timeline's detail panel) stand under it: the chip of the section in view lit, in the fill the rail's selected row has (`--bg-active`), by a pill that slides from chip to chip, a click scrolls the section up under the bar and focuses and marks its header, as a jump does; on a narrow pane the chips scroll sideways, never wrapping. One tab stop, ← → between the chips |
+| `TileEditor` ([settings/TileEditor.jsx](../../frontend/src/settings/TileEditor.jsx)) | things a person arranges as tiles dragged between zones, as a phone's quick settings are edited (Settings › Toolbars' three bars and its text highlighters, [settings.md](settings.md#settings-primitives)): one card with an optional head, a read-only picture beside or over the zones, the zones (a box each, the hidden ones dashed trays) of wrapping tile grids, a caption and an editor of the selected tile (`.tileForm`, an inspector form). A tile is a glyph in a round over its label, the same in every zone, dashed for an auto item, faded for what does not apply, a badge at its corner and, on hover or for a finger, a − or + at the other that hides or shows it in one press; a zone's fixed tiles are muted and out of the drag. A hold drags a tile (`useDragOrder` `zones`, the tiles `touch-action: pan-y` so a swipe scrolls), a refusing zone dims and says why; a tap opens the tile's menu (the caller's rows, a move to each other zone, Move earlier / later) or selects it. Each zone a listbox, one tab stop: arrows walk, Alt+arrows move (↑ ↓ to the zone before or after), Shift+F10 the menu, each move said in a live region. `BarConfigurator` ([settings/BarConfigurator.jsx](../../frontend/src/settings/BarConfigurator.jsx)) is its adapter for a `defineBar` bar: the Preview `Segmented` that decides the zones (one pane, side by side, phone; per viewer), the bar's miniature, `bar.drop` as the one edit and `barItemRows` (app/barItemMenu.jsx, the bars' own menu's rows too) in the tile's menu. The frame is `data-frame`, never an app class name |
+| `BudgetSlider` ([settings/BudgetSlider.jsx](../../frontend/src/settings/BudgetSlider.jsx)) | a text budget read in pages (Settings › Chat › What a message reads): a log-scaled native range over 100 … 1,000,000 characters that snaps to round numbers, "≈ 33 pages" beside it in a readout of one width (so the tracks of a card line up), and the exact characters in the kit's `UnitInput`, which commits on blur or Enter; no marks on the track (a preset is the row that sets it); the range says the pages and the characters, both controls named by `label`. It and the `CharSlider` are `.setRange`, the look of every native range with many values: a 4 px track without an edge, filled in `--accent-fill` up to a 14 px thumb of the same (the caller sets `--at`, 0 to 1, since WebKit paints no progress). The scale is `settings/charBudget.js`'s, which the chat popover's compact `CharSlider` (SettingsKit) shares |
 | `KeyCaps` / `KeyBinding` ([shared/ui/KeyCaps.jsx](../../frontend/src/shared/ui/KeyCaps.jsx), shared with the guide; `KeyBinding`, `KeyFinder` and `ShortcutGroup` in [ShortcutBrowser.jsx](../../frontend/src/settings/ShortcutBrowser.jsx), the Keyboard pane's lazy module) | a keyboard chord as `.keyCap` key caps; `KeyBinding` is the rebindable version (click, press the new keys; reset button when changed), `KeyFinder` records a chord to find what answers to it, `ShortcutGroup` a heading that folds its card of rows — [hotkeys.md](hotkeys.md) |
 | `ColorPicker` ([shared/ui/ColorPicker.jsx](../../frontend/src/shared/ui/ColorPicker.jsx)) | a colour with alpha, where the native `<input type="color">` (no alpha, a different dialog per browser) will not do: a saturation / value square, a hue bar and an alpha bar (any pointer drags, arrow keys step; `role="slider"`), a preview over a checkerboard, a hex field that takes `#rrggbbaa`, an opacity field in percent, and the eyedropper where `window.EyeDropper` exists. Controlled, `{hex, alpha}`; its gradients are inline, so the stylesheet keeps no raw colours. Appearance › Colors' swatch editor ([settings.md](settings.md)); the tool strip's custom-colour swatch keeps the native input |
 | `popoverAnchor` | the `position: relative; inline-flex` wrapper every popover trigger sits in (`data-popover="…"` on the same element) — never inline that style |
@@ -577,12 +595,21 @@ two-sided grips as an image (`shared/ui/ResizeGrip.jsx`). A Mermaid diagram
 follows the color scheme; an SVG drawing keeps a white page in every theme,
 like a picture.
 
+For a single plain sentence, `editor/mdScan.js`'s `isPlainParagraph`
+recognizes a small set of letters, numbers and punctuation that Markdown
+leaves unchanged. `BlockMarkdown` renders that text as a React child of
+`<p>`. Markup, links (including GFM's bare `www.`), multi-line content
+and tracked changes go through the full parser.
+
 Rendered note HTML is untrusted, including collaborative notes and imports.
 `editor/noteSanitize.js` runs `rehype-sanitize` after `rehype-raw` and before
 KaTeX. It removes executable documents, forms, global styles and event
 handlers; IDs are prefixed to prevent DOM clobbering. The schema keeps
 callouts, task lists, tables, image sizes, internal links and diagram-fence
-metadata. Spans retain only text/background colors, not arbitrary CSS.
+metadata. An inline `style` keeps its text and background colors on any
+element (the editor's `<span>`, a redline's `<del>` and `<ins>`) and no other
+CSS; what `BlockMarkdown` draws with its own components (links, tables, code
+blocks, pictures) does not show one set on its own tag.
 KaTeX adds its own generated MathML and styles after this boundary. Test
 with `node --test tests/noteSanitize.test.mjs` and
 `node tests/e2e/markdownSecurity.mjs` from `frontend/`.
@@ -605,12 +632,50 @@ toolbars); `iconSq` is a square at the same heights. `ctlBtn` is the
 frameless `--ctl-icon-btn` (29 px) icon button, `uiClose` the round × (22 /
 26 / 31). Buttons and fields
 take `--radius-md`, icon buttons and chips `--radius-sm`. States: hover
-`--bg-hover`, pressed `--bg-active`, while the frameless ones, `ghost` and
-`ctlBtn`, hover at `--bg-active`, so they still show on a row the pointer
-lights with `--bg-hover`; `on` (a chosen option) `--bg-selected`
-with an accent border, disabled the faint text colour with no lift (a filled
-button fades as a whole). Native checkboxes, radios and ranges take the
-accent from one `accent-color` on the root.
+`--bg-hover`, which is also the topbar button whose popover is open, pressed
+`--bg-active`, while the frameless ones, `ghost` and `ctlBtn`, hover at
+`--bg-active`, so they still show on a row the pointer lights with
+`--bg-hover`; `on` (a chosen option outside a segmented group)
+`--bg-selected` with an accent border; disabled the faint text colour with no
+lift (a filled button fades as a whole). A frameless button at the end of a
+popover's or a card's line is
+moved out by its padding, so its words end on the line's edge. Native
+checkboxes and radios take the accent from one `accent-color` on the root.
+
+A **segmented control** (`Segmented`, `.segGroup`) is a tray and a plate:
+the tray `--bg-deeper` with a `--border` edge and 2 px of padding, the
+options frameless inside it (under the pointer a light tint of `--ink`,
+fainter than the plate in every theme), and under the chosen one a
+`--bg-thumb` plate with `--shadow-1` that slides to the next one chosen
+(`useSlidingPill`). It has no accent: the accent outline is for a choice
+drawn as a picture or a button of its own (`PictureChoices`, `uiBtn on`).
+Its outer height is `--ctl-btn-sm`, a small button's.
+
+### What can be pressed
+
+A thing says that it can be pressed in one of three ways:
+
+| It is | At rest | Under the pointer |
+|---|---|---|
+| a row of a list, a menu or a rail | nothing of its own | the whole row fills with `--bg-hover` |
+| a button (`uiBtn`) | an edge and `--shadow-1`; its words or glyph alone where it is frameless | `--bg-hover`, a frameless one `--bg-active` |
+| a tile (`uiTile`) | the framed button's ground, edge and `--shadow-1`, with `--radius-lg` | `--bg-hover` and a `--border-hover` edge |
+
+A **tile** is a button that stands on its own and holds more than a label:
+the account over the Settings rail, a number that leads to its list (`Stat`
+with `onClick`), a What's new card, the empty library's ways to start, the
+chat's services and agents, the guide's next steps. `.uiTile` (app.css) is
+its look at rest and under the pointer; a kind's own class adds its layout
+and its states. The lift is the sign: a card that only holds things (a
+`Section`'s, a `Stat` that only reads) has an edge and no shadow, and does
+nothing under the pointer. The library's cards are the exception: many stand
+side by side, so under the pointer only their edge darkens.
+
+A number that leads somewhere, a What's new card and the rows of the phone's
+Settings list end in a quiet `›`; on a tile it is `uiTileGo`, which steps
+forward under the pointer. The account tile has it on a phone only: on a
+computer its page opens beside it, and while that page is open the tile lies
+flat in the rail's one selected fill.
 
 ### Alt variants
 
@@ -692,6 +757,9 @@ a component styles the label element. The kind label on a card
   Rows that fill a list (menu items, popover items, search results, the
   Settings rail, the Files window's tree) draw it inside
   (`outline-offset: -2px`), where the list can't clip it.
+  A dialog that takes the focus itself as it opens (Settings, *Report a
+  problem*) draws none, opened by a key too: the focus is on no control
+  yet.
 - **A tree** is a WAI-ARIA `role="tree"` with a roving `tabIndex`: exactly
   one row is in the tab order (the one the keys were last on, else the
   selected row, else the first), so Tab reaches the tree and leaves it in
@@ -706,12 +774,21 @@ a component styles the label element. The kind label on a card
   of `explorer/useTree.js` (`fileTree.js` `keyAction`) ([Trees](#trees));
   a new tree takes the same. No typeahead
   yet.
+- **The library's listing** and each strip of cards over it are one stop in
+  the same way, as a `role="listbox"` (`library/itemKeys.js`): the arrows
+  move, by lines and across in cards, and take the selection with them, so
+  Delete and the flags' digits act on the item under the ring; Enter opens and
+  Shift+F10 or the menu key opens the item's menu. In Select mode the arrows
+  only move, and Space picks
+  ([home_library.md](home_library.md)).
 - **Fields** show focus as the accent border plus a 3 px `--accent-bg` halo,
   on click and keyboard alike. The field list is next to the ring rule. A
-  field inside a framing box (`.searchInputWrap`, `.homeFindBox`,
+  field inside a framing box (`.homeFindBox`,
   `.pdfPageWidget`, `.chatComposer`) leaves the halo to the box
   (`:focus-within`). A new field joins that list instead of writing its own
-  `:focus` border.
+  `:focus` border. A field at the head of its popup (`.quickOpenInput`,
+  `.searchInputWrap`) has neither frame nor halo: the popup and the hairline
+  under the field frame it, and the caret shows the focus.
 - **Hover-revealed controls reveal on focus too.** Every rule that shows a
   control on hover (`opacity`/`visibility`) has a twin for the control's own
   `:focus-visible` (or the row's `:focus-within` when the row holds the
@@ -845,12 +922,10 @@ viewer, never its pages or sheets:
 - No page or sheet takes the scale as a prop. The PDF's pages in
   comment-margin mode are the exception: the card column's offset is
   worked out in px.
-- Code inside a page that needs the scale as a number reads the viewer's
-  `pdf/pageScale.js`. `get()` is the live value, which the raster reads.
-  `rest()` is the value once the zoom has stopped for `ZOOM_SETTLE_MS`,
-  at which the text layer is re-measured. The translation layer needs
-  neither: it is laid out once at its reference scale, and its one
-  transform reads `--viewer-scale` (`pdf/TransOverlay.jsx`).
+- The raster reads the live scale from `pdf/pageScale.js` and redraws
+  after `ZOOM_SETTLE_MS`. The text layer and the translation layer are
+  each laid out once at their own reference scale. Their transforms read
+  `--viewer-scale` ([PDF loading](pdf_loading.md#high-zoom-and-touch-scrolling)).
 
 ### Fullscreen on touch devices
 
@@ -869,37 +944,44 @@ Every cursor-anchored menu is a `ContextMenu`. It measures itself and is
 clamped inside the viewport; `anchorRight` / `anchorBottom` take the point
 as its right or bottom edge, `flipY` is the other side of what it opens
 from, taken when its own side has no room, and `bounds` a band it stays in
-([below](#menus-and-popups-open-in-place)). Every row inside one
-is a `MenuItem` (icon column, ellipsizing label, optional `trailing` node or
+([below](#menus-and-popups-open-in-place)). Every row inside one is a
+`MenuItem` (icon column, ellipsizing label, optional `trailing` node or
 `keys` — the row's shortcut, e.g. the page menu's Enter / F2 / Del —
-`danger` for destructive actions). Groups of rows are separated by
+`danger` for destructive actions). A row is the same in every menu, a
+context menu, a flyout or a popover with `role="menu"`: 32 px tall, 8 in
+from each side, `--radius-sm`, standing 4 inside the menu's edge, touching
+the next, its hover fill `--bg-hover` over the whole of it. A `danger` row
+is red at rest and `--danger-bg` under the pointer.
+A `MenuLabel` starts where the rows' glyphs do, and so does the hairline
+between groups. Groups of rows are separated by
 `MenuDivider`; `menuGroups(...groups)` drops empty groups and puts one
 divider between the rest, so a menu a viewer sees half of has no doubled
 rule. A menu or flyout none of whose rows has a glyph keeps no empty icon
-column (one rule in app.css): its labels start at the rows' own padding.
-A flyout drawn inline in the phone's sheet keeps the column the sheet's
-rows have, so its rows stay indented under their row's label. A `MenuSelect` longer than it can show opens
-scrolled to its checked row, in its middle (a style far down its class). Popover menus use the same rows: the topbar's account, View and Add
-menus and the page header's Document popover. The account, View and
-Document menus render their panel as a `MenuScope` (the flyout state and
-the menu role a `ContextMenu` carries), so a flyout among their rows is a
+column (one rule in app.css): its labels start at the rows' own padding. A
+flyout drawn inline in the phone's sheet keeps the column the sheet's rows
+have, so its rows stay indented under their row's label. A `MenuSelect` longer
+than it can show opens scrolled to its checked row, in its middle (a style far
+down its class). Popover menus use the same rows: the topbar's account, View
+and Add menus, the Extensions menu, the page header's Document popover and the
+chat's +. The account, View, Extensions, Document and + menus render their
+panel as a `MenuScope` (the flyout state and the menu role a `ContextMenu`
+carries, which brings the menu's edges), so a flyout among their rows is a
 `SubMenuItem` like any other; the Add popover, whose rows sit under its URL
-field, keeps a plain panel. A
-click on a flyout's trigger opens it and never toggles it shut. A row that opens a nested list is a
-`SubMenuItem` — it renders its panel *inside* the parent menu's DOM (a
-portalled panel would sit outside the parent's outside-pointerdown test, and
-the parent would dismiss itself before a click on a flyout row could land),
-flips to the other side and clamps vertically when the viewport is tight,
-and with room on neither side (a phone's width) opens over its own menu,
-under its row and inside the window (`flyoutPlace` in placement.js).
-In the compact shell's More sheet a flyout opens inline under its row
-instead (`.phoneBottomBar .popover .ctxSubMenu`): beside it, the sheet's
-own scroll box would clip it. An open menu takes Escape first, on the
-capture phase. So Escape in a dropdown inside a dialog or a popover closes
-only the dropdown. A `ContextMenu` rendered inside another one's rows
-(the handwriting selection menu's Style picker and its Convert button
-each open one) is a part of that menu: a press in it never dismisses the
-menu it came from, and Escape closes it first (`NestCtx` in Menus.jsx).
+field, keeps a plain panel. A click on a flyout's trigger opens it and never
+toggles it shut. A row that opens a nested list is a `SubMenuItem` — it
+renders its panel *inside* the parent menu's DOM (a portalled panel would sit
+outside the parent's outside-pointerdown test, and the parent would dismiss
+itself before a click on a flyout row could land), flips to the other side and
+clamps vertically when the viewport is tight, and with room on neither side (a
+phone's width) opens over its own menu, under its row and inside the window
+(`flyoutPlace` in placement.js). In the compact shell's More sheet a flyout
+opens inline under its row instead (`.phoneBottomBar .popover .ctxSubMenu`):
+beside it, the sheet's own scroll box would clip it. An open menu takes Escape
+first, on the capture phase. So Escape in a dropdown inside a dialog or a
+popover closes only the dropdown. A `ContextMenu` rendered inside another
+one's rows (the handwriting selection menu's Style picker and its Convert
+button each open one) is a part of that menu: a press in it never dismisses
+the menu it came from, and Escape closes it first (`NestCtx` in Menus.jsx).
 
 A page's citation rows are one group of the page menu (`menuGroups`),
 shown only where an acted-on page has a record, after Copy to workspace
@@ -953,23 +1035,24 @@ menu ([below](#menubutton)).
 
 To assistive technology a menu is WAI-ARIA's
 [menu](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/). The element
-around its rows, the `MenuScope`, has `role="menu"`: every `ContextMenu`
-and the account, View and Document menus. A menu is vertical, the role's
-default, so nothing sets `aria-orientation`. Inside a menu a `MenuItem` is
-a `menuitem` and a `MenuDivider` a `separator`. A row whose check the
-row itself sets passes its own role with `aria-checked`. A toggle is a
-`menuitemcheckbox` (the View menu's windows, a page's labels, the strip
-More's Ruler, Shapes and Zoom window). One of a set is a `menuitemradio`
-(`MenuSelect`'s choices, the account menu's workspaces, the player's mode
-and speed, the Style menu's brushes, a strip highlighter's colour groups,
-a `Segmented` inside a menu). A
-`MenuSelect` with headings puts each set of radios in a `group` named by
-its heading, and a heading over action rows heads a `group` of them as
-well. Both are a `MenuGroup`: a `MenuSelect`'s heading and sections, an
-`ActionMenu`'s `{heading}` items, the Copy as ▸ flyout's Formats, Cite
-keys and styles. In Move to folder (a page's) and Move to (a folder's) a check
-marks the folder it is in. That is no state the row sets, so the row stays
-a `menuitem`, and its title says so.
+around its rows, the `MenuScope`, has `role="menu"`: every `ContextMenu` and
+the account, View, Extensions and Document menus. A menu is vertical, the
+role's default, so nothing sets `aria-orientation`. Inside a menu a
+`MenuItem` is a `menuitem` and a `MenuDivider` a `separator`. A row whose
+check the row itself sets passes its own role with `aria-checked` (a tick is
+`checked(on)`, Menus.jsx). A toggle
+is a `menuitemcheckbox` (the View menu's windows, a page's labels, the bars'
+lists of buttons, the Extensions menu's pins, the strip More's Ruler, Shapes
+and Zoom window). One of a set is a `menuitemradio` (`MenuSelect`'s choices,
+the account menu's workspaces, the player's mode and speed, the Style menu's
+brushes, a strip highlighter's colour groups, a `Segmented` inside a menu).
+A `MenuSelect` with headings puts each set of radios in a `group` named by
+its heading, and a heading over action rows heads a `group` of them as well.
+Both are a `MenuGroup`: a `MenuSelect`'s heading and sections, an
+`ActionMenu`'s `{heading}` items, the Copy as ▸ flyout's Formats, Cite keys
+and styles. In Move to folder (a page's) and Move to (a folder's) a check
+marks the folder it is in. That is no state the row sets, so the row stays a
+`menuitem`, and its title says so.
 
 Every other control in a menu is a `menuitem` too: the account card, a
 notice's link and the highlight menu's colours. No other role stands
@@ -990,25 +1073,28 @@ box menu are toolbars, and the model picker's list is a listbox. The
 selection menu's Style picker and its Convert button each open a menu of
 their own, portalled outside that toolbar.
 
-A menu is named by what opens it. `MenuSelect`, `ActionMenu`, a flyout
-and every `useMenuTrigger` menu (the player's mode and speed, the strip's
-More and Tool, the selection menu's Convert, a dock window header's
-action menus and its "⋯") point `aria-labelledby` at their button or
-row. Another menu with a button of its own takes that button's name as
-its `aria-label` (Account & settings, View, Document, Translate, Comment
-actions, Recording actions, Table options). The Style menu is named Pen style, not by its picker, whose
-name is the brush it shows. A context menu opens at the pointer, on a
-right-click, a held finger or a row's "⋯" standing in for them. No
-control of its own names it, so it goes without a name, as a native
-context menu does. The dropdowns' buttons, every `useMenuTrigger`
-button (the chat's Export among them), a flyout's row and the account,
-View and Document buttons say `aria-haspopup="menu"` and `aria-expanded`. A `MenuButton` says
-`aria-haspopup` alone. The roles change neither the keyboard nor the
-focus. The rows are Tab stops, and the pattern's arrow keys and its focus
-moving into an opening menu are not built. The browser suite's
-`assertMenuRoles` (harness.mjs) reads an open menu this way. The last
-step of `touch.mjs` calls it, and so do the handwriting and replay steps
-that open the strip's, the selection's and the player's menus.
+A menu is named by what opens it. `MenuSelect`, `ActionMenu`, a flyout and
+every `useMenuTrigger` menu (the player's mode and speed, the strip's More
+and Tool, the selection menu's Convert, a dock window header's action menus
+and its "⋯") point `aria-labelledby` at their button or row. Another menu
+with a button of its own takes that button's name as its `aria-label`
+(Account & settings, View, Extensions, Document, Translate, Comment actions,
+Recording actions, Table options). The Style menu is named Pen style, not by
+its picker, whose name is the brush it shows. A context menu opens at the
+pointer, on a right-click, a held finger or a row's "⋯" standing in for
+them. No control of its own names it, so it goes without a name, as a native
+context menu does; a configurable bar's menu and a Settings tile's are named
+by their button ("Actions for Search"). The dropdowns' buttons, every
+`useMenuTrigger` button (the chat's Export among them), a flyout's row and
+the account, View, Extensions and Document buttons say
+`aria-haspopup="menu"` and `aria-expanded`. A `MenuButton` says
+`aria-haspopup` alone. The roles change neither the keyboard nor the focus.
+The rows are Tab stops, and the pattern's arrow keys and its focus moving
+into an opening menu are built for the bars' menu alone (`app/BarMenu.jsx`),
+which gives the focus back to its button. The browser suite's
+`assertMenuRoles` (harness.mjs) reads an open menu this way. The last step
+of `touch.mjs` calls it, and so do the handwriting and replay steps that
+open the strip's, the selection's and the player's menus.
 
 A menu that lists commands lists their ids: `CommandMenuItem`
 (`app/CommandMenuItem.jsx`) draws a catalog command ([hotkeys.md](hotkeys.md))
@@ -1037,8 +1123,10 @@ edge for a hover card under or over its anchor. A link's card
 (`LinkHover`, shared/ui/LinkCard.jsx: a citation pill's, a page link's, a
 web link's) is such a card: leaving the link for it holds the close while
 the pointer heads into the card, so the card's buttons can be clicked.
-So is a (?)'s hover card (`HelpCard`, help/HelpCard.jsx, under or over its
-button, [help.md](help.md#the-hover-card-helpcardjsx)). A move that lands inside the panel keeps it, and `active: false` stops the
+So are a (?)'s hover card (`HelpCard`, help/HelpCard.jsx, under or over its
+button, [help.md](help.md#the-hover-card-helpcardjsx)) and the preview of a
+link inside a PDF (`pdf/LinkPreview.jsx`,
+[pdf_citations.md](pdf_citations.md#links-inside-the-pdf)). A move that lands inside the panel keeps it, and `active: false` stops the
 hook from tracking the pointer while nothing is open.
 
 ### Menus and popups open in place
@@ -1053,7 +1141,9 @@ to place it:
 - `placeFloating(size, {x, y, anchorRight, anchorBottom, flipY, bounds})`
   is the pure geometry (`tests/placement.test.mjs`): its own side of the
   point, the other side (`flipY`) when its own has no room and that one
-  has, then inside the window and the `bounds` band.
+  has, then inside the window and `bounds` (a band from `top` to
+  `bottom`, and from `left` to `right` where given: the PDF link preview
+  stays inside its viewer).
 - `menuAnchor(rect, {side})` is where a menu that opens from a button
   goes, as `ContextMenu`'s anchor, from the button's rect: its left edge
   on the button's, 4 px under it (`side: "below"`) or over it (`"above"`,
@@ -1151,7 +1241,9 @@ right-aligned `.reportModalBtns` row. Long names wrap and the heading can
 scroll while the actions stay in view. Escape closes the dialog.
 `confirmBox` opens as an alert dialog with focus on Cancel. It shares
 `trapDialogTab` in `shared/ui/listKeys.js` with `SubDialog`, so Tab stays
-in the confirmation even when another dialog opened it.
+in the confirmation even when another dialog opened it. `useHeldFocus`
+(`Surfaces.jsx`) gives a dialog the focus back when its focused control
+goes away or is disabled.
 
 A press on the backdrop closes a dialog only when it goes down and comes
 up there (`backdropPress` in `shared/ui/press.js`). A click alone lands on
@@ -1243,13 +1335,16 @@ the snapshot from Sep 23, 3:00 AM PDT", the date as the row shows it).
 ### The status pill
 
 App's `setStatus(msg)` logs a message (Settings → Diagnostics) and posts
-it to the floating pill: one ending in "…" is in progress and spins,
-anything else is final and fades after a second. It rises into place
-when it comes, and a new message morphs out of the one it replaces
-(`MorphText`, [Motion](#motion)); an error, which wraps to be read in
-full, shows at once. `setStatus(msg, action)`
-with an `action` `{label, run}` puts its button on the pill
-(`.statusPill.interactive`), which then stays 8 seconds to be pressed.
+it to the floating pill (`shared/ui/StatusPill.jsx`). A message ending in "…"
+shows a spinner. A
+final message fades after a second. The pill rises into place and a
+new message morphs out of the one it replaces (`MorphText`,
+[Motion](#motion)). An error is body text beside a red mark in a
+`--danger-border` box, and wraps to show its full text at once.
+`setStatus(msg, action)` with an `action` of `{label, run}` adds a button
+to the pill (`.statusPill.interactive`). The pill fades in without
+moving, so Undo or Retry stays under the pointer from the first frame.
+The action stays available for 8 seconds.
 Each source posts to a channel of its own (`postPill(channel, entry)`),
 and the pill shows one entry: an error first, then a final message, then
 any other, the newest first among equals. An entry with `question: true`
@@ -1283,11 +1378,15 @@ wraps it in a `data-popover="share"` anchor, so the outside-click and Escape
 rules close it; on phones the bottom bar's popover rule spans it across the
 screen), built from the settings kit like the workspace Manage dialog.
 The title names what is shared (Share "<page title>" / Share folder
-"<name>"). Before a share exists the popover holds only the Link row — one
-wrapping line and a primary **Share** button — then Gamma Cloud and the
+"<name>"). The *Sharing* help stands beside it as a (?). Everything in it starts on
+the title's edge, a row's glyph and a person's avatar too, their hover
+fill reaching past it by the row's padding.
+Before a share exists the popover holds only the *Share link* row, "Not
+shared yet" and a primary **Share** button, then Gamma Cloud and the
 citation: nothing is shared by opening it, and Share creates the share as
-Signed in · View, the access controls appearing with it. `Section`s once
-shared, top to bottom — Link (the address as the row hint, Copy link as the
+Signed in · View, the access controls appearing with it. Once shared, top
+to bottom: the *Share link* row, under no label since it has its own (the
+address as the row hint, Copy link as the
 primary button and Stop sharing beside it as a `uiBtn sm iconSq danger` —
 the cloud link's Copy / Unpublish pair — opening the same inline
 `mirrorConfirm`, naming how many invited people lose access), Who has access
@@ -1299,8 +1398,8 @@ E-mail `Segmented`, and E-mail makes the box an e-mail field (`type=email`,
 the settings kit):
 the requests to join that came through the link, tagged *asks to join*
 with the e-mail address, an Approve `uiBtn sm` and a Decline
-`uiBtn sm iconSq`; you, a shared workspace's members as one row tagged
-*workspace*, each invited account with its own View / Edit `Segmented` and
+`uiBtn sm iconSq`; you, a shared workspace's members as one row, each invited
+account with its own View / Edit `Segmented` and
 a `uiBtn sm iconSq` remove (its sub line names its Gamma Cloud account
 where that differs from its name here), each invitation by e-mail still
 waiting (a manager's view only), named by its address with a mail icon,
@@ -1395,7 +1494,9 @@ written back to Zotero, a transcript, a failed load with Retry. A Details / JSON
 `Segmented` (remembered in `gamma-props-view`) and Copy JSON make the
 bar. Details is built from the metadata popover's parts: a `.popoverSection`
 label over a `.metaTable.propsTable` of rows, one per key. The label is the
-key's name, with the raw key path as its title. Copy is a `ctlBtn` that
+key's name, with the raw key path as its title. Each action can extend
+halfway into the gap between rows, so a press along its edge still acts
+on the same property. Copy is a `ctlBtn` that
 turns into a check in place (`IconSwap`, no toast). The row buttons show on
 hover and focus where a pointer hovers (`[data-hover=hover]`) and stay
 shown where none does;
@@ -1443,8 +1544,13 @@ inside, [mcp.md](mcp.md) "Asking first") and the page of a server that
 cannot open its library (`auth/StandbyPage.jsx`, wider for a row per
 workspace, [migrations.md](migrations.md) "When the server cannot open the
 library"). It
-shows the brand mark (`shared/ui/BrandMark.jsx`, the favicon artwork) over the name, or over the
-situation's headline on a status page. The card hangs at a fixed height near
+shows the brand mark (`shared/ui/BrandMark.jsx`, the favicon artwork, inside a
+hairline ring so a white mark has an edge on a white card) over the name, or
+over the
+situation's headline on a status page. Its fields and buttons are one
+height, `--ctl-btn`, scaled with the interface. On a phone (480 px and
+narrower) the page takes the card's surface and the card its edge away,
+so the form is the page. The card hangs at a fixed height near
 the optical centre instead of being centred, so an error that appears
 mid-form grows it downward and the fields never move. Its buttons are the
 app's own, `uiBtn primary` and `uiBtn`, laid out full width by
@@ -1544,7 +1650,7 @@ never learns which gesture it was.
     view's, a picture's region tip, the chat transcript's), their marks
     (`TipMarks`' `act`) and their tools (`shared/ui/SelectionTip.jsx`).
   - A widget built outside React (the editor's picture and table widgets,
-    `BlockCmEditor.jsx`) attaches the same handlers with
+    `noteWidgets.js`) attaches the same handlers with
     `addEventListener`.
   - `tests/press.test.mjs` covers the counting and which press or click
     `triggerPress` and `tipPress` answer.
@@ -1576,11 +1682,11 @@ order seen.
   The caller draws the 2 px `.dropBar` at `bar`, in the container's
   coordinates (so the container is `position: relative`), and a `.dragGhost`
   at `x, y`, and dims the source. "Drop to reorder." goes to `onStatus`.
-- **Where it lands.** A release inside `bounds()` (the container by
-  default) calls `onMove(id, to)`, `to` a visible slot, and eats the click
-  that follows. A release outside, Escape, a window blur or a
-  pointercancel leaves the order. Outside `bounds()` `bar` is null, so the
-  drop bar shows only where a release lands. A list gives a looser
+- **Where it lands.** A release inside `bounds()` (the container by default)
+  calls `onMove(id, to)`, `to` a visible slot, and eats the click that
+  follows. A release outside, Escape, a window blur, a pointercancel or the
+  item leaving the page leaves the order. Outside `bounds()` `bar` is null,
+  so the drop bar shows only where a release lands. A list gives a looser
   `bounds` than its own rect: the handwriting strip's is the whole bar.
 - **Zones.** `zones: [{id, ref, axis, wrap, accepts(id), bounds()}]` in
   place of the one container: several containers an item moves among (a
@@ -1642,6 +1748,14 @@ reading `pointerType`, `matchMedia` or `navigator` itself:
   sticky `:hover` a tap leaves there already. It keeps its own state:
   `lastPointer()` stays the last press's. The desktop shell's bar keeps
   the same attribute by the same rule ([below](#sizes-and-reveals-css-asks-capability)).
+- **`html[data-scrollbar="room"]`**: scroll bars take room in their
+  scroller (Windows, Linux, a Mac with a mouse) rather than lie over it,
+  measured once as pointer.js loads, before the first render. app.css
+  draws a 10 px bar there with a round thumb that highlights on hover,
+  a clear track and no arrows. Elsewhere, and in a browser without
+  `::-webkit-scrollbar`, the bar is the browser's thin one in the theme's
+  colours. Only scrollers that hide their bar set their own `scrollbar-width`
+  or `scrollbar-color`, since either property disables the custom bar.
 
 Where a pointer's kind is the point, the code reads it where it is: the ink
 layer, where a pen draws and a finger scrolls ([handwriting.md](handwriting.md));
@@ -1682,19 +1796,22 @@ card's PDF, the note's `/image` and the markup strip's Picture button. No
   - A row's or a card's "⋯" is always there. A list row's, a folder view
     row's or a card's pin shows only when pinned (Pin is in the menu;
     where a pointer hovers it shows with its row, `.fileRow` or
-    `.fileTreeRow`, on hover or `:focus-within`), and a recents card's ×
-    at 70 %.
+    `.fileTreeRow`, on hover or while the keys are on the row), and a recents
+    card's × at 70 %.
   - Every note row's ⋮⋮ handle stays at 40 %, so its menu and drag are in
-    reach; its "+" comes with the row being edited, and its × and the
-    attach-mode button with the focused row.
+    reach; its "+" comes with the row being edited, and its comment button,
+    its × and the attach-mode button with the focused row.
   - A code block's Copy sits beside its language badge. A chat message's
     Copy and Edit, and a chat code block's Copy, are always there.
   - A selected picture or diagram shows its toolbar, its grips and its
-    "⋯". A diagram no object frame selects (a chat reply's, a read-only
-    note's: `DiagramFigure` without `selectable`) has its toolbar at rest,
+    "⋯". On a short picture the toolbar moves up to leave the centre of
+    each grip reachable. A diagram no object frame selects (a chat reply's,
+    a read-only note's: `DiagramFigure` without `selectable`) has its toolbar at rest,
     in a row of its own over the drawing. A table's "+" strips and handles
     show while a cell is edited or the table is selected, and a touch
-    places the handles as a hover does (`pointerover`).
+    places the handles as a hover does (`pointerover`). The narrow gap
+    between a table and its "+" strips keeps them visible as the mouse
+    crosses it.
   - The desktop shell's bar ([desktop/docs/architecture.md](../../desktop/docs/architecture.md#clones)):
     a remote workspace row's *clone* chip and the chooser's *sync…* chip.
     `bar.html` cannot load the bundle, so it keeps `html[data-hover]` with
@@ -1805,16 +1922,19 @@ on the right, Files first on the left, which is empty by default).
   keeps a saved layout for each set of folded windows.
 - **Close.** A closed window forgets its fold: shown again, from the View
   menu or anywhere, it comes back whole.
-- **Splitters.** Each `PanelResizeHandle` between docks takes a press
-  6 px past its 5 px on each side, for a mouse and a finger alike
-  (`SASH_MARGINS` in App.jsx). react-resizable-panels' own 15 px for a
-  coarse pointer reached over half a window header, grip and close button
-  included.
+- **Splitters.** Dock and tab group splitters take mouse hover and presses
+  within their visible 5 px so the adjoining scrollbar keeps its full
+  width. For a coarse pointer, `SASH_MARGINS` in App.jsx adds 6 px on
+  each side. The library's default 15 px covered the header grip and close
+  button.
 - **Scrollbars.** The Library and Notes share a full-width `.blockList`.
   Its scrollbar sits at the pane edge like the PDF viewer's, even after
-  resizing. The list pads its content by 12 px on each side and reserves
+  resizing. The list pads its content by 12 px on every side, inside the
+  scroller, so a row scrolls on to the bar above and below rather than
+  end short of it (`scroll-padding-block` keeps the 12 px over a row
+  scrolled into view, and a landing on a row leaves them too), and reserves
   the scrollbar gutter so the rows stay put as the list grows. The title
-  has its own 12 px side margins. The notes follow the pane's width even
+  has its own 12 px margins. The notes follow the pane's width even
   in a narrow tab group. Page actions wrap below the title when the two
   no longer fit together, and row tools can wrap below the text.
 - **The compact shell** neither drags nor folds a window: without
@@ -1822,15 +1942,21 @@ on the right, Files first on the left, which is empty by default).
 - **Tab groups.** Pages stand side by side in the dock's middle, two
   panes left and right, each with a strip over it, split by a tab's menu,
   the topbar's right-click or a tab dragged onto a side of the page
-  ([tab_groups.md](tab_groups.md)). The live pane is ringed in
-  `--focus-ring`, as keyboard focus is, round its strip and its page. The
-  page's own topbar buttons stand at the end of each pane's strip, in the
+  ([tab_groups.md](tab_groups.md)). The live pane has a 2 px accent
+  line along the top of its strip. The page's own topbar buttons stand at the
+  end of each pane's strip, in the
   topbar's own look (`.topbar.paneBar`). The windows stay around the
   groups, at their own sizes, and follow the page on screen; a press that
   moves the page on screen to another group moves nothing else.
 
 ### The PDF viewer
 
+- **Navigation.** The whole page counter focuses the page number. In
+  the outline, the chevron and the title highlight separately. A leaf's
+  indent is part of its title, and a heading with no destination stays
+  plain.
+- **Colour swatches.** As in Settings and tab groups, the border changes
+  on hover so the colour and the selection ring stay visible.
 - **What a drag does.** A mouse draws an area note with Ctrl held. A
   finger has no Ctrl, so on any touch screen (`touchScreen()`, in either
   layout) the zoom column carries a sticky text / rectangle toggle
@@ -1849,8 +1975,11 @@ on the right, Files first on the left, which is empty by default).
   mouse's as any (the popup, the highlighter, the chat). A click on a mark
   is still the mark's; a drag from one is not. That drag does not autoscroll
   at the viewer's edge, as a pen's does not.
-- **Menus.** A highlight, its note badge, a link and the translate button
-  open their menus through `menuPress`. A strip tool hidden in the ⋯ menu
+- **Links.** One inside the PDF shows where it leads on a card: under a
+  resting pointer, or pinned by a right-click or a held finger
+  ([pdf_citations.md](pdf_citations.md#links-inside-the-pdf)).
+- **Menus.** A highlight, its note badge, an outside link and the translate
+  button open their menus through `menuPress`. A strip tool hidden in the ⋯ menu
   keeps its menu: the Translate row opens the translate button's menu beside
   itself rather than as a flyout, since that menu has a flyout of its own
   (the language) and a menu's flyouts share one open state. A translated paragraph's menu
@@ -1916,7 +2045,7 @@ on the right, Files first on the left, which is empty by default).
 
 A text document opens in one CodeMirror view
 (`documents/viewers/TextViewer.jsx`). It can display an ordinary file,
-preview a tab or [edit a local work folder's text file](documents.md#viewers).
+preview a tab or [edit a text file](documents.md#viewers).
 The view keeps its selection and scroll position while file access
 resolves. `useTextSource` chooses the document and revision. Every
 control uses that choice.
@@ -1941,24 +2070,32 @@ control uses that choice.
   (`formatLabel`), line count and, when known for this revision, byte
   count. Metadata yields space before the name. A fixed-width status
   slot holds an icon and a label. A short write skips *Saving…*.
+  **Render math and formatting** (a `.tex`, `.ltx` or `.md` file's),
   **Wrap lines**, **Find** and **Download** stay in place. Review
   controls move to a separate row in a narrow pane. The line, column
   and selection count sit beside the frame's tools below the editor.
   Lines and columns start at one and columns count Unicode code points.
   The frame takes no extra row for a tab group's preview.
 - **Notices.** `FileNotices.jsx` explains a delay or refusal, offers
-  Retry where possible and warns when a local recovery copy failed.
+  Retry where possible and warns when a local recovery copy failed. A
+  clash with another version names it as the comparison does (`CLASH`):
+  a change on disk for a file read in place, another save for a stored
+  file (`stored`, `doc.at` `store`), a save that may not have finished.
   A recovered draft can be compared, restored or discarded. Discard
   asks for confirmation and focuses **Keep**. Download exports the
   current buffer as UTF-8 with LF breaks when edits are pending or the
   asset still names an earlier revision. Otherwise it saves the
   original bytes.
 - **Compare.** `FileComparison.jsx` docks below the editor and presents
-  one differing range at a time. Each side shows the line numbers and
-  marks the differing text. A long line opens around its first change,
-  with a control to expand it. Each range needs a choice before
-  **Apply choices**. A newer disk revision resets the choices. Typing
-  closes the comparison. The comparison has a single scrolling area
+  one differing range at a time. The other side is named for what it is:
+  *On disk* for a file read in place, *Server's copy* for a stored file
+  (`doc.at` `store`: an upload, or a file of a folder another computer
+  keeps), *Earlier draft*
+  for a draft (`OTHER`: its tag, its choice and its download). Each side
+  shows the line numbers and marks the differing text. A long line opens
+  around its first change, with a control to expand it. Each range needs
+  a choice before **Apply choices**. A newer revision of the other side
+  resets the choices. Typing closes the comparison. The comparison has a single scrolling area
   for the text. Short panes use a compact row of controls and omit the
   duplicate conflict notice while comparing.
 - **Find.** Ctrl+F opens `viewers/FindPanel.jsx` above the text.
@@ -1978,6 +2115,22 @@ control uses that choice.
   commands](hotkeys.md). Selections from pending edits stay out of
   chat and new highlights until their line numbers belong to a saved
   revision.
+- **Rendering.** LaTeX and Markdown files use the [live renderer from
+  Notes](latex_editing.md#live-rendering-in-the-code-view). A formula
+  under the caret shows its source with error underlines. In a focused
+  editable file a preview follows typing, including the file's LaTeX
+  macros. It hides when focus leaves the editor, the caret scrolls out
+  of view or the user selects text. The bar's toggle before Wrap is a
+  `ctlBtn` with `TypeIcon`, "Render math and formatting", pressed while
+  rendering. It is not the eye, which Reading's mode button beside it
+  carries. Like Wrap it is local state, on each time the view opens. Off
+  is the plain source. In a bar 380px wide or less the button gives way
+  to the file's name, and the file stays as it was drawn. Inside a hunk the source shows, so its marks read as
+  TeX, and so does a construct a range's end or a lost tag lies in; a
+  range covering a formula washes around it drawn. Find's current match
+  is selected, so the selection's rule shows it. `viewers.css` keeps raw
+  math at the code's size and, with Wrap off, stands a display formula at
+  its line's indentation.
 - **Reading large files.** `viewers/textLoad.js` reads the first 2 MiB
   of an ordinary file. It stops at a whole line when possible and caps
   lines at 10,000 Unicode code points. **Show all** reads up to 16 MiB.
@@ -2063,20 +2216,25 @@ control uses that choice.
   take turns (`.flashB`), so a second jump to the same hunk starts it
   again; with reduced motion the band stays without fading.
 - **The review strip** (`viewers/FileReviewStrip.jsx`), in the bar after
-  the file's size while the file has open suggestions: "{n} suggestions",
-  or "{k} of {n}" while the review's cursor stands on one (tabular
-  figures), Previous and Next as `ctlBtn` chevrons (they step in line
-  order through the hunks the viewer draws, those measured on an earlier
-  version still drawn where they were included, from the same cursor as
-  the header's, and land on each as the header's do; a wrap at either end
-  is said in a polite live region), and, where the reader decides, the ✓
-  and ✗ of the one it stands on (`ReviewButtons` `bare`: the pill's two
-  buttons without its author, which the pill in the text names), each
-  moving on to the next, then Accept all and Reject all
-  (`uiBtn sm`, Reject danger) for this file's suggestions alone, as
-  Overleaf's review panel has them; Reject all is the page's
-  (`noteReview.rejectPage`, kept to file hunks): newest first, stopping at
-  the first that stops, landing on it. The layout switch follows, a
+  the file's size while the file has suggestions, saved or typed and not
+  saved yet: "{n} suggestions", or "{k} of {n}" while it stands on a head
+  (tabular figures), Previous and Next as `ctlBtn` chevrons (they step
+  through the heads the viewer draws in the order they stand, saved
+  hunks, those measured on an earlier version still drawn where they were
+  included, and the typing's, from the head landed on last, else, once the
+  reader moved the caret, the one holding it (`viewers/useHeadSteps.js`),
+  and land on each as the header's do on notes; a wrap at either end is
+  said in a polite live region), and, when the reader can edit the file
+  and has it out of Reading, the ✓ and ✗ of the one it stands on
+  (`ReviewButtons` `bare`: the pill's two buttons without its author,
+  which the pill in the text names), each moving on to the next unless
+  the reader moved the caret or landed elsewhere meanwhile, then Accept
+  all and Reject all (`uiBtn sm`, Reject danger) for this file's
+  suggestions alone, as Overleaf's review panel has them. They are the
+  page's (`noteReview.acceptPage`, `rejectPage`, kept to file hunks): the
+  typing saved first, then those shown at the press and what the save
+  made of the typing decided as one press, Reject all newest first,
+  stopping at the first that stops, landing on it. The layout switch follows, a
   `Segmented` In the text / Line by line (`StrikethroughIcon`,
   `SplitRowsIcon`), each choice its icon alone, the word kept as its name
   and tooltip, where the pane is under 520 px wide (`@container ec`). A
@@ -2140,7 +2298,11 @@ page of a PDF viewer in all but rendering.
    `.rowMenuHost` row or a button of its own.
 2. A menu from a toolbar button: `useMenuTrigger`, the button spreading
    its `trigger(kind)` and the menu rendered outside the `InkTooltips`
-   host ([Menus and submenus](#menus-and-submenus)).
+   host ([Menus and submenus](#menus-and-submenus)). A button on the top
+   bar, the page header or the viewer's strip is an item of that bar's
+   registry, with its glyph, its words and a renderer drawn in a `BarItem`;
+   its right-click menu and its Settings tile come from the bar
+   ([Bars: order and modes](settings.md#bars-order-and-modes)).
 3. A second action on an item: spread `doublePress(run)`, never
    `onDoubleClick` alone.
 4. No `pointerType`, `(pointer: coarse)` or `maxTouchPoints` in feature
@@ -2153,10 +2315,8 @@ page of a PDF viewer in all but rendering.
 7. Drag alone is not enough: what a drag files or orders has a menu row
    too (the folder menu's Move to, Move up, Move down; a tab's menu and a
    strip group's editor's Move left, Move right), keys on its
-   grip (the chat's queue, `useDragOrder`'s `keyProps`), or a card with
-   the same edits (Settings › Toolbars' selected chip: Show, its place,
-   its Position with a button a place each way; a text highlighter's
-   editor: its Position, and its menu's actions as buttons).
+   grip (the chat's queue, `useDragOrder`'s `keyProps`), or both (a tile
+   in Settings › Toolbars: its menu's moves and Alt with the arrow keys).
 8. A text field's Enter handler returns early while an input method
    composes (`if (composing(e)) return;`, `composing` in
    `shared/lib/hotkeys.js`), and an `autoFocus` that would raise an
@@ -2170,7 +2330,13 @@ page of a PDF viewer in all but rendering.
     `.setRow:has(> .setIcon:empty)` cost a page of 430 text boxes about
     50 ms of restyle a change ([research/test-speed.md](../research/test-speed.md#november-2026-the-shards-at-their-cap)).
     `:has()` stays for a state only the browser holds, a focus inside a
-    control (`.inkCustomColor:has(input:focus-visible)`).
+    control (`.inkCustomColor:has(input:focus-visible)`), and never stands
+    on a box that holds the notes (`body`, `.main`): where it matches,
+    a DOM change in that box restyles every row. The status pill's place over a
+    dialog, the ink bar
+    and the player is a class (`body.dialogOpen`, `.overInkBar`,
+    `.overPlayer`); `tests/uiConventions.test.mjs` holds the rule
+    (`has-container`).
 11. On the grid ([Grid and alignment](#grid-and-alignment)): its spacing a
     `--space-*` step, a `--layout-*` line or a `calc()` of them, its text
     in a type role, its rules written with logical properties, and in a
@@ -2226,7 +2392,8 @@ rest at none, so nothing a surface holds is positioned against it.
 | Dialogs (`DialogOverlay`) and the lightbox | the backdrop fades in over `--dur-base` while the dialog or picture grows from its middle over `--dur-slow` | together, over `--dur-base` |
 | Tips and the citation preview | fade in where they stand over `--dur-base` | at once |
 | The PDF selection popup, a note's selection toolbar and the caret's popups ("/", `[[`, `@`, LaTeX) | fade in over `--dur-fast`, so typing never waits on one | at once |
-| Toasts: the reminder cards, the status pill | rise `--move-md` into place through `--blur-swap` over `--dur-long` | sink back out over `--dur-slow` (the cards; the pill fades) |
+| Reminder cards and status pills without an action | rise `--move-md` into place through `--blur-swap` over `--dur-long` | cards sink back out over `--dur-slow` and the pill fades |
+| Status pills with an action | fade in over `--dur-base` with a stationary button | fade out |
 
 React takes a closed surface out of the page at once. `useLeave(kind)`
 (`shared/ui/leave.js`), the callback ref on its root, puts a still copy
@@ -2320,12 +2487,11 @@ is plain markup, and a first render never moves.
   from its size, which would move as it grows. A native `<details>` opens
   the same way where the browser animates `::details-content`.
 - **`Chevron`** `open dir`: one glyph that turns with what it opens:
-  `"right"` turns down, `"down"` flips up. A text caret ▸ turns the
-  same way with `.turnCaret`.
+  `"right"` turns down, `"down"` flips up.
 - **`useSlidingPill(ref, value)`**: the chosen option's frame in a
   segmented group slides to the next one chosen (`Segmented`, the
-  library's view and kind toggles). The group renders a `.slidePill` as
-  its first child; its stylesheet gives the pill its look.
+  library's view and kind toggles, a `PaneIndex`). The group renders a
+  `.slidePill` as its first child; its stylesheet gives the pill its look.
 - **`.shimmerText`**: text that says work is under way (the chat's
   Thinking, a thread's turn's `StateTag` while its agent works) carries a soft
   light across its letters while it holds.
@@ -2363,8 +2529,13 @@ is plain markup, and a first render never moves.
   out as the pointer or the focus reaches its sidebar button, the pane
   before stays until they are in (at most 250 ms), and a pane read before
   shows at once and is read again in place ([settings.md](settings.md)
-  "What a pane reads"). Search results, which change with every key, take
-  none.
+  "What a pane reads").
+- **`FieldBusy`** `busy`: results that change with every key take no
+  placeholder. The ones listed stay until the new ones land, and a
+  small spinner at the field's end fades in after `--dur-slow` (quick open's
+  file search, the search popover). Its place is always kept, and `busy`
+  names what is asked for, so each key starts the wait again. The list says
+  so with `aria-busy`.
 - A switch's thumb travels with `--ease-pop`, its one overshoot.
 - **`.shakeNo`**, replayed by removing and adding it: a field that
   refused what was typed shakes once, a small no (a wrong password at
@@ -2467,7 +2638,10 @@ The tab strip (`OpenTabs`) is another. A tab opened rises in, one closed
 sinks back out where it stood while the tabs after it glide over its
 place, and a tab dragged along the strip moves the others through the
 same glides. A tab still gliding under the pointer is not one to swap
-with, so a swap never swaps back. Closed at the end of a strip scrolled
+with, so a swap never swaps back. The × of a tab in the background shows
+under the pointer or the keyboard's focus and always where nothing hovers;
+the title has its room meanwhile and fades out under it. Closed at the end of a
+strip scrolled
 there, a tab sinks out where it was seen as the tabs before it glide over
 its place from the left. Tabs read from this browser's cache or the
 server's copy come still, and so does any change before the person has
@@ -2537,7 +2711,7 @@ directory whatever the library's view, and the folder browser
   `.phoneUI`, the guides with it), its icon ([File icons](#file-icons)),
   the name cut with an ellipsis, what follows it, and the "⋯"
   `MenuButton` (`.fileTreeMenu`) revealed with the row as a
-  `.rowMenuHost`'s. Selected in `--bg-selected`, the focus ring inside, a
+  `.rowMenuHost`'s. Selected in `--accent-bg`, the focus ring inside, a
   folder a page may be dropped on in `.dragOver`. A "Show {n} more files"
   row ("Loading…" in its `MorphText` while it reads) and a muted note row
   (Reading…, a `.loadingHint`; Could not read this folder. with Try again;
@@ -2549,8 +2723,8 @@ directory whatever the library's view, and the folder browser
   at most 45 %, the name at least 4em); the library's row (`.folderKeeper`),
   its card's kind line and the folder view's heading say the same.
 - **The folder view** (`.folderTree`) is the listing's width: 32 px rows
-  in `--fs-md`, hovered in `--bg-block`, selected as the listing's rows
-  (`--accent-bg-light`, an accent border), and after each name one column
+  in `--fs-md`, hovered in `--bg-hover`, selected as the listing's rows
+  (`--accent-bg`), and after each name one column
   table that the header (`.fileListHead.folderTreeHead`, its name column
   starting where the rows' names do) draws too: `fileRowFormat`,
   `fileRowSize`, `fileRowDate`, `fileRowComments`, the pin slot and the
@@ -2697,33 +2871,84 @@ mode a click that ends a selection of an embedded note's text opens nothing.
 
 A row draws what its block is. Plain text is a paragraph: no dot and no label,
 only the empty `.dotSlot`, which keeps paragraphs, headings and highlight text
-on one left edge. A block placed on the PDF keeps `p.N` (`.blockMeta`) and its
-marker; while its editor is open the marker's button gives way to the quiet
-`.noteBulletDot`. A list's marker is its own Markdown, so `- x` shows one.
+on one left edge. A block placed on the PDF keeps `p.N` (`.blockMeta`), a small
+line level with its marker, over its text; while its editor is open the
+marker's button gives way to the quiet `.noteBulletDot`. A highlight's passage
+(`.blockQuote`) stands under the note in a quiet box with a neutral bar, since
+the dot carries the highlight's colour; an area's crop (`.blockAreaSnap`) has
+its bar in that colour.
+A list's marker is its own Markdown, so `- x` shows one.
 `isPlainNote` in `blockModel.js` is the test for a block that holds only text:
 no property but its fold and `t0`. An empty plain note keeps its
 `.blockPlaceholder` for the row's height, `.blockPlaceholderQuiet`: the "(empty)"
 shows only on a hovered or focused row and never on a read-only page, since a
 gap between paragraphs is ordinary, and a copy across the row leaves it out
-(`data-markdown-copy-ignore`). Any other empty row, such as a picture or a text
-box, keeps its word as something to click.
+(`data-markdown-copy-ignore`). A new page's one empty note shows the editor's
+own placeholder at rest instead. Any other empty row, such as a picture, a text
+box or a highlight without a note, keeps its word as something to click.
+
+**The column.** A row's text starts `--notes-gutter` in from the list's edge
+(62 px: the handles, the fold caret and the dot stand before it; 32 px in a
+`.sidebar.readOnly`, whose rows have no handles) and is `--notes-measure` wide
+at most (60rem, on `.sidebar` in app.css, the one place that says it). In a
+wider pane the column stands in the middle, `--notes-margin` from the edge,
+with the scroller still at the pane's, and the row's buttons stand beside it.
+A nested note's text starts a level further in (26 px, `.blockChildren`, whose
+guide line hangs from the middle of its parent's fold caret) and ends where
+every other's does. The title, the labels, "Pages inside", "Linked from" and an
+empty page's invitation start on the text's edge; the title and the labels keep
+the pane's own margin in a pane as narrow as a dock (its title row under
+36rem), where that room is the title's. App's page and a pane's stand-in
+(`workspace/PagePane.jsx`) have the same structure and the same rules.
+
+**Rendered Markdown and its editor.** Every rule of the rendered view
+(`.blockRendered`) has a twin for the live editor's line or widget (`.cmLive`,
+`.blockEditorCm`) next to it in app.css, and opening a note may not change its
+height by more than 1 px (`tests/e2e/scenarios/notes.mjs`), except by the blank
+lines its source has. The first three heading sizes, inline code, a code card
+and a rule share one rule between the two. A code card wraps even a single
+long token, preserving spaces, tabs and line breaks. The language badge
+reserves the Copy corner even without a language, so lines below the controls
+use the full width. Copy keeps the original line breaks. In a Markdown file
+the card follows the code view's Wrap setting. Headings are 1.3, 1.15 and 1.05 em,
+all under the page's title, with more room above than below, in a row of their own (`data-line`) and
+inside a note alike. A quote has a 3 px bar at its left; a callout is a tinted
+box with its bar and its title in the type's colour, an embedded note a hairline
+box, a table a hairline frame with hairlines inside. A wide table
+squeezes its columns, breaking words where it must, and scrolls only once they
+are at their narrowest; a link to a page is cut at 260 px. A task's checkbox
+stands where a list's bullet would, and a checked item is muted.
 
 The row gutter (`.rowHandles`) holds the add button and the drag/menu handle
 side by side, as in Notion: "+", then ⋮⋮, then the row. Both are 18 px icons
 (`PlusIcon`, `GripIcon`), never glyphs, whose width would be the font's: two
 ⋮ are 34 px wide on Linux, and the gutter overflowed into the pane's edge and
 the sash. Both stay within the
-row's height, on its first line and level with its text at any text size, a
-heading's taller line included (`--row-line`); on a tall block that is its top.
+row's height, on its first line and level with its text at any text size.
+`--row-line` is that line's height, a heading's or a `p.N` line's where the row
+starts with one (`data-line`, which
+`BlockTree` writes from the note's source, `firstLine`, so no selector looks
+into the row); the caret, the dot, the row's buttons, a review's and a
+collaborator's chips are centred on it too.
 The gutter is 36 px wide and starts 6 px left of the row's box, so it stays
 inside the row's own span whatever the depth: at depth, over the indent and
-clear of the parent's guide line. At the top level it sits over the left
-padding of `.blockList`, which keeps the "+" visible and clear of the
-6 px hit margin of the sash beside the pane, which would take the press. A
-row's text therefore stands 12 px further right than the drag/menu handle alone
-needed. A read-only row has no gutter. `onBlockDragOver` counts in the same
-12 px: a drop nests past the row's text edge, 62 px from the row's box, and
-`BlockDropIndicator`'s line starts 40 px in, 22 px short of that edge.
+the parent's guide line, which they cover while they show. At the top level it
+sits over the left padding of `.blockList`, which keeps the "+" visible and
+clear of the adjacent sash's 6 px touch margin. A row's text therefore
+stands 12 px further right than the drag/menu handle alone needed.
+A read-only row has no handles. `onBlockDragOver` counts
+in the same 12 px: a drop nests past the row's text edge, 62 px from the row's
+box, and `BlockDropIndicator`'s line starts 40 px in, 22 px short of that edge.
+
+The comment button and the × (`.rowTools`) stand after the end of the row's
+first line, in a place of their own that is kept while they are out of sight, so
+no press on text is ever theirs. They show on the row under the pointer, which
+has a quiet fill, and on the focused row, where nothing hovers on that one
+alone. While the handles and these buttons are invisible only their icons skip
+layout: the reveal rules set
+`--row-icon-display` on hover, focus and other visible states. Keeping the
+buttons themselves rendered matters for keyboard focus in WebKit.
+
 Add uses the same sibling creation path as Enter: below by default, above with Alt+click;
 a home-library row creates a page. The handle menu copies a link or the block
 with its sub-blocks ([Copying and pasting notes](#copying-and-pasting-notes)),
@@ -2925,7 +3150,7 @@ shared layer, so a viewer gets it too.
 Notes copied whole (Ctrl+C or Ctrl+X on a selection, the handle's Copy,
 Edit ▸ Copy while notes are selected) go on the clipboard in two flavours
 at once (`editor/blockClipboard.js`). They are written in one synchronous
-copy event: `shared/lib/utils.js` `copyFlavours`, through a hidden
+copy event: `shared/lib/clipboard.js` `copyFlavours`, through a hidden
 textarea's `execCommand("copy")` or into the browser's own event. Only a
 copy event writes a type of its own (the async clipboard cannot), and it
 works over plain HTTP too.
@@ -3007,14 +3232,14 @@ whole paste back as they were" drives it.
 |---|---|
 | `app/App.jsx` | routing, block-tree editor state, docks, the page's live session glue, AI chat glue (decomposition in progress) |
 | `documents/formats.js`, `documents/pageDocument.js`, `documents/documentView.js`, `documents/viewers.js`, `documents/DocumentPane.jsx` | a page's document ([documents.md](documents.md)): a file name's format and language (twin of `gamma/documents/formats.py`), the one read of what a block carries (`pageDocument`, the view, and its predicates `ownHash`, `fileHash`, `isPdf`, `pdfFileHash`, `inPlace`, `isListed`, `sourceAddress`; `documentViewerUrl`, `documentFileUrl`, `copyDocument`), which viewer a page shows and whether it shows (`documentView`, App's `docView` and `PagePane`'s), the viewer registry and what each pane brings to the frame (`viewers.js`), and the pane that draws the viewer it names: the PDF and the notebook from the host's render functions, every other format from its own lazily loaded viewers, given one surface object |
-| `documents/viewers/TextViewer.jsx`, `documents/viewers/FindPanel.jsx`, `documents/viewers/FileViews.jsx`, `documents/viewers/textLoad.js`, `documents/viewers/hljsTags.js`, `documents/viewers/viewers.css` | the code view ([above](#the-code-view)) and its Find row, the picture ([above](#the-image-view)), the player and the file pane; the file's head and its decoding; the grammar tokens mapped to the notes' `.hljs-*` palette; their layout and the CodeMirror chrome on the tokens |
+| `documents/viewers/TextViewer.jsx`, `useFileEditor.js`, `useLineMark.js`, `useFileLanguage.jsx`, `FileMathPreview.jsx`, `documents/viewers/useCodeReview.jsx`, `documents/viewers/FindPanel.jsx`, `documents/viewers/FileViews.jsx`, `documents/viewers/textLoad.js`, `documents/viewers/hljsTags.js`, `documents/viewers/viewers.css` | the code view ([above](#the-code-view)), its language extensions, live math preview, line links and Find row, the picture ([above](#the-image-view)), the player and the file pane; the file's head and its decoding; the grammar tokens mapped to the notes' `.hljs-*` palette; their layout and the CodeMirror chrome on the tokens |
 | `shared/ui/regionDrag.js`, `shared/ui/regionGeometry.js` | the one region drag of the PDF page and the picture ([The PDF viewer](#the-pdf-viewer)), and its arithmetic: the drag's rectangle, the click threshold, the picture's frame, a region's stored `image_position` and the fractions it is drawn by |
 | `comments/NoteBadge.jsx` | the speech-bubble badge at a highlight's or a region's edge: a note's hover tip, the threads' count, the popover's anchor where no margin card shows them |
 | `collaboration/usePageCollab.js`, `shared/model/blockOps.js`, `collaboration/Presence.jsx` | the live session (ops out, ops + presence in), the pure tree diff/apply, the avatar stack / row chips ([collab.md](collab.md)), and `PersonAvatar`, the avatar of someone not on the page by username (a share's owner), `AgentAvatar`, an agent's by its kind (`agentKindIcon` in `chat/agentIcons.js`: Gamma AI's sparkles, a computer agent's bot, a connection's link, on a neutral disc; its glyph 14 in the 20 px disc, 10 in a highlight row's 16 px one, the `size` prop), and `ActorAvatar`, whoever wrote or did something, either one by its `kind` (a comment's author, a Comments window row's, an Inbox item's actor, a person or an agent in the `@` menu), so an agent never reads as a person named after it |
 | `collaboration/MirrorPopover.jsx`, `collaboration/MergeResolver.jsx`, `collaboration/conflictKinds.js`, `settings/SettingsMirrors.jsx` | a clone's sync pill with its settings and conflicts views, the conflict card + the row chip, what each kind of conflict row says (pure), Settings → Workspaces' synced rows (`SyncLinkRow`, a clone's, a Zotero link's, a publication's) and its Zotero section ([mirror.md](mirror.md)) |
-| `app/boot.js`, `app/theme.js` | the first load's reads, sent as `main.jsx` starts and taken once by the code that would ask for them (`startBootReads`, `takeBootRead`: the server's config, the session), and the account's theme and language put on from the session's `profile` (`adoptAccountLook`, `languageSeen`; [settings.md](settings.md), [i18n.md](i18n.md)); the theme list (`THEMES`, `DARK_THEMES`, `themeScheme`) and `applyTheme`, which changes every colour in one frame ([Motion](#motion)) |
+| `app/boot.js`, `app/theme.js` | the first load's reads, sent as `main.jsx` starts and taken once by the code that would ask for them (`startBootReads`, `takeBootRead`: the server's config, the session), which workspace and page it opens (`chooseWorkspace`, `pageToOpen`; [workspaces.md](workspaces.md#browser-startup-and-switching)), and the account's theme and language put on from the session's `profile` (`adoptAccountLook`, `languageSeen`; [settings.md](settings.md), [i18n.md](i18n.md)); the theme list (`THEMES`, `DARK_THEMES`, `themeScheme`) and `applyTheme`, which changes every colour in one frame ([Motion](#motion)) |
 | `app/prefDefs.js`, `app/prefs.js` | every preference's key, default, codec and scope (`PREFS`); the hooks that make them state (`useAppPrefs`) and sync the account-scoped ones (`useProfileSync`) |
-| `shared/model/barLayout.js`, `app/topbarItems.js`, `app/pageHeaderItems.js`, `app/viewerToolItems.js`, `app/barItemMenu.jsx`, `app/BarMore.jsx`, `settings/BarConfigurator.jsx` | a bar's order and modes (`defineBar`: the preference's codec, the edits, where each item goes, the Settings zones and drops) and the three bars on it: the topbar's configurable buttons, each on the bar or a row of the account menu with its popover anchored where the button would be (`.offBar`), the page header's buttons, each beside the title or a row of the ⋯ at their end, and the viewer strip's tools, each on the strip or a row of its ⋯ menu; an item's own choices as menu rows (`barItemRows`), the ⋯ a bar with hidden items ends with (`BarMore`), and the Settings tiles that arrange them ([settings.md](settings.md#bars-order-and-modes)) |
+| `shared/model/barLayout.js`, `app/topbarItems.js`, `app/pageHeaderItems.js`, `app/viewerToolItems.js`, `app/topbarLayout.js`, `app/useToolbars.js`, `app/barPress.js`, `app/BarMenu.jsx`, `app/barItemMenu.jsx`, `app/barIcons.js`, `app/barWords.js`, `app/BarMore.jsx`, `settings/BarConfigurator.jsx` | a bar's order and modes (`defineBar`: the preference's codec, the edits, where each item goes, the Settings zones and drops) and the three bars on it: the topbar's configurable buttons, each on the bar or a row of the account menu with its popover anchored where the button would be (`.offBar`), and the extensions' own buttons among them (`joinTopbar`, `splitTopbar`), the page header's buttons, each beside the title or a row of the ⋯ at their end, and the viewer strip's tools, each on the strip or a row of its ⋯ menu; the one owner of the three layouts and their edits (`useToolbars`), the menu a right-click on a bar opens (`barPress`, `BarItem`, `BarMenu`), an item's own choices as menu rows (`barItemRows`), the ⋯ a bar with hidden items ends with (`BarMore`), and the Settings tiles that arrange them ([settings.md](settings.md#bars-order-and-modes)) |
 | `shared/ui/useDragOrder.js` | the one drag-to-reorder, by a hold on a button or by a grip, with its keys, within one container or across zones ([above](#reorder-by-dragging-shareduiusedragorderjs)) |
 | `settings/SettingsDialog.jsx` + the `settings/Settings*.jsx` panes | the Settings dialog (`SettingsKit.jsx` holds the rows and the small controls a row holds, incl. `PersonRow` (one person in a list of who has access or who is invited: the share popover, a workspace's members, Settings → Users' invitations), in the startup chunk; `DialogKit.jsx` the editor dialogs and the forms in them (`SubDialog`, `Step`, `Field`, `CopyField`, `DialogButtons`, the unsaved-edits guard, `PictureChoices`/`IconChoices`, `CharSlider`), which only lazy surfaces draw; `SettingsPaneKit.jsx` those only the panes use (`PaneHead`, `PaneOverview`, `Stat`/`StatText`, `Stepper`, …); the bigger widgets are modules of their own in the lazy Settings chunk: `ScrollBox.jsx` (and `FilterField`), `AccountPicker.jsx` (the search-box-over-account-rows people picker, the share popover's too), `Timeline.jsx`, `SearchSelect.jsx`, `LogBox.jsx`, `PaneIndex.jsx`, Workspaces' `WorkspaceList.jsx`, the Keyboard pane's `ShortcutBrowser.jsx` and Toolbars' `TileEditor.jsx`, with `BarConfigurator.jsx` and `TextHighlighters.jsx` on it, each with its stylesheet, their pure parts in `timelineGroups.js`, `listFilter.js`, `workspaceList.js` and `shortcutViews.js`; the Server pane's log, what it keeps and where its Log tile lands, in `serverLog.js`) |
 | `settings/settingsReads.js` | what the panes read through one store while the dialog is open: `PANE_READS` (each pane's paths, in order), `useSettingsRead(path, {poll})` for a section, `useSettingsReads` for one whose paths it learns as it goes ([settings.md](settings.md) "What a pane reads") |
@@ -3055,14 +3280,15 @@ whole paste back as they were" drives it.
 | `ink/ink.js`, `ink/finishStroke.js`, `ink/inkInput.js`, `ink/stabilizer.js`, `ink/shapes.js`, `ink/gestures.js`, `ink/fingerChords.js`, `ink/stripKeys.js`, `ink/pencilActions.js`, `ink/hostInk.js`, `ink/ruler.js`, `ink/shapeTool.js`, `ink/zoomWindow.js`, `ink/surfaceScale.js`, `ink/inkStore.js`, `ink/inkFlush.js`, `ink/inkJournal.js`, `ink/inkLive.js`, `ink/grain.js`, `ink/InkStylePicker.jsx`, `ink/ZoomWindow.jsx`, `ink/InkLayer.jsx` | handwriting ([handwriting.md](handwriting.md)): the stroke codec + geometry (pure), the finish pipeline and brush table (the only width laws), pointer sampling, Smoothing, the shape recogniser, scribble detection, finger chords, the strip's keys, the Pencil mapping, the iPad shell's side of a stroke, the ruler, the Shapes tool's drag, the zoom window's rules, a screen distance in a surface's points (Duplicate's offset), the files/drafts store, the flush plan, the drafts journal, the peers' wet strokes, the pencil grain, the Style picker, the zoom window's panel, and the page layer + selection menu (`.inkEditMenu`, placed by `useSelectionMenuAnchor`) + notes card + `ColorChoices`, the swatches and custom colour that a pen preset's row, a text box's style and the selection menu's Color and Fill rows share |
 | `markup/MarkupToolbar.jsx`, `markup/MarkupLayers.jsx`, `markup/PageTools.jsx` | the tool strip (`.pdfInkBar`: `ctlBtn`s and `colorBtn` swatches; the Text tool's `TypeIcon`), the one mount of a page surface's layers (text boxes, then ink), and the tools context they read, with `armedClasses` for a surface's armed-tool classes ([handwriting.md](handwriting.md)) |
 | `markup/TextBoxLayer.jsx`, `markup/useTextBoxes.js`, `markup/textBox.js`, `markup/markup.css` | text boxes ([text_boxes.md](text_boxes.md)): the boxes of a page (frame, width handle and band in screen pixels over a box sized in the page's points), the box menu (the handwriting menu's `inkEditMenu` rows: `TextSizeIcon`, `PaletteIcon`, `PaintBucketIcon`, then Duplicate, Show note, Delete), and `TextStyleChoices`, the size numbers, the pen palette through `ColorChoices`, and the four backgrounds ("none" a struck-out swatch, `.textNoBackground`) that the menu and the strip's Text row share; the notes row's `TypeIcon` marker (`.textBoxMarker`) |
-| `search/SearchPanel.jsx`, `search/snippets.js`, `search/queryParse.js`, `search/searchFilters.js`, `library/librarySearch.js` | workspace search (Ctrl+F); `MarkedText`, the query's matches as `mark.searchMark` (quick open's rows and the `[[` picker's too), over the pure result text of `snippets.js`; the typed qualifiers' grammar (`queryParse.js`) and table (`searchFilters.js`), whose dropdown is the shared `.categorySuggestions` list (role listbox, quick open's option props) placed by CSS under the input, and whose "searched as text" line is `.searchHint.warn`; the title scorer it shares with chat, and the library matcher (title + folder/label chips) shared by the home filter box and quick open |
-| `library/QuickOpen.jsx` | quick open (Ctrl+P): a `.reportOverlay` palette over the library ([home_library.md](home_library.md)) — no query: recents, open tabs, the rest; a query: pages, files (a member's: the server's rows, each a `FileOption` with the matched spans as `mark.searchMark`), folders and labels in sections (the listbox named "Pages, files, folders and labels"), then the search-everywhere and create-page actions, with Palette's `note` line while files are asked for, on a failure, or when nothing matched; rows are the chat mention picker's `chatMentionOption`; a query starting with `>` (Ctrl+Shift+P) is the command palette over App's `paletteCommands()` ([hotkeys.md](hotkeys.md)) |
-| `library/PageOption.jsx` | a library page as a picker option, for quick open and the chat mention picker: kind glyph, marked title, authors and year, folder/label chips, then a check, "Current" or the time; also the Recent / Open tabs / Everything else headings (`recencySections`). A work folder's file is one row wherever a picker lists it (a recent, a tab, a title hit, a file the server found): `FileOption`, its file's name in bold over its place in `small.quickOpenPath` ("W / a / b", `explorer/workPaths.js` `filePlace`, the one spelling of a file's place, which the search panel's lead and the crumbs share), its library folders and labels (`filingChips` leaves a file's directory out), then the same end |
+| `search/SearchPanel.jsx`, `search/snippets.js`, `search/queryParse.js`, `search/searchFilters.js`, `library/librarySearch.js` | workspace search (Ctrl+F); `MarkedText`, the query's matches as `mark.searchMark` (quick open's rows and the `[[` picker's too), over the pure result text of `snippets.js`; the typed qualifiers' grammar (`queryParse.js`) and table (`searchFilters.js`), whose dropdown is the shared `.categorySuggestions` list (role listbox, quick open's option props) placed by CSS under the input, and whose "searched as text" line is `.searchHint.warn`; a result is a title over one line of text on the title's edge; the title scorer it shares with chat, and the library matcher (title + folder/label chips) shared by the home filter box and quick open |
+| `library/LibraryListing.jsx`, `library/LibraryItems.jsx`, `library/CardStrip.jsx`, `library/itemKeys.js`, `library/FileBrowser.jsx` | the home listing ([home_library.md](home_library.md) "Listing, sorting, filtering"): the rows or cards drawn a chunk at a time and the New page and New folder line; the row and card of a page, a folder and a label; the Recently viewed and Pinned strips; the keys; the shared card, its chips, the filter box and the two toggles |
+| `library/QuickOpen.jsx` | quick open (Ctrl+P): a `.reportOverlay` palette over the library ([home_library.md](home_library.md)) — no query: recents, open tabs, the rest; a query: pages, folders, labels and files (a member's: the server's rows, each a `FileOption` with the matched spans as `mark.searchMark`) in sections (the listbox named "Pages, files, folders and labels"), over the search-everywhere and create-page actions, which stay in view; rows are the chat mention picker's `chatMentionOption`; a query starting with `>` (Ctrl+Shift+P) is the command palette over App's `paletteCommands()`, under their groups until something is typed ([hotkeys.md](hotkeys.md)) |
+| `library/PageOption.jsx` | a library page as a picker option, for quick open and the chat mention picker: kind glyph, marked title, authors and year, folder/label chips, then a check, "Current" or the time; also the Recent / Open tabs / Everything else headings (`recencySections`). A work folder's file is one row wherever a picker lists it (a recent, a tab, a title hit, a file the server found): `FileOption`, its file's name over its place in `small.quickOpenPath` ("W / a / b", `explorer/workPaths.js` `filePlace`, the one spelling of a file's place, which the search panel's lead and the crumbs share), its library folders and labels (`filingChips` leaves a file's directory out), then the same end |
 | `chat/ChatComposerInput.jsx`, `chat/ComposerPicker.jsx`, `chat/paperMentions.js` | the chat composer's field and its pickers' shared shell: the "@" mention picker (quick open's page list over the composer) and the "/" skill picker ([skills.md](skills.md#running-a-skill-from-)), mention text edits and `MAX_CHAT_REFERENCES` (six attached pages plus the current page), a sent message's mentions (`pageMentions`, drawn in its words as `.chatMsgPage`) and the pills of what it carried, each page once (`sentChips`, `.chatPdfChip`) |
 | `chat/ApprovalShell.jsx` | the one shell of every card a call waits on while the user decides: Gamma AI's (`ApprovalCard`) and a computer agent's (`AskCard`, in `ApprovalCard.jsx`). The caption and head, the card's preview as children, the answers that allow as props (`[{decision, label, primary, danger, title, disabled}]`), then a spacer and the ghost **Don't allow**, which opens the line for what to do instead (focused unless `touchTyping()`; Enter declines, Escape or **Back** closes it). Once answered it says "Allowed. … goes on…" / "Not allowed. … goes on without it…", by the agent that asked (Gamma AI by name, never "the assistant"), and a refusal as an inline `role="alert"` line (`useApprovalAnswer` + `ApprovalAnswers`). Its `WordDiff` is the one word diff: a card's preview, a revert that stopped and a refused Reject by a suggestion's buttons draw it. A new card a call waits on is this shell, never a copy of its rows |
 | `chat/ApprovalCard.jsx`, `chat/approvals.js` | the card a tool call waits on while the user decides ([ai.md](ai.md#asking-before-a-call-approvals)), on `ApprovalShell`: the fetch handoff card's look (accent border and tint), a caption naming the permission, the change as a word diff (`del` on `--danger-bg`, `ins` on an `--ok` tint), then the answers (`toolAnswers`): **Allow once** primary, **Allow in this chat** and **Always allow**, and **Don't allow** ghost. The buttons never take the focus themselves. A card for a call naming several pages has a counted headline ("Rename 37 pages"), one diff line per page in the same scrolling box, and `.chatApprovalNote` lines for a folder or labels made first, the pages left out and the pages already so. A deletion's card (a `delete_*` tool) has the same answers, its **Allow once** as `uiBtn sm primary danger`. The desktop bar's card of an agent's ask on this computer (`desktop/ui/bar.html`, its words from `desktop/lib/agentAsks.js`) repeats the shell in the shell's own stylesheet: a shield before the caption, **Allow once** primary, **Don't allow** ghost at the right end, the "Scroll to the end first" line while Allow waits, the same outcome lines. A permission's state (Allow / Ask / Off) is a `MenuSelect` whose icon is tinted by state (`.agentPermState` in settings.css) |
 | `chat/AgentChanges.jsx`, `chat/aiRevert.js` | what an agent reply changed, under its steps pill ([ai_tools.md](ai_tools.md#reverting-a-note-change)): `.chatChanges` rows behind an accent rule, a note row, a deleted folder's or label's row, or pages renamed, moved, labelled, deleted or restored (one or many), ending in a frameless `ctlBtn` undo icon, before it a frameless `ctlBtn` check (Accept this suggestion) while a journaled change is a suggestion, tagged "Suggestion"; in the reply's first group's head **Accept all** (`uiBtn sm ghost`, the check), shown while some of its journaled changes are suggestions, then "Undo…" (`uiBtn sm ghost`, the undo icon); an undone row muted with its "Undone" tag and a redo icon in the undo's place; a call that changed several pages is one row whose muted "Show the pages" `<summary>` (a native `<details>`, `.chatChangeItems`) unfolds each page's one-page row in a box that scrolls past 16em; a row that stops shows its reason, the approval card's `WordDiff`, and **Undo anyway** (`uiBtn sm`; **Redo anyway**, or a move's or a deletion's own force) beside **Keep it** (ghost) — a stop that can't be forced (`gone`, the pages' `kept`) shows **Dismiss** alone; an undo or redo that left some pages as they are adds a `role="status"` note with **Dismiss** only. `ChangesCard` is the card alone (head, its tail, the rows), which the computer side lists a turn's changed files in: a `PathLink` a row, the first three then "and N more" as a `.chatChangeItems` `<details>` |
-| `chat/noteReview.js`, `chat/reviewOrder.js`, `chat/useDecisionUndo.js`, `chat/decisionWords.js`, `editor/mdDiff.js`, `editor/PictureDiff.jsx`, `editor/ReviewButtons.jsx`, `editor/ReviewMode.jsx`, `editor/pageReading.js`, `markup/ReviewLayer.jsx`, `ink/inkReview.js`, `documents/diffLayout.js`, `documents/pendingEdits.js`, `documents/viewers/pendingDiff.js` | a change shown as a diff where it lands ([ai.md](ai.md#reviewing-changes)), a person's or an agent's: a suggestion made in Reviewing until it is decided, and the change a press on its row in the chat shows until it is hidden; the one cursor Previous and Next step from (`reviewOrder.js`), Accept and Reject as steps of the page's undo with their notice (`useDecisionUndo.js`, its words `decisionWords.js`), how a text file's suggestions are drawn (`diffLayout.js`) and the reader's unsaved typing drawn as their suggestion (`pendingEdits.js`, `pendingDiff.js`; [documents.md](documents.md#viewers) "An agent's changes to the file"). In the note's own rendering, the word diff's marks (`del.mdDiff` struck in the full `--danger` on `--danger-bg`, its words in `--text-secondary`; `ins.mdDiff` on an `--ok` tint), a formula or picture that only went faded (`del.mdDiff` `img` / `.katex` at 0.55), a picture replaced by another one compare frame (`.pictureDiff`: a `Segmented` Swipe / Side by side at its top right; the swipe frame outlined in `--warn` at 60%, its Before / After tags in `--danger` / `--ok` on `--bg-elevated`, the divider a 2px `--accent` line with a round `--accent` handle; side by side, each under its `--danger` / `--ok` label), a code block or display formula marked whole by a 3px `--danger` / `--ok` bar at its side (`.mdDiffBlock`), a new note's text on the inserted tint (`.mdDiffNew`). The row's left edge carries a 3px mark (`.aiReview::before`, never the row's box-shadow, which `.ai-edit`'s fade keeps): `--accent` for an edit or a move, `--ok` for what was added, `--danger` for a deletion; a move or a placed block tints its body in the mark's colour at 8%. A deleted note is a ghost row at its old place (`.aiDeletedWrap`, its handles hidden), its text struck through in `--danger` at 0.55 opacity (`.aiDeletedText`) over a muted `--fs-xs` line of the notes that went with it (`.aiDeletedUnder`). The buttons (`ReviewButtons`, `.reviewBtns`) sit at the row's right edge before its comment control, one pill apart from the row's tools (a `--border` outline, `--radius-full`, on `--bg-elevated`, `--space-1` before the comment control) in its `--ctl-icon-btn-xs` height and always shown, each a round `ctlBtn` of `--ctl-close-sm`: ✓ Accept in `--ok` (`.reviewAccept`) and ✗ Reject red under the pointer (`.ctlBtn.danger`), or Hide alone (`EyeOffIcon`) for the shown change; their tooltips name the change, its authors and when. On a page set to Reading the pill is a quiet label with that sentence and no ✓ or ✗ (`.reviewBtns.reviewWho`), which in a note row shrinks to at most `min(16rem, 30%)` of the row and ellipsizes. While the account is Reviewing, the open note editor has an accent edge outside its text (`.blockEditorCm.tracked::before`), with no layout shift. A deleted note's ghost row ends in hidden stand-ins of the comment control and the × (`.rowToolStandIn`), so its pill stands where the other rows' do. A Reject or Accept that stopped says why in a small card under them (`.reviewRefusal`, `--bg-elevated`, `--shadow-2`, over what follows), with the `WordDiff`, the force button (`uiBtn sm`) and **Keep it** or **Dismiss** (ghost). On a PDF page or a page of paper (`.reviewLayer`, z-index 7, over the ink): the block as itself in a 1.5px `--ok` frame with a 6% tint (`.reviewObjectFrame`), the buttons' pill in a tag (`.reviewTag`, the pill with `--shadow-2`) ending at the frame's right edge, under it, else over it, kept inside the page; a dashed ghost where a moved or resized block was (`.reviewObjectFrame.was`), a deleted placed block as a dashed `--danger` frame (`.reviewObjectFrame.gone`, a deleted drawing's strokes faded in it, `.reviewGoneInk`), and an ink change's strokes tinted or faded in the ink plane (`.inkReviewFlood.added` / `.erased`). In the page header, the Editing / Reviewing / Reading switch (`.pageActionBtn.reviewModeBtn`, its mode's icon and name and a chevron, `.on` in `--accent` in Reviewing and Reading) opens a `ContextMenu` (`.reviewModeMenu`): the three choices as `menuitemradio` rows with a muted line under each name (`.reviewModeHint`; Reading's icon the eye), then, while the page has suggestions, a `MenuGroup` "{n} suggestions on this page" ("Suggestion {k} of {n} on this page" while the review's cursor stands on one) with Previous suggestion, Next suggestion, Accept all and Reject all (danger), the last two left out on a Reading page; a suggestion stepped to flashes as a landing does (`.blockRow.landed`) |
+| `chat/noteReview.js`, `chat/reviewChanges.js`, `chat/reviewOrder.js`, `chat/decisionLog.js`, `chat/useDecisionUndo.js`, `chat/decisionWords.js`, `editor/mdDiff.js`, `editor/PictureDiff.jsx`, `editor/ReviewButtons.jsx`, `editor/ReviewMode.jsx`, `editor/editingModes.js`, `editor/pageReading.js`, `markup/ReviewLayer.jsx`, `ink/inkReview.js`, `documents/diffLayout.js`, `documents/pendingEdits.js`, `documents/viewers/pendingDiff.js` | a change shown as a diff where it lands ([ai.md](ai.md#reviewing-changes)), a person's or an agent's: a suggestion made in Reviewing until it is decided, and the change a press on its row in the chat shows until it is hidden; the one cursor Previous and Next step from (`reviewOrder.js`), Accept and Reject as steps of the page's undo (`decisionLog.js`) with their notice (`useDecisionUndo.js`, its words `decisionWords.js`), how a text file's suggestions are drawn (`diffLayout.js`) and the reader's unsaved typing drawn as their suggestion (`pendingEdits.js`, `pendingDiff.js`; [documents.md](documents.md#viewers) "An agent's changes to the file"). In the note's own rendering, the word diff's marks (`del.mdDiff` struck in the full `--danger` on `--danger-bg`, its words in `--text-secondary`; `ins.mdDiff` on an `--ok` tint), a formula or picture that only went faded (`del.mdDiff` `img` / `.katex` at 0.55), a picture replaced by another one compare frame (`.pictureDiff`: a `Segmented` Swipe / Side by side at its top right; the swipe frame outlined in `--warn` at 60%, its Before / After tags in `--danger` / `--ok` on `--bg-elevated`, the divider a 2px `--accent` line with a round `--accent` handle; side by side, each under its `--danger` / `--ok` label), a code block or display formula marked whole by a 3px `--danger` / `--ok` bar at its side (`.mdDiffBlock`), a new note's text on the inserted tint (`.mdDiffNew`). The row's left edge carries a 3px mark (`.aiReview::before`, never the row's box-shadow, which `.ai-edit`'s fade keeps): `--accent` for an edit or a move, `--ok` for what was added, `--danger` for a deletion; a move or a placed block tints its body in the mark's colour at 8%. A deleted note is a ghost row at its old place (`.aiDeletedWrap`, its handles hidden), its text struck through in `--danger` at 0.55 opacity (`.aiDeletedText`) over a muted `--fs-xs` line of the notes that went with it (`.aiDeletedUnder`). The buttons (`ReviewButtons`, `.reviewBtns`) sit at the row's right edge before its comment control, one pill apart from the row's tools (a `--border` outline, `--radius-full`, on `--bg-elevated`, `--space-1` before the comment control) in its `--ctl-icon-btn-xs` height and always shown, each a round `ctlBtn` of `--ctl-close-sm`: ✓ Accept in `--ok` (`.reviewAccept`) and ✗ Reject red under the pointer (`.ctlBtn.danger`), or Hide alone (`EyeOffIcon`) for the shown change; their tooltips name the change, its authors and when. On a page set to Reading the pill is a quiet label with that sentence and no ✓ or ✗ (`.reviewBtns.reviewWho`), which in a note row shrinks to at most `min(16rem, 30%)` of the row and ellipsizes. While the account is Reviewing, the open note editor has an accent edge outside its text (`.blockEditorCm.tracked::before`), with no layout shift. A deleted note's ghost row ends in hidden stand-ins of the comment control and the × (`.rowToolStandIn`), so its pill stands where the other rows' do. A Reject or Accept that stopped says why in a small card under them (`.reviewRefusal`, `--bg-elevated`, `--shadow-2`, over what follows), with the `WordDiff`, the force button (`uiBtn sm`) and **Keep it** or **Dismiss** (ghost). On a PDF page or a page of paper (`.reviewLayer`, z-index 7, over the ink): the block as itself in a 1.5px `--ok` frame with a 6% tint (`.reviewObjectFrame`), the buttons' pill in a tag (`.reviewTag`, the pill with `--shadow-2`) ending at the frame's right edge, under it, else over it, kept inside the page; a dashed ghost where a moved or resized block was (`.reviewObjectFrame.was`), a deleted placed block as a dashed `--danger` frame (`.reviewObjectFrame.gone`, a deleted drawing's strokes faded in it, `.reviewGoneInk`), and an ink change's strokes tinted or faded in the ink plane (`.inkReviewFlood.added` / `.erased`). The page header controls notes. The code view has a separate switch for the source file. Each Editing / Reviewing / Reading switch (`.pageActionBtn.reviewModeBtn`, its mode's icon and name and a chevron, `.on` in `--accent` in Reviewing and Reading) opens a `ContextMenu` (`.reviewModeMenu`): the three choices as `menuitemradio` rows with a muted line under each name (`.reviewModeHint`; Reading's icon the eye), then, in the header while the page has note suggestions, a `MenuGroup` "{n} suggestions on this page" ("Suggestion {k} of {n} on this page" while the review's cursor stands on one) with Previous suggestion, Next suggestion, Accept all and Reject all (danger), the last two left out while the notes are set to Reading; a suggestion stepped to flashes as a landing does (`.blockRow.landed`) |
 | `chat/RevertChanges.jsx` | the dialog that undoes several of a conversation's changes at once ([ai_tools.md](ai_tools.md#reverting-a-note-change)): a `.reportModal` titled "Undo the AI's changes" with a `.confirmHead` (undo icon), "Select all" and the page picker's checkbox rows (`.docPickerItem` in a `.reportPageList`), one per change under a muted row per message that asked (each a checkbox for its changes, mixed when some are ticked), the change's sentence as its row reads without links; a row that went back muted with its "Undone" tag; the row that stopped shows the reply row's question (`.chatRevertAsk`) with its force (**Undo anyway** for a note edit) and **Skip it**; the footer counts "N changes undone", then **Cancel** / **Done** and the primary **Undo N changes** (**Undo** while nothing is ticked) |
 | `chat/ChatSelectionTip.jsx`, `chat/chatQuotes.js`, `chat/ChipPreview.jsx` | text selected in the chat's transcript ([ai.md](ai.md#selecting-the-transcript)): the selection popup (`TipFrame` in a portal, `.plainTip.chatSelTip`: every action a button, no ⋯ — Ask about this, Create note and Structured note as `TipTool`s, Copy the `TipCopy`), and a `ContextMenu` (`.chatSelMenu`) on a right-click on the selection — Ask about this, Copy, Create note ▸ As it is / Structured by AI, the last greyed with its reason where no AI service is connected; the quote's Markdown helpers; the passage preview a chip and a sent message's `.chatUserQuote` share |
 | `chat/chatErrors.js`, `chat/agentSteps.js`, `chat/chipText.js` | pure helpers of the chat panel: the error card's copy per failure kind (also the login check's strip), the agent's steps pill and change list, a context chip's plain-text preview ([ai.md](ai.md); its words through `search/snippets.js` `plainSnippet`, the one markdown-to-words rule) |
@@ -3072,29 +3298,34 @@ whole paste back as they were" drives it.
 | `editor/MdObject.jsx` | the object frame around every rendered image, table and diagram, Mermaid or SVG (`MdObject`, wrapped by `BlockMarkdown`; kinds `image`, `table`, `diagram`). A press on the object's body (`.mdImgFrame`, `.mdTableWrap`, `.diagramCard`) selects it (`mdObjectSelected` ring, and a selected picture or diagram shows its toolbar and grips; an editable picture zooms on double-click or double tap, a read-only one on click) and never reaches the block row; a press on the frame's margin does reach it, and click-to-source puts the caret at the object's near end. One menu for all kinds, on a right-click or a held finger (`menuPress`), or from the "⋯" (`ObjectMenuButton`) ending a picture's or a diagram's toolbar: Edit markdown source (click-to-source with the object's offset), Move to ▸ new block above / below / another page (the block move's page picker), Copy image (a loaded picture or a drawn diagram, the element `objectPicture` finds in the frame, handed to `copyImage`; greyed out with the reason outside a secure context), Copy as markdown, Delete (Delete/Backspace on a selected object does the same); the table's corner handle opens it through `useObjectMenu`. The frame is the HTML5 drag source, except during a press on a table's cells or in a field inside it (a cell's, a caption's), which selects that text instead (`textPress`): `dragStart` publishes `{blockId, kind, idx}` as `_dragState.fragment` plus the `application/x-gamma-object` data type, and App's `onBlockDragOver`/`onBlockDrop` route it. The row's outer 30 % (6–14px) means a new sibling block (the block drop indicator); the middle means inside the block at the gap nearest the pointer (`dropGapAtPoint`: `renderedGaps` plus a gap above the first and below the last construct, mapped to a source line start by the object scanners or `blockStartInSource` + `gapInSource`; drawn by `BlockDropIndicator` as `dropIndicatorInside`). `scanObjects` merges `scanImages` / `scanTables` / `scanDiagramFences` (one index for both diagram kinds) into one source-ordered list; quoted tables and prefixed or unfinished fences are not `editable` (menu without move/delete, no drag) |
 | `editor/mdScan.js` | the pure scanners the rendered view (mdPreprocess, MdTools, the object frame) and the editor's widgets share, so all agree on which construct is the nth one: `scanMathSpans`, `protectedSpans` (math and the code `shared/lib/mdCode.js` reads — where markdown syntax is not read), `scanImages`, `scanTables`, `parseTable`, `serializeTable`, `tableMathPipes` (the rendered view's math on a table's row reading the cell's escaped pipe, `\|`, as `\vert`, as GFM reads it in code: `$\|x\|$` in a cell is |x|), and `blockSpans` (the fences and display math a line boundary must not split) |
 | `editor/mdObjects.js` | the pure source-range algebra behind every object move (`tests/mdObjects.test.mjs`). `cutObject`: the object's markdown and the content without it; a whole-line object takes its lines and the blank lines around it close up to the wider gap, an image inside a text line leaves the text; `mapOffset` carries a drop offset across the cut and returns null inside the removed zone, so a drop onto itself is a no-op. `insertObject`: a paragraph of its own at a line start or the end, the next line's indentation kept. `moveObject` (same block) and `moveObjectInTree` (the one tree edit for the drop and the menu: `inside` splices source, `sibling` / `child` make a new block) — one `setBlocks`, so a cross-block move is one undo step and one op batch. Nothing new is stored; the object's markdown changes place |
-| `editor/BlockCmEditor.jsx` | the CodeMirror 6 block editor (textarea-compatible facade; with `formatting`, the selection toolbar and the formatting keys of *The selection toolbar* above) with live in-place rendering of closed `$…$`/`$$…$$` spans, ``` ``` ``` fences (highlight.js cards), `[[ref]]`/`![[embed]]` chips, web link chips (`editorLinks.jsx` `LinkChipWidget`: the rendered view's chip, source only while the caret is inside or the link is being typed, [mentions.md](mentions.md#the-link-card)), `@` mention chips ([mentions.md](mentions.md)), `![alt](url)` images (the picture, sized like the rendered view, alt as caption; `scanImageSyntax` in `mdMarks.js` is the one image scanner, shared with `MdTools` and the rendered view's `sizedImagesHtml`) and GFM tables (`TableWidget`: the table as the rendered view draws it, read-only — its links chips, its pictures and math drawn — so opening the editor changes neither its width nor its height; the owner's `renderTable`, `BlockTree.renderNoteTable`, which every editor's owner passes, mounted into the widget's box as a portal that reads the app's contexts, its height followed by a `ResizeObserver`). Pictures and tables are objects, not text: they stay rendered while the caret rests at either end or steps through their lines, and only a selection reaching strictly inside shows the source. A click puts the caret after them, except a click on a table's cell in a note row, which is a click away onto that cell: the editor blurs and the rendered table in its place opens the cell's field (`onTableCell` → `MdTools.openTableCell`, the cell session `MdTableWrap` resumes as it mounts, the caret where the click was), where a drag selects the table's text (in the editor a drag on the table moves it: CodeMirror keeps no selection inside a widget); a right-click or a held finger (`menuPress`) drops it inside (the editor's "Edit markdown source"). The widget is a drag source through `onObjectDrag` (BlockRow's object action → `_dragState.fragment`), so a table can be dragged out of a block while it is being edited. A drop INTO an open editor is the editor's own: capture-phase `dragover`/`drop` on its host, recognized by the `application/x-gamma-object` data type, land at the line boundary nearest the pointer (the inside drop line, then `onMoveObject` `inside`); CodeMirror's default drop, which would paste the markdown at the caret as a copy, never runs. The object index comes from `mdScan.js`, so it matches the rendered view's frame. Markdown renders live too (headings, `**`/`*`/`` ` ``/`~~`/`==`, the words of a link to a file or a path, clickable `- [ ]` checkboxes, `- ` bullets, `1. ` numbers in tabular figures (Inter's own are proportional, so a `1.` item's text would start left of a `2.` item's), `---` rules, quote lines and full `> [!type]` callout boxes with their fold flag (a heading, list marker or rule after a line's quote marks renders as it does outside a quote), underline and colored runs — `<u>…</u>` and `<span style="color:…">` / `background:…` inline HTML, tags hidden, inline marks of `scanMarks` in `mdMarks.js` that nest with the rest) — the construct the caret touches stays raw source (line-level touch for heading/quote prefixes, marker-only touch for list markers so a todo's checkbox survives editing its text). Raw math gets VSCode-style bracket-pair colorization (depth-cycled `--bracket-*` colors, enclosing pair boxed). Opening a block's editor keeps its height (checked by notes.mjs): the rendered view's outer margins stop at the block's edges, a list, quote, callout or table hugs the text line above it as its source lines do, and the editor's widgets take the rendered metrics — the `$$` math and code cards their margins, a callout's first and last lines the box's 6px padding (the title 2px under it, 4px when foldable), the table widget the object frame's 3px halo, 6px under the line above and the 14px the rendered table keeps under it for its + row. Blank lines still differ (the rendered view folds one into a paragraph break), as does a heading directly under text. Decorations come from a `StateField`, not a ViewPlugin — plugin decorations may not replace line breaks (multi-line fences/`$$` would throw). Formatting hotkeys — Ctrl/Cmd+B/I/U/E, Ctrl+Shift+X/H toggle `**`/`*`/`<u>`/`` ` ``/`~~`/`==` Obsidian-style, Ctrl+K inserts `[sel](url)` (clipboard URL fills the slot); swallowed inside math/fences/inline code — are block commands of `editor/blockCommands.js`, planned by `markCommands.js` and dispatched to the editor; a system keyboard's or menu's `beforeinput` `formatBold` / `formatItalic` / `formatUnderline` / `formatStrikeThrough` runs the same commands. The system's typing aids (autocorrect, capitals, spelling, suggestions) are on in prose and off in a code fence or math, decided as the caret moves (`typingAids`, [ipad.md](ipad.md#the-editing-bar)) |
+| `editor/BlockCmEditor.jsx` | the CodeMirror 6 block editor (textarea-compatible facade; with `formatting`, the selection toolbar and the formatting keys of *The selection toolbar* above), drawing its note as it reads with the live renderer and the notes' Markdown (`liveRender(noteMarkdown(ctx))`, the rows below); a change of the labels or people its widgets read is a `refreshLive`. A drop INTO an open editor is the editor's own: capture-phase `dragover`/`drop` on its host, recognized by the `application/x-gamma-object` data type, land at the line boundary nearest the pointer (the inside drop line, then `onMoveObject` `inside`); CodeMirror's default drop, which would paste the markdown at the caret as a copy, never runs. Opening a block's editor keeps its height (checked by notes.mjs): the rendered view's outer margins stop at the block's edges, a list, quote, callout or table hugs the text line above it as its source lines do, and the editor's widgets take the rendered metrics — the `$$` math and code cards their margins, a callout's first and last lines the box's 6px padding (the title 2px under it, 4px when foldable), the table widget the object frame's 3px halo, 6px under the line above and the 14px the rendered table keeps under it for its + row. Blank lines still differ (the rendered view folds one into a paragraph break), as does a heading directly under text. Formatting hotkeys — Ctrl/Cmd+B/I/U/E, Ctrl+Shift+X/H toggle `**`/`*`/`<u>`/`` ` ``/`~~`/`==` Obsidian-style, Ctrl+K inserts `[sel](url)` (clipboard URL fills the slot); swallowed inside math/fences/inline code — are block commands of `editor/blockCommands.js`, planned by `markCommands.js` and dispatched to the editor; a system keyboard's or menu's `beforeinput` `formatBold` / `formatItalic` / `formatUnderline` / `formatStrikeThrough` runs the same commands. The system's typing aids (autocorrect, capitals, spelling, suggestions) are on in prose and off in a code fence or math, decided as the caret moves (`typingAids`, [ipad.md](ipad.md#the-editing-bar)) |
+| `editor/liveRender.js` | the live renderer, one for every editor that draws its source as it reads (a note's, and the code view's `.tex` or `.md` file); it imports no language, each host passes one in (`liveRender(language)`, a language being `{structure, prose, widgets, extensions}`; the piece vocabulary is in its header), and the editor it draws in carries `.cmLive`, which the shared styles hang from. A text over 2 MiB (`LIVE_MAX`) is not drawn. `structure(text)` is read once per text: the pieces that may span lines (math, code cards, tables), the claimed ranges nothing else is read inside, and the unclosed math at the caret; `prose(structure, from, to, claimed)` gives the pieces of whole lines that stay inside their lines (marks, links, line styles, list markers, chips), skipping the claims that meet them. One rule (`revealed`) decides whether a piece is drawn or shows its source: a `revealSource` provider a host adds may keep its source, else its `reveal` (`math`, `touch`, `line`, `inside` or the language's own) is held against the selection; a host's context change is a `refreshLive` effect, not a reconfiguration. The structure's decorations come from a `StateField` over the whole text, since a plugin's may not replace a line break (a multi-line `$$` or fence would throw). The prose's come from a ViewPlugin over `proseWindows`: a text of at most 20,000 characters, as almost every note is, is read whole; a longer one (a file, or a long note: a block holds up to 200,000) in the paragraphs on screen, each visible range grown to the blank lines around it (a blank line inside a claim, such as a fence's, does not count), at most 200 lines or 32 KB past each visible edge, with the claims of each window found by binary search. Markdown's prose reads where code and math are from the whole text, so a window that starts inside a fence reads what follows the fence as the whole text does. So a caret move or a key in a long file reads the prose of a few paragraphs, not of the file (`tests/perf/liveRender.perf.mjs`). The field comes first, so a prose mark around a formula wraps the drawn formula. A prose piece that would hide a line break draws nothing and its source shows (a development build warns). So Markdown's structure draws a link whose address or title is on the next line, and a coloured run whose tag holds a line break: its prose reads them over their lines (`liveMarkdown.js` `brokenLines`). It holds the formula's widget with its press, hold, double-click and delete guard ([latex_editing.md](latex_editing.md#selecting-and-copying-formulas)). Raw math gets VSCode-style bracket-pair colorization (depth-cycled `--bracket-*` colors, enclosing pair boxed), KaTeX's error underlined and the `\command` under the caret lit |
+| `editor/liveWidgets.js` | the widgets the live renderer draws for a language's lists and blocks in any editor: a closed fence's code card (highlight.js, its copy button), a list bullet, a task's checkbox (disabled in a read-only editor), a rule and a list label (a LaTeX enumerate's `1.`, `(a)`, `i.`); a press puts the caret inside |
+| `editor/liveMarkdown.js` | Markdown as the live renderer's language (`markdownLive({note})`, pure but for its link-typing `StateField`, so node loads it): closed `$…$`/`$$…$$` spans as KaTeX, ``` ``` ``` fences as code cards, headings, `**`/`*`/`` ` ``/`~~`/`==`, the words of a link to a file or a path, clickable `- [ ]` checkboxes, `- ` bullets, `1. ` numbers in tabular figures (Inter's own are proportional, so a `1.` item's text would start left of a `2.` item's), `---` rules, quote lines and full `> [!type]` callout boxes with their fold flag (a heading, list marker or rule after a line's quote marks renders as it does outside a quote), underline and colored runs — `<u>…</u>` and `<span style="color:…">` / `background:…` inline HTML, tags hidden, inline marks of `scanMarks` in `mdMarks.js` that nest with the rest. The construct the caret touches stays raw source (line-level touch for heading/quote prefixes, marker-only touch for list markers so a todo's checkbox survives editing its text). Fences, tables (a note's) and math are read once per text and claimed first, in that order, so a `$` or `**` inside code is code. With `note` it also yields what only a note draws: `[[ref]]`/`![[embed]]` chips, `@` mentions, pictures, tables and web links (source only while the caret is inside or the link is being typed, [mentions.md](mentions.md#the-link-card)); without it they stay source, a link's words or a bare address link-styled |
+| `editor/liveTex.js` | LaTeX source as the live renderer's language (`texLive`, pure, no CodeMirror; [latex_editing.md](latex_editing.md#the-latex-language)): `texStructure` is one TeX tokenizer pass over the whole text (comments, control symbols, brace depth with the `$`-at-depth rule; `$`, `$$`, `\(`, `\[` and the math environments as formulas, a blank line ending any formula still open; the preamble, verbatim-like environments, `\verb`, `\lstinline` and URLs as zones; the list items; the file's macro definitions as one KaTeX table built by `\gdef`, over a base table of what papers use in math that KaTeX lacks). A numbered environment is drawn starred, `multline`, `flalign` and `eqnarray` as KaTeX's nearest kin (`katexSource`). `texProse` reads `\textbf`, `\emph` and the other text commands as marks, the sectioning commands as heading lines, `\item` as a bullet or an enumerate's label, and `\href` and `\url` as links |
+| `editor/noteWidgets.js` | what only a note's editor draws, and the notes' language (`noteMarkdown(ctx)`: `markdownLive({note})` with these widgets): `[[ref]]`/`![[embed]]` chips, web link chips (`editorLinks.jsx` `linkChip`: the rendered view's chip), `@` mention chips ([mentions.md](mentions.md)), `![alt](url)` images (the picture, sized like the rendered view, alt as caption; `scanImageSyntax` in `mdMarks.js` is the one image scanner, shared with `MdTools` and the rendered view's `sizedImagesHtml`) and GFM tables (`TableWidget`: the table as the rendered view draws it, read-only — its links chips, its pictures and math drawn — so opening the editor changes neither its width nor its height; the owner's `renderTable`, `BlockTree.renderNoteTable`, which every editor's owner passes, mounted into the widget's box as a portal that reads the app's contexts, its height followed by a `ResizeObserver`). Pictures and tables are objects, not text: they stay rendered while the caret rests at either end or steps through their lines, and only a selection reaching strictly inside shows the source. A click puts the caret after them, except a click on a table's cell in a note row, which is a click away onto that cell: the editor blurs and the rendered table in its place opens the cell's field (`onTableCell` → `MdTools.openTableCell`, the cell session `MdTableWrap` resumes as it mounts, the caret where the click was), where a drag selects the table's text (in the editor a drag on the table moves it: CodeMirror keeps no selection inside a widget); a right-click or a held finger (`menuPress`) drops it inside (the editor's "Edit markdown source"). The widget is a drag source through `onObjectDrag` (BlockRow's object action → `_dragState.fragment`), so a table can be dragged out of a block while it is being edited. The object index comes from `mdScan.js`, so it matches the rendered view's frame; `OBJECT_DRAG_TYPE` is an object drag's data type |
 | `editor/EditBar.jsx` | the touch editing bar: the markup strip's surface (`.pdfInkBar`'s elevated box, border, radius and light-scheme shadow) with its `.pdfInkSep` separators, holding `ctlBtn`s with 16 px icons at the ink menu's finger size (36 px), then a Done ✓. It floats centred 6 px above the on-screen keyboard, never lower than the compact shell's bottom bar, else at the screen's edge, at `--z-editbar` while a note's editor is open on a touch screen. Every button but Undo / Redo (the page's block history) is a block command, disabled when its `when` fails. Presses never take focus ([ipad.md](ipad.md) "The editing bar") |
 | `editor/useBlockSelection.js`, `editor/blockSelection.js`, `editor/noteText.js` | selecting text across notes and whole notes as in Notion (*Selecting notes* above): the drag that carries a note's text selection across notes, the box from blank space, Shift and Alt+Shift clicks and the selection's keys; the pure ranges, steps, roots and the outline a selection of notes copies as; a text selection's part in each note and the point a drag's pointer selects to (`tests/noteText.test.mjs`) |
 | `editor/SelectionToolbar.jsx`, `editor/useSelectionToolbar.js` | the selection toolbar over selected text in an editor with `formatting` (*The selection toolbar* above): the formatting commands as `ctlBtn`s pressed or disabled by their `state`, with `.pdfInkSep` separators, and the color row; the hook decides when it shows (after the mouse button's release, hidden on Escape and on an on-screen keyboard) |
 | `editor/clickToSource.js` | maps the rendered view back to the raw source by text (the layouts differ too much for coordinates): the clicked character a new editor opens on (`sourceOffsetAtPoint`), the gap line between two rendered blocks (`renderedBlocks`, `renderedGaps`, `blockStartInSource`, `gapInSource`), a Ctrl-selection's source range for the chat (`sourceRangeOfSelection`, a note's part of a selection across notes too), and a source offset placed on the rendered view (`renderedPointAt` via `locateInRendered`: other people's carets, `renderedCaretRect`, and the start of a text selection carried across notes); `locateInSource` / `locateInRendered` / `gapInSource` are pure and unit-tested |
-| `editor/mdMarks.js` | the inline-mark table (regex + class per marker, inline code `mdCode.codeSpans`'s backtick runs, and a `close` where the closing delimiter differs: `<u>`…`</u>`, the colored run's `<span style>`…`</span>`) shared by the live renderer and the hotkeys, plus the pure `toggleMark`/`insertLink` transforms (wrap / unwrap / empty pair / per-line for multi-line selections) and `markedAt`, which reads the same target the toggle acts on. `scanMarks` allows proper nesting (`**a *b* c**`, `*a **b** c*`, a colored run in bold or bold in it; nothing inside inline code) and treats `***x***` as one bold+italic span with two `layers`, so Ctrl+B and Ctrl+I each peel off their own delimiters. `recolor` and `colorAt` are the color row's: a selection's runs restyled, split and merged, and the style they share |
+| `editor/mdMarks.js` | the inline-mark table (regex + class per marker, inline code `mdCode.codeSpans`'s backtick runs, and a `close` where the closing delimiter differs: `<u>`…`</u>`, the colored run's `<span style>`…`</span>`) shared by the live renderer (`liveMarkdown.js`) and the hotkeys, plus the pure `toggleMark`/`insertLink` transforms (wrap / unwrap / empty pair / per-line for multi-line selections) and `markedAt`, which reads the same target the toggle acts on. `scanMarks` allows proper nesting (`**a *b* c**`, `*a **b** c*`, a colored run in bold or bold in it; nothing inside inline code) and treats `***x***` as one bold+italic span with two `layers`, so Ctrl+B and Ctrl+I each peel off their own delimiters. `recolor` and `colorAt` are the color row's: a selection's runs restyled, split and merged, and the style they share |
 | `editor/mdLines.js` | the pure structure of a note's lines (`tests/mdLines.test.mjs`): `parseLine` splits one into where it sits (quote marks, nested `> > `, and indentation) and what it is (a bullet, number, to-do, heading or a callout's `[!type]` title) and its text, and everything else works on that. `enterPlan` is the line-break Enter's Obsidian-style continuation (`> - [x] ` continues as `> - [ ] `; on an empty item the list ends, then a quote level); `newBlockPlan` is the new-note Enter in a plain note, which splits the block at the caret and goes on with its list, and `backspacePlan` takes a list marker in one press ([hotkeys.md](hotkeys.md)); `pastePlacements` moves pasted lines to the level of the line they land on (the clipboard bullet above); `retypeLine` is the "/" menu's line commands, which swap what a line is and keep where it sits (`/todo` on `> - item` is `> - [ ] item`; `/quote` adds a quote level; `/callout` turns the quote the line starts into a callout, else starts a box there, one level in); `toggleQuotePlan` is Toggle quote (Ctrl+Shift+.) over the selected lines. Every line of a quote carries its marks, a blank one a bare `>`, so it stays one box here, in Obsidian and on GitHub |
 | `editor/pasteMath.js`, `editor/sourceCopy.js` | pasted `\( \)` and `\[ \]` math as the `$` and `$$` a note renders (`dollarMath`, `pasteMath`; `tests/pasteMath.test.mjs` and `tests/shared/pastemath.json`, the cases `backend/gamma/paste_math.py` passes too), and the note source Gamma last copied, which a paste leaves as it is, with the notes it was when they were copied whole ([latex_editing.md](latex_editing.md)) |
 | `editor/blockClipboard.js`, `shared/model/blockCopy.js` | notes copied whole on the clipboard (*Copying and pasting notes* above): the two flavours, the untrusted read of Gamma's own, where a paste lands; the one rule of what a copy keeps, for Duplicate and paste (`copyFor`, `COPIED`) |
-| `shared/lib/mdCode.js` | where Markdown source is code, the one reading a note's keys and paste, the editor's protected spans, inline-code mark and formulas and the chat's math share: `codeFences` (every fence as the renderer reads it, by a stack of the quotes, list items and footnotes around it, with `cont`, what a new line of its code starts with), `codeSpans` (CommonMark's backtick runs on a line, a two-backtick span with a backtick inside one span), `codeTest` (whether a position is code) and `mapProse` (a transform outside both); `paste_math._fences`, `_code_spans`, `_code_test` and `map_prose` are the backend's twins ([latex_editing.md](latex_editing.md)) |
-| `editor/slashCommands.js`, `editor/SlashMenu.jsx`, `editor/useSlashMenu.js` (their text-only insertions in `editor/slashInserts.js`) | the "/" command catalog and its matching (pure, `tests/slashCommands.test.mjs`): headings, to-do, lists, quote, callout, divider, equations, `/page` (a new library page, linked) and `/note` (a sheet of paper), table, code, mermaid, image, date, link, embed, highlight, and the `hidden` text/background color commands from `mdMarks.TEXT_COLORS` that show only when the query matches. The bare "/" list is the catalog in order under the `SLASH_GROUPS` titles (Text, Math, Insert, Link, Style); a typed query is one ranked list, by tier: the command's own name, a name it begins, a word of its label it begins, a keyword it begins, then a VS Code-style fuzzy match of the name or label (anchored on the first letter, jumping to word starts: `/cb` → Code block), like the `\command` completion's ([latex_editing.md](latex_editing.md)). A command that `needs` an ability (`newPage`, `sheet`, `image`, `embed`) is left out where the editor lacks it (`filterSlashCommands`' `can`: a share's editor makes no library page, a comment's field writes text only). `SlashMenuPopup` draws a row as an icon tile (`MENU_ICONS` by the item's `icon` key; the colors keep a tinted "A" `glyph`), the label over a one-line description, and the `/name` to type at the right, the matched letters marked with search's `mark.searchMark` in the name or the label, wherever they matched; a key-hint footer (Tab or Enter inserts). The same popup is the "Paste as" chooser shown after a URL paste (gamma block link → mention/synced block/URL, other URLs → URL/titled link), without names. `useSlashMenu.js` owns the menu's trigger (typed only, never inside math or a code fence), its keys and the run of a command, for a note row and a comment's field; BlockTree owns the "Paste as" chooser |
+| `shared/lib/mdCode.js` | where Markdown source is code, the one reading a note's keys and paste, the editor's protected spans, inline-code mark and formulas and the chat's math share: `codeFences` (every fence as the renderer reads it, by a stack of the quotes, list items and footnotes around it, with `cont`, what a new line of its code starts with), `codeSpans` (CommonMark's backtick runs on a line, a two-backtick span with a backtick inside one span), `codeRanges` (those spans and fences, sorted), `codeTest` (whether a position is code, over them; the live renderer's Markdown reads them once per text for the caret's open formula) and `mapProse` (a transform outside both); `paste_math._fences`, `_code_spans`, `_code_test` and `map_prose` are the backend's twins ([latex_editing.md](latex_editing.md)) |
+| `editor/slashCommands.js`, `editor/SlashMenu.jsx`, `editor/useSlashMenu.js` (their text-only insertions in `editor/slashInserts.js`) | the "/" command catalog and its matching (pure, `tests/slashCommands.test.mjs`): headings, to-do, lists, quote, callout, divider, equations, `/page` (a new library page, linked) and `/note` (a sheet of paper), table, code, mermaid, image, date, link, embed, highlight, and the `hidden` text/background color commands from `mdMarks.TEXT_COLORS` that show only when the query matches. The bare "/" list is the catalog in order under the `SLASH_GROUPS` titles (Text, Math, Insert, Link, Style); a typed query is one ranked list, by tier: the command's own name, a name it begins, a word of its label it begins, a keyword it begins, then a VS Code-style fuzzy match of the name or label (anchored on the first letter, jumping to word starts: `/cb` → Code block), like the `\command` completion's ([latex_editing.md](latex_editing.md)). A command that `needs` an ability (`newPage`, `sheet`, `image`, `embed`) is left out where the editor lacks it (`filterSlashCommands`' `can`: a share's editor makes no library page, a comment's field writes text only). `SlashMenuPopup` draws a command as one line: its icon (`MENU_ICONS` by the item's `icon` key; the colors keep a tinted "A" `glyph`), the label, and the `/name` to type at the right, with what it makes in the row's tooltip, the matched letters marked with search's `mark.searchMark` in the name or the label, wherever they matched; a key-hint footer (Tab or Enter inserts). The same popup is the "Paste as" chooser shown after a URL paste (gamma block link → mention/synced block/URL, other URLs → URL/titled link), without names and with each choice's description under its label. `useSlashMenu.js` owns the menu's trigger (typed only, never inside math or a code fence), its keys and the run of a command, for a note row and a comment's field; BlockTree owns the "Paste as" chooser |
 | `editor/RefPicker.jsx`, `editor/refLists.js` | the `[[` link picker: a caret-anchored popup (the "/" menu's placement) with pages matched by title, then by their folder and label chips and a sub-page's path (`rankRefPages`, the library matcher) above note blocks from `/api/block-search`, each block one plain line under its page path (`refBlockText` / `refBlockPath`, search's `plainSnippet`); when that search stopped at the server's time budget (`partial`) the key-hint footer leads with a "stopped early" line; the typed text is marked with search's `MarkedText` and a page row says `pageKindLabel()` ("Page" / "PDF"), as Search, Quick Open and the library do. `pageByTitle` is the hand-typed rule: `[[title]]` closed by hand becomes `[[id]]` when exactly one page has that title, and `[[title|words]]` becomes `[[id|words]]` (the whole tried as a title first, since a title may hold a pipe), else it renders as a dashed `.unlinkedRef` chip, which shows the words when it has them; `refQueryAt`, `refInsertEdit` and `typedTitleLink` are the typed `[[query` (a pipe ends it: what follows is the link's words), a picked row's edit and the hand-typed rule's edit. `editor/useRefPicker.js` owns the trigger, the keys and the insertion, for a note row and a comment's field; a caret moved with no edit (a tap or a click elsewhere, an arrow key) keeps the picker only inside its own `[[query` (`follow`), so a Return after it is the editor's and a pick never lands at another `[[`, and a block search's answer for an older query never shows; its `useRefRows` (the rows a query names, the block search) and RefPicker's `RefRows` (their markup) are the link card's Link field's too |
 | `editor/mentions.js`, `editor/MentionMenu.jsx`, `editor/useMentionMenu.js`, `app/useReminders.js`, `app/ReminderAlerts.jsx` | the `@` menu and mentions ([mentions.md](mentions.md)): the pure syntax, date words, rows and chip text (`mentions.js`); the menu's trigger, keys and insertion for a note row and a comment's field (`useMentionMenu.js`); the popup on the `[[` picker's surface and rows (`refPopup mentionMenu`; Date, People with a `PersonAvatar` each, Link to page with where the page is as the meta line (a sub-page's path, else its folder); a row's aside such as "(You)" muted in `.mentionAside`); the chip (`.mentionChip`, the ref chip's shape in the quiet fill, a reminder accent-coloured behind a masked alarm clock, red once due), drawn by the rendered view and the editor alike; the due reminders as `.reminderCard`s on the floating surface in the bottom right corner (Open a `uiBtn sm`, dismiss a `uiClose uiCloseSm`) |
-| `comments/ThreadPopover.jsx`, `comments/Thread.jsx`, `comments/CommentMargin.jsx`, `comments/CommentComposer.jsx`, `comments/CommentsPanel.jsx`, `comments/comments.css` | comments ([comments.md](comments.md) "In the app"): the row's `ctlBtn` control after the body (the open count in the accent, else revealed with the row like the ×), the thread popover (a portalled `.popover` placed by `useFloatingPosition` from its anchor, `ActorAvatar` + name + time (which never wraps: the agent's computer and person ellipsize first) over each comment rendered by `BlockMarkdown`, a `MenuButton` per comment, Resolve / Reopen as a `ctlBtn` icon on the first comment's author line), the composer (the note editor, `BlockCmEditor` with the `blockEditorCm` look in the comment's type, which grows to 40vh and then scrolls, inside a bordered `.commentBox` on the field surface that takes the focus ring while focused within; the chat's round `chatCircleBtn` send inside the box at the right, at `--ctl-icon-btn-xs` with a 12px arrow, on the text's line while it is one line and at its last line once it wraps; the note's `[[`, `@`, "/" and LaTeX popups over the popover), the PDF note badge's `.hasThread` accent, the PDF margin's cards (a `.commentCard` on `--bg-card` with a `--border` hairline, `--radius-md` and `--shadow-1`, lifted to `--shadow-2` while active, holding the popover's thread view; a card stands beside a highlight or an ink group, `data-card-for` naming it), and the Comments dock window (an Open / Resolved `Segmented` in its header, Notify me as its action ([Dock windows](#dock-windows)), a row per thread). An agent's comment reads under the token's name (`comments.js` `authorLabel`), the connection it wrote through in the avatar's title; while a turn of the reader's conversation of the thread is to end, a `.commentTurn` row under the comments (a `role="status"` live region that wraps in a narrow card, the tag's words ellipsizing with the whole in its title) carries its `StateTag` (`comments.js` `turnChip` drawn by `Thread.jsx` `TurnTag`, the glyph by its kind: Codex is working… with a spinner, Waiting for Codex with the clock while it is queued, Codex is waiting for you with the shield and an *Answer in the chat* `uiBtn` with the chat's sparkles while it asks, Waiting for you on TIM-PC with the shield; "for bob" after it for a co-author's turn), and a `ctlBtn` Stop; a send that started no turn keeps the row until the next send (`refusalChip`: Not sent to Codex in `warn` with the alert glyph, why as its `StateDetail`, a *Send again* `uiBtn sm`); the note a turn's end wrote shows that turn's `StateTag` in place of its text (`turnEnd`: Codex could not finish in `failed` with the alert glyph and the error under it, a stop or no reply neutral with the stop square); the newest agent reply in a thread the reader sent it has *Open in chat* as a `ctlBtn` with the sparkles beside Resolve, and each agent comment's "⋯" has it as a row; a composer that may send to an agent has a `.commentComposerBar` under its box with the *Send to Codex* tick (a native checkbox: it is chosen with this one comment and goes with it, not an on/off setting that takes effect when flipped, which is a `switch`; ticked, the send button is named *Send to Codex* and the placeholder is *Ask Codex…* or *Reply to Codex…*) and, when several agents may answer, a `ghost` `MenuSelect` of them, each with the bot glyph and named with its computer and whose it is, its hint (`.commentAgentHint`, `.agentProblem` for an agent that cannot answer) beside them ([comments.md](comments.md) "Sent to an agent"); under the first comment a muted `.commentThreadState` line says when its passage moved or was not found in the new version, or that the handwriting was drawn on an earlier version ([annotations.md](annotations.md)) |
-| `inbox/InboxButton.jsx`, `inbox/InboxPanel.jsx`, `inbox/inbox.css` | the Inbox ([comments.md](comments.md) "The Inbox"): the topbar bell, an `iconBtn` with an accent count badge (`.inboxBadge`, after `.navBackBadge`, "9+" past nine; inline as a More sheet row's `trailing`), and the header popover under it: a `popoverTitle` row with Mark all read as `uiBtn ghost sm`, an Unread / All / Archived `Segmented`, `popoverSection` day captions, and a row per item (`ActorAvatar`: an agent's item by its kind's avatar, the sentence in bold while unread with an accent dot, the snippet behind a left rule, muted meta, `ctlBtn` actions revealed on hover and focus) |
+| `comments/ThreadPopover.jsx`, `comments/Thread.jsx`, `comments/CommentMargin.jsx`, `comments/CommentComposer.jsx`, `comments/CommentsPanel.jsx`, `comments/comments.css` | comments ([comments.md](comments.md) "In the app"): the row's `ctlBtn` control after its first line (the open count in the accent, else revealed with the row like the ×), the thread popover (a portalled `.popover` placed by `useFloatingPosition` from its anchor, `ActorAvatar` + name + time (which never wraps: the agent's computer and person ellipsize first) over each comment rendered by `BlockMarkdown`, a `MenuButton` per comment, Resolve / Reopen as a `ctlBtn` icon on the first comment's author line), the composer (the note editor, `BlockCmEditor` with the `blockEditorCm` look in the comment's type, which grows to 40vh and then scrolls, inside a bordered `.commentBox` on the field surface that takes the focus ring while focused within; the chat's round `chatCircleBtn` send inside the box at the right, at `--ctl-icon-btn-xs` with a 12px arrow, on the text's line while it is one line and at its last line once it wraps; the note's `[[`, `@`, "/" and LaTeX popups over the popover), the PDF note badge's `.hasThread` accent, the PDF margin's cards (a `.commentCard` on `--bg-card` with a `--border` hairline, `--radius-md` and `--shadow-1`, lifted to `--shadow-2` while active, holding the popover's thread view; a card stands beside a highlight or an ink group, `data-card-for` naming it), and the Comments dock window (an Open / Resolved `Segmented` in its header, Notify me as its action ([Dock windows](#dock-windows)), a row per thread). An agent's comment reads under the token's name (`comments.js` `authorLabel`), the connection it wrote through in the avatar's title; while a turn of the reader's conversation of the thread is to end, a `.commentTurn` row under the comments (a `role="status"` live region that wraps in a narrow card, the tag's words ellipsizing with the whole in its title) carries its `StateTag` (`comments.js` `turnChip` drawn by `Thread.jsx` `TurnTag`, the glyph by its kind: Codex is working… with a spinner, Waiting for Codex with the clock while it is queued, Codex is waiting for you with the shield and an *Answer in the chat* `uiBtn` with the chat's sparkles while it asks, Waiting for you on TIM-PC with the shield; "for bob" after it for a co-author's turn), and a `ctlBtn` Stop; a send that started no turn keeps the row until the next send (`refusalChip`: Not sent to Codex in `warn` with the alert glyph, why as its `StateDetail`, a *Send again* `uiBtn sm`); the note a turn's end wrote shows that turn's `StateTag` in place of its text (`turnEnd`: Codex could not finish in `failed` with the alert glyph and the error under it, a stop or no reply neutral with the stop square); the newest agent reply in a thread the reader sent it has *Open in chat* as a `ctlBtn` with the sparkles beside Resolve, and each agent comment's "⋯" has it as a row; a composer that may send to an agent has a `.commentComposerBar` under its box with the *Send to Codex* tick (a native checkbox: it is chosen with this one comment and goes with it, not an on/off setting that takes effect when flipped, which is a `switch`; ticked, the send button is named *Send to Codex* and the placeholder is *Ask Codex…* or *Reply to Codex…*) and, when several agents may answer, a `ghost` `MenuSelect` of them, each with the bot glyph and named with its computer and whose it is, its hint (`.commentAgentHint`, `.agentProblem` for an agent that cannot answer) beside them ([comments.md](comments.md) "Sent to an agent"); under the first comment a muted `.commentThreadState` line says when its passage moved or was not found in the new version, or that the handwriting was drawn on an earlier version ([annotations.md](annotations.md)) |
+| `inbox/InboxButton.jsx`, `inbox/InboxPanel.jsx`, `inbox/inbox.css` | the Inbox ([comments.md](comments.md) "The Inbox"): the topbar bell, an `iconBtn` with an accent count badge (`.inboxBadge`, "9+" past nine; inline as a More sheet row's `trailing`), and the header popover under it: a `popoverTitle` row with Mark all read as `uiBtn ghost sm`, an Unread / All / Archived `Segmented`, `popoverSection` day captions, and a row per item (`ActorAvatar`: an agent's item by its kind's avatar, the sentence in bold while unread with an accent dot, the snippet behind a left rule, muted meta, `ctlBtn` actions revealed on hover and focus) |
 | `editor/BacklinksPanel.jsx` | "Linked from N pages" under a page's notes: App's `/blocks/{id}/backlinks` list grouped by page, each linking block a three-line rendered snippet; a click opens its page at the block (`openBlockLink`, a link jump); the section is off until the account turns it on (`backlinksVisible`, Settings → Reading & editing › Notes — off, no backlinks are fetched), and its fold is the browser pref `backlinksCollapsed` |
 | `editor/SubPagesPanel.jsx` | "N pages inside" under a page's notes, above Linked from ([home_library.md](home_library.md#sub-pages)): the open page's sub-pages from `GET /pages/{id}/family`, a row each (a 14 px `FileGlyph` of the entry's `format`, the family answer's, so the PDF one for `pdf`, and the title, a button that opens the page, then the row's `MenuButton` "⋯" outside a share view, shown with the row as a `.rowMenuHost`'s, the page menu also on a right-click or a held finger through `menuPress`), and where the library may be changed a last "New page inside" row with a plus; there a row drags a page and wears `.dragOver` (the accent's background and a 1 px ring) while a page dragged over it would go inside. It borrows the backlinks panel's head, caret, rows and box (`.subPagesPanel` joins `.backlinksPanel`'s rule), folds in `Collapse`, and its fold is the browser pref `subPagesCollapsed`; a page with no sub-pages shows nothing |
-| `editor/PageCrumbs.jsx` | the crumbs at the top of a sub-page's or a work folder file's header (`nav.pageCrumbs`, "Where this page is"): a file's folders from its work folder down to its directory, each a `crumbBtn crumbFolder` opening that folder in the library (no drop target), or a sub-page's pages above it, top first, each opening that page; each crumb followed by a `/` `crumbSep`, the title below; one muted `--fs-xs` line, long titles cut with an ellipsis (`library.css`), a page crumb in the accent while a page dragged over it would go inside its page (`.dragOver`, as the folder path's crumbs); nothing for a library page |
+| `editor/PageCrumbs.jsx` | the crumbs at the top of a sub-page's or a work folder file's header (`nav.pageCrumbs`, "Where this page is"): a file's folders from its work folder down to its directory, each a `crumbBtn crumbFolder` opening that folder in the library (no drop target), or a sub-page's pages above it, top first, each opening that page; a chevron (`crumbSep`) between one crumb and the next, the title below; one muted `--fs-xs` line, long titles cut with an ellipsis (`library.css`), a page crumb in the accent while a page dragged over it would go inside its page (`.dragOver`, as the folder path's crumbs); nothing for a library page |
 | `editor/PathLink.jsx` | a relative link in a note (`a.pathLink`): in a work folder's note (`PathLinkContext`, App's) a click opens the file the path names, or the status says "No tracked file at …"; elsewhere the plain link. `InternalLinkChip` is the notes' internal link, the `[[ref]]` chip's look (`.blockRefChip`) and click (Ctrl/⌘ left to the browser), drawn by the `[[ref]]` chip and the path link, which leads with its file's 14px kind icon ([File icons](#file-icons)) and is muted with `aria-busy` while the server is asked. Any other link in a note takes the accent (`:where(.blockRendered) a`), never the browser's blue |
 | `editor/BlockProperties.jsx`, `editor/blockProps.js`, `editor/blockProperties.css` | the Properties popover ([above](#the-properties-popover)): the surface, loaded on first use (head, status chips, Details / JSON, the row menu, placement, the server read), and the pure model it draws (`tests/blockProps.test.mjs`): a block's kind by the server's `block_kind` order (`blockKind`, `effectiveKind`), its sections of rows, one `CATALOG` entry per key of the [block properties catalog](../research/block-properties.md#the-catalog) and the rest under Other keys, the status chips, the key and SQL paths; the menus' Properties rows and `block.properties` / `app.pageProperties` use `BracesIcon` |
 | `editor/noteSanitize.js` | `rehypeNoteSanitize`, the sanitizer every rendered note goes through between `rehype-raw` and KaTeX ([One control set, everywhere](#one-control-set-everywhere)) |
 | `editor/callouts.js` | remark plugin for `> [!note] Title` callouts (type aliases → note/tip/warning/danger/important/quote; each type's colour is a `--callout-*` token); Obsidian's `[!note]-` / `+` fold flag makes a native `<details>` with the title as `<summary>` (chevron in app.css) |
-| `editor/codeHighlight.js` | the highlight.js (`lib/common`) wrapper and the code card's copy button, shared by editor + renderer; token colors are theme-aware `.hljs-*` rules in app.css. `editor/fences.js` reads `mdCode.codeFences` for the editor: `scanFences` (the source editor's cards, ``` fences at no depth) and `fenceInnerAt` (what Enter, Tab and the popups read as code, [hotkeys.md](hotkeys.md)) |
+| `editor/codeHighlight.js`, `editor/highlighter.js` | the code card's highlighting, shared by editor + renderer: `highlighter.js` is highlight.js's `lib/common` with its LaTeX (`latex`, `tex`) and the fence's language read from the first word of its info string, plain text for a language it does not know, loaded on first use by `codeHighlight.js`, which also holds the card's copy button; token colors are theme-aware `.hljs-*` rules in app.css. `editor/fences.js` reads `mdCode.codeFences` for the editor: `scanFences` (the source editor's cards, ``` fences at no depth) and `fenceInnerAt` (what Enter, Tab and the popups read as code, [hotkeys.md](hotkeys.md)) |
 | `editor/LatexEditor.jsx` | LaTeX aids while editing: the live preview docked to the editor column with a caret marker, the `\command` popup, `renderKatex`/`useCaretAnchored` shared helpers; `editor/latexCompletion.js` is the pure catalog (prefix/abbreviation/fuzzy tiers, snippets, Tab-out navigation) it re-exports; `editor/latexInput.js` supplies scalable delimiter pairing. See [LaTeX editing](latex_editing.md) for shortcuts and browser checks |
 | `library/trashList.js` | the Recently deleted list asked for ahead of its dialog, as the pointer or the focus reaches the trash button (`prefetchTrash`, `aheadTrash`, `dropTrash`; [home_library.md](home_library.md) "Recently deleted") |
 | `library/RecentlyDeleted.jsx` | the Recently deleted dialog: a `SubDialog` of `aiProvRow` rows (title, who deleted it and when, days left, folder, and "with N pages inside" for a page deleted with its sub-pages) with Restore (a muted "Comes back when its file is tracked again." in its place for a work folder's file the server says a person may not restore) and a delete-for-good icon button behind App's confirm box, Empty in its `DialogButtons` ([home_library.md](home_library.md) "Recently deleted") |
@@ -3103,7 +3334,7 @@ whole paste back as they were" drives it.
 | `shared/ui/FileIcon.jsx`, `shared/ui/fileIcons.js` | a synced folder's file and directory icons: the kinds their names give, each kind's mark and tint (drawn by `Icons.jsx` `FileGlyph` and `FolderKindIcon`, and into the design page's catalog by `tools/designSheets.mjs`); a synced folder's own root drawn as `SyncedFolderIcon` ([File icons](#file-icons)) |
 | `explorer/FilesWindow.jsx`, `explorer/FileTree.jsx`, `explorer/fileTree.js`, `explorer/filesWindow.css` | the Files window ([work_folders.md](work_folders.md) "The Files window"), a lazy chunk: a `DockWindow` titled Files with *Collapse all* (`CollapseIcon`) in its header over `.filesPanel`, a `role="tree"` ([Trees](#trees)) of `TreeRow`s, 28 px tall (44 px under `.phoneUI`), a library folder's with its muted count, a synced folder's root with its glyph and its keeper's `StateTag`; `fileTree.js` the rows of both trees and their keys |
 | `library/libraryUtils.js` | the library's folder and label helpers over the folder and label trees ([home_library.md](home_library.md) "Folders and labels"), where a page sits among pages (`pageAncestors`, `topPageOf`, `pagePathLabel`, `pageDescendants`, [home_library.md](home_library.md#sub-pages)), and the library's page rows (`pageBlocksOf`, each with its document, `_doc`) |
-| `shared/ui/Widgets.jsx`, `shared/ui/Menus.jsx`, `shared/ui/Icons.jsx`, `workspace/OpenTabs.jsx` | shared components; `OpenTabs` is the topbar's tab strip and each group's (a kind icon per tab, pinned tabs first, full width with a pin in place of the close button, the active tab kept in view clear of the right-edge fade, tabs that come, go and move through `ListMotion`, and on overflow a "⌄ n" popover listing every tab with a filter); `useMenuTrigger` in Menus is the menus a toolbar's buttons open on the press ([Menus and submenus](#menus-and-submenus)) |
+| `shared/ui/Widgets.jsx`, `shared/ui/Menus.jsx`, `shared/ui/Icons.jsx`, `workspace/OpenTabs.jsx` | shared components; `OpenTabs` is the topbar's tab strip and each group's (a kind icon per tab, pinned tabs first, full width with a pin in place of the close button, the active tab kept in view clear of the right-edge fade, tabs that come, go and move through `ListMotion`, and on overflow a "⌄ n" popover listing every tab with a filter; one Tab stop for the keyboard, [hotkeys.md](hotkeys.md#widget-keys-the-markup-strip-and-a-text-box)); `useMenuTrigger` in Menus is the menus a toolbar's buttons open on the press ([Menus and submenus](#menus-and-submenus)) |
 | `shared/styles/motion.css`, `shared/ui/motion.js` | how things move ([Motion](#motion)): the recipes, keyed by the surfaces' classes and the widgets' markup, on the motion tokens; and the pure side (`reducedMotion`, `textSplit`, `longestMs`, `arriving`, `listGlides`, `sameKeys`; `tests/motion.test.mjs`) |
 | `shared/ui/Surfaces.jsx`, `shared/ui/leave.js` | the shells of the surfaces that come and go (`DialogOverlay`, `Popover`), and a closed surface's way out through a still copy (`useLeave`, `leave`, `stillCopy`, `standing`, `standBack`; `tests/leave.test.mjs`) |
 | `shared/ui/MotionWidgets.jsx` | what changes in place: `IconSwap`, `MorphText`, `Collapse`, `Chevron`, `useSlidingPill`, `FADE_IN`, `Reveal` ([Things that change in place](#things-that-change-in-place)) |
@@ -3115,5 +3346,5 @@ whole paste back as they were" drives it.
 | `shared/ui/DiagramFigure.jsx`, `shared/ui/ResizeGrip.jsx` | the diagram figure (a Mermaid diagram inline, or a sanitized SVG drawing shown as an image) with its toolbar of `ctlBtn`s, ended by a note's object "⋯" (`tools`) ([diagrams.md](diagrams.md)); the two-sided drag grips (`ResizeGrips`) + `useDragResize` hook that size centred note images and diagrams alike, a double-click or double tap on a grip restoring the natural size |
 | `shared/ui/press.js`, `shared/lib/pointer.js`, `shared/lib/pickFiles.js` | one behaviour for mouse and finger (above): `menuPress` / `doublePress` / `pressAt` / `triggerPress` / `tipPress`, the three device questions, and the system file picker opened from code |
 | `app/CommandMenuItem.jsx` | a catalog command as a menu row (the View menu's Undo, Redo, Go to page, Command palette; [Menus and submenus](#menus-and-submenus)) |
-| `shared/ui/menuAim.js` | pointer-trajectory ("safe triangle") hover intent for hierarchical menus and hover cards — UI-agnostic, consumed by `shared/ui/Menus.jsx`, `LinkHover` and the (?)'s `HelpCard` |
+| `shared/ui/menuAim.js` | pointer-trajectory ("safe triangle") hover intent for hierarchical menus and hover cards — UI-agnostic, consumed by `shared/ui/Menus.jsx`, `LinkHover`, the (?)'s `HelpCard` and a PDF link's `LinkPreview` |
 | `shared/ui/LinkCard.jsx`, `shared/lib/webLinks.js`, `editor/linkEdit.js`, `editor/editorLinks.jsx`, `editor/linkCardHost.js` | the link card ([mentions.md](mentions.md#the-link-card)): `describeLink` (what a card shows for any link), `LinkCardSurface` (the card and its Text / Link form, placed by `placement.js`), `LinkHover` (a rendered link's: hover or focus previews, `menuPress` pins), `LinkCardContext` / `useLinkCardValue` (App's pages, labels and navigation, read through getters); `webLinks.js` a web address's chip label, icon and short line, and its page's title from `/api/link-preview`, asked once per address; `linkEdit.js` the pure part (the links of a note's text, the Markdown a change writes, a paste over words); `editorLinks.jsx` a note editor's links (the chip widget, a paste over words, the card under the caret's link and its form: `useEditorLinkCard`); `linkCardHost.js` how Ctrl+K reaches a note editor's card |

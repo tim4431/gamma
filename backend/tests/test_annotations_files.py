@@ -51,15 +51,13 @@ def owner(client):
 @pytest.fixture
 def disk(tmp_path, monkeypatch):
     """This server as the desktop app runs it, a place on "this computer",
-    files settled at once, and no round or pass but the test's own: none in
-    the background, none from the app's own tick (``due``) or hot loop
-    (``HOT_S``: it runs beside the tests and must find nothing due), the
-    feedback pass run by hand (``_pass``). The links and the marks a test
-    leaves go with it."""
+    files settled at once and no background rounds. The fixture stops the
+    app's regular tick with ``due``, and ``session_client`` leaves page rounds
+    to the test. The test runs the feedback pass by hand (``_pass``).
+    Its links and marks go with it."""
     monkeypatch.setenv("GAMMA_FOLDER_LINKS", "1")
     monkeypatch.setattr(folder_links, "run_in_background", lambda link_id, **kw: None)
     monkeypatch.setattr(folder_links, "due", lambda link: "")
-    monkeypatch.setattr(folder_links, "HOT_S", 3600)
     monkeypatch.setattr(kinds, "SETTLE_NOTE_S", 0)
     monkeypatch.setattr(gamma_sync, "SETTLE_S", 0)
     monkeypatch.setattr(vault_store, "MISSING_S", 0)

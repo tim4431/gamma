@@ -8,18 +8,21 @@ test_cloud_auth.py grown a /userinfo and a share host address."""
 import io
 import threading
 import json
+import time
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from fractional_indexing import generate_key_between
 
-from conftest import account_of, login, make_folder, make_user, workspace_of
+from conftest import account_of, doc_props, login, make_folder, make_page, make_user, workspace_of
 from test_cloud_auth import ISSUER, FakeAccountServer
 
-from gamma import cloud_auth, cloud_sync, publish, sync_engine, workspaces
-from gamma.db import connect_users_db, ws_uploads_dir
+from gamma import cloud_auth, cloud_sync, publish, storage, sync_engine, upload_gc, workspaces
+from gamma.db import connect_pages_db, connect_users_db, ws_uploads_dir
+from gamma.documents.model import stored_name
 from gamma.integrations import create_token, resolve_token
+from gamma.storage import content_digest
 
 PDF = b"%PDF-1.4 publish test\n" + b"p" * 1500
 HOST = "http://testserver"
@@ -385,6 +388,67 @@ def test_publish_end_to_end(publishing, monkeypatch):
     r = local.post(f"/api/pages/{page['id']}/publish", json={"audience": "users"})
     assert r.status_code == 200, r.text
     assert r.json()["share"]["token"] == again["share"]["token"] and r.json()["share"]["audience"] == "users"
+
+
+def test_a_published_text_file_is_edited_on_either_side_and_the_share_hosts_own_stay_editable(publishing):
+    """The share host's workspace a publication writes into is the
+    account's own library there too: publishing a page leaves the text
+    files uploaded there editable, and the published copy is edited on
+    either side, each save reaching the other at the next round."""
+    local, local_ws = linked(publishing, "pb_tex")
+    host = bound(login("pb_tex", "pw"), workspace_of("pb_tex"))
+    up = host.post("/api/upload-file", files={"file": ("mine.tex", io.BytesIO(b"\\section{Mine}\n"), "text/x-tex")})
+    assert up.status_code == 200, up.text
+    r = host.post("/api/pages/by-file", json={"file": up.json()["url"].rsplit("/", 1)[1], "name": "mine.tex"})
+    assert r.status_code == 200, r.text
+    mine = f"/api/pages/{r.json()['page']['id']}/text"
+    data = b"line one\nline two\n"
+    stem = content_digest(data)
+    storage.put_upload(local_ws, stored_name(stem, ".tex"), data)
+    page = make_page(local, "pub.tex", properties=doc_props(stem, name="pub.tex", format="text", ext=".tex",
+                                                             size=len(data)))["id"]
+    assert local.post(f"/api/pages/{page}/publish").status_code == 200
+    own = host.get(mine).json()
+    assert own["editable"] is True
+    assert host.put(mine, json={"hash": own["hash"], "text": "\\section{Still mine}\n"}).status_code == 200
+    url = f"/api/pages/{page}/text"
+    r = local.put(url, json={"hash": stem, "text": "line one\nline two, edited here\n"})
+    assert r.status_code == 200, r.text
+    here = r.json()["hash"]
+    sync(local_ws)
+    assert host.get(url).json() == {"text": "line one\nline two, edited here\n", "hash": here, "editable": True}
+    # the version the save replaced is kept there the hour it is kept here (upload_gc.SHORT_S)
+    with connect_pages_db(workspace_of("pb_tex")) as conn:
+        assert conn.execute("SELECT keep_s FROM upload_retention WHERE name = ?",
+                            (stored_name(stem, ".tex"),)).fetchone() == (upload_gc.SHORT_S,)
+    r = host.put(url, json={"hash": here, "text": "line one, edited there\nline two, edited here\n"})
+    assert r.status_code == 200, r.text
+    sync(local_ws)
+    assert local.get(url).json()["text"] == "line one, edited there\nline two, edited here\n"
+
+
+def test_a_save_the_share_hosts_overwrote_keeps_its_30_days(publishing, monkeypatch):
+    """A save on each side of a publication between two rounds keeps the
+    share host's (last writer wins on ``doc``). The publishing server's
+    version never reached the share host, so its file is the only copy of
+    that save: it keeps the 30 days of a file let go of, not the hour of a
+    version both sides had."""
+    local, local_ws = linked(publishing, "pb_both")
+    host = bound(login("pb_both", "pw"), workspace_of("pb_both"))
+    stem = content_digest(b"v0\n")
+    storage.put_upload(local_ws, stored_name(stem, ".tex"), b"v0\n")
+    page = make_page(local, "both.tex", properties=doc_props(stem, name="both.tex", format="text", ext=".tex",
+                                                              size=3))["id"]
+    assert local.post(f"/api/pages/{page}/publish").status_code == 200
+    url = f"/api/pages/{page}/text"
+    here = local.put(url, json={"hash": stem, "text": "typed here\n"}).json()["hash"]
+    assert host.put(url, json={"hash": stem, "text": "typed there\n"}).status_code == 200
+    sync(local_ws)
+    assert local.get(url).json()["text"] == "typed there\n"
+    later = time.time() + 2 * 3600
+    monkeypatch.setattr(upload_gc.time, "time", lambda: later)
+    assert upload_gc.reconcile(local_ws)["purged"] == [stored_name(stem, ".tex")]
+    assert (ws_uploads_dir(local_ws) / stored_name(here, ".tex")).read_bytes() == b"typed here\n"
 
 
 def test_publish_needs_a_cloud_identity_and_a_home_of_its_own(publishing, monkeypatch):

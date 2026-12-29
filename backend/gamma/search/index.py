@@ -399,16 +399,9 @@ def pending(ws: str, conn: sqlite3.Connection, docs: dict) -> list[str]:
     found = missing(conn, docs)
     if not found:
         return found
-    linked = storage.linked_names(ws, [docs[h].name for h in found])
-    out, probed = [], 0
-    for h in found:
-        name = docs[h].name
-        if name in linked and probed < PROBE_LIMIT:
-            probed += 1
-            if not storage.readable(ws, name):
-                continue
-        out.append(h)
-    return out
+    names = [docs[h].name for h in found]
+    linked = storage.linked_names(ws, names, limit=PROBE_LIMIT)
+    return [h for h, name in zip(found, names) if name not in linked or storage.readable(ws, name)]
 
 
 def search(conn: sqlite3.Connection, match: str, limit: int, docs, offset: int = 0,

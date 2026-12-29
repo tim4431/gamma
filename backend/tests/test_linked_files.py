@@ -1029,7 +1029,12 @@ def test_pending_probes_a_bounded_number_of_linked_files(ws, disk, monkeypatch):
         conn.executemany(
             "INSERT INTO linked_files (ws, name, path, size, mtime_ns, file_id, page_id, actor) "
             "VALUES (?, ?, ?, 1, 1, '', '', '')",
-            [(ws, doc.name, f"Z:/nowhere/{h}.tex") for h, doc in names.items()])
+            [(ws, doc.name, f"Z:/nowhere/{h}.tex") for h, doc in names.items()]
+            + [(ws, names[f"{1:064x}"].name, "Z:/nowhere/also.tex")])
+    # Two paths for one hash still use just one slot. A stored file
+    # earlier in hash order uses none.
+    stored = "0" * 64
+    names[stored] = Doc(stored, "text", ".tex", "store")
     probed = []
     real = storage.readable
     monkeypatch.setattr(storage, "readable", lambda w, name: probed.append(name) or real(w, name))
@@ -1037,7 +1042,8 @@ def test_pending_probes_a_bounded_number_of_linked_files(ws, disk, monkeypatch):
         with connect_data_db(ws) as conn:
             found = text_index.pending(ws, conn, names)
         assert len(probed) == text_index.PROBE_LIMIT == 200
-        assert found == sorted(names)[200:]                                # the probed ones are out of reach
+        assert probed == [names[h].name for h in sorted(names)[1:201]]
+        assert found == [stored, *sorted(names)[201:]]  # the probed ones are out of reach
     finally:
         with connect_vaults_db() as conn:
             conn.execute("DELETE FROM linked_files WHERE ws = ? AND path LIKE 'Z:/nowhere/%'", (ws,))
@@ -2330,13 +2336,14 @@ def test_the_desktop_server_keeps_vaults_db_with_the_other_databases(data_dir, m
         assert {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")} >= {
             "linked_files", "vault_files", "vault_dirs", "vault_history"}
         columns = {table: [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
-                   for table in ("linked_files", "vault_files", "vault_dirs", "vault_history")}
+                   for table in ("linked_files", "vault_files", "vault_dirs", "vault_history", "vault_bases")}
     assert columns == {
         "linked_files": ["ws", "name", "path", "size", "mtime_ns", "file_id", "page_id", "actor", "relocation_error"],
         "vault_files": ["link_id", "path", "page_id", "kind", "hash", "size", "mtime_ns", "file_id", "read_at", "text", "nodes",
                         "gone", "title", "folder", "seq", "ours", "was", "missing_since", "problem", "pending", "writer"],
         "vault_dirs": ["link_id", "path", "folder_id", "file_id"],
-        "vault_history": ["id", "link_id", "path", "at", "data"]}
+        "vault_bases": ["link_id", "page_id", "hash", "data"],
+        "vault_history": ["id", "link_id", "path", "at", "data", "conflict"]}
     assert vaults in integrity.db_files()
     assert "vaults.db" in {f["file"] for f in integrity.check_all()["files"]}
     assert "vaults.db" in backups.create("links")["files"]

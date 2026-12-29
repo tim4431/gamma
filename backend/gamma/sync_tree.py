@@ -136,6 +136,11 @@ def _set_op(bid: str, b: dict | None, t: dict, with_base: bool) -> dict | None:
             # the drawing this one was edited from: a server whose drawing
             # moved on meanwhile merges the two by stroke (ops.py merge_ink)
             base_props["ink_url"] = b["props"].get("ink_url") or ""
+        if with_base and b is not None and "doc" in patch and isinstance(b["props"].get("doc"), dict):
+            # the document this one replaces, which both sides had: a text
+            # file's version the other side may let go of in an hour
+            # (ops.py ``note_version``)
+            base_props["doc"] = b["props"]["doc"]
         for key in PLACED_KEYS:
             if with_base and b is not None and key in patch and isinstance(b["props"].get(key), dict):
                 # the text box or picture this one was changed from: merged

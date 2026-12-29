@@ -33,7 +33,7 @@
   height: var(--stop-thumb);
   border-radius: 50%;
   background: #fff; /* ds-allow: the switch thumb's white, in every theme */
-  box-shadow: var(--shadow-1);
+  box-shadow: 0 0 0 1px var(--border-light), var(--shadow-1); /* the edge: white on a light card needs one */
   transition: left var(--dur-base) var(--ease-out), scale var(--dur-fast) var(--ease-out);
 }
 .stopSlider:has(> input:active) > .stopSliderThumb { scale: var(--scale-in); }

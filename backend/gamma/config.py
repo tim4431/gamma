@@ -23,11 +23,15 @@ WORKSPACES_DIR = DATA_DIR / "workspaces"
 # and no offered directory works in: agents/<ws>/<conversation id>/, made at
 # its first turn and removed with it (gamma/local_agents/chats.py).
 AGENTS_DIR = DATA_DIR / "agents"
+# Isolated Antigravity CLI settings, sessions and launch directories.
+ANTIGRAVITY_DIR = DATA_DIR / "antigravity"
 # Snapshots and backup state: the migration runner's pre-upgrade copies
 # (gamma/backups.py), workspace snapshots and their scheduled tasks
 # (gamma/ws_backup.py, gamma/backup_schedule.py), the off-site copies'
 # state (gamma/offsite.py).
 BACKUPS_DIR = DATA_DIR / "backups"
+# Admin-installed, server-wide code. Never a workspace directory.
+EXTENSION_PACKAGES = DATA_DIR / "extension-packages"
 
 # Built frontend (vite dist/). When set and the directory exists, the backend
 # serves it as an SPA — no separate static file server or reverse proxy needed.
@@ -44,6 +48,24 @@ def desktop_server() -> bool:
     """A server started on the user's computer by the desktop app.
     Disk support alone says nothing about where the server runs."""
     return _env_on("GAMMA_DESKTOP_SERVER") and not hosted()
+
+
+def lan_access() -> bool:
+    """Whether the desktop app opened this server to the local network
+    (GAMMA_LAN_ACCESS, set by the launcher's switch): it listens on every
+    interface, answers local addresses only (gamma/lan_access.py) and takes
+    no guest logins (gamma/guests.py). Whatever else is set, so the gate is
+    there whenever the shell opened the port."""
+    return _env_on("GAMMA_LAN_ACCESS")
+
+
+def extension_install_override() -> bool | None:
+    """GAMMA_EXTENSION_INSTALL as set: True on, None unset or empty, which
+    leaves it to the admins (gamma/server_options.py). Any other word is
+    False, so a typo never lets anybody install code."""
+    if not os.environ.get("GAMMA_EXTENSION_INSTALL", "").strip():
+        return None
+    return _env_on("GAMMA_EXTENSION_INSTALL")
 
 
 def folder_links_enabled() -> bool:
@@ -241,6 +263,22 @@ def microsoft_graph_base() -> str:
     return (os.environ.get("GAMMA_MICROSOFT_GRAPH_BASE", "").strip() or "https://graph.microsoft.com").rstrip("/")
 
 
+# Gamma's own GitHub App (gamma/github_sync/account.py): its client ID and
+# the name in its address, github.com/apps/<name>. Signing in is GitHub's
+# device flow, which takes no secret, so any server can use it. How to
+# register one: docs/dev/github_folders.md "The GitHub App". While both are
+# empty a person connects with an access token.
+GITHUB_APP = ("", "")
+
+
+def github_app() -> tuple[str, str]:
+    """The GitHub App people sign in with, as (client ID, name): a server's
+    own from ``GAMMA_GITHUB_CLIENT_ID`` and ``GAMMA_GITHUB_APP``, else
+    ``GITHUB_APP``."""
+    own = os.environ.get("GAMMA_GITHUB_CLIENT_ID", "").strip()
+    return (own, os.environ.get("GAMMA_GITHUB_APP", "").strip()) if own else GITHUB_APP
+
+
 def hosted() -> bool:
     """``GAMMA_HOSTED=1``: this server is a paid hosted container. It learns
     its plan's limits from the account server ``GAMMA_CLOUD_ISSUER`` names,
@@ -388,5 +426,4 @@ AI_BASE_URLS = {
     "anthropic": "https://api.anthropic.com",
     "openai": "https://api.openai.com",
     "chatgpt": "https://chatgpt.com/backend-api/codex",
-    "gemini-signin": "https://cloudcode-pa.googleapis.com/v1internal",
 }

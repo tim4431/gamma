@@ -39,6 +39,9 @@ try {
   // Demonstrate the old pipeline's executable srcdoc on the same browser.
   await page.evaluate((source) => window.renderUnsafeFixture(source), attack);
   await page.waitForFunction(() => window.__noteProbe === 1);
+  // The same mounted note switches between literal text and rich Markdown.
+  await page.evaluate(() => window.renderNote("A plain sentence."));
+  assert.equal(await page.locator("#note").innerHTML(), "<p>A plain sentence.</p>");
   await page.evaluate((source) => { delete window.__noteProbe; window.renderNote(source); }, attack);
   assert.equal(await page.locator('#note iframe').count(), 0);
   assert.equal(await page.evaluate(() => window.__noteProbe), undefined);
@@ -49,6 +52,8 @@ try {
   assert.equal(await page.locator('#note .katex').count(), 1);
   assert.equal(await page.locator('#note input[type=checkbox]').isChecked(), true);
   assert.equal(await page.locator('#note span[style]').first().evaluate((el) => el.style.color), 'rgb(229, 72, 77)');
+  await page.evaluate(() => window.renderNote("結果は同じ。"));
+  assert.equal(await page.locator("#note").innerHTML(), "<p>結果は同じ。</p>");
 
   const bar = await browser.newPage();
   const role = '<img src="invalid" onerror="window.__barProbe=1">';

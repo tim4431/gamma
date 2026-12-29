@@ -227,7 +227,7 @@ function pageTitled(title) {
   if (ctx.win && !shownKey) ctx.win.setTitle(title || 'Gamma');
 }
 
-// main.test.js: a list as the follower would read it from local server
+// agentAskBar.test.js: a list as the follower would read it from local server
 // `serverId` (the host by default), and the window not brought yet.
 function pretendAsks(list, serverId = (registry.load().servers.find((s) => s.type === 'local') || {}).id || '') {
   askQueue = agentAsks.take(askQueue, list.map((a) => ({ ...a, hostId: serverId })), askTombstones);

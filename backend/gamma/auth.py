@@ -17,10 +17,9 @@ Two questions every endpoint answers through this module:
 """
 
 import asyncio
-import json
 import re
 import secrets
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 import time
 from datetime import datetime, timezone
 
@@ -36,6 +35,7 @@ from .blocks_store import (folder_subtree_ids, page_ancestors, page_descendants,
 from .db import account_names, connect_pages_db, connect_users_db, parse_stamp, share_token_workspace
 from .jobs import share_owner
 from .logbuf import log
+from .work_folders import marks
 
 SESSION_COOKIE = "session"
 SESSION_MAX_AGE = 365 * 24 * 3600
@@ -319,9 +319,11 @@ async def session_middleware(request: Request, call_next):
                       and not request.state.is_guest and not request.query_params.get("share")
                       else None)
     publisher_token = publisher_sessions.current_user.set(publisher_user)
+    writer_token = marks.request_token.set(request.state.token_id)
     try:
         response = await call_next(request)
     finally:
+        marks.request_token.reset(writer_token)
         publisher_sessions.current_user.reset(publisher_token)
     if expired_guest:
         response.delete_cookie(SESSION_COOKIE)
@@ -386,6 +388,18 @@ def require_personal_user_id(request: Request, detail: str) -> str:
     if request.state.is_guest:
         raise HTTPException(403, detail)
     return user_id
+
+
+def refuse_other_origin(request: Request, detail: str) -> None:
+    """403 with ``detail`` for a request whose ``Origin`` is not the address
+    it came to (``Host``): another site's page, or this one's behind a
+    reverse proxy that rewrites ``Host``, which the words tell apart by
+    naming both addresses."""
+    origin = request.headers.get("origin")
+    if not origin or urlsplit(origin).netloc.lower() == request.url.netloc.lower():
+        return
+    raise HTTPException(403, f"{detail} The page is at {origin[:200]}, and the request came to {request.url.netloc}: "
+                             "if a reverse proxy is in front of Gamma, set it to pass the Host header on.")
 
 
 async def read_body(request: Request, limit: int, detail: str) -> bytes:
@@ -564,17 +578,6 @@ class ShareScope:
             return [self.page, *page_descendants(conn, self.page)] if self.allows_page(conn, self.page) else []
         return pages_in_folder(conn, self.folder)
 
-    def block_ids(self, conn) -> set[str]:
-        """Every block in reach — the pages and everything inside them — for
-        a read that scans the workspace (block search) and must see only
-        what the share opens."""
-        pages = self.pages(conn)
-        if not pages:
-            return set()
-        return {r[0] for r in conn.execute(
-            "SELECT id FROM unified_blocks WHERE page_id IN (SELECT value FROM json_each(?))",
-            (json.dumps(pages),))}
-
     def allows_folder(self, conn, folder_id: str) -> bool:
         """Whether a folder-wide read (export) of the folder ``folder_id``
         stays inside the scope: a folder share covers its folder and the
@@ -730,10 +733,8 @@ def writer_client(request: Request, claimed: str = "") -> str:
     The vault's ``disk`` and the mirror's ``sync``, which the work-folder
     rule lets change a work folder's files, are taken only from an
     integration token on a request with no ``?share=``, and are "" from
-    anyone else; any other name is the writer's own (a tab's id). A token
-    that claims ``disk`` is trusted as a vault: an integrity rule for the
-    app's own writers, not a guard against a script that holds a token
-    (docs/dev/work_folders.md)."""
+    anyone else; any other name is the writer's own (a tab's id). A vault's
+    token must also match its folder's keeper (work_folders.marks)."""
     client = (claimed or request.headers.get(CLIENT_HEADER, ""))[:32]
     if client in _RULED_CLIENTS and not (is_token(request) and not request.query_params.get("share")):
         return ""

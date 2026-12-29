@@ -62,6 +62,7 @@ can set in Settings.
 | `GAMMA_GUEST_TTL_HOURS` | Users › Sign-in → Guest workspaces last (the public demo) | the saved one |
 | `GAMMA_GUEST_MAX` | Users › Sign-in → Most guests at once (the public demo; 0 on every hosted container) | the saved one |
 | `GAMMA_OCR` | Maintenance › OCR → OCR for scanned PDFs (a hosted container's fleet variables turn it on there; the desktop's engine check, so it opens no users.db) | the saved one; off on a hosted container and in demo mode |
+| `GAMMA_EXTENSION_INSTALL` | Extensions → Allow installs | the saved one; always on in the desktop app |
 | `GAMMA_S3_BUCKET`, `_ENDPOINT`, `_REGION`, `_ACCESS_KEY`, `_SECRET_KEY`, `_PREFIX` | Backups → Bucket (set, every field comes from here; also the off-site rounds' bucket) | the saved bucket |
 
 ## Moved into Settings
@@ -91,7 +92,7 @@ can set in Settings.
 
 `GAMMA_VERSION`, `GAMMA_COMMIT`, `GAMMA_BRANCH` (the build),
 `GAMMA_UPDATES` and `GAMMA_UPDATE_CHECK` (who installs updates),
-`GAMMA_SHELL_SECRET`, `GAMMA_DESKTOP_SERVER` and `GAMMA_FOLDER_LINKS` (the desktop app),
+`GAMMA_SHELL_SECRET`, `GAMMA_DESKTOP_SERVER`, `GAMMA_LAN_ACCESS` and `GAMMA_FOLDER_LINKS` (the desktop app),
 `GAMMA_CLOUD_DEFAULT_ISSUER` (desktop, Android, iPad), `GAMMA_HOSTED` and
 `GAMMA_CLOUD_ADMIN_SUBJECT` (the fleet). The shells also set the data
 dir, static dir, port and first admin.
@@ -101,7 +102,9 @@ dir, static dir, port and first admin.
 `GAMMA_GOOGLE_OAUTH_BASE`, `GAMMA_GOOGLE_API_BASE`, `GAMMA_MICROSOFT_LOGIN_BASE`,
 `GAMMA_MICROSOFT_GRAPH_BASE`, `GAMMA_ZOTERO_API_BASE`,
 `GAMMA_ZOTERO_STREAM_URL`, `GAMMA_ZOTERO_WEB_BASE` (stand-ins for the real
-services), `GAMMA_LOCAL_AGENTS` (computer agents forced on or off),
+services), `GAMMA_GITHUB_CLIENT_ID` and `GAMMA_GITHUB_APP` (another GitHub App
+in place of Gamma's own, [github_folders.md](../dev/github_folders.md#the-github-app)),
+`GAMMA_LOCAL_AGENTS` (computer agents forced on or off),
 `GAMMA_SYNC_INTERVAL` (0 stops the sync loops), `GAMMA_OCR_ENGINE`
 (`window`: a server with the recognition engine leaves every reading to
 the window, as the apps do).

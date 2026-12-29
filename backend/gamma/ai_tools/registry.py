@@ -21,7 +21,8 @@ from ..ai_context import DEPRECATED_TOOLS, canonical_tool
 from ..db import connect_pages_db
 from ..jobs import error_text
 from ..logbuf import log
-from . import annotations, commenting, drawing, folders, library, notes, organizing, pages, reading, skills, viewing, web
+from . import (annotations, commenting, drawing, extensions, folders, library, notes, organizing, pages, reading, skills,
+               viewing, web)
 from .base import READ_CHARS_DEFAULT, _ARG_CAP, _DETAIL_CAP, _read_cap, ensure_tally, notes_seen
 
 # One entry per tool, each family's beside its executors: wire spec, Settings
@@ -34,7 +35,8 @@ from .base import READ_CHARS_DEFAULT, _ARG_CAP, _DETAIL_CAP, _read_cap, ensure_t
 # ``writes_page``, base._load_scoped_page). The order is the one the model
 # and an MCP client list.
 TOOLS = [*reading.TOOLS, *annotations.TOOLS, *viewing.TOOLS, *library.TOOLS, *web.TOOLS, *organizing.TOOLS,
-         *folders.TOOLS, *notes.TOOLS, *commenting.TOOLS, *drawing.TOOLS, *pages.TOOLS, *skills.TOOLS]
+         *folders.TOOLS, *notes.TOOLS, *commenting.TOOLS, *drawing.TOOLS, *pages.TOOLS, *skills.TOOLS,
+         *extensions.TOOLS]
 _BY_NAME = {t["spec"]["name"]: t for t in TOOLS}
 # Deprecated names stay dispatchable (never offered) so a model copying an
 # old name out of replayed history is still served, not refused.
@@ -57,6 +59,11 @@ STORING_TOOLS = frozenset(t["spec"]["name"] for t in TOOLS if t.get("stores"))
 # (ApprovalGate) and over MCP, and each change is a suggestion the person
 # accepts or rejects there.
 TRACKED_TOOLS = frozenset(t["spec"]["name"] for t in TOOLS if t.get("tracked"))
+# The tools of the person's own extensions. What they change is that
+# person's alone, never the workspace's, so a viewer has them and they count
+# as no change of a page. Each runs on its own, a reading one too: two calls
+# of one package at once could conflict over what it stores.
+PERSONAL_TOOLS = frozenset(t["spec"]["name"] for t in TOOLS if t.get("personal"))
 # The tools whose answer is a picture: a model that reads text only gets
 # neither (routers/ai.py, _chat_tools).
 PICTURE_TOOLS = frozenset({"view_pdf_page", "view_ink", "view_image"})
@@ -86,12 +93,14 @@ def available(scope: dict) -> frozenset:
     TOOLS entry it meets — a web engine for search_web, a second agent for
     read_paper (only a live chat on a provider connection has one), the app
     for show_page and export (a streamed chat whose client shows pages and
-    downloads files: ``app``, routers/ai.py ``_chat_scope``), and a skill
+    downloads files: ``app``, routers/ai.py ``_chat_scope``), a skill
     the assistant may load on its own for load_skill (``skills``, the
-    request's catalog)."""
+    request's catalog), and an extension the person attached
+    (``extensions``)."""
     return frozenset({"web_engine"} if scope.get("web_engine") else ()) | frozenset(
         {"helper"} if scope.get("delegates") else ()) | frozenset({"app"} if scope.get("app") else ()) | frozenset(
-        {"skills"} if any(s.get("model") for s in scope.get("skills") or ()) else ())
+        {"skills"} if any(s.get("model") for s in scope.get("skills") or ()) else ()) | frozenset(
+        {"extensions"} if scope.get("extensions") else ())
 
 
 def replayed(name: str) -> dict | None:
@@ -138,7 +147,7 @@ def tool_states(perms, *, granted=(), can_ask: bool = True) -> dict:
 
 def agent_tools(scope_type: str, perms: dict | None = None, read_chars: int = 0,
                 *, allowed_tools=None, can_write: bool = True, can_comment: bool = True, has: frozenset = frozenset(),
-                read_default: int = 0) -> list:
+                read_default: int = 0, extensions=()) -> list:
     """The armed tool specs for a chat scope and the user's permission map
     (``tool_states``, or a request's raw map read the same way): every tool
     that is not off, the asking ones included, since the chat asks the user
@@ -149,9 +158,11 @@ def agent_tools(scope_type: str, perms: dict | None = None, read_chars: int = 0,
     the window a call gets without asking (``read_default``, the scope's
     own when it sets one). A changing tool is armed only where the scope
     may write (``can_write``), a writing tool (``WRITING_TOOLS``) where it
-    may comment (``can_comment``: a viewer's chat too). A tool
-    that ``needs`` something (a web engine) is armed only when ``has`` it
-    (``available(scope)``)."""
+    may comment (``can_comment``: a viewer's chat too), a ``personal`` one
+    in either. A tool that ``needs`` something (a web engine) is armed only
+    when ``has`` it (``available(scope)``). The attached ``extensions``
+    ``fill`` the specs of their two tools, and one that none of them has an
+    action for is not armed."""
     cap = _read_cap(read_chars)
     specs = []
     for t in TOOLS:
@@ -161,10 +172,14 @@ def agent_tools(scope_type: str, perms: dict | None = None, read_chars: int = 0,
             continue
         if allowed_tools is not None and t["spec"]["name"] not in allowed_tools:
             continue
-        if t["mutating"] and not (can_comment if t.get("commenting") else can_write):
+        if t["mutating"] and not t.get("personal") and not (can_comment if t.get("commenting") else can_write):
             continue
         spec = t["spec"]
-        if "{read_cap}" in spec.get("description", ""):
+        if t.get("fill"):
+            spec = t["fill"](spec, extensions)
+            if not spec:
+                continue
+        elif "{read_cap}" in spec.get("description", ""):
             spec = {**spec, "description": spec["description"].format(
                 read_cap=cap, read_default=min(read_default or READ_CHARS_DEFAULT, cap))}
         specs.append(spec)
@@ -180,7 +195,7 @@ def chat_tools(scope: dict, perms: dict | None = None) -> list:
     chat."""
     specs = agent_tools(scope.get("type") or "", perms, scope.get("read_chars") or 0,
                         can_write=scope.get("can_write", True), can_comment=scope.get("can_comment", True),
-                        has=available(scope))
+                        has=available(scope), extensions=scope.get("extensions") or ())
     if scope.get("pictures") is False:
         specs = [s for s in specs if s["name"] not in PICTURE_TOOLS]
     return [*specs, ai_plan.SPEC] if ai_plan.armed(scope, specs) else specs
@@ -267,6 +282,9 @@ def run_agent_tool(ws: str, scope: dict, name: str, args: dict,
     on the blocks it took (``change_tracking.close_deleted``); one made as
     a suggestion leaves them to whoever decides it.
 
+    A ``personal`` tool's change is none of the workspace's: nobody's role
+    or a delete of the workspace refuses it, and nothing journals it.
+
     Returns ``(result_text, action)`` — result_text goes back to the model;
     action is the ``{kind, summary, tool, args, result}`` UI event for EVERY
     call (reads and failures included), so nothing the agent does is invisible.
@@ -283,18 +301,19 @@ def run_agent_tool(ws: str, scope: dict, name: str, args: dict,
     if not tool or (scope.get("type") or "") not in tool["scopes"]:
         result = f"error: unknown tool {name}"
         return result, tool_action("error", result[:200], name, args, result, error=True)
-    if tool["mutating"] and not scope.get("can_comment" if tool.get("commenting") else "can_write", True):
+    writes = tool["mutating"] and not tool.get("personal")
+    if writes and not scope.get("can_comment" if tool.get("commenting") else "can_write", True):
         result = ("error: you cannot comment in this workspace" if tool.get("commenting")
                   else "error: you can only view this workspace — no changes are possible")
         return result, tool_action("error", result[:200], name, args, result, error=True)
-    if tool["mutating"] and _deleting(ws):
+    if writes and _deleting(ws):
         # a turn that began before the workspace's delete: its tools were
         # armed then, its changes would be in neither the final copy nor
         # anywhere else (workspaces.refuse_writes)
         result = "error: this workspace is being deleted — no changes are possible"
         return result, tool_action("error", result[:200], name, args, result, error=True)
     permitted = {s["name"] for s in agent_tools(scope.get("type") or "", allowed_tools=allowed_tools,
-                                                has=available(scope))}
+                                                has=available(scope), extensions=scope.get("extensions") or ())}
     if name not in permitted:
         result = "error: tool not enabled — the user's permission settings do not allow it"
         return result, tool_action("error", f"{name} — blocked by permissions", name, args, result, error=True)
@@ -336,7 +355,7 @@ def run_agent_tool(ws: str, scope: dict, name: str, args: dict,
         chip["images"] = images
     journal = scope.get("journal")
     suggested = False
-    if journal and tool["mutating"] and not chip.get("error") and not chip.get("noop"):
+    if journal and writes and not chip.get("error") and not chip.get("noop"):
         kept = not (scope.get("reviewing") and tool.get("tracked"))
         try:
             change_id = agent_changes.record(ws, account=scope.get("actor") or "", source=journal["source"],

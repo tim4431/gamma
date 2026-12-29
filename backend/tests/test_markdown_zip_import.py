@@ -394,7 +394,9 @@ def _put_children(client, page_id, children):
 
 def test_gamma_markdown_export_round_trips(guest):
     """Export a folder as Markdown, import the zip elsewhere: same titles,
-    folder tree, block nesting, multi-line blocks, images and links."""
+    folder tree, block nesting, multi-line blocks, images and links. Markdown
+    nests a note's others in a list item, and all that follows a heading under
+    it, so both come back so."""
     r = guest.post("/api/blocks", json={"parent_id": "root", "content": "Round trip A"})
     a = r.json()
     r = guest.post("/api/blocks", json={"parent_id": "root", "content": "Round trip B"})
@@ -442,9 +444,9 @@ def test_gamma_markdown_export_round_trips(guest):
             {"content": "first line\nsecond line", "children": []},
             {"content": "```python\nx = 1\n\ny = 2\n```", "children": []},
             {"content": f"![pic]({img})", "children": []},   # same hash → same upload
-        ]},
-        {"content": f"see [[{by_title['Round trip B']['id']}]] for more", "children": [
-            {"content": "$$\na = b\n$$", "children": []},
+            {"content": f"- see [[{by_title['Round trip B']['id']}]] for more", "children": [
+                {"content": "$$\na = b\n$$", "children": []},
+            ]},
         ]},
     ]
     assert new_a["properties"]["folders"] == [restored]
@@ -475,9 +477,8 @@ def test_a_papers_last_first_authors_come_back_whole(guest):
 
 
 def test_a_multi_line_area_note_or_link_label_keeps_a_page_readable(guest):
-    """An area highlight has no quote, so its note is its first line, and a
-    link's label can run over lines too: every line stays under its bullet,
-    so one such block costs the page's plain blocks no marker."""
+    """An area highlight has no quote, so it is its note alone, and a link's
+    label can run over lines too, which its item holds together."""
     page = guest.post("/api/blocks", json={"parent_id": "root", "content": "Area notes"}).json()
     folder = make_folder(guest, "areas")
     guest.put(f"/api/blocks/{page['id']}", json={"properties": {"folders": [folder]}})
@@ -493,13 +494,13 @@ def test_a_multi_line_area_note_or_link_label_keeps_a_page_readable(guest):
     assert r.status_code == 200, r.text
     zf = zipfile.ZipFile(io.BytesIO(r.content))
     text = zf.read(next(n for n in zf.namelist() if n.startswith("Area notes"))).decode()
-    assert "\n- one\n  two\n" in text and "\n  - [see\n    there](https://x.y)\n" in text
+    assert "\n\none\ntwo\n\n" in text and "\n- beta\n  - [see\n    there](https://x.y)\n" in text
 
     report = _import(guest, _zip({"Area notes.md": text}))
     assert _shape(_subtree(guest, report["pages"][0]["id"]))["children"] == [
         {"content": "alpha", "children": []},
         {"content": "one\ntwo", "children": []},
-        {"content": "beta", "children": [{"content": "[see\nthere](https://x.y)", "children": []}]},
+        {"content": "- beta", "children": [{"content": "- [see\n  there](https://x.y)", "children": []}]},
     ]
 
 
@@ -529,8 +530,7 @@ _OUTLINE = [
 
 
 def test_a_readable_export_gives_plain_and_list_blocks_back_as_they_were(guest):
-    """``x`` is written ``- x`` and ``- y`` is written ``- - y``: the file is
-    known by its shape, so each comes back as it was."""
+    """Only ``x``, which holds others, is written as a list item."""
     page = guest.post("/api/blocks", json={"parent_id": "root", "content": "Outline page"}).json()
     _put_children(guest, page["id"], _plain_and_list_blocks())
     folder = make_folder(guest, "outlined")
@@ -538,18 +538,34 @@ def test_a_readable_export_gives_plain_and_list_blocks_back_as_they_were(guest):
     r = guest.get(f"/api/folders/{folder}/export?mode=readable&highlights=1&notes=1&pdf=1")
     zipped = zipfile.ZipFile(io.BytesIO(r.content))
     text = zipped.read(next(n for n in zipped.namelist() if n.endswith(".md"))).decode()
-    assert "- x\n  - - y\n" in text and "\n- - b\n" in text
+    assert text == ("# Outline page\n\n- x\n  - y\n    more\n    1. n\n  - [ ] t\n\n"
+                    "  > q\n  > r\n\n  ```py\n  - no\n\n  list\n  ```\n\n- b\n")
 
     report = _import(guest, io.BytesIO(r.content), folder=make_folder(guest, "again"))
-    assert _shape(_subtree(guest, report["pages"][0]["id"]))["children"] == _OUTLINE
-    # one file of it, uploaded alone: its H1 stays a block, as any upload's does
+    back = [{**_OUTLINE[0], "content": "- x"}, _OUTLINE[1]]
+    assert _shape(_subtree(guest, report["pages"][0]["id"]))["children"] == back
+    # one file of it, uploaded alone
     r = guest.post("/api/import/markdown", files={"file": ("other.md", text.replace("Outline", "Lone").encode(), "text/markdown")})
     assert r.status_code == 200, r.text
-    assert _shape(_subtree(guest, r.json()["block_id"]))["children"] == [{"content": "# Lone page", "children": _OUTLINE}]
+    lone = _shape(_subtree(guest, r.json()["block_id"]))
+    assert (lone["content"], lone["children"]) == ("Lone page", back)
+
+
+def test_an_older_gamma_s_export_gives_its_blocks_back(guest):
+    """It wrote ``x`` as ``- x`` and ``- y`` as ``- - y``: the file is known by
+    its shape, so each comes back as it was, in a zip or alone."""
+    text = ("---\ntitle: Old outline\n---\n\n# Old outline\n\n- x\n  - - y\n      more\n    - 1. n\n  - - [ ] t\n"
+            "  - > q\n    > r\n  - ```py\n    - no\n\n    list\n    ```\n- - b\n")
+    report = _import(guest, _zip({"Old outline.md": text}))
+    r = guest.post("/api/import/markdown", files={"file": ("old.md", text.encode(), "text/markdown")})
+    assert r.status_code == 200, r.text
+    for page_id in (report["pages"][0]["id"], r.json()["block_id"]):
+        page = _shape(_subtree(guest, page_id))
+        assert (page["content"], page["children"]) == ("Old outline", _OUTLINE)
 
 
 def test_a_stored_file_made_a_page_reads_as_an_upload_does(guest):
-    """POST /pages/from-file is ``markdown_page`` too: a readable export's
+    """POST /pages/from-file is ``markdown_page`` too: an older export's
     bullets are blocks, any other file's are list blocks."""
     def from_file(name, text):
         url = guest.post("/api/upload-file", files={"file": (name, text, "text/markdown")}).json()["url"]
@@ -558,8 +574,7 @@ def test_a_stored_file_made_a_page_reads_as_an_upload_does(guest):
         return _shape(_subtree(guest, r.json()["page"]["id"]))["children"]
 
     assert from_file("list.md", b"- a\n- b\n") == [{"content": "- a", "children": []}, {"content": "- b", "children": []}]
-    assert from_file("out.md", b"---\ntitle: Out\n---\n\n# Out\n\n- a\n") == [
-        {"content": "# Out", "children": [{"content": "a", "children": []}]}]
+    assert from_file("out.md", b"---\ntitle: Out\n---\n\n# Out\n\n- a\n") == [{"content": "a", "children": []}]
 
 
 def test_gamma_single_md_upload_honours_front_matter_folder(guest):
@@ -1350,14 +1365,15 @@ def _bullets(node):
 @pytest.mark.parametrize("front, back", [
     ("---\ngamma_id: abc\n", [("- Intro", [("- a", []), ("- b", [("- c", [])])])]),
     ("---\n", [("Intro", [("a", []), ("b", [("c", [])])])]),
-], ids=["folder sync's file", "the readable export's"])
+], ids=["folder sync's file", "an older export's"])
 def test_a_file_of_folder_sync_keeps_its_bullets(guest, front, back):
     note = front + _OUTLINE_SHAPE
     page = _import(guest, _zip({"What is X.md": note}))["pages"][0]
     assert _bullets(_subtree(guest, page["id"])) == back
     r = guest.post("/api/import/markdown", files={"file": ("What is X.md", note + " ", "text/markdown")})
     assert r.status_code == 200, r.text
-    assert _bullets(_subtree(guest, r.json()["block_id"])) == [("# What is X?", back)]
+    page = _subtree(guest, r.json()["block_id"])
+    assert (page["content"], _bullets(page)) == ("What is X?", back)
 
 
 # --- a small note stays quick ----------------------------------------------------

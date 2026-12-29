@@ -1,5 +1,5 @@
 """The agents on this computer (gamma/local_agents/, docs/dev/local_agents.md
-"The routes"): which of Codex CLI and Claude Code the desktop app's own
+"The routes"): which of the agents Gamma knows the desktop app's own
 server finds here, whether each is ready, whether it is on, what it may run
 and the directories offered them, for Settings; turning one on or off,
 letting it ask, and the directories offered, with the desktop shell's word
@@ -76,12 +76,13 @@ NOT_HERE = "no such page or folder of yours with an agent on this computer"
 FAR_ASKS = "This is answered on the computer that runs the agent."   # runner.FAR_ASKS
 FAR_ONCE = "A turn on another computer is allowed once at most."
 NO_AGENTS = "Agents run on the desktop app's own server."
-NONE_ON = "Turn on Codex or Claude Code in Settings → AI → Local agents first."
+NONE_ON = "Turn on an agent in Settings → AI → Local agents first."
 LENT_FOLDER = "{agent} works for you only on the files of a synced folder."   # threads.start's ``folder``
 
 FRESH_EVERY_S = 10   # a re-probe asked for runs at most this often on this server; else the kept answers
 
 _fresh_lock = threading.Lock()
+_signing_in = threading.Lock()
 _fresh_at = 0.0       # when the last re-probe asked for began (monotonic)
 _opening = threading.Lock()   # one session opened at a time here: two at once would both bind it
 
@@ -111,8 +112,9 @@ def _entry(found: dict, row: dict | None, user_id: str, ws: str | None) -> dict:
     is on, what it may run and whether the account ``user_id`` turned it on
     (``mine``: the one who may turn it off or narrow it), ``row`` its
     ``store.agents`` row; ``id`` the agent's (gamma/agents.py ``here``:
-    what a comment sent to it names); for its owner the people it serves
-    (``people``, ``store.people``), and for a person it serves in the
+    what a comment sent to it names); ``lends`` whether its owner may name
+    people it serves (``catalog.Agent.lends``), and for the owner the ones
+    it does (``people``, ``store.people``); and for a person it serves in the
     workspace ``ws`` its owner's name (``lent``: ``{by}``, else null)."""
     from .. import agents
     from ..db import account_names, connect_users_db
@@ -127,7 +129,7 @@ def _entry(found: dict, row: dict | None, user_id: str, ws: str | None) -> dict:
     return {**found, "id": agents.here(found["name"]).id, "code": catalog.code(found["name"], found), "enabled": on,
             "runs": row["runs"] if on else "never", "mine": mine, "lent": lent,
             **({"permissions": permissions.read(found["name"], user_id)[0]} if mine else {}),
-            "people": store.people(found["name"]) if mine else []}
+            "lends": catalog.AGENTS[found["name"]].lends, "people": store.people(found["name"]) if mine else []}
 
 
 def _agent_of(user_id: str, name: str, ws: str) -> dict | None:
@@ -166,7 +168,7 @@ def list_agents(request: Request, fresh: int = 0):
     owner (``[{agent, server, workspace_id, account, username, at}]``),
     ``lent`` ``{by}`` where another account's agent serves the session's
     account in its workspace; ``dirs`` the directories offered beyond
-    the vaults; Codex then Claude Code, as last asked (``catalog.cached``:
+    the vaults; in the catalog's order, as last asked (``catalog.cached``:
     nothing runs, and an answer missing or stale is asked in the
     background, ``found`` and ``ready`` null meanwhile). ``fresh=1`` asks
     each agent anew (``--version`` and its status command), at most once
@@ -194,6 +196,36 @@ def list_agents(request: Request, fresh: int = 0):
     ws = _ws_of(request)
     return {"here": True, "computer": name if name.isprintable() else "",
             "agents": [_entry(agent, rows.get(agent["name"]), user_id, ws) for agent in found], "dirs": store.dirs()}
+
+
+@router.post("/antigravity/login")
+def sign_in_antigravity(request: Request):
+    """Only an explicit desktop request can open Google's sign-in window.
+    The CLI owns the whole exchange. Enabling file access is a separate PATCH.
+    """
+    from ..local_agents import antigravity_acp, catalog, store
+
+    user_id = _agents_account(request)
+    shell_strict(request, "Only the desktop app may start Google sign-in for Antigravity.")
+    agent = "antigravity"
+    if not _signing_in.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="Antigravity sign-in is already open.")
+    try:
+        row = store.enabled_agents().get(agent)
+        if row and row["set_by"] != user_id:
+            raise HTTPException(status_code=403, detail="Another account owns Antigravity on this computer.")
+        found = catalog.probe(agent, fresh=True, models=False)
+        if catalog.code(agent, found) == "signed_out":
+            argv = catalog.command(agent)
+            problem = antigravity_acp.account_problem(argv, login=True) if argv else antigravity_acp.UNAVAILABLE
+            if problem:
+                raise HTTPException(status_code=400, detail=problem)
+            found = catalog.probe(agent, fresh=True)
+        if not found["ready"]:
+            raise HTTPException(status_code=400, detail=found["problem"])
+        return _entry(found, store.agents().get(agent), user_id, _ws_of(request))
+    finally:
+        _signing_in.release()
 
 
 @router.patch("/{agent}")
@@ -356,11 +388,13 @@ def name_person(agent: str, body: PersonBody, request: Request):
     from .. import folder_links, workspaces
     from ..computers import channel
     from ..db import account_names, connect_users_db
-    from ..local_agents import store
+    from ..local_agents import catalog, store
 
     _agents_account(request)
     user_id = from_shell(request, "Only the desktop app may let another person use an agent on this computer.")
     label = _owned(user_id, agent)
+    if not catalog.AGENTS[agent].lends:
+        raise HTTPException(status_code=400, detail=f"{label} works for you alone: its terms let no one share a plan.")
     if body.account == user_id and not body.server:
         raise HTTPException(status_code=400, detail=f"{label} is yours already.")
     if not body.server:
@@ -697,7 +731,7 @@ def _skills_of(body, user_id: str) -> tuple[list[dict], str]:
 
 def _computer(ws: str, user_id: str, place: dict, conversation: dict | None, agent: str = "") -> dict:
     """What the strip says: ``{agent, label, ready, problem, models, folder,
-    paused, turn, session, folder_id, dir, grants, lent}``, ``agent`` the one
+    paused, turn, session, sessions, folder_id, dir, grants, lent}``, ``agent`` the one
     picked (``agent``) or the account's first here (``_agent_of``; null for
     none), ``lent`` ``{by}`` where it is another account's that serves this
     one (a co-author's: no terminal, no grants, each ask allowed once at
@@ -710,7 +744,9 @@ def _computer(ws: str, user_id: str, place: dict, conversation: dict | None, age
     the runner (``runner.chat_state``) or null, ``session`` whether a
     terminal can continue the conversation (``_session_of``; the id itself
     goes only to the shell, ``terminal``; never in a vault another account
-    made, nor for a co-author's conversation), ``folder_id`` the work folder's
+    made, nor for a co-author's conversation), ``sessions`` whether the
+    agent keeps sessions a terminal opens (``catalog.keeps_sessions``:
+    History then lists the directory's), ``folder_id`` the work folder's
     (W, what the changed files' paths are relative to; null outside one),
     ``dir`` where the agent works (``{kind: "vault", name, path}``, the path
     for the vault's maker alone, ``{kind: "offered", id, name}``, or null
@@ -743,6 +779,7 @@ def _computer(ws: str, user_id: str, place: dict, conversation: dict | None, age
             "turn": runner.chat_state(ws, reply["turn_id"]) if reply else None,
             "session": lent is None and not chats.lent(conversation) and (
                 link is None or link["created_by"] == user_id) and bool(_session_of(place, cwd, name, conversation)),
+            "sessions": catalog.keeps_sessions(name),
             "folder_id": place["dir"] if link is not None else None, "dir": shown,
             "tool_grants": permissions.read(name, user_id, conversation["id"])[1]
             if name and conversation and not lent and not chats.lent(conversation) else [],
@@ -768,7 +805,7 @@ def _far_computer(ws: str, far: dict, conversation: dict | None) -> dict:
     ``remote: true``."""
     from ..computers import registry
     from ..db import connect_pages_db
-    from ..local_agents import chats, far_turns
+    from ..local_agents import catalog, chats, far_turns
 
     assistants, _seen = registry.said_of(far["token_id"])
     said = next((a for a in assistants if isinstance(a, dict) and a.get("name") == far["agent"]), {})
@@ -787,7 +824,7 @@ def _far_computer(ws: str, far: dict, conversation: dict | None) -> dict:
             "folder": folder, "paused": far["paused"],
             "turn": {"turn_id": row["turn_id"], "state": row["state"], "ahead": False}
             if row and row["state"] in chats.BUSY else None,
-            "session": False, "folder_id": far["folder_id"] or None, "dir": shown, "dirs": far["dirs"],
+            "session": False, "sessions": catalog.keeps_sessions(far["agent"]), "folder_id": far["folder_id"] or None, "dir": shown, "dirs": far["dirs"],
             "grants": [], "lent": {"by": far["lent_by"]} if far.get("lent_by") else None,
             "computer": far["computer"], "online": far["online"], "since": far["since"], "remote": True}
 
@@ -1220,18 +1257,19 @@ def terminal(request: Request, bucket: str = ""):
     argv = catalog.command(name)
     if argv is None:
         raise HTTPException(status_code=409, detail=f"{label} is not on this computer.")
-    resume = ["resume", session] if name == "codex" else ["--resume", session]
-    return {"cwd": cwd, "argv": argv + resume, "agent": name, "label": label}
+    return {"cwd": cwd, "argv": [*argv, *catalog.AGENTS[name].resume, session], "agent": name, "label": label}
 
 
 def _session_of(place: dict, cwd: str, name: str | None, conversation: dict | None) -> str:
     """The session of the conversation a terminal can continue: the one the
     agent ``name`` ran it in last, in its directory ``cwd`` (``_cwd``) as
     it is now and of the place's vault ("" none), of the form a session
-    has (``events.SESSION``); "" for none."""
-    from ..local_agents import events, store
+    has (``events.SESSION``); "" for none, and for an agent no terminal
+    goes on with (``catalog.keeps_sessions``)."""
+    from ..local_agents import catalog, events, store
 
-    ran = store.conversation_of(conversation["id"]) if conversation is not None and name and cwd else None
+    known = conversation is not None and cwd and catalog.keeps_sessions(name)
+    ran = store.conversation_of(conversation["id"]) if known else None
     link_id = place["link"]["id"] if place["link"] is not None else ""
     if (ran is None or ran["agent"] != name or ran["cwd"] != cwd or ran["link_id"] != link_id
             or not events.SESSION.match(ran["session"] or "")):
@@ -1254,7 +1292,7 @@ UNANSWERED = "{computer} did not answer: try again."
 
 def _session_place(request: Request, agent: str, dir: str) -> tuple[str, str, dict]:
     """``(ws, the account, the place)`` of the CLI's sessions the request
-    names: ``agent`` (``codex``, ``claude``) the account turned on here, the
+    names: ``agent`` (its name) the account turned on here, the
     directory ``dir`` as the chat's picker names it (``chats.place_named``:
     a work folder whose vault the account made, an offered directory). 404
     for any other agent, account (a co-author, another account) or
@@ -1264,7 +1302,7 @@ def _session_place(request: Request, agent: str, dir: str) -> tuple[str, str, di
 
     user_id = _agents_account(request)
     ws = require_ws(request)
-    place = chats.place_named(ws, user_id, dir) if agent in catalog.AGENTS and store.owns(user_id, agent) else None
+    place = chats.place_named(ws, user_id, dir) if catalog.keeps_sessions(agent) and store.owns(user_id, agent) else None
     if place is None:
         raise HTTPException(status_code=404, detail=NOT_HERE)
     return ws, user_id, place
@@ -1280,10 +1318,11 @@ def _far_session_place(request: Request, agent: str, computer_id: str, dir: str)
     "offered", id}``). 404 for any other agent, computer or directory (a
     path among them); 403 for a token or the guest."""
     from ..computers import registry
+    from ..local_agents import catalog
 
     user_id = require_personal_user_id(request, SESSION_ONLY)
     ws = require_ws(request)
-    found = registry.own_computer(user_id, ws, computer_id) if agent in registry.AGENTS else None
+    found = registry.own_computer(user_id, ws, computer_id) if catalog.keeps_sessions(agent) else None
     where = None if found is None or agent not in found["agents"] else (
         {"kind": "vault", "id": dir} if dir in found["folders"] else
         {"kind": "offered", "id": dir} if dir in found["dirs"] else None)

@@ -449,12 +449,14 @@ def test_the_journal_names_the_files_its_records_hold_until_their_page_is_purged
     with connect_pages_db(ws) as conn:
         assert name in upload_gc.referenced(conn), "a rejected deletion brings its picture back"
     page_reading.set_reading(ws, account_of("ct_alice"), page, True)
+    page_reading.set_reading(ws, account_of("ct_alice"), page, True, surface="file")
     with connect_pages_db(ws) as conn:
         delete_page(ws, conn, page, actor=account_of("ct_alice"))
     assert agent_changes.states(ws, [row["id"]]) == {}, "nothing of it can be taken back any more"
     with connect_pages_db(ws) as conn:
         assert name not in upload_gc.referenced(conn), "so the files only its journal named can go"
     assert page_reading.pages(ws, account_of("ct_alice")) == []
+    assert page_reading.pages(ws, account_of("ct_alice"), surface="file") == []
 
 
 def test_a_reject_writes_nothing_its_author_or_the_decider_suggests(lab):

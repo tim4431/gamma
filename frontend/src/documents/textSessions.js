@@ -11,10 +11,9 @@
 // Keeping a local draft is independent of publishing. A pending session
 // survives its last view so that navigation, blocked writes and review
 // decisions all use the same document. See docs/dev/documents.md,
-// “Editing a work folder's text file”.
+// “Editing a text file”.
 import { useSyncExternalStore } from "react";
-import { ChangeSet, Transaction } from "@codemirror/state";
-import { redo as redoCmd, redoDepth, undo as undoCmd, undoDepth } from "@codemirror/commands";
+import { ChangeSet } from "@codemirror/state";
 import { AGENT_RETRY_MS, changesBetween, compareLines, rebase, resolveLines, saveDue, textOf } from "./viewers/textEdit.js";
 import { textDrafts } from "./textDrafts.js";
 import { noteReview } from "../chat/noteReview.js";
@@ -79,12 +78,6 @@ function heldSession(pageId) {
   return sessions.get(sessionKey(account, ws, pageId)) || null;
 }
 
-// Whether the page's file holds typing not saved yet (unsent or on its
-// way), for the account and workspace open.
-export function fileHasPending(pageId) {
-  return !!heldSession(pageId)?.hasPending();
-}
-
 // The editor may lose write access while holding a draft. Only the
 // original account and workspace can see that buffer or download it.
 export function pendingTextSession(pageId) {
@@ -96,78 +89,35 @@ export function fileCanSave(pageId) {
   return !!heldSession(pageId)?.getState().editable;
 }
 
+// Before the file mode changes, which is the account's for every file
+// (App's flushFile): every file of the tab's account and workspace holding
+// typing it can send now is saved, under the mode it was typed in (`only`
+// that page's, before its own Reading; `except` that page's, set to
+// Reading). A file whose Reading refused a save, before this flush or in
+// it, keeps its typing for when that lifts. → `left`, the pages whose
+// typing did not land (then the mode stays), and `resend`, which sends the
+// typing refused as too large to keep as a suggestion (400 "untrackable")
+// once Editing is in place, as that refusal asks (`toEditing`; otherwise
+// such typing is left too).
+export async function flushHeldFiles(toEditing = false, { only = "", except = "", pages = null } = {}) {
+  const { account = "", ws = "" } = env.identity() || {};
+  const left = [], later = [];
+  for (const [key, session] of [...sessions]) {
+    if (key !== sessionKey(account, ws, session.pageId) || (only && session.pageId !== only) || session.pageId === except) continue;
+    if (pages && !pages.has(session.pageId)) continue;
+    if (!session.hasPending() || !session.getState().editable) continue;
+    if ((await session.flush()) && !session.hasPending()) continue;
+    if (session.getState().status === "reading") continue; // set to Reading elsewhere: sent once that lifts
+    if (toEditing && session.refusal() === "untrackable") later.push(session);
+    else left.push(session.pageId);
+  }
+  return { left, resend: () => { for (const session of later) session.poke(); } };
+}
+
 // A deliberate Save can take the person to a comparison. An automatic
 // flush (review, Reading, navigation) must never open one or choose a side.
 export function requestFileSave(pageId) {
   heldSession(pageId)?.saveNow();
-}
-
-// Save the page's typing now: resolves true once nothing is left to save
-// (or there was nothing), false when a refusal stopped it.
-export function flushFile(pageId) {
-  const session = heldSession(pageId);
-  return session ? session.flush() : Promise.resolve(true);
-}
-
-// The views editing a file now, for the app's Undo and Redo (App's undo
-// command, which a key in the code view reaches: the view keeps no undo
-// keys of its own, so a rebound Undo is the file's too).
-const editors = new Map();
-// TextViewer's `updates` hears each transaction. A new editable view
-// starts fresh unless another view still holds the page's history.
-export function registerFileEditor(view, pageId, updates) {
-  editors.set(view, pageId);
-  const resetIfEmpty = () => {
-    if (pageId && !fileHistoryDepths(pageId).undo) noteReview.historyDropped(pageId, "file", Infinity);
-  };
-  resetIfEmpty();
-  const watch = ({ transactions }) => {
-    for (const tr of transactions) {
-      if (tr.isUserEvent("undo") || tr.isUserEvent("redo")) continue;
-      const before = undoDepth(tr.startState), after = undoDepth(tr.state);
-      // receiveText can map away the last edit even before it removes
-      // the history compartment. A new local edit at the cap adds one
-      // entry while CodeMirror trims several from the bottom.
-      if (!after && (before || (redoDepth(tr.startState) && !redoDepth(tr.state)))) resetIfEmpty();
-      else if (after < before && tr.docChanged && tr.annotation(Transaction.addToHistory) !== false) {
-        noteReview.historyDropped(pageId, "file", before + 1 - after);
-      }
-    }
-  };
-  updates?.add(watch);
-  return () => {
-    updates?.delete(watch);
-    editors.delete(view);
-    if ([...editors.values()].includes(pageId)) resetIfEmpty();
-  };
-}
-// A file can be open in two views. Each keeps its own typing history,
-// so compare the page's review decisions with the deeper stack each way.
-export function fileHistoryDepths(pageId) {
-  let undo = 0, redo = 0;
-  for (const [view, id] of editors) {
-    if (id !== pageId) continue;
-    undo = Math.max(undo, undoDepth(view.state));
-    redo = Math.max(redo, redoDepth(view.state));
-  }
-  return { undo, redo };
-}
-// App's Undo and Redo (its undo command, `fn(redo)`), for the editor's
-// own Undo: a context menu's, the Edit menu's, a tablet's gesture, which
-// arrive as `beforeinput` historyUndo and historyRedo. They take back the
-// page's last Accept or Reject as Ctrl+Z does. True when the app took it.
-let fileUndo = null;
-export function configureFileUndo(fn) { fileUndo = fn; }
-export function runFileUndo(redo) { return !!fileUndo?.(redo); }
-// One step of the file's own undo history in the editing view whose text
-// holds `el` (the focused element): true when it stepped, false when there
-// was nothing to step, null when `el` is in no editing view's text (Find's
-// row and the comment column stand in the view's DOM, outside its text,
-// and keep their own undo).
-export function stepFileHistory(el, redo) {
-  const view = [...editors.keys()].find((v) => v.contentDOM.contains(el));
-  if (!view) return null;
-  return (redo ? redoCmd : undoCmd)(view);
 }
 
 function createSession({ account, ws, pageId, key }) {
@@ -190,6 +140,7 @@ function createSession({ account, ws, pageId, key }) {
   let first = 0, last = 0; // the first and the latest edit not sent
   let chain = Promise.resolve(); // the requests, one at a time
   let saveQueued = null;
+  let refusedFor = ""; // the last refusal's reason or conflict kind
   let timer = null, timerKind = "";
   let retryIn = RETRY_FIRST_MS;
   let opening = null;
@@ -262,7 +213,7 @@ function createSession({ account, ws, pageId, key }) {
     signal?.addEventListener("abort", cancel, { once: true });
     const timeout = env.setTimer(() => ctl.abort(), REQUEST_TIMEOUT_MS);
     try {
-      const answer = await env.request(method, `/folder-links/page/${encodeURIComponent(pageId)}/text`, body, ctl.signal);
+      const answer = await env.request(method, `/pages/${encodeURIComponent(pageId)}/text`, body, ctl.signal);
       if (typeof answer?.hash !== "string" || !answer.hash.trim() ||
           (method === "GET" ? typeof answer.text !== "string" : answer.hash === body.hash || answer.noop === true)) {
         throw new Error(t("The server did not confirm the file version."));
@@ -273,7 +224,10 @@ function createSession({ account, ws, pageId, key }) {
       const text = textOf(answer.text);
       const known = answer.hash === base?.hash ? base : answer.hash === conflict?.disk.hash ? conflict.disk : null;
       if (known && !known.text.eq(text)) throw new Error(t("The server did not confirm the file version."));
-      return { hash: answer.hash, text };
+      // `editable` false: the server shows the file but takes no save of
+      // this reader's now (a folder whose computer has not allowed online
+      // edits, a clone's copy), saying why in `reason`.
+      return { hash: answer.hash, text, editable: answer.editable !== false, reason: String(answer.reason || "") };
     } finally {
       signal?.removeEventListener("abort", cancel);
       controller = null;
@@ -331,6 +285,18 @@ function createSession({ account, ws, pageId, key }) {
     if (!sinks.size) session.release();
   };
 
+  // Keep a draft of any typing left to send. If a flush is waiting,
+  // queue the next save now instead of waiting for the idle timer.
+  const settle = (status = "pending") => {
+    if (!pending()) { saved(); return; }
+    first = first || env.now();
+    last = last || first;
+    emit({ status, note: "" });
+    writeDraft();
+    if (waiters.length) save();
+    else schedule();
+  };
+
   // --- reconciliation ---------------------------------------------------
   // During a conflict the buffer keeps its own base. Never mark it clean
   // or send it against a disk version the person has not compared yet.
@@ -349,12 +315,7 @@ function createSession({ account, ws, pageId, key }) {
     doc = changes.apply(doc);
     local = unsent;
     give(changes);
-    if (!dirty()) { saved(); return; }
-    first = first || env.now();
-    last = last || first;
-    emit({ status: "pending", note: "" });
-    writeDraft();
-    schedule();
+    settle();
   };
 
   const take = (disk) => {
@@ -433,6 +394,19 @@ function createSession({ account, ws, pageId, key }) {
       return false;
     }
     if (disposed) return false;
+    if (!disk.editable) {
+      // Shown, never saved: the ordinary read-only viewer with the server's
+      // reason, unsaved typing kept as a draft.
+      clearTimer();
+      if (!pending()) {
+        base = doc = local = null;
+        emit({ phase: "readonly", editable: false, reason: disk.reason, status: "saved", note: "" });
+      } else {
+        emit({ status: "unavailable", editable: false, note: disk.reason });
+        writeDraft();
+      }
+      return false;
+    }
     if (!base) offers = await drafts.offers(disk.text.toString());
     if (disposed) return false;
     if (base && !state.editable) emit({ editable: true, status: "pending", note: "" });
@@ -446,16 +420,14 @@ function createSession({ account, ws, pageId, key }) {
 
   // --- publishing -------------------------------------------------------
   // `saved`: this base is the reader's own save, so its suggestion's rows
-  // are still to come (TextViewer holds the typing's drawing for them).
+  // are still to come (viewers/useCodeReview.jsx holds the typing's drawing
+  // for them).
   const acknowledged = (hash) => {
     base = { text: inflight.text, hash, saved: true };
     local = inflight.unsent;
     inflight = null;
     retryIn = RETRY_FIRST_MS;
-    if (!dirty()) { saved(); return; }
-    emit({ status: "pending", note: "" });
-    writeDraft();
-    schedule();
+    settle();
   };
 
   const schedule = () => {
@@ -486,6 +458,7 @@ function createSession({ account, ws, pageId, key }) {
       writeDraft();
       let answer;
       try {
+        refusedFor = ""; // refusal() tells this PUT's refusal alone
         answer = await request("PUT", { text: inflight.text.toString(), hash: base.hash });
       } catch (err) {
         if (disposed) return;
@@ -508,13 +481,14 @@ function createSession({ account, ws, pageId, key }) {
     for (const w of left) w(!pending());
   };
   const refused = (why) => {
+    refusedFor = why.reason || why.conflict || "";
     first = first || env.now();
     last = last || first;
     const unknown = !why.status || why.status >= 500 || why.status === 408;
     if (unknown) inflight.unknown = true;
     else inflight = null;
     if (why.status === 423) {
-      emit({ status: "reading", editable: false, note: t("This page is set to Reading, so the file is read-only here.") });
+      emit({ status: "reading", editable: false, note: t("This file is set to Reading, so it is read-only here.") });
     } else if (!pending()) {
       saved();
       return;
@@ -577,10 +551,7 @@ function createSession({ account, ws, pageId, key }) {
     restored.add(offers.shift());
     applyLocal(changes);
     give(changes, { draft: true });
-    if (!pending()) { saved(); return true; }
-    emit({ status: inflight && !inflight.unknown ? "saving" : "pending", note: "" });
-    writeDraft();
-    schedule();
+    settle(inflight && !inflight.unknown ? "saving" : "pending");
     return true;
   }
 
@@ -590,8 +561,7 @@ function createSession({ account, ws, pageId, key }) {
     const current = () => !signal?.aborted && state.editable && !input && here() && !disposed && doc === choice.doc && base?.hash === choice.hash &&
       choice.source === (choice.draft ? offers[0] : conflict);
     if (!current()) return false;
-    const target = typeof choices === "boolean" ? (choices ? choice.theirs : choice.mine)
-      : choice.lines ? resolveLines(choice.lines, choices) : choice.mine;
+    const target = resolveLines(choice.lines, choices);
     if (!target) return false;
     if (choice.draft) {
       if (conflict) return false;
@@ -619,6 +589,7 @@ function createSession({ account, ws, pageId, key }) {
 
   const session = {
     pageId,
+    isCurrent: () => !disposed && here(),
     subscribe(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);
@@ -700,7 +671,14 @@ function createSession({ account, ws, pageId, key }) {
       if ((!inflight || inflight.unknown) && state.status !== "saving") save();
       return done;
     },
+    // A failed save stops the review decision and tells the person why.
+    async flushOrThrow() {
+      if (!(await session.flush())) {
+        throw new Error(t("Your edits to this file are not saved yet, so nothing was decided: {why}", { why: state.note || t("not saved") }));
+      }
+    },
     hasPending: pending,
+    refusal: () => (state.status === "refused" ? refusedFor : ""),
     sending: () => pending() && (state.draftFailed ||
       (["pending", "saving"].includes(state.status) && timerKind !== "retry" && timerKind !== "agent")),
     poke() {
@@ -784,9 +762,7 @@ function createSession({ account, ws, pageId, key }) {
   // when already clean or the session belongs to another account or workspace.
   unregister = noteReview.registerFileFlush(pageId, async () => {
     if (!here() || !pending()) return false;
-    if (!(await session.flush())) {
-      throw new Error(t("Your edits to this file are not saved yet, so nothing was decided: {why}", { why: state.note || t("not saved") }));
-    }
+    await session.flushOrThrow();
     return true;
   }, () => session.refresh());
   return session;

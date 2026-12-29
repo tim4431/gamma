@@ -18,7 +18,7 @@ import { revealDelta } from "../ink/zoomWindow.js";
 import { KEEP_MARGIN, RENDER_MARGIN, cropPage, forgetPixels, installPageRaster, keepPixels, showsKept, takePixels } from "./pageRaster.js";
 import { installScrollSnap } from "./scrollSnap.js";
 import { ACROSS, FALLBACK_H, FALLBACK_W, PAGE_GAP, crossStart, pageAt, pageStartAt } from "./pageLayout.js";
-import { selectionParagraphs, textRuns } from "./pdfTranslate";
+import { CJK, selectionParagraphs, textRuns } from "./pdfTranslate";
 import { knownScan, pageText } from "./pageText.js";
 import * as ocrState from "./ocrState.js";
 import * as translateState from "./translateState.js";
@@ -28,7 +28,6 @@ import { maskedBlocks, maskedRuns } from "./transBlock.js";
 import { blockAt, blocksQuote, hasMenu, highlightOn, linksOff, marksOver, menuBlockAt, onBlocks, pageReading, paragraphMenu, sameHighlight, selectionBlocks, unitsOnPage } from "./transSelect.js";
 import { createPageScale } from "./pageScale.js";
 import { BACKFILL_DELAY_MS, chooseTransport, docIdOf, layoutFromManifest, rangeOpenOptions, typicalPageIndex } from "./pdfSource";
-import { normalizeChars } from "../shared/lib/textnorm";
 import { apiJson, copyText, getCurrentWorkspace, withShare, withWorkspace } from "../shared/lib/utils";
 import { useCopied } from "../shared/ui/Widgets";
 import { Chevron, Collapse, IconSwap } from "../shared/ui/MotionWidgets";
@@ -38,7 +37,8 @@ import { lastPointer } from "../shared/lib/pointer.js";
 import { composing, heldAlone, isHeldKey } from "../shared/lib/hotkeys.js";
 import { PdfCitationOverlay } from "./PdfCitationOverlay";
 import { locateCitation } from "./pdfCitation.js";
-import { runChars } from "./pageChars.js";
+import { charEnd } from "../shared/lib/textnorm.js";
+import { pageSearchText } from "./pageChars.js";
 import { noteBadgeAnchor } from "./noteAnchor.js";
 import { selectionLines } from "./selectionLines.js";
 import { readsBefore, viewportRects } from "./textOrder.js";
@@ -56,6 +56,9 @@ import { isLineStyle } from "../shared/model/markStyle.js";
 import { TipMarks } from "./MarkTools.jsx";
 import { closestPlace, placeToReview, placedToCheck } from "../shared/model/blockModel.js";
 import { stampLabel } from "../chat/agents.js";
+import { LinkPreview } from "./LinkPreview.jsx";
+import { penToolOn } from "../ink/pencilActions.js";
+import { resolveDest } from "./linkTarget.js";
 import { useHighlightReview } from "./useHighlightReview.js";
 import { pastLastPage, reviewList, waitingForAccept } from "./highlightReview.js";
 import { TipFrame } from "../shared/ui/TipFrame.jsx";
@@ -146,13 +149,13 @@ function afterScrollRest(el, ms, fn) {
 }
 
 // Whether the page box in `wrapRef` lies within `margin` (an
-// IntersectionObserver rootMargin) of its scroller's viewport; `initial`
-// until the observer first reports. The second value, `assume()`, counts
+// IntersectionObserver rootMargin) of its scroller's viewport. Start outside
+// so the first report only re-renders nearby pages. The second value, `assume()`, counts
 // the box within until the observer reports again, which it is asked to
 // do afresh: for a page known to be in view before the observer can say
 // so (one that came back showing its kept pixels).
-function useWithin(wrapRef, margin, pageNumber, initial = false) {
-  const [within, setWithin] = useState(initial);
+function useWithin(wrapRef, margin, pageNumber) {
+  const [within, setWithin] = useState(false);
   const obsRef = useRef(null);
   useEffect(() => {
     const el = wrapRef.current;
@@ -212,13 +215,13 @@ function cachePdf(url, buf) {
 // Parsed documents, kept across tab switches and viewer unmounts. Rebuilding
 // a PDFDocumentProxy from cached bytes — xref, page tree, fonts — is most of
 // what a reopen costs, and a document handed over ready to render also holds
-// the reading position still: its geometry is final in the first frame, so
-// nothing settles under the scroll restore. Eviction destroys the oldest,
+// the reading position still. A tab left before its last page was measured
+// resumes there when it returns. Eviction destroys the oldest,
 // never the one being committed (it is set last) nor one a translation job
 // is reading (translateState.pinned): a job runs on when the viewer leaves
 // its PDF and segments pages with the document, so it stays past
 // DOC_CACHE_MAX until the last job reading it ends.
-const DOC_CACHE = new Map(); // url -> {doc, heights, widths}, insertion order = LRU
+const DOC_CACHE = new Map(); // url -> {doc, heights, widths, measured}, insertion order = LRU
 const DOC_CACHE_MAX = 2;
 // The documents mounted viewers are asked for, url -> how many: pages side
 // by side (docs/dev/tab_groups.md) put a viewer in each group. Eviction
@@ -331,7 +334,7 @@ async function diskCacheGet(url) {
     db = await idbOpen();
     const meta = await idbReq(db.transaction("meta").objectStore("meta").get(url));
     if (!meta) return null;
-    if (Date.now() - meta.at > DISK_CACHE_TTL_MS) {
+    if (meta.bytes > DISK_CACHE_MAX_BYTES || Date.now() - meta.at > DISK_CACHE_TTL_MS) {
       const tx = db.transaction(["pdfs", "meta"], "readwrite");
       tx.objectStore("pdfs").delete(url);
       tx.objectStore("meta").delete(url);
@@ -345,18 +348,16 @@ async function diskCacheGet(url) {
   }
 }
 
-// `owned`: the caller keeps no use for `buf` (the backfill's download), so
-// it is stored as it is; otherwise it is copied first, synchronously, before
-// the caller hands it to pdf.js (which transfers it to the worker).
-async function diskCachePut(url, buf, { owned = false } = {}) {
+// The worker gets its own copy in openWhole. IndexedDB can use the original.
+async function diskCachePut(url, buf) {
+  if (buf.byteLength > DISK_CACHE_MAX_BYTES) return;
   let db;
   try {
-    const copy = owned ? buf : buf.slice(0);
     db = await idbOpen();
     const tx = db.transaction(["pdfs", "meta"], "readwrite");
     const pdfs = tx.objectStore("pdfs"), meta = tx.objectStore("meta");
-    pdfs.put(copy, url);
-    await idbReq(meta.put({ at: Date.now(), bytes: copy.byteLength }, url));
+    pdfs.put(buf, url);
+    await idbReq(meta.put({ at: Date.now(), bytes: buf.byteLength }, url));
     // Evict the oldest entries past the count and the byte caps. The "meta"
     // rows are small: the walk reads every date and size, never a buffer.
     const rows = await idbReq(meta.index("at").getAll());
@@ -388,22 +389,29 @@ async function diskCacheHas(url) {
   }
 }
 
-// A range open leaves nothing on disk. BACKFILL_DELAY_MS after the reader has
-// their page, the whole file is fetched once into IndexedDB so the next open
-// is warm — otherwise every later open would pay the round trips again.
+// A range open leaves nothing on disk. Wait for a successful paint before
+// competing with the first page. The document can change tabs meanwhile.
+const awaitingBackfill = new WeakSet();
 const backfilling = new Set();
-function backfillLocalCopy(url) {
+async function backfillLocalCopy(url, doc) {
   if (backfilling.has(url)) return;
   backfilling.add(url);
-  setTimeout(async () => {
-    try {
-      if (await diskCacheHas(url)) return;
+  try {
+    const complete = await withTimeout(doc.getDownloadInfo(), BACKFILL_DELAY_MS);
+    if (await diskCacheHas(url)) return;
+    if (complete) {
+      // The ranges already supplied every byte, as on a one-page scan.
+      const bytes = await doc.getData();
+      await diskCachePut(url, bytes.buffer);
+    } else {
+      // Asking pdf.js for missing bytes would tie up later page requests
+      // behind the same download. Keep its reader free for jumps.
       const resp = await fetch(withShare(url), { credentials: "include" });
-      if (resp.ok) diskCachePut(url, await resp.arrayBuffer(), { owned: true });
-    } catch {} finally {
-      backfilling.delete(url);
+      if (resp.ok) await diskCachePut(url, await resp.arrayBuffer());
     }
-  }, BACKFILL_DELAY_MS);
+  } catch {} finally {
+    backfilling.delete(url);
+  }
 }
 
 // The document manifest (GET /api/pdf-info, docs/dev/pdf_loading.md): byte
@@ -480,24 +488,22 @@ async function readBody(resp, onChunk) {
   return buf.buffer;
 }
 
-// Download a PDF (cache-first) and report progress phases to the host:
+const cachedPdf = (url) => PDF_CACHE.get(url) || diskCacheGet(url);
+
+// pdf.js transfers the buffer to the worker. Only cacheable files need a
+// copy to keep the original available to IndexedDB and the next viewer.
+function openWhole(lib, buf, viewerUrl) {
+  const keep = buf.byteLength <= DISK_CACHE_MAX_BYTES;
+  if (keep && viewerUrl) cachePdf(viewerUrl, buf);
+  const data = keep ? buf.slice(0) : buf;
+  return lib.getDocument(openParams({ data, disableAutoFetch: true, disableRange: true })).promise;
+}
+
+// Download a cache miss and report progress phases to the host:
 // start → progress (bytes) → done, or error {detail}. Returns the
 // ArrayBuffer, or null when the load failed or was cancelled (both already
 // reported via onLoadState).
 async function fetchPdfData(url, onLoadState, isCancelled) {
-  const cached = PDF_CACHE.get(url);
-  if (cached) {
-    // Settles a task row registered before the load (URL-box opens);
-    // ordinary cache hits have no row and ignore this.
-    onLoadState?.(url, { phase: "cached" });
-    return cached;
-  }
-  const disk = await diskCacheGet(url);
-  if (disk) {
-    if (isCancelled()) return null;
-    onLoadState?.(url, { phase: "cached" });
-    return disk;
-  }
   // Stall watchdog: abort when the connection goes silent — the proxy may sit
   // for a while before its upstream download produces the first byte, but a
   // connection with no bytes for STALL_MS is dead, not slow. The same
@@ -536,7 +542,7 @@ async function fetchPdfData(url, onLoadState, isCancelled) {
     total = parseInt(resp.headers.get("content-length") || "0", 10) || 0;
     const data = await readBody(resp, beat);
     if (isCancelled()) return null;
-    diskCachePut(url, data); // fire-and-forget; copies the buffer synchronously
+    diskCachePut(url, data); // fire-and-forget
     onLoadState?.(url, { phase: "done", bytes: data.byteLength });
     return data;
   } catch (e) {
@@ -570,9 +576,9 @@ export async function openPdfDocument(url, { ranged = false } = {}) {
       return lib.getDocument(openParams(rangeOpenOptions(withShare(url)))).promise;
     }
   }
-  const data = await fetchPdfData(url, null, () => false);
+  const data = await cachedPdf(url) || await fetchPdfData(url, null, () => false);
   if (!data) throw new Error("the PDF could not be read");
-  return lib.getDocument(openParams({ data: data.slice(0), disableAutoFetch: true, disableRange: true })).promise;
+  return openWhole(lib, data);
 }
 
 // Handwriting, text boxes and the other page marks (markup/MarkupLayers.jsx):
@@ -668,7 +674,7 @@ export async function openPdfDocument(url, { ranged = false } = {}) {
 // pageNumber), hint (its title)}, or null for none (a share view);
 // labelsRef.current() then answers the document's {labels, pageCount},
 // the page a quote is cited at (docs/dev/citations.md).
-function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef, onJump, onHighlightJump, onLinkHighlight, onSelectionFinished, onAreaSelection, onPenSelection, onHighlightContext, onHighlightThread, searchRef, captureRef, onEffectiveScale, onZoomTo, findMarks, onExternalLink, onLinkContext, onBeforeLinkJump, onLoadState, retryRef, areaMode, areaKey = "Mod", peekKey = "Alt", hideEmbeddedAnnots, darkPage = false, translateKey = "", translateScope = null, translateParallel = 3, onTranslate, onTranslateSelection = null, onTranslateBrief, onTranslateLookup, translateRecall = null, translateKeeps = true, onAddTerm = null, translateCtlRef, onTranslateState, onParagraphContext, selTranslate = "", translateLangLabel = "", selComment = false, highlighter = "", onHighlightAction, moveMode = false, extendId = "", onJoinHighlight, marks, flashHighlightId = null, smoothWheel = false, commentMargin = null, anchors = null, marginRef = null, onMarginLost, onPageInView, pageFlow = "down", zoomHeight = 200, onZoomHeight, onZoomChange, onAcceptHighlight, onPlaceHighlight, onMoveHighlight, onDiscardHighlight, discardOf, onUndoReview, reviewPosition = null, reviewNote = null, onReviewFollow, onReviewWaiting, fileId = "", pageId = "", reviewRef = null,
+function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef, onJump, onHighlightJump, onLinkHighlight, onSelectionFinished, onAreaSelection, onPenSelection, onHighlightContext, onHighlightThread, searchRef, captureRef, onEffectiveScale, onZoomTo, findMarks, onExternalLink, onLinkContext, onBeforeLinkJump, onLoadState, retryRef, areaMode, areaKey = "Mod", peekKey = "Alt", hideEmbeddedAnnots, darkPage = false, translateKey = "", translateScope = null, translateParallel = 3, onTranslate, onTranslateSelection = null, onTranslateBrief, onTranslateLookup, translateRecall = null, translateKeeps = true, onAddTerm = null, translateCtlRef, onTranslateState, onParagraphContext, selTranslate = "", translateLangLabel = "", selComment = false, highlighter = "", onHighlightAction, moveMode = false, extendId = "", onJoinHighlight, marks, flashHighlightId = null, smoothWheel = false, linkPreviewHover = true, commentMargin = null, anchors = null, marginRef = null, onMarginLost, onPageInView, pageFlow = "down", zoomHeight = 200, onZoomHeight, onZoomChange, onAcceptHighlight, onPlaceHighlight, onMoveHighlight, onDiscardHighlight, discardOf, onUndoReview, reviewPosition = null, reviewNote = null, onReviewFollow, onReviewWaiting, fileId = "", pageId = "", reviewRef = null,
   citeQuote = null, labelsRef = null, selectable = false }) {
   const tools = usePageTools(), { ink, text } = tools;
   const viewerRef = useRef(null);
@@ -801,6 +807,8 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     if (!u) return;
     awaitingPaintRef.current = null;
     cbRef.current.onLoadState?.(u, { phase: "painted" });
+    const doc = displayedDocRef.current;
+    if (awaitingBackfill.delete(doc)) backfillLocalCopy(u, doc);
   }, []);
 
   // Ctrl/⌘ + scroll and the two-finger pinch are read by
@@ -995,17 +1003,11 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           // Telling a scan may have read the page's operator list, its
           // pictures decoded with it: a page away from the view lets them go,
           // as a translation job's segmenting does.
-          if (Math.abs(p - curPageRef.current) > 2) page.cleanup();
+          if (!nearView(p)) page.cleanup();
           if (gen !== searchGenRef.current) return Object.assign([], { stale: true });
-          const items = tc.items;
-          // Page string: runs joined by their PDF line break or a space,
-          // each char tagged with its source run (-1 = synthetic filler).
-          const chars = runChars(items.map((it) => ({ text: it.str, hasEOL: it.hasEOL })));
-          const { norm, src } = normalizeChars(chars);
           text = {
-            items, pageStr: norm.join(""), transform: vp.transform, width: vp.width, height: vp.height,
-            // The char tags as typed arrays: a book's worth stays small.
-            src: Int32Array.from(src), it: Int32Array.from(chars, (c) => c.it), off: Int32Array.from(chars, (c) => c.off),
+            items: tc.items, ...pageSearchText(tc.items),
+            transform: vp.transform, width: vp.width, height: vp.height,
           };
           texts.set(p, text);
         }
@@ -1018,10 +1020,9 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           // proportionally by char position; runs are single-line).
           const spans = new Map(); // run index -> [minOff, maxOff]
           for (let n = m.index; n < m.index + m[0].length; n++) {
-            const c = text.src[n];
-            const it = text.it[c];
+            const it = text.it[n];
             if (it < 0) continue;
-            const off = text.off[c];
+            const off = text.off[n];
             const s = spans.get(it);
             if (s) { s[0] = Math.min(s[0], off); s[1] = Math.max(s[1], off); }
             else spans.set(it, [off, off]);
@@ -1034,7 +1035,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
             const fh = Math.hypot(tx[2], tx[3]) || 10;
             const w = it.width || fh;
             const x1 = tx[4] + w * (o1 / str.length);
-            const x2 = tx[4] + w * ((o2 + 1) / str.length);
+            const x2 = tx[4] + w * (charEnd(str, o2) / str.length);
             rects.push({ x1, y1: tx[5] - fh, x2: Math.max(x1 + 2, x2), y2: tx[5] + fh * 0.25 });
           }
           if (!rects.length) continue;
@@ -1091,12 +1092,10 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   const numericScale = parseFloat(pdfScaleValue);
   const isFitWidth = isNaN(numericScale);
   const scale = isFitWidth ? fitWidthScale : numericScale;
-  // The scale for the code inside a page that needs it as a number (the
-  // raster, the text layer, the translation): the pages take none as a prop,
-  // they size with SCALE_VAR on the zoom layer. Set after the anchor effect
-  // below, so what it starts sees the anchored scroll.
+  // The raster needs the scale as a number. The pages themselves size with
+  // SCALE_VAR on the zoom layer. Set after the anchor effect below so the
+  // raster sees the anchored scroll.
   const [pageScale] = useState(() => createPageScale(scale));
-  useEffect(() => () => pageScale.dispose(), [pageScale]);
   // A zoom from elsewhere (the buttons, fit-width, a new document) is what the
   // next gesture compounds on; sync() ignores it while a dispatch is in flight.
   useEffect(() => { viewerZoomRef.current?.sync(scale); }, [scale]);
@@ -1118,7 +1117,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   // Before paint, so a document is never seen at the scale the one before
   // it fitted.
   useLayoutEffect(() => {
-    if (!isFitWidth || !pdfDoc || !viewerRef.current) return;
+    if (!isFitWidth || !(pdfDoc || skeletonUrl) || !viewerRef.current) return;
     // The widths are in pageWidthsRef, measured before the doc was shown —
     // no async worker round trip per sidebar drag / rotation.
     const compute = () => {
@@ -1201,13 +1200,16 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   };
   const commitSkeleton = (url, { heights, widths }) => {
     keepLeaving();
+    const fit = fitScale(widths, heights); // at the scale it is read at, as showCached does
+    if (fit) setFitWidthScale(fit);
     skeletonRef.current = url;
     commitLayout(heights, widths, true);
     setDocSeq((s) => s + 1);
     setDisplayedUrl(url);
     setSkeletonUrl(url);
   };
-  const commitDoc = (url, doc, heights, widths, exact) => {
+  const commitDoc = (url, entry) => {
+    const { doc, heights, widths, measured } = entry;
     if (displayedDocRef.current !== doc) keepLeaving();
     displayedDocRef.current = doc;
     docUrlRef.current = url;
@@ -1216,12 +1218,12 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     ocrState.register(doc, ocrId, url);
     ocrDocRef.current = ocrId;
     setOcrDoc(ocrId);
-    commitLayout(heights, widths, exact);
+    commitLayout(heights, widths, measured === heights.length);
     if (skeletonRef.current !== url) setDocSeq((s) => s + 1);
     skeletonRef.current = null;
     setDisplayedUrl(url);
     setPdfDoc(doc);
-    rememberDoc(url, { doc, heights, widths });
+    rememberDoc(url, entry);
   };
   // Skeleton boxes are in the DOM, pre-paint: the host applies its pending
   // scroll restore now, before a byte of the PDF has been parsed.
@@ -1237,14 +1239,16 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   // that asks for it, before paint and at the scale it is read at, so the
   // viewer's first frame already holds its pages, and what they showed
   // when it left.
-  useLayoutEffect(() => {
-    const live = url ? DOC_CACHE.get(url) : null;
-    if (!live || docUrlRef.current === url) return;
+  const showCached = (live) => {
+    if (!live || (docUrlRef.current === url && displayedDocRef.current === live.doc)) return;
     onLoadState?.(url, { phase: "open" });
     onLoadState?.(url, { phase: "cached" });
     const fit = isFitWidth && fitScale(live.widths, live.heights);
     if (fit) setFitWidthScale(fit);
-    commitDoc(url, live.doc, live.heights, live.widths, true);
+    commitDoc(url, live);
+  };
+  useLayoutEffect(() => {
+    if (url) showCached(DOC_CACHE.get(url));
   }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => (url ? showDoc(url) : undefined), [url]);
@@ -1255,18 +1259,28 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       if (st.phase === "error") failed = true;
       if (!cancelled) onLoadState?.(url, st);
     };
+    // Only long documents opened without a manifest have estimates. Keep
+    // progress with the parsed document so changing tabs can pause the work.
+    const refine = async (entry) => {
+      const { doc, heights, widths } = entry;
+      for (let i = entry.measured; i < heights.length; i++) {
+        let view;
+        try { view = (await doc.getPage(i + 1)).getViewport({ scale: 1 }); } catch {}
+        if (cancelled) return;
+        if (view) { heights[i] = view.height; widths[i] = view.width; }
+        entry.measured = i + 1;
+        const done = entry.measured === heights.length;
+        if (done || entry.measured % 50 === 0) commitLayout([...heights], [...widths], done);
+      }
+    };
     (async () => {
       try {
-        // On screen already from the parsed-document cache (above).
-        if (docUrlRef.current === url && displayedDocRef.current === DOC_CACHE.get(url)?.doc) return;
-        report({ phase: "open" });
-        // A document parsed on an earlier visit is handed over as it is.
         const live = DOC_CACHE.get(url);
         if (live) {
-          report({ phase: "cached" });
-          commitDoc(url, live.doc, live.heights, live.widths, true);
-          return;
+          showCached(live);
+          return refine(live);
         }
+        report({ phase: "open" });
         // The engine, when the app has not loaded it ahead, travels with the
         // manifest and the bytes; awaited just before pdf.js is called.
         const engine = loadPdfEngine();
@@ -1282,17 +1296,20 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           const lay = layoutFromManifest(m, { width: FALLBACK_W, height: FALLBACK_H });
           if (lay) commitSkeleton(url, lay);
         });
-        let data = PDF_CACHE.get(url) || (await diskCacheGet(url));
+        let data = await cachedPdf(url);
         if (cancelled) return;
-        let openedByRange = false;
+        let range = null;
         if (data) {
           report({ phase: "cached" });
         } else {
           // Size from the manifest or a HEAD, whichever answers first.
           const bytes = docIdOf(url) ? await firstValue([manifestP.then((m) => m?.bytes), fetchSize(url)]) : null;
           if (cancelled) return;
-          openedByRange = chooseTransport({ url, bytes }) === "range";
-          if (!openedByRange) {
+          if (chooseTransport({ url, bytes }) === "range") {
+            // HEAD often wins by a few ms. Let a ready manifest size the
+            // ranges without waiting for a long book to be measured.
+            range = { bytes, pages: (await withTimeout(manifestP, 40))?.pages };
+          } else {
             data = await fetchPdfData(url, (_url, st) => report(st), () => cancelled);
             if (!data || cancelled) return;
           }
@@ -1301,27 +1318,25 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
         if (cancelled) return;
         report({ phase: "parsing" });
         let doc;
-        if (openedByRange) {
+        if (range) {
           // pdf.js fetches the url itself (absolute, once resolved); the fetch
           // wrapper in utils.js tags same-origin absolute urls with the
           // workspace header too, so the ranges land in the right library.
-          doc = await pdfjsLib.getDocument(openParams(rangeOpenOptions(withShare(url)))).promise;
+          doc = await pdfjsLib.getDocument(openParams(rangeOpenOptions(withShare(url), range))).promise;
         } else {
-          cachePdf(url, data); // insert or bump LRU position
-          doc = await pdfjsLib.getDocument(openParams({ data: data.slice(0), disableAutoFetch: true, disableRange: true })).promise;
+          doc = await openWhole(pdfjsLib, data, url);
         }
         if (cancelled) { doc.destroy().catch(() => {}); return; }
         report({ phase: "opened" }); // pdf.js has the document: xref and page tree parsed
         const n = doc.numPages;
         // Exact page sizes from the manifest when it describes this file.
-        // Bytes from the cache do not wait long for it: a manifest computed
-        // for the first time (a long file nobody has opened) may take a
-        // second, and measuring is the older, still-correct path.
-        const manifest = await (data ? withTimeout(manifestP, 250) : manifestP);
+        // A first-time manifest for a long book can take seconds. Once
+        // the worker is ready, fall back to measuring if it is still late.
+        const manifest = await withTimeout(manifestP, 250);
         if (cancelled) { doc.destroy().catch(() => {}); return; }
         const fromManifest = manifest && manifest.pages === n
           ? layoutFromManifest(manifest, { width: FALLBACK_W, height: FALLBACK_H }) : null;
-        const EXACT = 8;
+        const measured = fromManifest ? n : Math.min(n, 8);
         let heights, widths;
         if (fromManifest) {
           ({ heights, widths } = fromManifest);
@@ -1330,7 +1345,6 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           // the rest from the typical one among them — not page 1, which may
           // be a cover of another size — refined below. Kept small: this
           // loop blocks first paint.
-          const measured = Math.min(n, EXACT);
           heights = []; widths = [];
           for (let i = 1; i <= measured; i++) {
             report({ phase: "measuring", done: i - 1, total: measured });
@@ -1343,27 +1357,10 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           const typical = typicalPageIndex(widths);
           for (let i = heights.length; i < n; i++) { heights.push(heights[typical] || FALLBACK_H); widths.push(widths[typical] || FALLBACK_W); }
         }
-        const exact = !!fromManifest || n <= EXACT;
-        commitDoc(url, doc, heights, widths, exact);
-        if (openedByRange) backfillLocalCopy(url);
-        if (exact) return;
-        // Refine the estimated heights in the background (long docs without
-        // a manifest only). The arrays are shared with the DOC_CACHE entry,
-        // so a later reopen gets the refined layout.
-        for (let i = EXACT; i < n; i++) {
-          if (cancelled) return;
-          try {
-            const vp1 = (await doc.getPage(i + 1)).getViewport({ scale: 1 });
-            heights[i] = vp1.height; widths[i] = vp1.width;
-          } catch {}
-          if ((i + 1) % 50 === 0 || i === n - 1) {
-            pageHeightsRef.current = [...heights];
-            pageWidthsRef.current = [...widths];
-            setPageHeights([...heights]);
-            setPageWidths([...widths]);
-          }
-        }
-        heightsExactRef.current = true; // layout is final — the zoom settle loop can stand down
+        if (range && range.bytes <= DISK_CACHE_MAX_BYTES) awaitingBackfill.add(doc);
+        const entry = { doc, heights, widths, measured };
+        commitDoc(url, entry);
+        await refine(entry);
       } catch (e) {
         report({ phase: "error", detail: e?.message || t("failed to open the PDF") });
       }
@@ -1780,6 +1777,9 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   translateParallelRef.current = translateParallel;
   const curPageRef = useRef(1);
   curPageRef.current = curPage;
+  // A page near the one in view: what a translation's segmenting, the search's
+  // reading and a link's preview keep their pages' resources for.
+  const nearView = useCallback((pn) => Math.abs(pn - curPageRef.current) <= 2, []);
   const numPagesRef = useRef(0);
   numPagesRef.current = numPages;
 
@@ -1835,7 +1835,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       || !sameModel(translateRecallRef.current?.keyOf(file), key)) return Promise.resolve();
     return translateState.seedPages(url, {
       doc, key, pages, lookup: (texts, signal) => lookup({ pageId, texts }, signal),
-      near: (pn) => transUrlRef.current === url && Math.abs(pn - curPageRef.current) <= 2,
+      near: (pn) => transUrlRef.current === url && nearView(pn),
     });
   }
   // The page being read and those beside it, as the reader moves; the rest
@@ -1875,7 +1875,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       focus, fresh: !!focus,
       brief: cbRef.current.onTranslateBrief || null,
       scope: translateScopeRef.current,
-      near: (pn) => transUrlRef.current === url && Math.abs(pn - curPageRef.current) <= 2,
+      near: (pn) => transUrlRef.current === url && nearView(pn),
       released: trimDocs,
     });
   }
@@ -1996,26 +1996,24 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   async function goToDest(dest) {
     if (!pdfDoc) return;
     try {
-      const d = typeof dest === "string" ? await pdfDoc.getDestination(dest) : dest;
-      if (!d || d[0] == null) return;
-      const pageIdx = typeof d[0] === "object" ? await pdfDoc.getPageIndex(d[0]) : Number(d[0]);
-      const pn = pageIdx + 1;
+      const at = await resolveDest(pdfDoc, dest);
+      if (!at) return;
       onBeforeLinkJump?.(); // let the app capture "where I was" for global Back
-      const page = await pdfDoc.getPage(pn);
-      const vp = page.getViewport({ scale: 1 });
-      // Destination y is in PDF user space (origin bottom-left); flip to top-down.
-      let destY = 0;
-      const kind = d[1]?.name;
-      const rawY = kind === "XYZ" ? d[3] : (kind === "FitH" || kind === "FitBH") ? d[2] : null;
-      if (typeof rawY === "number") destY = Math.max(0, vp.height - rawY);
+      const { width, height } = at.page.getViewport({ scale: 1 }), y = at.spot.y ?? 0;
       scrollToPositionRef.current?.({
-        position: { pageNumber: pn, width: vp.width, height: vp.height, boundingRect: { x1: 0, y1: destY, x2: 0, y2: destY } },
+        position: { pageNumber: at.pageNumber, width, height, boundingRect: { x1: 0, y1: y, x2: 0, y2: y } },
       });
     } catch {}
   }
   const goToDestRef = useRef(null);
   goToDestRef.current = goToDest;
   const goToDestStable = useMemo(() => (d) => goToDestRef.current?.(d), []);
+  // What pdf.js draws of the PDF's own annotations, for the pages' copies on
+  // a card and in the zoom window as for the pages (PdfPage).
+  const annotationMode = pdfjsLib ? (hideEmbeddedAnnots ? pdfjsLib.AnnotationMode.DISABLE : pdfjsLib.AnnotationMode.ENABLE) : undefined;
+  // The preview a link opens under the pointer (LinkPreview.jsx), which the
+  // link boxes tell what they meet through this ref.
+  const linkHoverRef = useRef(null);
 
   // Document outline (table of contents). Loaded per document; the toggle
   // button only appears when the PDF actually has one.
@@ -2443,7 +2441,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
         </div>
       ) : null}
       {numPages > 0 ? (
-        <div className="pdfPageWidget" title={t("Type a page number and press Enter to jump")}>
+        <label className="pdfPageWidget" title={t("Type a page number and press Enter to jump")}>
           <input
             type="text"
             inputMode="numeric"
@@ -2466,12 +2464,12 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
             aria-label={t("Current page")}
           />
           <span className="pdfPageTotal">/ {numPages}</span>
-        </div>
+        </label>
       ) : null}
       {outline && outlineOpen ? (
         <div className="pdfOutlinePanel">
           {outline.map((it, i) => (
-            <OutlineNode key={i} item={it} depth={0} onDest={goToDestStable} onUrl={stableCbs.onExternalLink} />
+            <OutlineNode key={i} item={it} depth={0} onDest={goToDestStable} onUrl={onExternalLink ? stableCbs.onExternalLink : undefined} />
           ))}
         </div>
       ) : null}
@@ -2537,7 +2535,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           transShown={transShown}
           transSpan={transSpan}
           onParaMenu={onParagraphContext && onTranslate ? openParaMenu : null}
-          onInternalLink={goToDestStable}
+          onInternalLink={goToDestStable} linkHover={linkHoverRef}
           onExternalLink={onExternalLink ? stableCbs.onExternalLink : undefined}
           onLinkContext={stableCbs.onLinkContext}
           onPainted={onPagePainted}
@@ -2608,12 +2606,16 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
             onUndo={onUndoReview} onOpen={openReview} onShow={showClosest} />
         </LazyBoundary>
       ) : null}
+      <LinkPreview handle={linkHoverRef} doc={pdfDoc} viewerRef={viewerRef} scale={scale} isNear={nearView}
+        annotationMode={annotationMode} darkPage={darkPage} onGo={goToDestStable} penWrites={!!penToolOn(canSelect, ink)}
+        opensOnHover={linkPreviewHover}
+        enabled={!selPopup && !areaMode && !areaCursor && !moveMode && !extendId && !ink.tool && !text.armed} />
       {zoom ? (
         <ZoomWindow zoom={zoom} size={{ width: pageWidths[zoom.page - 1] || FALLBACK_W, height: pageHeights[zoom.page - 1] || FALLBACK_H }}
           page={zoomPage?.doc === pdfDoc && zoomPage.n === zoom.page ? zoomPage.page : null}
           marks={(displayedUrl === url && marks.get(zoom.page)) || NO_MARKS}
           height={zoomHeight} onHeight={(px) => onZoomHeight?.(px)} onChange={onZoomChange} onClose={() => onZoomChange(() => null)}
-          annotationMode={pdfjsLib ? (hideEmbeddedAnnots ? pdfjsLib.AnnotationMode.DISABLE : pdfjsLib.AnnotationMode.ENABLE) : undefined}
+          annotationMode={annotationMode}
           isCancel={(err) => !!pdfjsLib && err instanceof pdfjsLib.RenderingCancelledException} dark={darkPage} />
       ) : null}
     </div>
@@ -2626,6 +2628,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
 function OutlineNode({ item, depth, onDest, onUrl }) {
   const [open, setOpen] = useState(depth === 0);
   const kids = item.items || [];
+  const jump = item.dest ? () => onDest(item.dest) : item.url && onUrl ? () => onUrl(item.url) : null;
   return (
     <div className="pdfOutlineNode">
       <div className="pdfOutlineRow">
@@ -2638,19 +2641,10 @@ function OutlineNode({ item, depth, onDest, onUrl }) {
           >
             <Chevron open={open} dir="right" size={10} />
           </button>
-        ) : (
-          <span className="pdfOutlineChevron" />
-        )}
-        <span
-          className="pdfOutlineTitle"
-          title={item.title}
-          onClick={() => {
-            if (item.dest) onDest(item.dest);
-            else if (item.url) onUrl?.(item.url);
-          }}
-        >
-          {item.title}
-        </span>
+        ) : null}
+        {jump ? (
+          <button type="button" className="pdfOutlineTitle" title={item.title} onClick={jump}>{item.title}</button>
+        ) : <span className="pdfOutlineTitle">{item.title}</span>}
       </div>
       {kids.length ? (
         <Collapse open={open}>
@@ -2663,6 +2657,74 @@ function OutlineNode({ item, depth, onDest, onUrl }) {
       ) : null}
     </div>
   );
+}
+
+// The spans pdf.js stretches to their PDF width (TextLayer's appendText):
+// a run of characters, or one character drawn over half as wide again as
+// tall, or the other way round. A lone character's error cannot add up.
+function stretched({ str, transform: [a, , , d] }) {
+  if (str.length !== 1) return str.length > 1;
+  const [x, y] = [Math.abs(a), Math.abs(d)];
+  return str !== " " && Math.max(x, y) / Math.min(x, y) > 1.5;
+}
+
+// pdf.js sets a span's width from a canvas measure at its font size times
+// devicePixelRatio, the size Chromium and Firefox lay text out at (WebKit:
+// the CSS size). Hinting, whole-pixel advances and kerning still part the
+// two, by several percent on a Windows screen at 125%, and the error adds
+// up along the span: a selection lands characters off its glyphs, in
+// English or Chinese (#208). So read the stretched horizontal spans once
+// laid out, the reads batched, and fit any off by more than 0.05 pt to the
+// PDF's width. Measure against the page so a pinch or zoom in progress
+// cancels out. At another pixel ratio (another screen, the desktop app's
+// zoom) the browser lays the text out again, so fit again.
+function fitSpans(wrap, pageWidth, items, spans) {
+  const runs = [];
+  for (const [i, span] of spans.entries()) {
+    const item = items[i];
+    if (!stretched(item) || item.dir === "ttb" || item.transform[1] || item.transform[0] <= 0 || !(item.width > 0)) continue;
+    // In a line of Chinese, a Latin face's narrow quotes move the words
+    // between them even when the ends fit. Leave mixed Latin runs alone.
+    if (CJK.test(item.str) && /[‘’“”—…·]/.test(item.str) && !/[ -~]/.test(item.str)) {
+      span.style.fontFamily = "var(--font-cjk)";
+      span.style.fontVariantEastAsian = "full-width";
+    }
+    runs.push({ span, target: item.width, base: span.style.transform, ratio: 1 });
+  }
+  if (!runs.length) return null;
+  function fit() {
+    const scale = wrap.getBoundingClientRect().width / pageWidth;
+    if (!scale) return false;
+    const fixes = [];
+    for (const run of runs) {
+      const width = run.span.getBoundingClientRect().width / scale;
+      if (width > 0 && Math.abs(width - run.target) > 0.05) fixes.push([run, run.ratio * run.target / width]);
+    }
+    for (const [run, ratio] of fixes) {
+      run.ratio = ratio;
+      run.span.style.transform = `${run.base} scaleX(${ratio})`;
+    }
+    return true;
+  }
+  // A citation can keep the page mounted while the PDF pane is hidden:
+  // fit once it has a width again.
+  let back = null;
+  const measure = () => {
+    back?.disconnect();
+    back = null;
+    if (fit()) return;
+    back = new ResizeObserver(() => { if (fit()) { back.disconnect(); back = null; } });
+    back.observe(wrap);
+  };
+  let query = null;
+  const again = () => { watch(); measure(); };
+  function watch() {
+    query = matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+    query.addEventListener("change", again, { once: true });
+  }
+  measure();
+  watch();
+  return { disconnect() { back?.disconnect(); query?.removeEventListener("change", again); } };
 }
 
 // marginLeft: the page's left edge beside its comment margin, or null for
@@ -2682,13 +2744,12 @@ function OutlineNode({ item, depth, onDest, onUrl }) {
 // (pdf/ocrState.js pageRevision), under which its text layer is built.
 // selectable: its text may be selected (PdfViewer's canSelect): else the
 // text layer, a translation, a pen's drag and an area drag take no pointer.
-const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom, textRev = 0, highlights, anchors, flashId, onJump, onHighlightJump, onLinkHighlight, onHighlightContext, onHighlightThread, onReview, reviewGhost = null, selectable, forceRender, baseWidth = 0, baseHeight = 0, findMarks, onInternalLink, onExternalLink, onLinkContext, onPainted, onAreaSelected, onPenPress, onTextDrag, pendingArea, areaMode, areaKey, hideEmbeddedAnnots, trans, transKey, transShown, transSpan, onParaMenu = null, toolArmed, marks, across = false, marginLeft = null, pageTop = 0, marginScale = 0, activeHl = null, extendId = "" }) {
+const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom, textRev = 0, highlights, anchors, flashId, onJump, onHighlightJump, onLinkHighlight, onHighlightContext, onHighlightThread, onReview, reviewGhost = null, selectable, forceRender, baseWidth = 0, baseHeight = 0, findMarks, onInternalLink, linkHover, onExternalLink, onLinkContext, onPainted, onAreaSelected, onPenPress, onTextDrag, pendingArea, areaMode, areaKey, hideEmbeddedAnnots, trans, transKey, transShown, transSpan, onParaMenu = null, toolArmed, marks, across = false, marginLeft = null, pageTop = 0, marginScale = 0, activeHl = null, extendId = "" }) {
   const wrapRef = useRef(null);
   const baseRef = useRef(null);
   const detailRef = useRef(null);
   const rasterRef = useRef(null);
   const textRef = useRef(null);
-  const textScaleRef = useRef(0); // the scale the text layer's spans were last measured at
   // The highlight made last, when it is on this page: the highlights tip
   // and Show me point at it (guide/recent.js).
   const recentHl = useRecentIn("highlight", highlights);
@@ -2712,13 +2773,6 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
   const ghostDrawn = overlays && !!reviewGhost;
   useEffect(() => { if (ghostDrawn) onReview?.drawn?.(); }, [ghostDrawn, reviewGhost, onReview]);
   const [links, setLinks] = useState([]); // link annotations, rects at scale 1
-  // The settled zoom (pdf/pageScale.js), heard inside the look-ahead only:
-  // there the text layer is re-measured at it and a translation laid out at
-  // it, once the zoom stops. A live change is no new snapshot, so a wheel
-  // train does not render the page at all. Away from the view nothing here
-  // needs it; the page reads it afresh when it comes back.
-  const restOf = useCallback((fn) => (renderVisible ? zoom.subscribe(fn) : () => {}), [zoom, renderVisible]);
-  const rest = useSyncExternalStore(restOf, zoom.rest);
   const onPaintedRef = useRef(onPainted);
   onPaintedRef.current = onPainted;
   // Translation entry for this page (from pdf/translateState.js) — display
@@ -2735,7 +2789,8 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
   // too; a long read would otherwise leave every visited page's spans in
   // the DOM. It is rebuilt after the page's next paint. A page rendered on
   // request (a jump, the cited page) is never far.
-  const far = !useWithin(wrapRef, FAR_MARGIN, pageNumber, true)[0] && !forceRender;
+  const [withinTextMargin] = useWithin(wrapRef, FAR_MARGIN, pageNumber);
+  const far = !withinTextMargin && !renderVisible;
 
   // The page's canvases belong to the raster (pdf/pageRaster.js). This
   // component only tells it which page, at what zoom, and whether the page is
@@ -2829,6 +2884,7 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
   // text changed (`textRev`: the server recognized its words) builds it
   // again; the old one stays until the new words are in.
   useEffect(() => {
+    if (!page || paintedPage !== page) return;
     if (far) {
       const textL = textRef.current;
       if (textL) {
@@ -2840,9 +2896,9 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
       setPaintedPage(null);
       return;
     }
-    if (!page || paintedPage !== page) return;
     let cancelled = false;
     let layer = null;
+    let pendingFit;
     // Built once the scroller rests. Measuring and laying out a page's spans
     // takes the main thread for a frame or two, which a wheel glide (JS-driven,
     // shared/lib/smoothWheel.js) spends standing still; during a fast scroll
@@ -2859,18 +2915,24 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
         // pdf.js sizes each span (scaleX) from a canvas measure in the PDF's
         // own language, but the spans would inherit <html lang> — the
         // interface language. Under zh-CN a generic `serif` then renders as
-        // SimSun against a Times measure, every span ~25% too wide, and new
-        // highlights, selections and search marks with it. An empty lang
-        // resolves differently on a canvas and on an element, so "en".
+        // SimSun against a Times measure, every span ~25% too wide; fitSpans
+        // puts its ends back, but SimSun's advances still place the
+        // characters inside off their glyphs, and new highlights, selections
+        // and search marks with them. An empty lang resolves differently on
+        // a canvas and on an element, so "en".
         textL.lang = tc.lang || "en";
-        const measuredAt = zoom.get();
-        layer = new pdfjsLib.TextLayer({ textContentSource: tc, container: textL, viewport: page.getViewport({ scale: measuredAt }) });
+        // The spans are laid out at scale 1 and CSS alone scales the
+        // layer, so they are measured once, at scale 1: pdf.js multiplies
+        // by devicePixelRatio itself. fitSpans corrects what that measure
+        // leaves; measuring again at the viewer zoom made it worse (#208).
+        layer = new pdfjsLib.TextLayer({ textContentSource: tc, container: textL, viewport: vpBase });
         textL.style.setProperty(SCALE_VAR, "inherit");
         textL.style.transform = `scale(var(${SCALE_VAR}))`;
         await layer.render();
         if (cancelled) return;
-        textScaleRef.current = measuredAt;
-        setTextReady({ page, layer, boxes: textRuns(tc.items.filter((it) => typeof it.str === "string"), vpBase.transform) });
+        const items = tc.items.filter((it) => typeof it.str === "string");
+        pendingFit = fitSpans(wrapRef.current, vpBase.width, items, layer.textDivs);
+        setTextReady({ page, layer, boxes: textRuns(items, vpBase.transform) });
 
         // Link annotations (in-PDF references + external URLs), stored at
         // scale 1 and placed in JSX as fractions of the box.
@@ -2890,20 +2952,8 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
         if (!cancelled) console.error("PdfPage render error:", e);
       }
     });
-    return () => { cancelled = true; rested(); layer?.cancel(); };
+    return () => { cancelled = true; rested(); pendingFit?.disconnect(); layer?.cancel(); };
   }, [page, paintedPage, far, textRev]);
-
-  // Once a zoom settles (`rest`) the spans are re-measured at the new size,
-  // which is what pdf.js's own viewer does in place of a rebuild: the
-  // selection and the spans survive. Not while a zoom
-  // still runs (a layer built mid-train measured at the live scale): the
-  // settled value is on its way, and with it this effect.
-  useEffect(() => {
-    const layer = textReady?.page === page ? textReady.layer : null;
-    if (!layer || !renderVisible || textScaleRef.current === rest || rest !== zoom.get()) return;
-    layer.update({ viewport: page.getViewport({ scale: rest }) });
-    textScaleRef.current = rest;
-  }, [page, zoom, rest, renderVisible, textReady]);
 
   // The page at scale 1: pdf.js's measure once it has loaded, else the
   // viewer's (from the manifest skeleton, exact too, or measured), else
@@ -3075,7 +3125,9 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
         <div
           key={`lnk-${i}`}
           className="pdfLinkBox"
-          title={l.url || t("Jump to reference")}
+          role="link"
+          title={l.url || undefined} // one inside the PDF shows its preview instead
+          aria-label={l.url ? undefined : t("Jump to reference")}
           style={{
             left: pctX(l.left),
             top: pctY(l.top),
@@ -3090,11 +3142,13 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
             if (l.url) onExternalLink(l.url);
             else onInternalLink?.(l.dest);
           }}
+          onPointerMove={l.url ? undefined : (e) => linkHover?.current?.move(e, l.dest)}
+          onPointerLeave={l.url ? undefined : () => linkHover?.current?.leave()}
           {...menuPress(l.url ? (e) => {
             e.preventDefault();
             e.stopPropagation();
             onLinkContext?.(l.url);
-          } : null)}
+          } : (e) => linkHover?.current?.pin(e, l.dest))}
         />
       ))}
       {/* A hit in a translated paragraph marks the paragraph: an outline,
@@ -3264,9 +3318,11 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
         }} />
       )) : null}
       {overlays && marginLeft != null ? <CommentMarginSlot pageNumber={pageNumber} anchors={anchors} pageH={(baseH || 0) * marginScale} pageTop={pageTop} /> : null}
-      {/* Over the highlights, note badges and link boxes: text boxes, then ink (app.css). */}
-      <MarkupLayers surface={pageNumber} wrapRef={wrapRef} width={baseW} height={baseH} marks={marks} active={renderVisible}
-        onPenDrag={selectable ? penDrag : undefined} />
+      {/* A distant, unmarked page needs no layers or live ink subscription. */}
+      {renderVisible || marks.ink.length || marks.boxes.length || marks.pictures.length ? (
+        <MarkupLayers surface={pageNumber} wrapRef={wrapRef} width={baseW} height={baseH} marks={marks}
+          onPenDrag={selectable ? penDrag : undefined} />
+      ) : null}
       {marquee ? (
         <div className="pdfAreaMarquee" style={{
           left: marquee.x1, top: marquee.y1,

@@ -86,6 +86,8 @@ import { localAgentScenarios } from "./scenarios/localAgents.mjs";
 import { computerScenarios } from "./scenarios/computers.mjs";
 import { standbyScenarios } from "./scenarios/standby.mjs";
 import { httpsScenarios } from "./scenarios/https.mjs";
+import { githubScenarios } from "./scenarios/github.mjs";
+import { extensionScenarios } from "./scenarios/extensions.mjs";
 import { remoteWorkScenarios } from "./scenarios/remoteWork.mjs";
 import { remoteChatScenarios } from "./scenarios/remoteChat.mjs";
 import { remoteAskScenarios } from "./scenarios/remoteAsks.mjs";
@@ -94,6 +96,7 @@ import { textSearchScenarios } from "./scenarios/textSearch.mjs";
 import { textAnchorScenarios } from "./scenarios/textAnchors.mjs";
 import { explorerScenarios } from "./scenarios/explorer.mjs";
 import { citationScenarios } from "./scenarios/citations.mjs";
+import { linkPreviewScenarios } from "./scenarios/linkPreview.mjs";
 import { helpScenarios } from "./scenarios/help.mjs";
 import { GROUPS, changedFromGit, selectGroups, shardOf } from "./select.mjs";
 
@@ -113,6 +116,7 @@ const RUNNERS = {
   "ink-zoom": inkZoomScenarios,
   "pen": penScenarios,
   "pdf-load": pdfLoadScenarios,
+  "link-preview": linkPreviewScenarios,
   "ink": inkScenarios,
   "notebooks": notebookScenarios,
   "recording": recordingScenarios,
@@ -138,6 +142,8 @@ const RUNNERS = {
   "computers": computerScenarios,
   "standby": standbyScenarios,
   "https": httpsScenarios,
+  "github": githubScenarios,
+  "extensions": extensionScenarios,
   "remote-work": remoteWorkScenarios,
   "remote-chat": remoteChatScenarios,
   "remote-asks": remoteAskScenarios,

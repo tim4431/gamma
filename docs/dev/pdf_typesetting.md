@@ -30,11 +30,12 @@ down to its box, or as a picture where it cannot be (`gamma/pdf_translated.py`,
 [translation.md](translation.md#exporting-the-translation)). Everything
 below is written over that file.
 
-Both the annotation and visible-note writers copy the file with pypdf, which
-writes a dangling indirect reference (arXiv's PDFs have them) as a null,
-except an entry of a page's `/Annots` array that points to a missing object:
-pypdf's copy fails on that one, and so does the export. The stored original
-is unchanged.
+With no marks or cards to add and no embedded annotation to replace,
+the export preserves the original PDF bytes (or the translation if
+requested). When drawing on the file, both writers use pypdf. A dangling
+indirect reference normally becomes a null. `copyable` removes broken
+entries in `/Annots` before copying the page. The stored original stays
+unchanged.
 
 `/api/pages/{id}/export-pdf`: highlights become standard `/Highlight` (or
 `/Square` for area notes) annotations with the note text in the popup
@@ -55,7 +56,18 @@ alpha under a 2pt border — because a viewer synthesizing the box from
 `/Rect` + `/C` + `/BS` draws only the outline. No `/IC`: a viewer that
 regenerates from it would fill at the full `/CA` and hide the figure.
 
-Annotations paint in the order they are written, so `annotate_pdf` writes
+`working_copy` reads the stored file by seeking in it, or reads the
+translated bytes when exporting a translation. `annotated_copy` draws on
+that writer and hands it to `render_notes` for notes and comments.
+Margin cards need no intermediate file. For cards on the page, MuPDF
+reads the original when no annotations were added, or a snapshot of
+the annotated writer. An HTTP download or archive entry uses the same
+temporary path for the snapshot and the finished PDF. MuPDF closes the
+snapshot before the final write. Callers such as MCP can still request
+bytes by omitting the path. `finish_pdf` consumes the writer, releasing
+the page streams before a folder export moves on to the next paper.
+
+Annotations paint in the order they are written, so `annotated_copy` writes
 them as the page stacks them. The highlights and area notes come first,
 under everything placed on the page, then the pictures, the text boxes and
 the handwriting. Boxes go in document order (`notebook.document_order`:
@@ -274,7 +286,7 @@ painted through, where `get_bboxlog` logs the whole plane, so a
 gradient-filled box counts as occupied) rasterized into an occupancy grid
 (display space, 3 pt cells) with a summed-area table behind the candidate
 search (`place`); a placed card is marked too, so cards never overlap. The
-log takes in the annotations' appearances, so what `annotate_pdf` wrote
+log takes in the annotations' appearances, so what `annotated_copy` wrote
 first counts as occupied: the pictures and text boxes with any switch,
 the highlights and ink when the highlight layer is on. The log comes in
 the unrotated page's space, its origin at the view box's corner and scaled by
@@ -283,8 +295,9 @@ the unrotated page's space, its origin at the view box's corner and scaled by
 view box `page_frame` found, not through `page.transformation_matrix`,
 which on a rotated page forgets a crop box's offset. The read holds
 `pdf_text._lock` (PyMuPDF is not thread-safe and holds the GIL in every
-call): one open of the document, one short call per page, the grids built
-after the lock is let go. A file MuPDF cannot open, or one that needs a
+call). `page_bounds` reads the logs in one open of the document. After
+the lock is released, `render_notes` builds the grid for each page as
+it places that page's cards. A file MuPDF cannot open, or one that needs a
 password, reads as a page with its usual text block busy, so the cards go
 in its margins. A card tries three widths, wider ones for a picture or
 display math (`BOX_WIDTHS`, `WIDE_WIDTHS`), up to 45% of the page tall; a

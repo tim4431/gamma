@@ -29,5 +29,8 @@ test("a sent message finds its mentions again, and shows each page it carried on
     { kind: "file", name: "scan.pdf" }, { kind: "file", name: "Velocity-selective resonances" },
     { kind: "page", id: "laser", title, pdf: true }, { kind: "page", id: "notes", title: "Notes", pdf: false },
   ]);
+  const digest = { id: "example.digest", title: "Reading digest", icon: "book" };
+  assert.deepEqual(sentChips({ contextPages: [{ id: "notes", title: "Notes" }], contextExtensions: [digest] }),
+    [{ kind: "page", id: "notes", title: "Notes", pdf: false }, { kind: "extension", ...digest }], "an extension after the pages");
   assert.deepEqual(sentChips({}), [], "a reply, or a message with nothing beside its text");
 });

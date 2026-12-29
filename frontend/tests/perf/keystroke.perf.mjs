@@ -9,7 +9,7 @@ import { classifyTransition, createHistory, observeTree } from "../../src/editor
 import { refLabelsByBlock } from "../../src/editor/refLabels.js";
 import { sheetsOf } from "../../src/notebook/notebook.js";
 import { keepIfSame, keepIfSameJson, sameItems, sameMap } from "../../src/shared/lib/keepIfSame.js";
-import { blocksToHighlights, findBlock, flattenBlocks, updateBlockTree } from "../../src/shared/model/blockModel.js";
+import { findBlock, flattenBlocks, updateBlockTree } from "../../src/shared/model/blockModel.js";
 import { diffTrees } from "../../src/shared/model/blockOps.js";
 import { PAGE_ID, annotatedPage } from "./fixtures.mjs";
 import { budget, measure } from "./measure.mjs";
@@ -31,22 +31,19 @@ function session() {
   return s;
 }
 
-// What App.jsx computes from a new tree, in its order: the memos of the
-// render (nbSheets, focusedNote, treeBlocks, treeById, refLabelsById,
-// sheetNumbers, recordingBlocks, stampedBlocks, annotatedPage, highlights).
+// The main derived values for a keystroke in App.jsx.
 function derive(s, blocks) {
   const { refs } = s;
-  const nbSheets = sheetsOf(blocks);
-  const focused = findBlock(blocks, lastId);
   const treeBlocks = flattenBlocks(blocks);
   const treeById = blocksById(treeBlocks);
+  const focused = treeById.get(lastId);
+  const nbSheets = sheetsOf(blocks);
   const labels = refs.labels.current = refLabelsByBlock(blocks, treeById, {}, refs.labels.current);
   keepIfSame(refs.sheets, sheetNumbersOf(nbSheets), sameMap);
-  keepIfSameJson(refs.recording, recordingList(blocks));
-  keepIfSameJson(refs.stamped, stampedList(blocks));
-  const annotated = blocksToHighlights(blocks).length >= 5;
-  const highlights = keepIfSame(refs.highlights, pageHighlights(blocks, treeBlocks, countByBlock), sameItems);
-  return { focused, labels, annotated, highlights };
+  keepIfSameJson(refs.recording, recordingList(treeBlocks));
+  keepIfSameJson(refs.stamped, stampedList(treeBlocks));
+  const highlights = keepIfSame(refs.highlights, pageHighlights(blocks, countByBlock), sameItems);
+  return { focused, labels, annotated: highlights.length >= 5, highlights };
 }
 
 // `n` keystrokes at the end of the page's last note: the tree edit, the
@@ -95,17 +92,17 @@ test(`diffTrees x${KEYS}: one key against the base`, async (t) => {
 });
 
 test(`App's highlights x${KEYS}: pageHighlights over 1,000 blocks, kept item by item`, async (t) => {
-  // the trees of KEYS keystrokes at the last note, each flattened as App does
+  // the trees of KEYS keystrokes at the last note
   const trees = [];
-  for (let k = 0, b = tree; k < KEYS; k++) trees.push({ blocks: (b = typed(b)), flat: flattenBlocks(b) });
+  for (let k = 0, b = tree; k < KEYS; k++) trees.push(b = typed(b));
   const ref = { current: null };
-  const first = keepIfSame(ref, pageHighlights(tree, flattenBlocks(tree), countByBlock), sameItems);
+  const first = keepIfSame(ref, pageHighlights(tree, countByBlock), sameItems);
   assert.equal(first.length, 400);
   assert.equal(first.filter((h) => h.threadCount).length, 20);
-  const again = pageHighlights(trees[0].blocks, trees[0].flat, countByBlock);
+  const again = pageHighlights(trees[0], countByBlock);
   assert.ok(again !== first && again.every((h, i) => h === first[i]), "a key elsewhere rebuilds no item");
   assert.equal(keepIfSame(ref, again, sameItems), first);
-  budget(t, await measure(() => { for (const { blocks, flat } of trees) keepIfSame(ref, pageHighlights(blocks, flat, countByBlock), sameItems); }), 30);
+  budget(t, await measure(() => { for (const blocks of trees) keepIfSame(ref, pageHighlights(blocks, countByBlock), sameItems); }), 30);
 });
 
 test(`refLabelsByBlock x${KEYS}: 60 notes with [[refs]], kept while they read the same`, async (t) => {

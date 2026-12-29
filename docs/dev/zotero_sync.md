@@ -3052,8 +3052,8 @@ the engine adds needs its words), `tests/zoteroPreview.test.mjs` (it reads
 `preview_first_link`'s keys), `tests/notices.test.mjs`,
 `tests/settingsReads.test.mjs`; the desktop's `desktop/test/keeping.test.js`
 (the bar's reading), `desktop/test/registry.test.js` (which servers start
-at launch) and `desktop/test/main.test.js` (the launch record a reading
-writes, one start per server).
+at launch), `desktop/test/syncPanel.test.js` (the launch record a reading
+writes) and `desktop/test/main.test.js` (one start per server).
 
 The browser scenario `frontend/tests/e2e/scenarios/zotero-link.mjs` (group
 `zotero-link`, [debugging.md](debugging.md#browser-end-to-end-suite)) runs a

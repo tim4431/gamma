@@ -39,10 +39,12 @@ from pydantic import BaseModel, Field
 
 from .. import ai_usage, bibtex_keys, item_types, jobs, meta_fields, server_options, storage, web_page
 from .. import bibtex as bibtex_mod
+from ..registry_http import USER_AGENT, request_slot
 from ..ai_client import CallRefused, call_ai as _call_ai
 from ..ai_context import ensure_indexed as _ensure_indexed
 from ..ai_context import pdf_excerpt as _pdf_excerpt
 from ..ai_context import pdf_path as _pdf_path
+from ..ai_decisions import DecisionRequest, decide
 from ..ai_roles import routed
 from ..ai_settings import ai_runtime, require_ai_runtime
 from ..auth import require_user_id, require_ws
@@ -92,7 +94,7 @@ NO_PAPER = "This page's document is no PDF: it has no paper's record to look up.
 def _http_get(url: str, accept: str = "", timeout: int = 20, headers: dict | None = None) -> bytes:
     if not server_options.get("metadata_lookup"):
         raise OSError(LOOKUPS_OFF)
-    headers = {"User-Agent": "gamma-pdf-annotator/1.0 (metadata lookup)", **(headers or {})}
+    headers = {"User-Agent": USER_AGENT, **(headers or {})}
     if accept:
         headers["Accept"] = accept
     req = urllib.request.Request(url, headers=headers)
@@ -726,9 +728,18 @@ def _arxiv_entry_meta(entry, arxiv_id: str = "", detail: bool = False) -> dict |
     return meta
 
 
+def _arxiv_request(url: str) -> bytes:
+    # Offline lookups consume no slot. The request itself rechecks the
+    # setting after the wait, in case an operator turned it off meanwhile.
+    if not server_options.get("metadata_lookup"):
+        raise OSError(LOOKUPS_OFF)
+    with request_slot(url, min_interval=3, rate_group="arxiv.org"):
+        return _http_get(url)
+
+
 def _fetch_arxiv(arxiv_id: str) -> dict | None:
     try:
-        raw = _http_get(f"https://export.arxiv.org/api/query?id_list={urllib.parse.quote(arxiv_id)}")
+        raw = _arxiv_request(f"https://export.arxiv.org/api/query?id_list={urllib.parse.quote(arxiv_id)}")
         entry = ET.fromstring(raw).find(f"{_ATOM}entry")
         if entry is None:
             return None
@@ -747,7 +758,7 @@ def _arxiv_query(search: str, rows: int, detail: bool) -> list[dict]:
     url = ("https://export.arxiv.org/api/query?max_results=%d&search_query=" % rows
            + urllib.parse.quote(search))
     try:
-        entries = ET.fromstring(_http_get(url)).findall(f"{_ATOM}entry")
+        entries = ET.fromstring(_arxiv_request(url)).findall(f"{_ATOM}entry")
     except Exception as e:
         log.warning(f"[metadata] arxiv search failed: {e}")
         return []
@@ -1120,7 +1131,7 @@ def _ai_extract_meta(text: str, prompt: str, rt: dict) -> dict | None:
 
 # The AI's check of the records a document's text names (``_ai_pick``). Not
 # user-editable: the lookup depends on the shape of its answer.
-MATCH_PROMPT = (
+MATCH_CRITERIA = (
     "You check which bibliographic record, if any, describes the document whose opening text "
     "you are given. The document may be a published paper, a preprint, a book, a thesis, a "
     "report, lecture notes or someone's own manuscript. A record describes it only when it is "
@@ -1128,6 +1139,8 @@ MATCH_PROMPT = (
     "preprint, the published article, the paper a supplement belongs to). A work the document "
     "cites or discusses, or one that shares its topic or a phrase of its title, does not. "
     "The opening text may start with the end of the previous article in the same issue. "
+)
+MATCH_PROMPT = MATCH_CRITERIA + (
     'Reply with ONLY a JSON object (no code fences): {"record": the number of the record that '
     'describes the document, or 0 when none does, "reason": one short sentence}.'
 )
@@ -1193,14 +1206,26 @@ def _ai_pick(text: str, records: list[dict], rt: dict) -> int | None:
     ``text`` the caller sizes: its index, None when
     the AI says none does, AI_PICK_FAILED when it could not be asked (a
     refused call, a used-up allowance, a provider error, no answer). One
-    call, the metadata model at its lowest effort, counted as metadata
-    usage."""
+    call on the metadata model, using its native choice support where
+    available, otherwise its lowest effort. Counted as metadata usage."""
     listing = "\n".join(_record_lines(i + 1, r) for i, r in enumerate(records))
+    evidence = f"Opening text of the document:\n\n{text}\n\nRecords:\n{listing}"
     try:
         entry = _resolve_model(rt, "", "metadata")
+        # Keep the account's metadata routing. A separate Decisions pick
+        # must never move a paper to a different connection.
+        if isinstance(entry, dict) and entry.get("decisions") == "native":
+            request = DecisionRequest(input=evidence, questions=[{
+                "type": "choice", "name": "record",
+                "instructions": MATCH_CRITERIA + "Select the matching record number or 0 for none.",
+                "choices": [{"value": str(i)} for i in range(len(records) + 1)],
+            }])
+            answer, = decide(request, entry, rt, on_usage=ai_usage.recorder("metadata", entry, rt, decision=True))
+            if answer["type"] == "refusal":
+                return AI_PICK_FAILED
+            return int(answer["choice"]) - 1 if answer["choice"] != "0" else None
         raw = _call_ai(
-            [{"role": "user", "content": f"Opening text of the document:\n\n{text}"
-                                         f"\n\nRecords:\n{listing}"}],
+            [{"role": "user", "content": evidence}],
             MATCH_PROMPT, entry, rt, effort=_lowest_effort(rt, entry),
             # headroom for a reasoning model's invisible tokens before the JSON
             max_tokens=4000, timeout=60, on_usage=ai_usage.recorder("metadata", entry, rt),
@@ -1335,7 +1360,7 @@ def metadata_status(request: Request):
         chars = doc_chars(conn)  # applies the index's schema first
         for doc_id, ver, pages in conn.execute("SELECT doc_id, ver, units FROM text_fts_docs"):
             index[doc_id] = {"ver": ver, "pages": pages or 0, "chars": chars.get(doc_id) or 0}
-    stored = {name for name, _, _ in storage.list(ws)}  # one listing, not a lookup per paper
+    stored = storage.stored_names(ws)
     papers = []
     for block_id, content, props_json, updated_at in rows:
         props = json.loads(props_json or "{}")

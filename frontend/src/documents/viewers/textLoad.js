@@ -41,24 +41,20 @@ export function notText(text) {
   return bad > 0 && bad > BAD_SHARE * toCodePoints(text, text.length);
 }
 
-// The text of `bytes`: {text, bad, binary, cut}. `bad`: some bytes were not
-// the encoding's and show as U+FFFD; `binary`: what was decoded is no text
-// (notText; text "" and bad false), so the pane hands over to the file pane;
-// `cut`: with `head`, the partial last line was dropped (the file goes on
-// past the bytes read), or a head with no line break at all kept as its one
-// line, and in any read a line past LINE_CAP characters was cut, each with
-// a mark at the cut.
+// Decode `bytes` as {text, bad, binary}. `bad` means some bytes could not be
+// decoded and show as U+FFFD. For binary files, return empty text and
+// `bad` false so the file pane can take over. With `head`, drop the partial
+// last line unless it is the only line. Cut any line past LINE_CAP
+// characters and mark the cut with an ellipsis.
 export function decodeText(bytes, { head = false } = {}) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const bom = byteOrderMark(u8);
   let body = bom ? u8.subarray(bom.skip) : u8;
-  let cut = false;
   if (head && body.length) {
     // the last line is partial unless the read ended on a line break: drop
     // it (by bytes; a UTF-16 line break is two bytes, found by its unit),
     // unless it is the only line (a minified file), which LINE_CAP cuts
     const last = lastLineBreak(body, bom?.encoding);
-    cut = last + 1 < body.length;
     if (last >= 0) body = body.subarray(0, last + 1);
   }
   // a head's character cut at its end is left out, not shown as U+FFFD
@@ -71,9 +67,8 @@ export function decodeText(bytes, { head = false } = {}) {
     text = new TextDecoder(bom?.encoding || "utf-8", { ignoreBOM: true }).decode(body, opts);
     bad = true;
   }
-  if (notText(text)) return { text: "", bad: false, binary: true, cut: false };
-  const capped = capLines(text);
-  return { text: capped.text, bad, binary: false, cut: cut || capped.cut };
+  if (notText(text)) return { text: "", bad: false, binary: true };
+  return { text: capLines(text), bad, binary: false };
 }
 
 // The index of the last line break's final byte in `body` (a \n, or a \r:
@@ -116,7 +111,7 @@ function capLines(text) {
     parts.push(text.slice(start, at), "…");
     start = end;
   });
-  return { text: start ? parts.join("") + text.slice(start) : text, cut: start > 0 };
+  return start ? parts.join("") + text.slice(start) : text;
 }
 
 // Lines cut in the source or already carrying the extra ellipsis cannot
@@ -129,13 +124,13 @@ export function cutLinesOf(text) {
 
 // In a 206, Content-Length describes only the piece returned. Without a
 // Content-Range total the file size is unknown, even after the body ends.
-export function contentTotal(status, contentRange, contentLength, read) {
+export function contentTotal(status, contentRange, contentLength) {
   if (status === 206) {
     const m = /^bytes\s+\d+-\d+\/(\d+)$/i.exec((contentRange || "").trim());
     return m ? Number(m[1]) : null;
   }
   const n = Number(contentLength);
-  return contentLength != null && contentLength !== "" && Number.isFinite(n) ? n : read;
+  return contentLength != null && contentLength !== "" && Number.isFinite(n) ? n : null;
 }
 
 // The body of `res`, at most `limit` bytes of it: {bytes, more}, `more`
@@ -166,7 +161,7 @@ async function readUpTo(res, limit) {
 
 // The file at `fileUrl` as text: its head (`whole` false: one Range request
 // of HEAD_BYTES; a server that ignores the range answers 200 with it all,
-// of which as much is read) or the whole file. {text, bad, binary, cut,
+// of which as much is read) or the whole file. {text, bad, binary,
 // size, read, whole}: `size` the file's size when known, `read` the bytes
 // read, `whole` whether that is all of it. A GET refused (404: a work
 // folder's file on another computer) throws an Error with `status`; a file
@@ -181,7 +176,7 @@ export async function loadText(fileUrl, { whole = false, signal } = {}) {
     return { ...decodeText(new Uint8Array(0)), size: 0, read: 0, whole: true };
   }
   if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
-  const size = contentTotal(res.status, res.headers.get("content-range"), res.headers.get("content-length"), null);
+  const size = contentTotal(res.status, res.headers.get("content-range"), res.headers.get("content-length"));
   const tooLarge = () => Object.assign(new Error("too large"), { tooLarge: true, size });
   if (whole && size != null && size > MAX_TEXT_BYTES) {
     res.body?.cancel().catch(() => {});

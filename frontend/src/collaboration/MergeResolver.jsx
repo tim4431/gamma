@@ -35,27 +35,11 @@ import {
 import { conflictPlace, inkMergeLines, isTextual, isVaultConflict, isZotero, kindOf as conflictKind, zoteroReason } from "./conflictKinds.js";
 import { Popover } from "../shared/ui/Surfaces";
 import { growFrom, placeFloating, surfaceSize, useFloatingPosition } from "../shared/ui/placement.js";
-import { lcs, tokens, wordDiff } from "../shared/lib/wordDiff.js";
+import { matched, tokens, wordDiff } from "../shared/lib/wordDiff.js";
 
 // The word diff itself is shared (shared/lib/wordDiff.js); MirrorPopover
 // takes it from here.
 export { wordDiff };
-
-// For every token of `a`, whether it is part of the longest common
-// subsequence with `b`.
-function matched(a, b) {
-  const n = a.length, m = b.length;
-  if (!n || !m) return new Array(n).fill(false);
-  const dp = lcs(a, b);
-  const out = new Array(n).fill(false);
-  let i = 0, j = 0;
-  while (i < n && j < m) {
-    if (a[i] === b[j]) { out[i] = true; i++; j++; }
-    else if (dp[i + 1][j] >= dp[i][j + 1]) i++;
-    else j++;
-  }
-  return out;
-}
 
 // The result's tokens, each tagged by where it came from: "same" (in both
 // versions), "mine" (local only), "theirs" (remote only), "both" (neither
@@ -438,7 +422,7 @@ export function MergeChip({ conflict, onResolve, open: openProp, onOpenChange, n
     try { await onResolve(c, choice); } finally { setBusy(false); }
   }
   return (
-    <span className="mergeChipWrap" ref={ref} onMouseDown={(e) => e.stopPropagation()}>
+    <span className={`mergeChipWrap${open ? " open" : ""}`} ref={ref} onMouseDown={(e) => e.stopPropagation()}>
       <button ref={chipRef} type="button" className={`mergeChip ${open ? "on" : ""}`} title={t("{short} — click to resolve", { short: t(kind.short) })}
         aria-label={t("Conflict to resolve")} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>
         <kind.Icon size={14} />

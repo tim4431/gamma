@@ -6,11 +6,10 @@
    on S1, on the name's line, the words on S2 (the hairline from there),
    the switch and the menu 8 apart ending on E1, the switch's press 44 px
    square, as a setting row's is (settings.css). */
-.aiProvRow.backupTask { --set-rule-at: calc(var(--layout-text) - 1px); --set-hit: calc(44px / var(--ui-scale, 1)); }
+.aiProvRow.backupTask { --set-rule-at: calc(var(--layout-text) - 1px); }
 .backupTaskState { width: var(--layout-icon); height: var(--lh-label); flex-shrink: 0; justify-content: flex-start; align-self: flex-start; }
 .backupTaskState .setDot { width: 9px; height: 9px; }
 .aiProvRow.backupTask > .aiProvActions { align-items: center; gap: var(--space-4); }
-.aiProvRow.backupTask .switch > input { inset: calc((100% - var(--set-hit)) / 2); width: auto; height: auto; }
 .backupTaskRuns .metaCell { display: inline-flex; vertical-align: bottom; overflow: visible; white-space: normal; }
 /* The link is a control, which the Interface size zooms: its size is the
    reset's (the hint's, scaled once), its line the hint's own token, never

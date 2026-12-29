@@ -6,7 +6,7 @@ import { EditorView } from "@codemirror/view";
 import { SearchQuery, closeSearchPanel, findNext, findPrevious, getSearchQuery, setSearchQuery } from "@codemirror/search";
 import { composing } from "../../shared/lib/hotkeys.js";
 import { t, tn } from "../../shared/i18n/i18n.js";
-import { Icon, IconButton, matchShortcut, number } from "./FileControls.jsx";
+import { Icon, IconButton, inSight, matchShortcut, number } from "./FileControls.jsx";
 
 function useDebounced(value, ms) {
   const [v, setV] = useState(value);
@@ -39,12 +39,11 @@ function matchesOf(state, query) {
 }
 
 // The selection on the query's first match from where it stands, or from
-// the top of the view when it stands out of sight; wraps to the start.
+// the top line on screen when it is not on screen; wraps to the start.
 function seek(view, query) {
   if (!query.valid) return;
   const { state } = view, sel = state.selection.main;
-  const from = view.visibleRanges.some((r) => sel.from >= r.from && sel.from <= r.to) ? sel.from
-    : view.lineBlockAtHeight(view.scrollDOM.scrollTop).from;
+  const from = inSight(view, sel.from) ? sel.from : view.lineBlockAtHeight(view.scrollDOM.scrollTop).from;
   let hit = query.getCursor(state, from).next();
   // A match may straddle the caret. The first pass already ruled out
   // anything starting after it, so wrap without cutting that match short.

@@ -7,6 +7,8 @@
 // lab files and refuses executables. Then documents of any format
 // (docs/dev/documents.md "Writing a document"): a PNG, a .tex and a .bin
 // dropped on the library are pages showing them, one page per stored file;
+// the .tex is its editor's to type in and save, another tab following, and
+// a clashing save elsewhere pauses saving with words for a stored file;
 // the paperclip's Upload a file… on a note page; a .json chip's Add to
 // library; a dropped directory brings its files and leaves its .git out,
 // as one batch with its dialog, and one past a hundred files asks first and
@@ -227,7 +229,7 @@ export async function fileScenarios({ server, browser, alice, makePdf, step, unt
     await until(async () => (await tree(account, projectId)).some((b) => /Squeezing notes\.md/.test(b.content)), { what: "md chip saved" });
     await chip.click({ button: "right" });
     await page.click(".ctxMenuItem:has-text('Add to library')");
-    await until(async () => (await page.textContent(".titleText")) === "Squeezing notes", { what: "note page titled after the file" });
+    await until(async () => (await page.textContent(".titleText")) === "Setup", { what: "note page titled by the file's heading" });
     const noteId = new URL(page.url()).searchParams.get("block");
     const note = await account.api(`/api/blocks/${noteId}`);
     assertEq(JSON.stringify(note.properties.folders), JSON.stringify([rydberg]), "filed with the project");
@@ -236,7 +238,7 @@ export async function fileScenarios({ server, browser, alice, makePdf, step, unt
     await page.locator(".blockRow", { hasText: "first point" }).waitFor();
     // editing the note leaves the file as it was
     const mdUrl = (await tree(account, projectId)).find((b) => /Squeezing notes\.md/.test(b.content)).content.match(/\((\/api\/uploads\/[^)]+)\)/)[1];
-    await account.api(`/api/blocks/${noteId}`, { method: "PUT", body: { content: "Squeezing notes (edited)" } });
+    await account.api(`/api/blocks/${noteId}`, { method: "PUT", body: { content: "Setup (edited)" } });
     const served = await account.api(mdUrl, { raw: true });
     assertEq(await served.text(), md.toString(), "file untouched");
     // back on the project page: the chip has the open button, and it goes to the note
@@ -453,7 +455,7 @@ export async function fileScenarios({ server, browser, alice, makePdf, step, unt
   // uploaded as any file and made a page by its stored name (POST /pages/
   // by-file), which opens, its document shown in its format's pane.
   const dropOnLibrary = async (page, file) => {
-    await page.goto(`${server.base}/?ws=${account.ws}`);
+    await page.getByRole("button", { name: "Home", exact: true }).click();
     await page.waitForSelector(".folderNewBtn", { timeout: 15000 });
     await dropFiles(page, ".app", [file]);
     await until(() => !!new URL(page.url()).searchParams.get("block"), { timeout: 20000, what: `${file.name}'s page opens` });
@@ -483,6 +485,46 @@ export async function fileScenarios({ server, browser, alice, makePdf, step, unt
       assertEq(owners.length, 1, "one page per stored file");
     }
     assertNoProblems(page);
+    await ctx.close();
+  });
+
+  await step("files: a .tex dropped on the library is its editor's to type in: Saved, the stored file is the new text, another tab follows, and a clashing save elsewhere pauses saving with words for a stored file", async () => {
+    ctx = await account.context(browser);
+    page = await openPage(ctx, `${server.base}/?ws=${account.ws}`);
+    const bytes = Buffer.from("\\documentclass{article}\n\\begin{document}Draft\\end{document}\n");
+    const id = await dropOnLibrary(page, { name: "draft.tex", type: "", bytes });
+    const before = (await account.api(`/api/blocks/${id}`)).properties.doc;
+    const content = page.locator(".docTextView .cm-content[contenteditable='true']");
+    await content.waitFor({ timeout: 20000 });
+    const other = await openPage(ctx, `${server.base}/?page=${id}&ws=${account.ws}`);
+    const otherText = other.locator(".docTextView .cm-content");
+    await otherText.waitFor({ timeout: 20000 });
+    await content.click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type("% edited in Gamma");
+    await until(async () => (await page.locator(".docTextSave").innerText()) === "Saved", { timeout: 15000, what: "the edit saved" });
+    const after = (await account.api(`/api/blocks/${id}`)).properties.doc;
+    assert(after.hash !== before.hash, "a new stored version");
+    assertEq(JSON.stringify([after.name, after.at, after.ext, after.format]), JSON.stringify(["draft.tex", "store", ".tex", "text"]), "the same document");
+    const text = await account.api(`/api/pages/${id}/text`);
+    assert(text.text.endsWith("% edited in Gamma") && text.editable === true, `the stored text: ${JSON.stringify(text)}`);
+    await until(async () => (await otherText.innerText()).includes("% edited in Gamma"), { timeout: 15000, what: "the other tab follows the new version" });
+    // another save of the same line lands just before this tab's next one
+    let raced = false;
+    await page.route((url) => url.pathname === `/api/pages/${id}/text`, async (route) => {
+      if (route.request().method() === "PUT" && !raced) {
+        raced = true;
+        const now = await account.api(`/api/pages/${id}/text`);
+        await account.api(`/api/pages/${id}/text`, { method: "PUT", body: { hash: now.hash, text: now.text.replace("% edited in Gamma", "% edited elsewhere") } });
+      }
+      await route.continue();
+    });
+    await content.click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(" again");
+    await page.locator(".ec-notice--conflict", { hasText: "Another save changed this file. Saving is paused." }).waitFor({ timeout: 20000 });
+    assertNoProblems(page, [/PUT \/api\/pages\/[^/]+\/text.* -> 409$/]); // the clash, made above
+    assertNoProblems(other);
     await ctx.close();
   });
 
@@ -599,7 +641,7 @@ export async function fileScenarios({ server, browser, alice, makePdf, step, unt
     const inFolder = async (folder) => (await account.api("/api/blocks/root/children")).children.filter((p) => (p.properties?.folders || []).includes(folder.id));
     const thesis = await until(() => folderNamed("thesis"), { timeout: 20000, what: "the dropped folder's folder" });
     await until(async () => (await inFolder(thesis)).length === 2, { timeout: 30000, what: "main.tex and the README in it" });
-    assertEq(JSON.stringify((await inFolder(thesis)).map((p) => p.content).sort()), JSON.stringify(["README", "main.tex"]), "the source as a file page, the README as a note");
+    assertEq(JSON.stringify((await inFolder(thesis)).map((p) => p.content).sort()), JSON.stringify(["Thesis", "main.tex"]), "the source as a file page, the README as a note, titled by its heading");
     const figures = await until(() => folderNamed("figures", "thesis"), { timeout: 20000, what: "its figures folder" });
     const figure = await until(async () => (await inFolder(figures)).find((p) => p.content === "setup.gif") || null, { timeout: 20000, what: "the figure's page" });
     assertEq((await account.api(`/api/blocks/${figure.id}`)).properties.doc?.format, "image", "the figure is a picture page");

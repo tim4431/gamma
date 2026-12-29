@@ -354,6 +354,22 @@ def test_deepseek_service_preset(alice, monkeypatch):
     alice.delete(f"/api/ai/providers/{entry['id']}")
 
 
+def test_gemini_keeps_key_access_and_refuses_old_signins(client):
+    from conftest import login, make_user
+
+    make_user("prefs_gemini_admin", "pw", is_admin=1)
+    admin = login("prefs_gemini_admin", "pw")
+    for settings, oauth in (("/api/ai/settings", "/api/ai/oauth"),
+                            ("/api/admin/ai-providers", "/api/admin/ai-providers")):
+        choices = admin.get(settings).json()
+        assert all(p["id"] != "gemini-signin" for p in choices["protocols"])
+        gemini = next(s for s in choices["services"] if s["id"] == "gemini")
+        assert gemini["protocol"] == "openai" and gemini["billing"] == "api" and not gemini["key_optional"]
+        assert "Antigravity" in gemini["note"]
+        for step in ("start", "status", "complete"):
+            assert admin.post(f"{oauth}/gemini-signin/{step}", json={}).status_code == 404
+
+
 def test_gemini_names_its_version_in_its_base_url(alice, monkeypatch):
     # Gemini's OpenAI endpoint is /v1beta/openai: the listing and the chat
     # go right under it, with no /v1 after it; any other base that names no

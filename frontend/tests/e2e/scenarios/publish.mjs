@@ -176,8 +176,8 @@ export async function publishScenarios(env) {
       }
       await pill.click();
       // the pill belongs to the published page: none on the home page, back on the page
-      await page.goto(new URL("/", pageUrl).href);
-      await page.getByRole("button", { name: "Account & settings", exact: true }).waitFor();
+      await page.getByRole("button", { name: "Home", exact: true }).click();
+      await page.locator(".folderNewBtn").first().waitFor();
       assertEq(await page.locator(".mirrorPill").count(), 0, "no sync pill away from the published page");
       await page.goto(pageUrl);
       await pill.waitFor();

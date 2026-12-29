@@ -110,7 +110,7 @@ function HandwritingSettings({ value }) {
         <Toggle
           label={t("Draw and hold")}
           icon={ShapesIcon}
-          hint={t("Hold the pen still to straighten a line or clean up a shape")}
+          hint={t("Straightens a line or cleans up a shape")}
           title={t("Draw a line or a shape and keep the pen still at its end: after a moment the stroke snaps to a straight line, an arrow, a triangle, a rectangle, a regular polygon, a circle or an ellipse. Keep holding and move to resize or rotate it; Undo takes it back.")}
           checked={value.inkDrawHold}
           onChange={value.setInkDrawHold}
@@ -118,7 +118,6 @@ function HandwritingSettings({ value }) {
         <Toggle
           label={t("Scribble to erase")}
           icon={EraseStrokeIcon}
-          hint={t("A dense back-and-forth with the pen erases the ink under it")}
           title={t("A fast, dense back-and-forth with a pen — at least four sharp reversals within two seconds — erases the pen strokes under it, as one undo step. Highlights are never erased this way.")}
           checked={value.inkScribbleErase}
           onChange={value.setInkScribbleErase}
@@ -142,7 +141,6 @@ function HandwritingSettings({ value }) {
         <Toggle
           icon={PressureIcon}
           label={t("Pressure-sensitive strokes")}
-          hint={t("Pen strokes thicken with pressure")}
           title={t("Use the stylus pressure for stroke width, like ink on paper. Off gives even strokes. Mouse and finger strokes are always even.")}
           checked={value.inkPressure}
           onChange={value.setInkPressure}
@@ -213,7 +211,7 @@ function PencilSettings({ value }) {
 
 export function HandwritingPane({ value }) {
   return <>
-    <PaneHead icon={PenIcon} title={t("Handwriting")} help="handwriting" />
+    <PaneHead title={t("Handwriting")} help="handwriting" />
     <HandwritingSettings value={value} />
   </>;
 }

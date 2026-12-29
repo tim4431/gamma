@@ -17,31 +17,35 @@ written (``written_by_gamma``). A restart loses both: a page is then
 compared at its next round as always, and a write waits as any other.
 """
 
+import stat
 import threading
 from pathlib import Path
 
-from . import agent_changes, file_changes, folder_links
+from . import agent_changes, file_changes, file_hunks, folder_links
 from .documents import text
 from .logbuf import log
+from .page_reading import Surface
 from .storage import content_digest
 from .vault import disk, store
 from .work_folders import ignore_rules
 
 
-def reviewing(link: dict) -> bool:
-    """While Reviewing follows the folder maker at the time of observation."""
+def reviewing(link: dict, *, surface: Surface) -> bool:
+    """While Reviewing follows the maker's mode for the content being changed."""
     mode = folder_links.external_review(link)
-    return mode == "always" or (mode == "reviewing" and agent_changes.reviewing(link["created_by"]))
+    if mode != "reviewing":
+        return mode == "always"
+    return agent_changes.reviewing(link["created_by"], surface=surface)
 
 
-def _eligible(path: str) -> bool:
+def eligible(path: str) -> bool:
     return not (file_changes.is_build(path) or text.is_secret(path))
 
 
 def _read(root: Path, path: str) -> bytes | None:
     """Read only a local, bounded file, including if it grew after the scan."""
     st = disk.lstat(root, path)
-    if st is None or disk._placeholder(st) or st.st_size > file_changes.FILE_MAX:
+    if st is None or not stat.S_ISREG(st.st_mode) or disk._placeholder(st) or st.st_size > file_changes.FILE_MAX:
         return None
     with disk.path(root, path).open("rb") as f:
         data = f.read(file_changes.FILE_MAX + 1)
@@ -59,7 +63,7 @@ def seed(link: dict) -> None:
         disk.check_marker(root, link["state"]["vault"])
         rules = ignore_rules.read(root)
         rows = {path: row["page_id"] for path, row in store.files(link["id"]).items()
-                if row["kind"] == "file" and _eligible(path) and ignore_rules.tracks(rules, path)}
+                if row["kind"] == "file" and eligible(path) and ignore_rules.tracks(rules, path)}
         pages = file_changes.text_pages(ws, set(rows.values()))
 
         def files():
@@ -82,7 +86,7 @@ def seed(link: dict) -> None:
 def remember(link_id: str, page: str, path: str, data: bytes) -> None:
     """Bytes written by an agent or a review decision are already accounted for."""
     link = folder_links.get_link(link_id)
-    if link and folder_links.external_review(link) != "off" and _eligible(path):
+    if link and folder_links.external_review(link) != "off" and eligible(path):
         store.set_review_base(link["id"], page, data if len(data) <= file_changes.FILE_MAX else None)
 
 
@@ -132,7 +136,7 @@ def written_by_gamma(link_id: str, path: str, target: Path) -> bool:
 
 def pending(link: dict, page: str, data: bytes) -> bool:
     """A decision must not advance over an external save still to be reviewed."""
-    if not reviewing(link):
+    if not reviewing(link, surface="file"):
         return False
     base = store.review_base(link["id"], page)
     return base is not None and base != data
@@ -155,9 +159,9 @@ def observe(link: dict, page: str, path: str, data: bytes, *, track: bool) -> No
         old = file_changes.strict(base)
         if old is not None:
             written = file_changes.journal_file(link["workspace_id"], page, path,
-                                                file_changes.Text.of(old[0], content_digest(base)),
-                                                file_changes.Text.of(new[0], content_digest(data)),
-                                                file_changes.Author.external(), file_changes.TURN_MAX)
+                                                file_hunks.Text.of(old[0], content_digest(base)),
+                                                file_hunks.Text.of(new[0], content_digest(data)),
+                                                file_hunks.Author.external(), file_changes.TURN_MAX)
             if written.why and written.why != file_changes.NO_CHANGE:
                 log.warning(f"[external-edits] {path}: a save in folder {link['id']} could not be kept as a "
                             f"suggestion ({written.why}); it stands as saved")
@@ -179,17 +183,17 @@ def synced(link: dict, path: str, row: dict, *, is_text: bool, track: bool) -> b
         with file_changes.lock(link["id"]):
             review = folder_links.external_review(link) != "off"
             measurable = is_text and bool(row["hash"]) and row["size"] <= file_changes.FILE_MAX
-            eligible = measurable and _eligible(path)
-            if review and not eligible:
+            observe_path = measurable and eligible(path)
+            if review and not observe_path:
                 store.set_review_base(link["id"], page, None)
-            if review and eligible and runner.at_work([link["id"]]):
+            if review and observe_path and runner.at_work([link["id"]]):
                 _again.add((link["id"], page))
                 return False
             if measurable:
                 data = _read(folder_links.dest_of(link), path)
                 if data is None or content_digest(data) != row["hash"]:
                     return False
-                if review and eligible:
+                if review and observe_path:
                     _again.discard((link["id"], page))
                     observe(link, page, path, data, track=track)
             if is_text:

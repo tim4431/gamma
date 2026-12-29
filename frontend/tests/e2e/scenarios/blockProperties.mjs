@@ -139,6 +139,11 @@ export async function blockPropertiesScenarios({ server, browser, makePdf, step,
     });
 
     await step("props: a row's copy button copies its stored value; its menu copies the key path and the SQL path", async () => {
+      const separate = await pop(page).locator(".propsRowBtns").evaluateAll((rows) => {
+        const boxes = rows.map((row) => row.lastElementChild.getBoundingClientRect()).filter((r) => r.height);
+        return boxes.every((r, i) => !i || r.top >= boxes[i - 1].bottom - 0.01);
+      });
+      assert(separate, "actions on adjacent properties have separate pointer targets");
       await propRow(page, "id").hover();
       await propRow(page, "id").locator(".propsCopy").click();
       await until(async () => (await clipboard(page)) === hl.id, { what: "the id copied" });
@@ -371,6 +376,8 @@ export async function blockPropertiesScenarios({ server, browser, makePdf, step,
     try {
       const p = await openPage(phone, pageUrl(A.id));
       await p.waitForSelector(".app.phoneUI .phoneBottomBar");
+      // The page open first: its arrival closes a panel opened before it (App.jsx's phone panel reset)
+      await waitForPdf(p);
       await p.getByRole("button", { name: "Notes", exact: true }).tap();
       await wrapOf(p, note.id).waitFor();
       await handleMenu(p, note.id, { finger: true });

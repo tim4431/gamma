@@ -5,7 +5,7 @@ import json
 import urllib.parse
 from urllib.request import Request as URLRequest
 
-from .base import (Protocol, as_int, attach_target, note_speed, parse_tool_args, served_speed_name,
+from .base import (EmptyReply, Protocol, as_int, attach_target, note_speed, parse_tool_args, served_speed_name,
                    turn_attachments)
 
 API_VERSION = "2023-06-01"
@@ -169,7 +169,8 @@ class Anthropic(Protocol):
     def reply_text(self, data):
         text = "".join(item.get("text", "") for item in data.get("content", []) if item.get("type") == "text")
         if not text.strip():
-            raise RuntimeError(f"empty response (stop_reason={data.get('stop_reason', 'unknown')})")
+            raise EmptyReply(f"empty response (stop_reason={data.get('stop_reason', 'unknown')})",
+                             stop=self.stop_reason(data))
         return text
 
     def stop_reason(self, data):

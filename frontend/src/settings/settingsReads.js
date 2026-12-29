@@ -40,9 +40,10 @@ export const PANE_READS = {
     "/admin/reports", { path: "/admin/invitations", later: true }],
   // Workspaces: the list (an admin's with every shared workspace on the
   // server), the clones and links in it, then what is further down (the
-  // Zotero section's account) or shows only in a dialog.
+  // Zotero and GitHub sections' accounts) or shows only in a dialog.
   workspaces: ({ admin, signedIn }) => ["/workspaces/mine", signedIn && LINK_BASES.mirror, signedIn && LINK_BASES.zotero,
-    admin && "/admin/workspaces", signedIn && { path: "/zotero/account", later: true }, { path: "/accounts", later: true },
+    admin && "/admin/workspaces", signedIn && { path: "/zotero/account", later: true },
+    signedIn && { path: "/github/account", later: true }, { path: "/accounts", later: true },
     { path: "/server-config", later: true }],
   // Backups: the workspaces, then each one's snapshots; the tasks; for an
   // admin, every backup destination's state (backupStores.js STORE `read`).

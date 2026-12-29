@@ -114,6 +114,8 @@
 
 /* A zone's items on the miniature, and the chrome that is always there. */
 .barZone { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+/* The top bar's may hold any number of extension buttons: cut before Account. */
+.barMini.top .barZone { overflow-x: clip; }
 .barFixed, .barChip {
   zoom: var(--ui-scale, 1);
   flex: none;

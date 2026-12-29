@@ -27,6 +27,9 @@ def test_options_are_checked_saved_and_their_secrets_sealed(server_option):
     assert "oa-secret-key" not in raw and json.loads(raw)["metadata_lookup"] is False
     view = server_options.view()
     assert view["openalex_key_set"] is True and "openalex_key" not in view
+    for word in ("", "flase", "disabled", "none"):  # a typo must not turn on what lets admins install code
+        with pytest.raises(ValueError, match="on or off"):
+            server_options.update({"extension_install": word})
     server_option("metadata_lookup", True)  # back to its default: dropped from the record
     assert "metadata_lookup" not in json.loads(_peek_raw(server_options.KEY))
 

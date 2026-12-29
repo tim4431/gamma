@@ -57,6 +57,14 @@ test("pageDocument reads what a block carries, the backend's page_document", () 
   assert.equal(pageDocument(null), null);
 });
 
+test("a displayed file name keeps 500 whole code points after cleaning", () => {
+  const shown = (name) => pageDocument({ properties: { doc: { hash: "d1", name } } }).name;
+  assert.equal(shown(" \x00短🔬.pdf\n"), "短🔬.pdf");
+  const end = "a".repeat(499) + "🔬";
+  assert.equal(shown(" " + end + "z"), end);
+  assert.equal(shown("🔬".repeat(501)), "🔬".repeat(500));
+});
+
 test("the predicates: own and shown hash, a PDF and its file, in place, listed, the address", () => {
   for (const c of DOCUMENT_CASES.cases) {
     const doc = pageDocument({ properties: c.properties });

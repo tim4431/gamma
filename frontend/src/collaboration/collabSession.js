@@ -78,7 +78,7 @@ import { t } from "../shared/i18n/i18n.js";
 import { refusalWords } from "./conflictKinds.js";
 
 // The nudges a socket passes on whichever page it is of.
-const ANY_PAGE = new Set(["hello", "inbox", "ai_changes", "computer", "ocr", "reading", "review_mode"]);
+const ANY_PAGE = new Set(["hello", "inbox", "extensions", "ai_changes", "computer", "ocr", "reading", "review_mode"]);
 
 export const TYPING_DEBOUNCE_MS = 350;
 export const STRUCTURAL_DEBOUNCE_MS = 80;
@@ -344,6 +344,7 @@ function resealed(s, kept) {
 //   onQueued()                — a local edit was queued (the clone's sync pill shows it as pending)
 //   onInbox()                 — the account has something new in its inbox ({t: "inbox"},
 //                               content-free; the hook dispatches the window event gamma:inbox)
+//   onExtensions()            — account extension settings changed in another view
 //   onAiChanges(pageId)       — a suggestion on the page was made, dropped, accepted,
 //                               rejected, undone or redone, anyone's ({t: "ai_changes",
 //                               ws, page_id}, content-free, on any page: its page_id), and
@@ -352,19 +353,20 @@ function resealed(s, kept) {
 //                               log carries no rows), and when our ack's rows come after
 //                               the log's copy of its batch; the hook dispatches the window event
 //                               gamma:ai-changes
-//   onReading(msg)            — the account set a page to Reading or lifted it ({t:
-//                               "reading", ws, page_id, on}, on any page); the hook
-//                               dispatches the window event gamma:reading
-//   onReviewMode()            — the account's Editing / Reviewing changed ({t:
-//                               "review_mode"}, on any page), or the socket joined again
-//                               after it dropped; the hook dispatches gamma:review-mode
+//   onReading(msg)            — the account set a page's notes or file to Reading or
+//                               lifted it ({t: "reading", ws, page_id, on, surface}, on
+//                               any page); the hook dispatches the window event gamma:reading
+//   onReviewMode(key)         — the account's Editing / Reviewing of a surface changed
+//                               ({t: "review_mode", key}, on any page; `key` the pref),
+//                               or (no key) the socket joined again after it dropped;
+//                               the hook dispatches gamma:review-mode
 //   timers                — {set(fn, ms) → id, clear(id)}; default the globals
 //   fallback              — poll the op log while the socket can't connect (the
 //                           hook passes true; without it none of that is armed:
 //                           no hello deadline, no poll)
 //   hidden()              — whether the tab is hidden: a hidden tab polls nothing
 //                           (default: never)
-export function createCollabSession({ clientId, api, openSocket, keepalivePost, opts, onPeers, onMe, onQueued, onInbox, onAiChanges,
+export function createCollabSession({ clientId, api, openSocket, keepalivePost, opts, onPeers, onMe, onQueued, onInbox, onExtensions, onAiChanges,
   onReading, onReviewMode, timers, fallback = false, hidden = () => false }) {
   const later = timers?.set || ((fn, ms) => globalThis.setTimeout(fn, ms));
   const cancel = timers?.clear || ((id) => globalThis.clearTimeout(id));
@@ -1465,8 +1467,8 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
         let msg;
         try { msg = JSON.parse(ev.data); } catch { return; }
         const session = st.session;
-        // (the inbox's, a suggestion's, a computer's, a page's Reading and
-        // the review mode's nudges are the account's or the workspace's
+        // (the inbox, extensions, suggestions, computers, Reading and
+        // review mode nudges are the account's or the workspace's
         // editors', and a recognition's the workspace file's, whichever page
         // carries them)
         if (session.pageId !== pageId && !ANY_PAGE.has(msg.t)) return;
@@ -1551,6 +1553,9 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
           case "inbox":
             onInbox?.();
             break;
+          case "extensions":
+            onExtensions?.();
+            break;
           case "ai_changes":
             onAiChanges?.(msg.page_id);
             break;
@@ -1558,7 +1563,7 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
             onReading?.(msg);
             break;
           case "review_mode":
-            onReviewMode?.();
+            onReviewMode?.(msg.key);
             break;
           default:
         }

@@ -32,6 +32,7 @@ import agentComments from "./topics/agent-comments.js";
 import assistants from "./topics/assistants.js";
 import aiServices from "./topics/ai-services.js";
 import syncedFolders from "./topics/synced-folders.js";
+import codeEditor from "./topics/code-editor.js";
 import zotero from "./topics/zotero.js";
 import importExport from "./topics/import-export.js";
 import foldersLabels from "./topics/folders-labels.js";
@@ -65,7 +66,7 @@ export const TOPICS = [
   addPapers, highlights, handwriting, notebooks, recording, reading,
   notes, pageLinks, editingModes,
   aiChat, libraryAgent, skills, localAgents, agentSteps, agentComments, assistants, aiServices,
-  syncedFolders, zotero, importExport,
+  syncedFolders, codeEditor, zotero, importExport,
   foldersLabels, organize, windowsTabs, tasks,
   sharing, comments, workspaces,
   cloudSync, backups, keyboard,

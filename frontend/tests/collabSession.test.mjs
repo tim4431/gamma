@@ -19,7 +19,7 @@ const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(
 // A session over fakes; `api(path, init)` answers the HTTP calls. Timers
 // never fire on their own: h.fire() runs whatever is armed.
 function setup(t, api, { canWrite = true, connect = true } = {}) {
-  const h = { calls: [], remote: [], reloads: [], status: [], notices: [], keepalive: [], sockets: [], timers: new Map(), peers: [], me: null, comments: [], inbox: 0, vault: 0, computer: 0, ocr: [], aiChanges: [],
+  const h = { calls: [], remote: [], reloads: [], status: [], notices: [], keepalive: [], sockets: [], timers: new Map(), peers: [], me: null, comments: [], inbox: 0, extensions: 0, vault: 0, computer: 0, ocr: [], aiChanges: [],
     changes: [], reading: [], reviewMode: 0 };
   let timerId = 0;
   const options = {
@@ -51,6 +51,7 @@ function setup(t, api, { canWrite = true, connect = true } = {}) {
     onPeers: (p) => { h.peers = p; },
     onMe: (m) => { h.me = m; },
     onInbox: () => { h.inbox += 1; },
+    onExtensions: () => { h.extensions += 1; },
     onAiChanges: (pageId) => h.aiChanges.push(pageId),
     onReading: (msg) => h.reading.push(msg),
     onReviewMode: () => { h.reviewMode += 1; },
@@ -785,7 +786,7 @@ test("a picture and a text box in one remote batch each meet our changes on thei
   assert.equal(h.session.hasPending(), false);
 });
 
-test("the room's comments nudge and every hello refetch the page's threads; an inbox nudge is the account's, on any page", async (t) => {
+test("comments belong to the room while Inbox and extension updates follow the account across pages", async (t) => {
   const h = setup(t, async () => ({ seq: 0, batches: [] }));
   h.message({ t: "hello", client: ME, seq: 0, peers: [] });
   h.message({ t: "comments", block_id: "a", thread_id: "c1" });
@@ -797,6 +798,8 @@ test("the room's comments nudge and every hello refetch the page's threads; an i
   h.message({ t: "inbox" });
   assert.equal(h.comments.length, 2, "another page's comments are not this page's");
   assert.equal(h.inbox, 2, "the inbox nudge still counts");
+  h.message({ t: "extensions" });
+  assert.equal(h.extensions, 1, "account extension changes reach a tab on any page");
 });
 
 test("a vault's nudge and every hello refetch the page's standing, so a round the socket missed while down is read", async (t) => {

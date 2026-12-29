@@ -12,9 +12,9 @@ export default {
   id: "agent-comments",
   group: "ai",
   ...TITLES["agent-comments"],
-  keywords: T("Codex, Claude Code, agent, local agent, @codex, mention, Send to Codex, Ask Codex, comment, thread, reply, answer, fix this, Stop, Send again, Open in chat, Inbox, another device, tablet, iPad, phone, NAS, server, remote, offline"),
+  keywords: T("Codex, Claude Code, Antigravity, agent, local agent, @codex, mention, Send to Codex, Ask Codex, comment, thread, reply, answer, fix this, Stop, Send again, Open in chat, Inbox, another device, tablet, iPad, phone, NAS, server, remote, offline"),
   needs: [
-    { text: T("Codex or Claude Code turned on in Local agents, in the desktop app") },
+    { text: T("Codex, Claude Code or Antigravity turned on in Local agents, in the desktop app") },
     { text: T("From another device: that computer on and connected to your server") },
     { text: T("An account of your own, not a guest's"), fact: "!guest" },
   ],

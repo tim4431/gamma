@@ -2,7 +2,7 @@
 
 # Gamma PDF Annotator
 
-**Organize papers and knowledge, in one place.** Self-hosted, multi-user, Logseq-inspired: read and annotate PDFs in your browser, keep the notes as a nested outliner, and link everything together.
+**Organize papers and knowledge in one place.** Read and annotate PDFs, link notes in a Logseq-inspired outliner, and [write LaTeX together](#collaborate-on-latex-and-code) in your browser. Gamma is self-hosted and supports multiple users.
 
 [![Release](https://img.shields.io/github/v/release/tim4431/Gamma?filter=v%2A&style=flat&label=release&color=2563eb)](https://github.com/tim4431/Gamma/releases/latest)
 [![GitHub stars](https://img.shields.io/github/stars/tim4431/Gamma?style=flat&logo=github&color=eab308)](https://github.com/tim4431/Gamma/stargazers)
@@ -36,9 +36,10 @@ Every picture below is clickable and opens the matching part of the [user guide]
 
 <a href="./docs/user_guide/user_guide.md#comments-and-inbox"><img alt="LaTeX lecture notes in a synced folder, open in Gamma as tabs. A comment on the empty section of a .tex file is sent to Codex on this computer, and the section appears in the source. Then a passage of the compiled PDF is commented and sent too, and the rebuilt PDF shows the equation divided by the square root of d_k with a sentence why; a region of a figure is commented, and the figure turns masked as Codex rebuilds it. Its three answers arrive in the Inbox: the one on the .tex asks about a footnote, a reply in the thread has Codex add it to the source and resolve the thread" src="./docs/assets/demos/demo-agent-collab.webp" width="100%"></a>
 
-- **Comment where you read** — sync a folder of your LaTeX project, notes or code with the desktop app, and comment on what you see: lines of a source file, a passage of the compiled PDF, a region of a figure. Tick **Send to Codex**, or type `@codex`, and Codex or Claude Code, signed in on your computer, works on that comment in the folder: it edits the sources, rebuilds, and answers in the thread.
-- **Read the answers in your Inbox** — each reply is signed with the agent and the computer it ran on, and opens at its passage with the rebuilt PDF already in place. When it needs a decision it asks in the thread, and your reply there continues the same session.
-- **On your terms** — turn an agent on for this computer in **Settings → AI**. It works in the folders you sync or offer it: Codex rebuilds in its sandbox without network, Claude Code only edits and leaves the build to yours, and if you let it ask, a command it wants beyond that waits for your answer.
+- **Chat with Gemini on your Google AI plan** — [install Antigravity CLI](https://antigravity.google/download/), then open **Settings → AI → Local agents** in Gamma Desktop. Choose **Sign in with Google**, turn on **Antigravity** and select it in the chat header. [Setup and privacy](./docs/user_guide/user_guide.md#agents-on-your-computer)
+- **Comment where you read** — sync a folder of your LaTeX project, notes or code with the desktop app. Select a passage, a line of source or a region of a figure and send a comment to Codex, Claude Code or Antigravity.
+- **Read the answers in your Inbox** — each reply names the agent and computer it ran on. Open a reply to return to the passage and continue the same conversation.
+- **Control what can run** — choose the folders agents can work in. Codex can rebuild in its sandbox without network access. Claude Code and Antigravity can edit files. To let them request permission to run a command, select **Ask first**.
 
 → Guide: [Comments and inbox](./docs/user_guide/user_guide.md#comments-and-inbox) · [Working in a synced folder](./docs/user_guide/user_guide.md#working-in-a-synced-folder)
 
@@ -62,7 +63,7 @@ Open a paper by pasting any link — arXiv, DOI, or a publisher page; Gamma find
 - **Highlight** — select text or drag a box around a figure, pick a color, add a note. Each highlight becomes a block in your notes. Highlights already saved in the file by Acrobat, Preview or SumatraPDF come in as blocks too.
 - **Draw** — with a stylus or the mouse: circle a claim, sketch an arrow, highlight freely. Lasso strokes to move, resize, rotate or recolor them; erase whole strokes or part of one. Ink is a note block linked to its place on the page. Notes from Notability come in with their handwriting as live ink you can keep writing on.
 - **Type on the page** — the Text tool puts a text box on a PDF page or a notebook sheet, like Acrobat's, with Markdown and math inside. Boxes are notes too, and export as real text boxes in the annotated PDF.
-- **Follow citations** — references in the PDF are clickable; a global **← Back** unwinds jumps across documents, and a cited arXiv/DOI paper is one click from your library.
+- **Follow citations** — rest the pointer on a citation, a figure or an equation number to preview it, click to go there; a global **← Back** unwinds jumps across documents, and a cited arXiv/DOI paper is one click from your library.
 - **Translate** — redraw a page in your language in place, figures untouched, or translate just a selected sentence. Microsoft's free service works with no setup; a chat model, Google or Youdao are one setting away.
 
 → Guide: [Highlight and annotate](./docs/user_guide/user_guide.md#highlight-and-annotate) · [Draw and type on the page](./docs/user_guide/user_guide.md#draw-and-type-on-the-page) · [Follow links and translate](./docs/user_guide/user_guide.md#follow-links-and-translate)
@@ -90,9 +91,9 @@ Highlights and free notes are the same kind of block, so a paper's notes and a p
 
 <a href="./docs/user_guide/user_guide.md#search"><img alt="In an open paper Ctrl+F finds a word and steps through its matches in the page, then Ctrl+P finds the quantum computing label and opens its papers" src="./docs/assets/demos/demo-search.webp" width="100%"></a>
 
-- **Find in the paper** — in an open PDF, `Ctrl+F` counts the matches and Enter steps through them, marked in the page.
-- **Jump anywhere** — `Ctrl+P` opens any page, folder or label as you type, typos forgiven; `Ctrl+Enter` there searches notes and PDFs, and `Ctrl+Shift+P` runs any command by name.
-- **Search everything** — `Ctrl+F` searches notes, highlights and the full text of every PDF at once; narrow with label and folder chips. Matching is forgiving: "3000" finds "3,000-qubit" across a line break.
+- **Find in a paper or source file** — press `Ctrl+F` and step through matches with Enter. In the code editor, search for a LaTeX command like `\section` or switch on regular expressions.
+- **Jump anywhere** — `Ctrl+P` finds pages, folders and labels as you type, typos forgiven. Open a synced file by name or path, like `sections/methods.tex`. Press `Ctrl+Enter` to search the library or `Ctrl+Shift+P` to run a command by name.
+- **Search everything** — `Ctrl+Shift+F` searches notes, highlights, PDFs and text files at once. Filter by label or folder, or click a match under **Files** to jump to that line in the editor. Even "3000" finds "3,000-qubit" across a line break.
 
 ### Labels or folders?
 
@@ -117,12 +118,30 @@ Coming from Zotero? A folder is a collection and a label is a tag. Importing or 
 
 <a href="./docs/user_guide/user_guide.md#workspaces"><img alt="Three people on one page of a shared workspace: Maya types a question and Sam adds to the takeaway, each caret labeled with its writer's name, while the owner pastes a figure from the paper and drags it larger" src="./docs/assets/demos/demo-collab.webp" width="100%"></a>
 
-- **Edit together** — changes and cursors appear live; edits to different blocks coexist, same-block edits merge.
+- **Edit notes together** — see each other's cursors and changes as you type. Edits to different blocks coexist, and edits to the same block merge.
 - **Comments and an inbox** — comment on a note, a highlight or the whole page, @mention people, reply and resolve; viewers comment too. The bell gathers the mentions, replies, shares and invitations of every workspace and share you can open, and opens each one at its note with the thread showing.
 
 → Guide: [Share a page](./docs/user_guide/user_guide.md#share-a-page) · [Workspaces](./docs/user_guide/user_guide.md#workspaces) · [Comments and inbox](./docs/user_guide/user_guide.md#comments-and-inbox)
 
+### Collaborate on LaTeX and code
+
+Three coauthors, one `main.tex`. Maya corrects a measurement, Sam calculates the pendulum's period, and you finish the equation and review all three changes.
+
+<a href="./docs/user_guide/user_guide.md#code-editor"><img alt="In main.tex, Maya replaces “about forty” with 40.2 seconds and Sam adds the period of 2.01 seconds. Alex types the result for gravity, 9.8 m/s², then clicks Accept all to keep the three named suggestions." src="./docs/assets/demos/demo-code-collab.webp" width="100%"></a>
+
+- **Open a [GitHub repository](./docs/user_guide/user_guide.md#github-repositories)** — connect GitHub once, pick a repository in **Add → Add GitHub repository…**, edit together, review incoming changes and push selected files in one commit.
+- **Write in the same file** — sync your project folder to a shared workspace and invite coauthors as editors. Open a `.tex` file, a `.bib` file or a script in the code editor with syntax highlighting and line numbers. Select a passage to comment on it.
+- **Review each other's edits** — choose **Editing** to edit directly or **Reviewing** to show who changed what. Coauthors see your suggestions when you save. Review them inline or line by line, then accept or reject changes individually or for the whole file.
+- **Resolve overlapping edits** — Gamma autosaves when you pause and combines independent edits. If changes overlap, saving pauses. Open **Compare** to choose which version to keep for each difference.
+
+For browser editing on a server, turn on **Choose files… → Edits made online** on the computer that syncs the folder. Changes reach that computer at the next sync. Share links open the source read-only.
+
+→ [Code editor](./docs/user_guide/user_guide.md#code-editor) · [Working in a synced folder](./docs/user_guide/user_guide.md#working-in-a-synced-folder) · [Compare versions and recover edits](./docs/user_guide/user_guide.md#compare-versions-and-recover-edits)
+
 ## Connect your research
+
+- **[Extension marketplace](./docs/user_guide/user_guide.md#in-app-extensions)** opens from the account menu. Browse [official extensions](https://gammapdf.com/extensions/), enable tools for your account or [install a trusted GitHub repository](./docs/dev/extensions.md#install-from-the-marketplace) as a server admin.
+- **[Daily arXiv](https://github.com/tim4431/gamma-daily-arxiv)**, an official extension, shows new papers from your favorite authors and topics, with an optional daily Inbox reminder. A server admin installs it from the marketplace. Browse [official extensions](./docs/extensions/README.md#official-extensions) or [build your own](./docs/extensions/README.md) and [publish it](./docs/extensions/publishing.md).
 
 <a href="./docs/user_guide/user_guide.md#assistants"><img alt="Gamma in the middle of an assistant prompt that mentions @Gamma and a paper, the Obsidian, Notion and Zotero import and export arrows, and the Gamma Connector saving a paper with the publisher sign-in kept per journal" src="./docs/assets/branding/gamma-connections-light.svg" width="100%"></a>
 
@@ -143,7 +162,7 @@ Coming from Zotero? A folder is a collection and a label is a tag. Importing or 
 
 Get the Mac app from the [**Mac App Store**](https://apps.apple.com/us/app/gamma-pdf-reader/id6814705181?mt=12), the Windows app from the [**Microsoft Store**](https://apps.microsoft.com/detail/9N8WGWR2J2MV), the iPad app from [**TestFlight**](https://testflight.apple.com/join/nTmSHDx6), or download standalone installers and the Android APK from [**GitHub Releases**](https://github.com/tim4431/Gamma/releases/latest).
 
-- **Desktop app** — a self-contained Gamma with local libraries on your disk, no Docker, Python or Node. It also opens any Gamma server you host (the NAS, a VPS) and keeps [offline copies](./docs/user_guide/user_guide.md#offline-copies) of its workspaces. Details: [desktop/](./desktop/).
+- **Desktop app** — a self-contained Gamma with local libraries on your disk, no Docker, Python or Node. It also opens any Gamma server you host (the NAS, a VPS) and keeps [offline copies](./docs/user_guide/user_guide.md#offline-copies) of its workspaces. Its own libraries answer only the computer it runs on until you [open one to your home network](./docs/user_guide/user_guide.md#from-your-computer-to-your-phone), for your phone or another computer. Details: [desktop/](./desktop/).
   - **macOS** (Apple silicon) — two builds, use either: the [**Mac App Store**](https://apps.apple.com/us/app/gamma-pdf-reader/id6814705181?mt=12)'s, which the store keeps up to date, or the dmg from GitHub Releases. The store's runs in Apple's sandbox: it opens PDFs from the Finder but not folders, and keeps its data apart from a dmg install's. The dmg is not notarized: on first launch macOS says *Apple could not verify Gamma* → *System Settings → Privacy & Security → Open Anyway* (once).
   - **Windows** — from the [**Microsoft Store**](https://apps.microsoft.com/detail/9N8WGWR2J2MV), or the installer from GitHub Releases, which is not signed: SmartScreen → *More info → Run anyway*. Both update themselves.
   - **Debian/Ubuntu** — `sudo apt install ./Gamma-<version>-linux-amd64.deb` (`-linux-arm64.deb` on 64-bit ARM); it updates itself.
@@ -246,7 +265,7 @@ cd ../backend
 GAMMA_STATIC_DIR=../frontend/dist uvicorn app:app --host 127.0.0.1 --port 9001
 ```
 
-Put a TLS-terminating reverse proxy (Caddy, nginx) in front of 9001 for a domain, at the root of a host name of its own (a subdomain such as `gamma.example.com`), not under a path. Send the full certificate chain (`fullchain.pem`): a certificate without its intermediate loads in a browser but fails Gamma servers syncing from Linux and the mobile apps. Keep the proxy's read timeout above 25 s, since a desktop app's computer holds a poll open that long. Gamma sends HSTS (one year, without `includeSubDomains`) only over https to a public name, never to an IP address or a `.lan` name, and leaves a proxy's own HSTS header alone. A self-signed certificate works in the desktop app, which trusts it by its fingerprint after you check it. To move a server from http:// to https://, change its address in the desktop launcher's server settings: the synced vaults, the computer and the offline copies move with it, and a same-host redirect from http to https is followed by such a move on its own ([HTTPS for a NAS](docs/dev/https.md)). The proxy must pass WebSocket upgrades on `/api/ws/`: Caddy does by itself; nginx needs `proxy_http_version 1.1;`, `proxy_set_header Upgrade $http_upgrade;` and `proxy_set_header Connection "upgrade";` in that location; Synology's reverse proxy needs its WebSocket custom header (Custom Header → Create → WebSocket). Without them edits still save, and other people's edits arrive every couple of seconds, but nobody sees anyone's cursor, and the server log says so once an hour (Settings → Server). If you use HTTP/3, consider limiting Caddy to `protocols h1 h2` — a Chrome QUIC bug can make large PDFs crawl. A proxy's request-body limit (Cloudflare's 100 MB, nginx's `client_max_body_size`) does not cap your PDFs: a file past 32 MiB goes up in parts of that size, so the proxy only has to allow that much per request. Gamma itself caps no file's size, only an account's total storage when an admin sets a quota (Settings → Users). An upload a proxy does refuse says so in its error instead of looking like Gamma's refusal. Gamma's login throttle counts per client address, which it takes from the proxy's `X-Forwarded-For` only when the proxy's own address is in `FORWARDED_ALLOW_IPS` (below). Behind a proxy, set it to the proxy's address, or in Docker to the subnet of the compose network the proxy container shares with Gamma (pin that subnet in the compose file). Otherwise every visitor shares the proxy's rate-limit bucket. The build ships Brotli and gzip copies of its assets. The backend serves them itself, and a proxy that serves `dist` directly can too ([serving the build](docs/dev/debugging.md#serving-the-build)).
+Put a TLS-terminating reverse proxy (Caddy, nginx) in front of 9001 for a domain, at the root of a host name of its own (a subdomain such as `gamma.example.com`), not under a path. Send the full certificate chain (`fullchain.pem`): a certificate without its intermediate loads in a browser but fails Gamma servers syncing from Linux and the mobile apps. Keep the proxy's read timeout above 25 s, since a desktop app's computer holds a poll open that long. Gamma sends HSTS (one year, without `includeSubDomains`) only over https to a public name, never to an IP address or a `.lan` name, and leaves a proxy's own HSTS header alone. A self-signed certificate works in the desktop app, which trusts it by its fingerprint after you check it. To move a server from http:// to https://, change its address in the desktop launcher's server settings: the synced vaults, the computer and the offline copies move with it, and a same-host redirect from http to https is followed by such a move on its own ([HTTPS for a NAS](docs/dev/https.md)). The proxy must keep the `Host` header (nginx: `proxy_set_header Host $http_host;`), or making tokens and changing some server settings is refused as cross-origin. It must also pass WebSocket upgrades on `/api/ws/`: Caddy does by itself; nginx needs `proxy_http_version 1.1;`, `proxy_set_header Upgrade $http_upgrade;` and `proxy_set_header Connection "upgrade";` in that location; Synology's reverse proxy needs its WebSocket custom header (Custom Header → Create → WebSocket). Without them edits still save, and other people's edits arrive every couple of seconds, but nobody sees anyone's cursor, and the server log says so once an hour (Settings → Server). If you use HTTP/3, consider limiting Caddy to `protocols h1 h2` — a Chrome QUIC bug can make large PDFs crawl. A proxy's request-body limit (Cloudflare's 100 MB, nginx's `client_max_body_size`) does not cap your PDFs: a file past 32 MiB goes up in parts of that size, so the proxy only has to allow that much per request. Gamma itself caps no file's size, only an account's total storage when an admin sets a quota (Settings → Users). An upload a proxy does refuse says so in its error instead of looking like Gamma's refusal. Gamma's login throttle counts per client address, which it takes from the proxy's `X-Forwarded-For` only when the proxy's own address is in `FORWARDED_ALLOW_IPS` (below). Behind a proxy, set it to the proxy's address, or in Docker to the subnet of the compose network the proxy container shares with Gamma (pin that subnet in the compose file). Otherwise every visitor shares the proxy's rate-limit bucket. The build ships Brotli and gzip copies of its assets. The backend serves them itself, and a proxy that serves `dist` directly can too ([serving the build](docs/dev/debugging.md#serving-the-build)).
 
 </details>
 
@@ -256,6 +275,8 @@ Put a TLS-terminating reverse proxy (Caddy, nginx) in front of 9001 for a domain
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `GAMMA_DATA_DIR` | No | `data/` at the repo root (`/data` in Docker) | Where `users.db` and the per-workspace data live |
+| `GAMMA_EXTENSIONS_DIR` | No | unset | A directory of [trusted server-installed extensions](./docs/dev/extensions.md#operator-folders). An empty value turns extensions off. |
+| `GAMMA_EXTENSION_INSTALL` | No | unset | Overrides the admins' switch **Settings → Extensions → Allow installs**: `0` never lets them [install extensions](./docs/dev/extensions.md#install-from-the-marketplace), whose code runs with the server's access, and `1` always does |
 | `GAMMA_STATIC_DIR` | No | unset (`/app/static` in Docker) | Built frontend to serve as SPA; unset = API only |
 | `GAMMA_PORT` | No | `9001` | Listen port (Docker entrypoint only) |
 | `FORWARDED_ALLOW_IPS` | Behind a reverse proxy | `127.0.0.1` (Docker too) | Addresses of reverse proxies whose `X-Forwarded-For` / `-Proto` headers are believed (uvicorn's setting; comma list, networks allowed, `*` for any — only when nothing but the proxy can reach the port). Rate limits key on the client address this yields: behind a proxy that is not listed, every visitor shares the proxy's |

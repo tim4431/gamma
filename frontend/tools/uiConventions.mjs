@@ -51,6 +51,7 @@
 //                    says so in a ui-allow
 //   field-focus      a :focus rule (not -visible or -within) that sets a border
 //   accent-color     accent-color off :root and html
+//   has-container    :has() on html, body, .app, .main or the notes' own boxes
 //
 // A deliberate exception says why in a comment: `ui-allow <rule>: why`. In a
 // script it may be a // line, a /* */ inside a tag or a {/* */}, in a
@@ -105,6 +106,7 @@ export const RULES = {
   "inherit-size": { fix: "leave a control's size to the control reset (its parent's, scaled once) or give it a --fs-* token, never font-size: inherit", doc: "#interface-size-and-text-size" },
   "field-focus": { fix: "a field joins the field list beside the focus ring in app.css instead of a :focus border", doc: "#keyboard-focus" },
   "accent-color": { fix: "native controls take the accent from the root's accent-color", doc: "#buttons" },
+  "has-container": { fix: "put a class where the state is known, never a :has() on a box that holds the notes: each DOM change in it restyles them all", doc: "#adding-a-control" },
 };
 export const RULE_IDS = Object.keys(RULES);
 
@@ -422,6 +424,7 @@ const HOVER_MEDIA = /\(\s*hover\s*:\s*(?:hover|none)\s*\)/;
 const REVEALS = new Set(["opacity", "visibility", "display", "pointer-events", "user-select", "-webkit-user-select"]);
 const inputLike = (sel) => { const last = compounds(sel).at(-1) || ""; return /(?:^|[^\w-])(?:input|textarea)\b/.test(last) || /\.[\w-]*(?:Input|Textarea)\b/.test(last); };
 
+const HOLDS_NOTES = /^(?:html|body|:root|\.(?:app|main|sidebar|blockList)(?![-\w])).*:has\(/;
 function scanStyles(css, hit, file = "") {
   const decls = declarations(css);
   const line = (d) => [d.line, d.line];
@@ -435,6 +438,9 @@ function scanStyles(css, hit, file = "") {
       && !decls.slice(i + 1).some((e) => e.rule === d.rule && e.prop === "font-size")
       && !selectors(d.selector).every(inputLike)) hit("font-inherit", d.line, line(d), say(d));
     if (d.prop === "font-size" && /^inherit\b/.test(d.value) && !selectors(d.selector).every(inputLike)) hit("inherit-size", d.line, line(d), say(d));
+  }
+  for (const d of decls.filter((d, i) => d.rule !== decls[i - 1]?.rule)) {
+    if (selectors(d.selector).some((s) => compounds(s).some((c) => HOLDS_NOTES.test(c)))) hit("has-container", d.line, line(d), d.selector.slice(0, 140));
   }
   const onHover = (media) => media.find((m) => HOVER_MEDIA.test(m));
   for (const d of decls) {

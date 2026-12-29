@@ -104,8 +104,9 @@ export const computerExportPath = (id) => `${API}/local-agents/chat/history/${en
 // error, busy, reload, say, send, answer, stop, newChat, revokeGrants}`:
 //   computer      the strip's facts as the server read them ({agent, label,
 //                 ready, problem, folder, folder_id, paused, turn, models,
-//                 grants, dir, session}, and for another computer's agent
-//                 {computer, online, since, remote: true}), null until read;
+//                 grants, dir, session, sessions}, and for another
+//                 computer's agent {computer, online, since, remote: true}),
+//                 null until read; `sessions` whether History lists the CLI's own;
 //                 `models` the agent's [{id, label, efforts, effort,
 //                 default}], `grants` the commands allowed in the
 //                 conversation [{command, cwd, host}]

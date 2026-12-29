@@ -7,8 +7,8 @@ import { PREFS } from "../src/app/prefDefs.js";
 import { TOPBAR, TOPBAR_ITEMS } from "../src/app/topbarItems.js";
 import { BAR_MODES, BAR_PLACES } from "../src/shared/model/barLayout.js";
 
-const ORDER = ["add", "tasks", "search", "share", "sync", "inbox", "view"];
-const MODES = { add: "always", tasks: "always", search: "always", share: "always", sync: "auto", inbox: "always", view: "always" };
+const ORDER = ["add", "tasks", "search", "share", "sync", "inbox", "view", "extensions"];
+const MODES = { add: "always", tasks: "always", search: "always", share: "always", sync: "auto", inbox: "always", view: "always", extensions: "auto" };
 const PLACES = { add: "top", tasks: "top", search: "pane", share: "pane", inbox: "top", view: "pane" };
 
 test("every item offers known modes, auto only with its own word, and has the parts its row and anchor need", () => {
@@ -44,7 +44,7 @@ test("the default is the bar's order and each item's own mode and place, and the
   assert.equal(PREFS.topbar.default, TOPBAR.DEFAULT);
   const value = TOPBAR.setMode(TOPBAR.move(undefined, "search", 0), "inbox", "auto");
   assert.deepEqual(PREFS.topbar.parse(PREFS.topbar.serialize(value)),
-    { order: ["search", "add", "tasks", "share", "sync", "inbox", "view"], modes: { ...MODES, inbox: "auto" }, places: PLACES });
+    { order: ["search", "add", "tasks", "share", "sync", "inbox", "view", "extensions"], modes: { ...MODES, inbox: "auto" }, places: PLACES });
   assert.equal(PREFS.topbar.parse("not json"), undefined);
   assert.equal(PREFS.topbar.parse(JSON.stringify(["add"])), undefined);
   assert.equal(PREFS.syncPillScope, undefined, "the old sync pill preference is gone");
@@ -55,7 +55,7 @@ test("a stored value comes back whole: unknown ids dropped, missing or unoffered
   assert.deepEqual(TOPBAR.normalize({ modes: { tasks: "auto", ghost: "hidden" } }).modes, { ...MODES, tasks: "auto" });
   assert.deepEqual(TOPBAR.normalize({ modes: { add: "auto", view: "bogus", sync: "always" } }).modes, { ...MODES, sync: "always" },
     "Add offers no auto; the View menu no such mode");
-  assert.deepEqual(TOPBAR.normalize({ order: ["view", "ghost", "add"] }).order, ["view", "add", "tasks", "search", "share", "sync", "inbox"],
+  assert.deepEqual(TOPBAR.normalize({ order: ["view", "ghost", "add"] }).order, ["view", "extensions", "add", "tasks", "search", "share", "sync", "inbox"],
     "the items the order lacks follow the ones before them");
   for (const bad of [null, undefined, "always", 3, ["always"]]) assert.equal(TOPBAR.normalize(bad), undefined);
   assert.ok(TOPBAR.isDefault(TOPBAR.DEFAULT));
@@ -67,8 +67,10 @@ test("a stored value comes back whole: unknown ids dropped, missing or unoffered
 test("places: the preference on a desktop, the phone's bar without the items it has no room for, a guide everything", () => {
   const places = (value, options) => Object.fromEntries(TOPBAR.place(value, options).map((x) => [x.id, x.at]));
   const all = (place) => Object.fromEntries(TOPBAR_ITEMS.map((item) => [item.id, place]));
-  assert.deepEqual(places(TOPBAR.DEFAULT, { active: { sync: true } }), all("bar"));
-  assert.deepEqual(places(undefined, { active: { sync: true } }), all("bar"), "no preference reads as the default");
+  const active = { sync: true, extensions: true };
+  assert.deepEqual(places(TOPBAR.DEFAULT, { active }), all("bar"));
+  assert.deepEqual(places(undefined, { active }), all("bar"), "no preference reads as the default");
+  assert.equal(places(undefined).extensions, "menu", "no Extensions button while no extension opens anything");
   assert.deepEqual(TOPBAR.place(undefined).map((x) => x.id), ORDER);
   assert.deepEqual(TOPBAR.place(TOPBAR.move(undefined, "search", 0)).map((x) => x.id).slice(0, 2), ["search", "add"], "in the layout's order");
 
@@ -83,8 +85,8 @@ test("places: the preference on a desktop, the phone's bar without the items it 
   assert.equal(places(quiet, { open: "search" }).search, "menu", "a hidden item's popover opens off the bar");
   assert.equal(places({ modes: { sync: "hidden" } }, { active: { sync: true } }).sync, "menu");
 
-  const phone = places(TOPBAR.DEFAULT, { phone: true, active: { sync: true } });
-  assert.deepEqual(phone, { ...all("bar"), tasks: "menu", inbox: "menu", view: "menu" });
+  const phone = places(TOPBAR.DEFAULT, { phone: true, active });
+  assert.deepEqual(phone, { ...all("bar"), tasks: "menu", inbox: "menu", view: "menu", extensions: "menu" });
   assert.equal(places({ modes: { add: "hidden" } }, { phone: true }).add, "menu", "the phone's bar follows the preference");
 
   const hidden = { modes: all("hidden") };
@@ -103,8 +105,8 @@ test("split: the page's own buttons go to the panes, the rest stay on top, the s
   assert.deepEqual(TOPBAR.modesOf(TOPBAR.item("sync")), ["always", "auto", "hidden"], "Every page, Synced pages, Hidden; Synced pages the default");
   for (const where of BAR_PLACES) assert.ok(TOPBAR.placeLabel(where) !== where && TOPBAR.placeTip(where), `${where} has a word and a tooltip`);
   const at = (value, options) => Object.fromEntries(TOPBAR.place(value, options).map((x) => [x.id, x.at]));
-  assert.deepEqual(at(undefined, { split: true, active: { sync: true } }),
-    { add: "bar", tasks: "bar", search: "pane", share: "pane", sync: "bar", inbox: "bar", view: "pane" });
+  assert.deepEqual(at(undefined, { split: true, active: { sync: true, extensions: true } }),
+    { add: "bar", tasks: "bar", search: "pane", share: "pane", sync: "bar", inbox: "bar", view: "pane", extensions: "bar" });
   assert.equal(at(TOPBAR.setPlace(undefined, "inbox", "pane"), { split: true }).inbox, "pane");
   assert.equal(at(TOPBAR.setPlace(undefined, "sync", "pane"), { split: true, active: { sync: true } }).sync, "bar");
   assert.equal(at(TOPBAR.setPlace(undefined, "search", "pane"), { split: true, phone: true }).search, "pane",

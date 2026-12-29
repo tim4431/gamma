@@ -251,7 +251,7 @@ svg { --accent: #92620e; --accent-bg: #f4e8cf; --accent-fill: #80530a; --accent-
   </g>
   <g class="m-pulse" style="--m-at: 2.9">
     <g class="m-grow-y" style="--m-at: 1.6">
-      <path class="m-glyph" d="M224.5 40.5l3.5 2.5-3.5 2.5z" />
+      <path class="m-glyph" d="M226 41.5l3 3-3 3" />
       <text class="m-label-dim" x="236" y="48">Page 1</text>
     </g>
     <g class="m-grow-y" style="--m-at: 1.65">

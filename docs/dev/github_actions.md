@@ -1,6 +1,6 @@
 # GitHub Actions
 
-Ten workflows live in `.github/workflows/`. A merge to `main` publishes
+Thirteen workflows live in `.github/workflows/`. A merge to `main` publishes
 the Docker image and, when their paths changed, the website and the fleet
 agent's image; it releases no app. The desktop app, the Android app and
 the browser extension are released together by dispatching `desktop.yml`
@@ -29,7 +29,9 @@ Watchtower (the `update-demo-server`, `update-share-host` and
 | `docker` | `docker.yml` | every push to `main` except one that only touches the account server or the website; dispatched by the desktop release with a version; manual dispatch from any branch (a `sha-<short>` image only) | `ghcr.io/tim4431/gamma:sha-<short>` on every run; `:latest` only from `main`; `:<version>` and `:<major.minor>` when dispatched with a version; linux/amd64 + arm64 |
 | `cloud` | `cloud.yml` | a pull request touching `cloud/`; manual dispatch from any branch (`update-account-server` skill) | pass/fail: the account server's pytest; when dispatched and green, `ghcr.io/tim4431/gamma-cloud:latest` + `:sha-<short>` (`cloud/Dockerfile`, amd64) |
 | `fleet` | `fleet.yml` | a pull request or a push to `main` touching `cloud/fleet/`; manual dispatch from any branch | pass/fail: the fleet agent's pytest; on a push to main or a dispatch, when green, `ghcr.io/tim4431/gamma-fleet:latest` + `:sha-<short>` (`cloud/fleet/Dockerfile`, amd64; [hosted.md](hosted.md)) |
-| `site` | `site.yml` | a PR or a push to `main` touching `sites/`, `docs/` (the artwork it copies and the documents it renders), `desktop/ui/fonts/` (the font it copies), `docker-compose.yml.example` (the file the front page shows), `PRIVACY.md` or `TERMS.md`; manual dispatch from any branch (`build-site` skill) | pass/fail: the site builds with every internal link resolving and its Worker passes a dry run; on a push or dispatch, gammapdf.com: `sites/dist` deployed as a Cloudflare Worker (static assets only; needs `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`; [sites/README.md](../../sites/README.md)) |
+| `site` | `site.yml` | a PR or a push to `main` touching `sites/`, `docs/` (the artwork it copies and the documents it renders), `desktop/ui/fonts/` (the font it copies), `docker-compose.yml.example` (the file the front page shows), `PRIVACY.md` or `TERMS.md`; manual dispatch from any branch (`build-site` skill) | pass/fail: the extension directory's tests, the site builds with every internal link resolving and its Worker passes a dry run; on a push or dispatch, gammapdf.com: `sites/dist` deployed as a Cloudflare Worker, its database brought up to date (needs `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`; [sites/README.md](../../sites/README.md)) |
+| `extension-directory` | `extension-directory.yml` | an issue made with the extension form is opened, edited or reopened; the label `extension-approved` is added to it; daily at 05:41 UTC; manual dispatch | a comment with the result of the package's check; the approved commit in the database of gammapdf.com; an issue for each newer version of a listed package ([below](#extension-directoryyml)) |
+| `check-extension` | `check-extension.yml` | called by the repositories of extension authors, on their pushes and pull requests; never runs in this one | pass/fail there, with everything a listing would still need in the run's summary, or the link to the filled-in form for a version tag ([below](#check-extensionyml)) |
 | `ipad` | `ipad.yml` | a pull request touching `ipad/`, the server's mobile entry and pins (`backend/gamma_mobile.py`, `backend/requirements-mobile.txt`), `backend/requirements.txt`, the text recognition models the app carries (`backend/tessdata/`), the ink fixtures its tests read (`tests/shared/inkwidth.json`, `inkhold.json`), the desktop app's chrome pages the app carries (`desktop/ui/`), `tools/build_frontend_if_needed.mjs` or the workflow; manual dispatch | pass/fail on macOS: the app's Python, wheels, server code and web app prepared (`ipad/scripts/build-python.sh`), the Xcode project generated (XcodeGen), the XCTest suite on an iPad simulator with the embedded server started, an unsigned device build ([ipad/README.md](../../ipad/README.md)) |
 | `android` | `android.yml` | a pull request touching `android/`, the server's mobile entry and pins, `backend/requirements.txt`, the text recognition models (`backend/tessdata/`), the ink fixtures, `desktop/ui/`, `tools/build_frontend_if_needed.mjs` or the workflow; manual dispatch | pass/fail on Ubuntu: the JVM unit tests, an unsigned 64-bit ARM release build checked for 16 KB alignment, and the device tests on an x86_64 Android 16 emulator with the embedded server started |
 | `Assistant plugin package` | `codex-plugin.yml` | PRs touching the plugin or its tooling, or manual dispatch | plugin packaging and installer tests on Windows/macOS/Linux and preview plugin release assets (`plugins-<os>` artifacts) |
@@ -49,6 +51,8 @@ merge ───────▶ docker.yml  ghcr :latest                         
          └──▶ fleet.yml   test → ghcr gamma-fleet :latest           ← only when cloud/fleet/ changed
 PR touching cloud/ ──▶ cloud.yml: test                            ← instead of check, for cloud/-only PRs
 PR touching sites/ ──▶ site.yml: check                            ← instead of check, for sites/-only PRs
+an author's push ──▶ check-extension.yml, in their repository: what a listing still needs
+extension issue ──▶ extension-directory.yml: result as a comment ──▶ label extension-approved ──▶ the database of gammapdf.com
 build-site ──▶ site.yml --ref <branch>: check → gammapdf.com        ← no merge needed
 update-account-server ──▶ cloud.yml --ref <branch>: test → ghcr gamma-cloud :latest :sha-<short>
                           then pull + restart on the VPS          ← no merge needed
@@ -663,24 +667,99 @@ dispatch, it needs the file on `main` once before the first run.
 
 ## `site.yml`
 
-gammapdf.com ([sites/README.md](../../sites/README.md)); it depends on no
-app code, only on `sites/`, `PRIVACY.md`, `TERMS.md`, `desktop/ui/fonts/` (the
+gammapdf.com ([sites/README.md](../../sites/README.md)).
+The workflow watches `sites/`, `PRIVACY.md`, `TERMS.md`, `desktop/ui/fonts/` (the
 Inter file the pages use), `docker-compose.yml.example` (the front page shows
 it) and `docs/`: the artwork the build copies and the user guide and the design pages it
 renders as pages, so a change under `docs/` on `main` deploys the site.
-`check`: `npm ci`, `node build.mjs --strict` (fails on an internal link,
+`check`: the tests of the directory tool
+(a pull request that touches the tool or the server code it is made of runs
+this too), `npm ci`, the tests of the directory's pages, its database made
+locally (`node database.mjs --local`), `node build.mjs --strict` (fails on an internal link,
 picture or anchor that resolves to nothing), the key pages present in `dist/` (index,
-404, pricing, privacy, terms, the user guide, the design pages' index, the sitemap,
+404, pricing, the extension directory's frame and publishing page, privacy, terms, the user guide, the design pages' index, the sitemap,
 `_redirects`, `_headers`, the favicon, the font), no `<!--#` build directive left unexpanded, no documentation section
 listed twice in the sidebar, and `wrangler
 deploy --dry-run` (bundles the Worker and reads `wrangler.jsonc` — no
 credentials). Runs on a PR touching those paths and first on every deploy. `deploy` (a push to `main` touching those paths, or
 a dispatch from any branch — the `build-site` skill, `gh workflow run
-site.yml --ref dev`): builds again and `wrangler deploy`s with the
+site.yml --ref dev`): builds again, brings the
+[extension database](../../sites/README.md#the-database) up to date
+(`node database.mjs --remote`: created if there is none, new migrations
+applied, and a new one filled with the index that is published), then `wrangler deploy`s with the
 `CLOUDFLARE_*` secrets (`cloudflare/wrangler-action`, which uses the
-wrangler `sites/package.json` installs). The live site is the last deploy from whichever
+wrangler `sites/package.json` installs). It changes no listing, so a branch
+that is behind loses none. The live site is the last deploy from whichever
 branch; the next merge to `main` touching the site replaces a branch
 deploy with `main`'s.
+
+## `extension-directory.yml`
+
+The [extension directory](../extensions/standard.md#the-directory), which is
+the [database of gammapdf.com](../../sites/README.md#the-database). All of its rules are in
+[tools/extension_directory.py](../../tools/extension_directory.py), which
+needs Python alone, reads a package without running it and prints SQL.
+
+- `validate` runs for an issue whose title starts with `[Extension]` or that
+  has the label `extension-submission`, when it is opened, edited or
+  reopened. It posts the result with the exact commit. An issue that was
+  approved loses `extension-approved` first. When the check itself breaks,
+  the comment says that, links the log and counts as a check that did not
+  pass. The job can comment and label.
+- `register` runs when `extension-approved` is added. It refuses a label by
+  somebody without write access, or by an app. It lists the commit of the newest result from before the label,
+  never what the issue says now or what a later check found: each result starts with a hidden marker naming the repository,
+  tag, commit and id, and only one at the start of a comment by
+  `github-actions[bot]` counts. The commit is checked again, written to the
+  database, read back from the published index, and the issue is closed with
+  a link to the listing. After a run that stopped, run it again or add the
+  label again: a version that is there already is no problem. The same job answers the choices **list**, **list as
+  official** and **withdraw** of the *Run workflow* form.
+- `update` runs daily and by hand. It exports the database as an artifact
+  first, and writes the stars and last pushes. For the newest version tag of each listed
+  package, official ones included, it opens the issue a submission would
+  open, with the result as a comment, so an approval is the same label. A
+  package that fails its check is named in the log and holds nothing up. A
+  version that has an open issue gets no second one, and neither does one
+  whose issue by the bot was closed. An issue the bot could open and not
+  answer gets its result on the next day.
+
+A version is compared with the one
+before it in two dots (`old..new`): three would hide code that the older
+version had removed and the newer one brings back.
+
+Anybody can open an issue, so its text reaches the tool through the event
+file only, and no script of the workflow contains an expression. Text from
+a package is written into a comment with every mark as an entity, and into
+SQL as hex. Only the steps that hand the finished statements to Cloudflare
+get its token.
+
+It needs the labels `extension-submission` and `extension-approved`, and the
+`CLOUDFLARE_*` secrets with the permission *D1: Edit*. GitHub reads a
+workflow for issues and schedules from `main` alone, so a change of it works
+once it is merged.
+
+## `check-extension.yml`
+
+A [reusable workflow](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)
+that authors call from their own repository, as the
+[starter](../../examples/gamma-extension/.github/workflows/check.yml) does
+([publishing guide](../extensions/publishing.md#2-check-it)). It checks the
+author's repository out, then the part of Gamma that
+[tools/extension_directory.py](../../tools/extension_directory.py) imports, and
+runs `try`: the rules of a submission, on the files of that push. Tool and
+rules come from the commit the called workflow file is taken from, so
+`@main` always means the newest. The directory is the published one. To try a change before it is on `main`, call
+the workflow from a scratch repository with `@<branch>`. For a tag
+like `v1.0.0` it also compares the tag with the manifest and the directory.
+It runs with the author's read-only token and their minutes, and nothing of
+theirs is executed.
+
+They all name `check-extension.yml@main`, so the file cannot be renamed, a new
+input needs a default, and a permission beyond `contents: read` would stop
+every one of them. A change of the tool reaches them with the merge to `main`.
+When the tool imports something outside `backend/gamma`, add it to the sparse
+checkout.
 
 ## Running and watching by hand
 
@@ -692,6 +771,7 @@ gh workflow run docker.yml --ref v0.2.3 -f version=0.2.3     # re-tag an image
 gh workflow run chrome-store.yml --ref main                  # submit the latest release's Connector zip again
 gh workflow run docker.yml --ref dev                         # branch image :sha-<short> only (never :latest)
 gh workflow run site.yml --ref dev                           # check + deploy gammapdf.com — the `build-site` skill
+gh workflow run extension-directory.yml --ref main           # look for newer versions of listed extensions now
 gh workflow run cloud.yml --ref dev                          # test + publish the account server — the `build-cloud` skill
 gh workflow run android.yml --ref dev                        # the Android checks on a branch
 
@@ -719,8 +799,8 @@ shows which exist.
 | `ANDROID_KEYSTORE_BASE64` (the release keystore, base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | `desktop.yml`, the `android` job's build step: the signed APK on the release and the signed bundle for Google Play ([above](#google-play-once)) |
 | `PARTNER_CENTER_TENANT_ID`, `PARTNER_CENTER_SELLER_ID`, `PARTNER_CENTER_CLIENT_ID`, `PARTNER_CENTER_CLIENT_SECRET` | `desktop.yml`, the `store` job: Microsoft Store submission via `msstore` ([release.md](../../desktop/docs/release.md#microsoft-store) says where each value comes from) |
 | `PLAY_SERVICE_ACCOUNT_JSON` | `desktop.yml`, the `play` job: the service account's JSON key, invited in the Play Console with *Release apps to testing tracks* ([above](#google-play-once)) |
-| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | `site.yml`, `deploy`: gammapdf.com as a Cloudflare Worker ([sites/README.md](../../sites/README.md)) |
-| `GITHUB_TOKEN` (automatic) | releases and tags, the dispatches of `docker.yml` and `chrome-store.yml`, the TestFlight marker's push to `main`, the GHCR pushes (`gamma`, `gamma-cloud`, `gamma-fleet`) |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | `site.yml`, `deploy`: gammapdf.com as a Cloudflare Worker and its database; `extension-directory.yml`: the listings in that database ([sites/README.md](../../sites/README.md)) |
+| `GITHUB_TOKEN` (automatic) | releases and tags, the dispatches of `docker.yml` and `chrome-store.yml`, the TestFlight marker's push to `main`, the extension directory's comments and issues, the GHCR pushes (`gamma`, `gamma-cloud`, `gamma-fleet`) |
 
 Set them from a terminal with `gh secret set NAME` (prompts for the value);
 never paste secret values into chat or files.

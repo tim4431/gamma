@@ -1,5 +1,5 @@
-"""Stand-ins for Codex CLI and Claude Code (fake_codex.py, fake_claude.py)
-and what the local agents' tests share: the argv that starts each, scripting
+"""Stand-ins for Codex CLI, Claude Code and Antigravity CLI (fake_codex.py,
+fake_claude.py, fake_antigravity.py) and what the local agents' tests share: the argv that starts each, scripting
 it, reading its log, whether a process is still alive, and this server's
 ``/mcp`` on a socket the stand-ins reach (``serve_mcp``)."""
 
@@ -15,17 +15,19 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 FAKE_CODEX = str(HERE / "fake_codex.py")
 FAKE_CLAUDE = str(HERE / "fake_claude.py")
-ARGV = {"codex": [sys.executable, FAKE_CODEX], "claude": [sys.executable, FAKE_CLAUDE]}
+FAKE_ANTIGRAVITY = str(HERE / "fake_antigravity.py")
+ARGV = {"codex": [sys.executable, FAKE_CODEX], "claude": [sys.executable, FAKE_CLAUDE],
+        "antigravity": [sys.executable, FAKE_ANTIGRAVITY]}
 
 
 def use_fakes(monkeypatch, log: Path | None = None, **script) -> None:
-    """Both agents are the fakes (``GAMMA_AGENT_CODEX`` / ``_CLAUDE``) and
+    """Every agent is its fake (``GAMMA_AGENT_CODEX`` and so on) and
     never the real CLIs on this computer (no PATH, no fallbacks), scripted by
     ``script`` (``FAKE_AGENT``), logging to ``log``."""
     from gamma.local_agents import catalog
 
-    monkeypatch.setenv("GAMMA_AGENT_CODEX", json.dumps(ARGV["codex"]))
-    monkeypatch.setenv("GAMMA_AGENT_CLAUDE", json.dumps(ARGV["claude"]))
+    for name, argv in ARGV.items():
+        monkeypatch.setenv(f"GAMMA_AGENT_{name.upper()}", json.dumps(argv))
     monkeypatch.setattr(catalog, "FALLBACKS", {name: [] for name in catalog.AGENTS})
     monkeypatch.setattr(catalog.shutil, "which", lambda *args, **kwargs: None)
     script_agent(monkeypatch, log, **script)
@@ -59,7 +61,7 @@ def requests_in(log: Path) -> list[dict]:
 def turns_in(log: Path) -> list[dict]:
     """The log's ``{"argv", "cwd", "env"}`` of each process a turn started,
     in order: Codex's app-server in a folder, Claude Code's ``-p`` with its
-    tools; never a probe's (``--version``, the status, the models: Codex's
+    tools, Antigravity's ``acp`` with Gamma's agent. Skip probes and sign-in (``--version``, the status, the models: Codex's
     app-server in the temporary directory, Claude Code's without tools)."""
     probes = Path(tempfile.gettempdir()).resolve()
     out = []
@@ -67,7 +69,7 @@ def turns_in(log: Path) -> list[dict]:
         argv = entry.get("argv") or []
         if argv == ["app-server"] and Path(entry["cwd"]).resolve() != probes:
             out.append(entry)
-        elif "-p" in argv and "--tools" in argv:
+        elif ("-p" in argv and "--tools" in argv) or (argv[:1] == ["acp"] and "--agent" in argv):
             out.append(entry)
     return out
 

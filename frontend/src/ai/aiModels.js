@@ -9,15 +9,17 @@
 import { T, t } from "../shared/i18n/i18n.js";
 import { FREE_TRANSLATE_ENGINE } from "../app/prefDefs.js";
 import { billingLabel } from "../chat/tokenUsage.js";
+import { decisionMethod } from "./modelMenu.js";
 
 // The tasks, in the order Settings lists them. Dictation is no task model:
 // it keeps its own transcription pick.
-export const ROLES = ["chat", "metadata", "translate", "ink"];
+export const ROLES = ["chat", "metadata", "translate", "ink", "decision"];
 const ROLE_LABELS = {
   chat: T("Chat"),
   metadata: T("Metadata & citations"),
   translate: T("Translation"),
   ink: T("Handwriting"),
+  decision: T("Decisions"),
 };
 const roleLabel = (role) => t(ROLE_LABELS[role] || role);
 
@@ -29,15 +31,20 @@ const roleLabel = (role) => t(ROLE_LABELS[role] || role);
 // longer offered); `model` is the pick when ok, else the chat model (for
 // the chat itself the first model offered), else "". Translation may pick
 // a service too, and with no model offered at all it falls to the free
-// service when that is set up.
-export function resolveRoles(models, picks, engines = []) {
+// service when that is set up. Only Decisions can pick a dedicated model.
+// Its first dedicated model is the default when there is no chat model.
+// A missing decision pick stops requests until a new choice is made.
+export function resolveRoles(models, picks, engines = [], decisionModels = []) {
   const offered = new Set((models || []).map((m) => m.id));
   const services = new Set(engines || []);
   const resolved = (role, fallback) => {
     const pick = picks?.[role] || "";
-    const state = !pick ? "follows" : offered.has(pick) || (role === "translate" && services.has(pick)) ? "ok" : "missing";
+    const available = offered.has(pick) || (role === "translate" && services.has(pick))
+      || (role === "decision" && decisionModels.some((m) => m.id === pick));
+    const state = !pick ? "follows" : available ? "ok" : "missing";
     let model = state === "ok" ? pick : fallback;
     if (role === "translate" && state !== "ok" && !offered.size) model = services.has(FREE_TRANSLATE_ENGINE) ? FREE_TRANSLATE_ENGINE : "";
+    if (role === "decision") model = state === "missing" ? "" : model || decisionModels[0]?.id || "";
     return { pick, model, state };
   };
   const roles = { chat: resolved("chat", models?.[0]?.id || "") };
@@ -48,6 +55,13 @@ export function resolveRoles(models, picks, engines = []) {
 // The picks under a list's roles, and the ids of its translation services.
 const picksOf = (roles) => Object.fromEntries(ROLES.map((role) => [role, roles?.[role]?.pick || ""]));
 const engineIds = (info) => (info?.translate_engines || []).map((e) => e.id);
+const resolvedWith = (info, role, id) => resolveRoles(info?.models, { ...picksOf(info?.roles), [role]: id }, engineIds(info), info?.decision_models);
+
+// Chat models can answer decision questions too. Dedicated models never
+// enter another task's menu, the chat chip or the chat favorites.
+export const allModels = (info) => [...(info?.models || []), ...(info?.decision_models || [])];
+
+const offeredModel = (info, id) => info?.models?.find((m) => m.id === id) || info?.decision_models?.find((m) => m.id === id);
 
 // The most chat models an account keeps (gamma/ai_roles.py MAX_FAVORITES).
 export const MAX_CHAT_MODELS = 50;
@@ -66,7 +80,7 @@ export function shownChatModels(info) {
 // server answers. A chat pick is the user's own, no longer the migrated
 // one, and joins the chat models, last, while there is room.
 export function withPick(info, role, id) {
-  const roles = resolveRoles(info.models, { ...picksOf(info.roles), [role]: id }, engineIds(info));
+  const roles = resolvedWith(info, role, id);
   const shown = shownChatModels(info);
   if (role !== "chat") return { ...info, roles, favorites: shown };
   const joins = id && !shown.includes(id) && shown.length < MAX_CHAT_MODELS;
@@ -99,7 +113,7 @@ export function chatModelList(info) {
 // What task `role` uses without a pick of its own: the model its menu's
 // first row names (the chat model, or for translation with no model at all
 // the free service).
-export const followed = (info, role) => resolveRoles(info?.models, { ...picksOf(info?.roles), [role]: "" }, engineIds(info))[role].model;
+export const followed = (info, role) => resolvedWith(info, role, "")[role].model;
 
 // What a task's requests go to now: the server's effective model for it.
 export const modelFor = (info, role) => info?.roles?.[role]?.model || "";
@@ -108,7 +122,7 @@ export const modelFor = (info, role) => info?.roles?.[role]?.model || "";
 // service's label, one no longer offered as /api/ai/models `missing` names
 // it, else the id as it is.
 export function modelName(info, id) {
-  const offered = (info?.models || []).find((m) => m.id === id);
+  const offered = offeredModel(info, id);
   if (offered) return offered.model;
   return (info?.translate_engines || []).find((e) => e.id === id)?.label || info?.missing?.[id]?.model || id || "";
 }
@@ -116,7 +130,7 @@ export function modelName(info, id) {
 // The connection a model goes through, by name: an offered one's, else
 // the entry `missing` names ("" once the entry itself is gone).
 function connectionName(info, id) {
-  const offered = (info?.models || []).find((m) => m.id === id);
+  const offered = offeredModel(info, id);
   return offered ? offered.provider_name || offered.provider : info?.missing?.[id]?.connection || "";
 }
 
@@ -135,10 +149,11 @@ function modelTitle(info, id) {
 // features stop.
 export function tasksAffectedBy(connectionId, info) {
   const left = (info?.models || []).filter((m) => m.provider !== connectionId);
-  const after = resolveRoles(left, picksOf(info?.roles), engineIds(info));
+  const decisions = (info?.decision_models || []).filter((m) => m.provider !== connectionId);
+  const after = resolveRoles(left, picksOf(info?.roles), engineIds(info), decisions);
   const affected = ROLES.map((role) => ({ role, from: modelFor(info, role), to: after[role].model }))
     .filter((a) => a.from !== a.to);
-  return { affected, noneLeft: !left.length };
+  return { affected, noneLeft: !left.length && !decisions.length };
 }
 
 // What a task's row in Settings says of it ({state, text}): the
@@ -157,11 +172,12 @@ export function roleStatus(role, info) {
         : t("The translation service picked is no longer set up.") };
     }
     const words = { model: modelName(info, r.pick), connection: connectionName(info, r.pick) || t("a removed connection"), fallback };
+    if (role === "decision") return { state: "missing", text: t("{model} ({connection}) is unavailable. Choose another model to resume decisions.", words) };
     return { state: "missing", text: fallback ? t("{model} ({connection}) is no longer available. Using {fallback} instead.", words)
       : t("{model} ({connection}) is no longer available.", words) };
   }
-  if (r.state === "follows" && role !== "chat") return { state: "follows", text: t("Follows Chat") };
-  const m = (info.models || []).find((x) => x.id === r.model);
+  if (r.state === "follows" && role !== "chat" && (role !== "decision" || modelFor(info, "chat"))) return { state: "follows", text: t("Follows Chat") };
+  const m = offeredModel(info, r.model);
   if (m) return { state: "ok", text: [m.provider_name, billingLabel(m.billing)].filter(Boolean).join(" · ") };
   return { state: "ok", text: (info.translate_engines || []).some((e) => e.id === r.model) ? t("A translation service") : "" };
 }
@@ -173,7 +189,9 @@ export function roleStatus(role, info) {
 export function taskRow(info, role, hint = "") {
   const status = roleStatus(role, info);
   const missing = status.state === "missing";
-  return { hint: missing || !hint ? status.text : hint, className: missing ? "aiTaskMissing" : "" };
+  const text = missing || !hint ? status.text : hint;
+  const method = role === "decision" && decisionMethod(offeredModel(info, modelFor(info, role)));
+  return { hint: method ? [text, method].filter(Boolean).join(" · ") : text, className: missing ? "aiTaskMissing" : "" };
 }
 
 // The sentences the remove confirm adds after its question: what each task
@@ -184,14 +202,17 @@ export function removalNotice(connectionId, info) {
   const lines = affected.filter((a) => a.to).map((a) => t("{task} will use {model} instead.",
     { task: roleLabel(a.role), model: modelTitle(info, a.to) }));
   if (noneLeft) lines.push(t("AI features stop until you add a connection."));
+  else {
+    if (affected.some((a) => a.role === "chat" && !a.to)) lines.push(t("Only decision models will remain. Chat will be unavailable."));
+    if (affected.some((a) => a.role === "decision" && !a.to)) lines.push(t("Decisions will stop until you choose another model."));
+  }
   return lines;
 }
 
 // The connections the tasks' models go through, each once, in the tasks'
 // order: what the connection check at login asks about.
 export function connectionsInUse(info) {
-  const models = info?.models || [];
-  const ids = ROLES.map((role) => models.find((m) => m.id === modelFor(info, role))?.provider).filter(Boolean);
+  const ids = ROLES.map((role) => offeredModel(info, modelFor(info, role))?.provider).filter(Boolean);
   return [...new Set(ids)];
 }
 
@@ -200,9 +221,8 @@ export function connectionsInUse(info) {
 // metadata's first (the cheap utility model), as its name on the
 // connection; "" leaves it to the entry's own test model.
 export function probeModel(info, providerId) {
-  const models = info?.models || [];
-  for (const role of ["metadata", "chat", "translate", "ink"]) {
-    const m = models.find((x) => x.id === modelFor(info, role));
+  for (const role of ["metadata", "chat", "translate", "ink", "decision"]) {
+    const m = offeredModel(info, modelFor(info, role));
     if (m && m.provider === providerId) return m.model;
   }
   return "";

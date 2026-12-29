@@ -35,12 +35,13 @@ def _store_ink(request: Request, body: bytes) -> dict:
     filename, already_existed = store_file(ws, body, ".ink")
     if not already_existed:  # for the block PUT that names it next
         authorship.remember(ws, f"/api/uploads/{filename}", ink.strokes)
+    box = bounding_box(ink)
     return {
         "url": f"/api/uploads/{filename}",
         "size": len(body),
         "strokes": len(ink.strokes),
-        "bbox": bounding_box(ink),
-        "pdf_position": pdf_position(ink),
+        "bbox": box,
+        "pdf_position": pdf_position(ink, box),
         "already_existed": already_existed,
     }
 

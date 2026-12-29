@@ -1,6 +1,6 @@
 // Standalone browser regression: the code view's file hunks as the reader
 // meets them, no backend or saved data. Real CodeMirror and textDiff.js,
-// the real ReviewButtons portaled into each hunk's head as TextViewer does,
+// the real ReviewButtons portaled into each hunk's head as useCodeReview.jsx does,
 // the review strip in the bar, the store (chat/noteReview.js) fed by a fake
 // server, laid out by Chromium with the real tokens.css, viewers.css and
 // app.css. Run from frontend: npm run e2e:hunks
@@ -24,14 +24,24 @@
 //   the rest, and the refusal card Reject all stopped at is in its view.
 //   Its Accept decides the one it stands on and lands on the next, the
 //   keys staying on that Accept.
-// - A jump (textDiff.js revealHunk) shows the whole hunk: one that fits a
-//   third down the pane or as far up as its end needs, a taller one (a
-//   long deletion) with its head just under the top, one already in view
-//   left where it is, the second of two hunks starting on one line by its
-//   own head, a change at the end of a long unwrapped line scrolled to
-//   sideways, on a narrow pane too, in either layout.
+// - A jump (textDiff.js revealHead, through useHeadSteps.js as the viewer
+//   steps) shows the hunk with its head: one that fits whole, its head no
+//   lower than a quarter down; a taller one (twenty lines) with its head
+//   near the top; a deletion taller than the pane with its head under the
+//   line before it; one already in view left where it is; the second of
+//   two hunks starting on one line by its own head; a change at the end of
+//   a long unwrapped line scrolled to sideways, on a narrow pane too, in
+//   either layout.
 // - Line by line (diffLayout.js "unified"): the lines that went in rows
 //   above the hunk's lines on their tint, the lines that came tinted.
+// - A .tex file drawn live (editor/liveRender.js with liveTex.js, as the
+//   code view draws it): an align environment over four lines is one
+//   formula, the gutter's next number level with the next line; a hunk
+//   inside it shows its TeX, its pill in view and pressable, what went
+//   struck, and a hunk elsewhere leaves the formulas drawn; \textbf around
+//   a formula hides its command, the words bold and the formula drawn; with
+//   Wrap off a long line of formulas scrolls and a display formula stays in
+//   the pane.
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 import { chromium } from "playwright";
@@ -48,14 +58,17 @@ const bundle = await build({
     import { createPortal } from "react-dom";
     import { EditorState } from "@codemirror/state";
     import { EditorView, lineNumbers } from "@codemirror/view";
-    import { diffField, revealHunk, setDiff } from "./src/documents/viewers/textDiff.js";
+    import { diffField, setDiff } from "./src/documents/viewers/textDiff.js";
+    import { hunkReveal } from "./src/documents/viewers/pendingDiff.js";
+    import { liveRender, revealSource } from "./src/editor/liveRender.js";
+    import { texLive } from "./src/editor/liveTex.js";
+    import { useHeadSteps } from "./src/documents/viewers/useHeadSteps.js";
     import { DiffLayoutContext } from "./src/documents/diffLayout.js";
-    import { fileOrder, setReviewCursor } from "./src/chat/reviewOrder.js";
     import FileReviewStrip from "./src/documents/viewers/FileReviewStrip.jsx";
     import { ReviewButtons } from "./src/editor/ReviewButtons.jsx";
     import { noteReview, useFileChanges } from "./src/chat/noteReview.js";
 
-    function Fixture({ text, wrap, hash: first, margin, layout: firstLayout }) {
+    function Fixture({ text, wrap, hash: first, margin, layout: firstLayout, live }) {
       const changes = useFileChanges("p");
       const [layout, setLayout] = useState(firstLayout);
       const layoutCtx = useMemo(() => ({ layout, setLayout }), [layout]);
@@ -64,10 +77,12 @@ const bundle = await build({
       const host = useRef(null);
       const [view, setView] = useState(null);
       const [heads, setHeads] = useState(() => new Map());
+      const updates = useMemo(() => new Set(), []);
       useEffect(() => {
         const v = new EditorView({ parent: host.current, state: EditorState.create({ doc: text, extensions: [
-          EditorState.readOnly.of(true), EditorView.editable.of(false), lineNumbers(), diffField,
-          wrap ? EditorView.lineWrapping : [],
+          EditorState.readOnly.of(true), EditorView.editable.of(false), lineNumbers(),
+          live ? [liveRender(texLive), revealSource.of(hunkReveal)] : [], diffField,
+          wrap ? EditorView.lineWrapping : [], EditorView.updateListener.of((u) => { for (const fn of updates) fn(u); }),
         ] }) });
         window.view = v;
         setView(v);
@@ -79,24 +94,19 @@ const bundle = await build({
         return next;
       }), []);
       useEffect(() => { view?.dispatch({ effects: setDiff.of({ changes, fileHash: hash, flash: null, onHead, layout }) }); }, [view, changes, hash, onHead, layout]);
-      // The viewer's jump (TextViewer.jsx landOnHunk): it lands where the
-      // hunk is drawn, moves the review's cursor there, and says whether
-      // it did.
-      const jump = useCallback((c) => {
-        const landed = revealHunk(window.view, c.blockId);
-        if (landed) {
-          window.jumps.push(c.blockId);
-          setReviewCursor("p", fileOrder([c])[0]);
-        }
-        return landed;
-      }, []);
       const byKey = useMemo(() => new Map(changes.map((c) => [c.blockId, c])), [changes]);
+      // The viewer's steps and jumps (useCodeReview.jsx, useHeadSteps.js):
+      // each landing noted.
+      const landed = useCallback((key) => { window.jumps.push(key); }, []);
+      const { drawn, step, landOn, moves } = useHeadSteps(view, updates, landed, "p");
+      window.landOn = landOn;
+      const nav = useMemo(() => ({ ...drawn, step, moves, jump: (c) => landOn(c.blockId) }), [drawn, step, moves, landOn]);
       return (
         <DiffLayoutContext.Provider value={layoutCtx}>
         <div className={margin ? "docTextView ec-root withMargin" : "docTextView ec-root"} style={{ width: "100%", height: "100%", "--doc-margin-w": margin + "px" }}>
           <div className="docTextBar">
             <span className="docTextLang">LaTeX</span>
-            <FileReviewStrip pageId="p" decide shownHash={hash} onJump={jump} />
+            <FileReviewStrip pageId="p" decide shownHash={hash} nav={nav} />
             <span className="docTextSpacer" />
           </div>
           <div className="docTextBody"><div className="docTextHost" ref={host} /></div>
@@ -108,8 +118,8 @@ const bundle = await build({
 
     // The fake server: the page's open rows, Accept keeps, a Reject of an
     // id in \`refuse\` stops (the file changed there since), another undoes.
-    window.reveal = (key) => revealHunk(window.view, key);
-    window.mount = async ({ text, rows, refuse = [], wrap = false, hash = "v1", margin = 0, layout = "inline" }) => {
+    window.reveal = (key) => window.landOn(key);
+    window.mount = async ({ text, rows, refuse = [], wrap = false, hash = "v1", margin = 0, layout = "inline", live = false }) => {
       window.jumps = [];
       noteReview.setRequest(async (url, init) => {
         if (url.startsWith("/ai/changes?page_id=")) return { changes: rows };
@@ -120,7 +130,7 @@ const bundle = await build({
       });
       noteReview.watch("p");
       await noteReview.load("p");
-      createRoot(document.getElementById("app")).render(<Fixture text={text} wrap={wrap} hash={hash} margin={margin} layout={layout} />);
+      createRoot(document.getElementById("app")).render(<Fixture text={text} wrap={wrap} hash={hash} margin={margin} layout={layout} live={live} />);
     };
   ` },
   bundle: true, write: false, format: "iife",
@@ -128,7 +138,7 @@ const bundle = await build({
   define: { "process.env.NODE_ENV": '"production"' }, logLevel: "silent",
 });
 const script = bundle.outputFiles[0].text;
-const css = ["src/shared/styles/tokens.css", "src/shared/styles/app.css", "src/documents/viewers/viewers.css", "src/documents/viewers/textEditor.css"]
+const css = ["node_modules/katex/dist/katex.min.css", "src/shared/styles/tokens.css", "src/shared/styles/app.css", "src/documents/viewers/viewers.css", "src/documents/viewers/textEditor.css"]
   .map((file) => readFileSync(path.join(root, file), "utf8").replace(/^@import[^;]+;/gm, "")).join("\n");
 
 const LONG = `\\hypersetup{colorlinks=true, linkcolor=blue, citecolor=blue, urlcolor=blue, pdftitle={${"A long title ".repeat(20)}}}`;
@@ -352,17 +362,18 @@ try {
     const sr = s.getBoundingClientRect(), head = s.querySelector(`[data-hunk="file:${k}"]`);
     const end = n ? window.view.coordsAtPos(window.view.state.doc.line(n).from)?.bottom : head?.getBoundingClientRect().bottom;
     const mark = head && [...s.querySelectorAll(".cm-line .diffIns, .cm-line .diffDel")].find((el) => el.getBoundingClientRect().top >= head.getBoundingClientRect().top);
-    return { ok, moved: s.scrollTop !== was, pane: s.clientHeight, top: head ? head.getBoundingClientRect().top - sr.top : null,
+    return { ok, moved: s.scrollTop !== was, pane: s.clientHeight, line: window.view.defaultLineHeight,
+      top: head ? head.getBoundingClientRect().top - sr.top : null,
       bottom: end == null ? null : end - sr.top, gutter: s.querySelector(".cm-gutters").getBoundingClientRect().right - sr.left,
       right: s.clientWidth, mark: mark ? [mark.getBoundingClientRect().left - sr.left, mark.getBoundingClientRect().right - sr.left] : null };
   }, [key, last]);
   const placed = (m, where) => {
     assert.ok(m.ok && m.top != null && m.bottom != null, `${where}: landed and drawn`);
     const h = m.bottom - m.top;
-    if (h + 64 <= m.pane) {
+    if (h + 2 * m.line <= m.pane) {
       assert.ok(m.top >= 0 && m.bottom <= m.pane + 0.5, `${where}: shown whole (${Math.round(m.top)}–${Math.round(m.bottom)} in ${m.pane})`);
-      assert.ok(m.top <= m.pane / 3 + 1, `${where}: no lower than a third down (${Math.round(m.top)})`);
-    } else assert.ok(Math.abs(m.top - 32) <= 2, `${where}: taller than the pane, its head just under the top (${Math.round(m.top)})`);
+      assert.ok(m.top <= Math.max(m.pane / 4, 2 * m.line) + 1, `${where}: no lower than a quarter down (${Math.round(m.top)})`);
+    } else assert.ok(m.top >= 0 && m.top <= 3 * m.line, `${where}: taller than the pane, its head near the top (${Math.round(m.top)})`);
   };
   for (const layout of ["inline", "unified"]) {
     page = await open(700, { text: BIG, rows: FAR, layout, drawn: 1 });
@@ -393,6 +404,64 @@ try {
   placed(await jumpTo(page, "fits", 2004), "a narrow pane: five lines");
   const narrow = await jumpTo(page, "wide", 2500);
   assert.ok(narrow.mark && narrow.mark[0] >= narrow.gutter - 0.5 && narrow.mark[1] <= narrow.right + 0.5, "a narrow pane: the wide line's change in view");
+  await page.close();
+
+  // A .tex file drawn live. Lines: 5-8 the align environment, 9 the line
+  // after it, 4 \textbf around a formula, 11 a line of formulas wider than
+  // the pane, 12-14 a display formula.
+  const PAPER = ["\\documentclass{article}", "\\begin{document}", "\\section{Energy}", "Some \\textbf{bold $x$ words} here.",
+    "\\begin{align}", "a &= b \\\\", "c &= d", "\\end{align}", "After the formula.", "Inline $E = mc^2$ on a line.",
+    `Long: ${"$\\alpha + \\beta$ and ".repeat(60)}end.`, "\\[", "  \\sum_{k=1}^{n} k = \\frac{n(n+1)}{2}", "\\]", "\\end{document}"].join("\n");
+  const IN_ALIGN = row("inalign", 6, "a &= x \\\\\nold &= line \\\\\n", "a &= b \\\\\n");
+  const AFTER = row("after", 9, "Before the formula.\n", "After the formula.\n");
+  const livePage = async (rows, arg = {}) => {
+    const p = await open(700, { text: PAPER, rows, live: true, ...arg });
+    await p.waitForSelector(".cm-editor.cmLive .cmMathWidget");
+    return p;
+  };
+  const paper = (p) => p.evaluate(() => {
+    const s = window.view.scrollDOM, sr = s.getBoundingClientRect(), top = (el) => Math.round(el.getBoundingClientRect().top);
+    const lines = [...s.querySelectorAll(".cm-line")];
+    const lineOf = (text) => lines.find((l) => l.textContent.includes(text));
+    const words = (el) => { const c = el.cloneNode(true); for (const w of c.querySelectorAll(".cmMathWidget")) w.remove(); return c.textContent; };
+    const numberOf = (n) => [...s.querySelectorAll(".cm-lineNumbers .cm-gutterElement")].find((g) => g.textContent === String(n));
+    const align = [...s.querySelectorAll(".cmMathWidget annotation")].find((a) => a.textContent.includes("c &= d"));
+    const bold = lineOf("Some");
+    const display = [...s.querySelectorAll(".cmMathDisplay")].find((w) => w.querySelector("annotation")?.textContent.includes("\\sum"));
+    const box = display?.getBoundingClientRect();
+    return {
+      alignDrawn: !!align, numbers: [5, 6, 7, 8, 9].map((n) => !!numberOf(n)),
+      nineLevel: numberOf(9) && lineOf("After the formula") ? [top(numberOf(9)), top(lineOf("After the formula"))] : null,
+      alignSource: lines.filter((l) => l.querySelector(".cmMathRaw")).map((l) => l.textContent).join("\n"),
+      went: [...s.querySelectorAll(".diffDel, .docDiffRow")].map((el) => el.textContent),
+      // the text read, a formula's drawing left out
+      bold: bold && { text: words(bold), strong: [...bold.querySelectorAll(".cmStrong")].map(words).join("|"),
+        formula: !!bold.querySelector(".cmMathWidget") },
+      widgets: s.querySelectorAll(".cmMathWidget").length,
+      scrollW: s.scrollWidth, clientW: s.clientWidth, gutterRight: s.querySelector(".cm-gutters").getBoundingClientRect().right,
+      visRight: sr.left + s.clientWidth, display: box && { left: box.left, right: box.right, width: box.width },
+    };
+  });
+  page = await livePage([AFTER]);
+  let tex = await paper(page);
+  assert.ok(tex.alignDrawn, "the align environment is one drawn formula");
+  assert.deepEqual(tex.numbers, [true, false, false, false, true], "the gutter shows its first line's number, then the next line's");
+  assert.ok(tex.nineLevel && Math.abs(tex.nineLevel[0] - tex.nineLevel[1]) <= 1, `line 9's number level with its line (${tex.nineLevel})`);
+  assert.equal(tex.alignSource, "", "a hunk on another line leaves the formulas drawn");
+  assert.deepEqual(tex.bold, { text: "Some bold  words here.", strong: "bold  words", formula: true },
+    "\\textbf{ and } hidden, the words bold, the formula drawn");
+  assert.ok(tex.scrollW > tex.clientW, "Wrap off: the line of formulas is wider than the pane");
+  assert.ok(tex.display && tex.display.left >= tex.gutterRight - 0.5 && tex.display.right <= tex.visRight + 0.5,
+    `Wrap off: the display formula stands in the pane (${tex.display && Math.round(tex.display.left)}–${tex.display && Math.round(tex.display.right)}, the view ${Math.round(tex.gutterRight)}–${Math.round(tex.visRight)})`);
+  await page.close();
+  page = await livePage([IN_ALIGN]);
+  tex = await paper(page);
+  assert.ok(!tex.alignDrawn, "a hunk inside the environment shows its source");
+  assert.match(tex.alignSource, /^\\begin\{align\}\n[\s\S]*\nc &= d\n\\end\{align\}$/, "its TeX");
+  assert.ok(tex.went.some((t) => t.includes("old &= line")), `what went stands struck (${tex.went})`);
+  const inDrawn = await measure(page);
+  inView(inDrawn, "a hunk in a drawn file");
+  assert.ok(inDrawn.pills["file:inalign"]?.accept, "its Accept takes the press");
   await page.close();
 
   assert.deepEqual(errors, [], "no page errors");

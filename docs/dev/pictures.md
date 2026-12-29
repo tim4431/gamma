@@ -164,7 +164,9 @@ Send to back, Opacity, Lock and Show note, and stays open for the session.
     page at the same scale, and the frame shrinks or grows to it, so a
     stretch is kept.
   - Escape, the cross or a press outside cancels.
-  - The crop's handles are 12 px with a 28 px hit area, on every device.
+  - The crop's handles are 12 px with a hit area up to 28 px across.
+    On a narrow crop, the extra reach stops halfway to the next handle
+    so the centre stays available for moving the crop.
 
 ### Lock
 
@@ -322,7 +324,7 @@ paste"), and a selection's pictures ride on it with its strokes.
 - **As a suggestion** ([ai.md](ai.md#reviewing-changes)). In Reviewing, a
   picture placed, moved, resized, turned, flipped, cropped or restyled is
   a suggestion of its author, many saves of one picture one suggestion. It
-  is framed by its turned frame (`noteReview.placedBox`, over
+  is framed by its turned frame (`reviewChanges.placedBox`, over
   `normalizePicture` and `turnedBox`), with a dashed ghost where its
   first step found it. A deleted picture is a dashed red frame at its old
   turned frame. Reject writes the frame back by the merge's parts

@@ -79,6 +79,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .. import gamma_sync
+from ..filenames import refusal
 from ..obsidian_export import unique_name
 from ..work_folders import ignore_rules
 from . import kinds
@@ -103,8 +104,6 @@ DATALESS = getattr(stat, "SF_DATALESS", 0x40000000)   # macOS: the bytes are in 
 
 _CASE = "differs from another name here only by case"
 _LINK = "is a link, which a vault does not follow"
-_RESERVED_RE = re.compile(r"(?i)(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(\..*)?")
-_BAD_CHARS_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _ICLOUD_RE = re.compile(r"\.(.+)\.icloud")
 _ID_RE = re.compile(rb"/ID\s*\[\s*(?:<([0-9A-Fa-f\s]*)>|\(((?:\\.|[^\\)])*)\))", re.S)
 _WORDS_RE = re.compile(r"\w+")
@@ -282,19 +281,6 @@ def marker_file(root: Path) -> str:
 
 # --- the scan -------------------------------------------------------------------
 
-def refusal(name: str) -> str:
-    """Why Windows refuses ``name`` as a file or directory name ("" when it
-    takes it): a device name with any extension, a character it reserves, or a
-    dot or space at the end."""
-    if _RESERVED_RE.fullmatch(name.rstrip(" .")):
-        return "is a name Windows keeps for a device"
-    if _BAD_CHARS_RE.search(name):
-        return "holds a character Windows refuses in a name"
-    if name.endswith((" ", ".")):
-        return "ends in a dot or a space, which Windows drops"
-    return ""
-
-
 def temporary(name: str) -> bool:
     """Whether ``name`` is a file being written or an editor's lock: Gamma's
     own, LibreOffice's and Office's, and macOS's ``._`` companions on disks
@@ -333,7 +319,34 @@ _ALIKE = str.maketrans({"İ": "i", "ı": "i"})
 
 
 def _fold(name: str) -> str:
+    if name.isascii():
+        return name.casefold()
     return unicodedata.normalize("NFC", name).translate(_ALIKE).casefold()
+
+
+def unambiguous(root: Path, paths) -> bool:
+    """Check for case clashes along tracked paths without walking the
+    tree. Read names once per parent, with no stats of sibling files.
+    Leave any ambiguity (including iCloud stubs) to the full scan."""
+    parents = {}
+    for rel in paths:
+        directory = ""
+        for name in rel.split("/"):
+            parents.setdefault(directory, set()).add(name)
+            directory = f"{directory}/{name}" if directory else name
+    for directory, wanted in parents.items():
+        try:
+            entries = os.listdir(path(root, directory) if directory else root)
+        except OSError:
+            return False
+        folded = {_fold(name) for name in wanted}
+        for name in entries:
+            stub = _ICLOUD_RE.fullmatch(name)
+            if _fold(stub[1] if stub else name) in folded and (stub or name not in wanted):
+                return False
+        if not wanted.issubset(entries):
+            return False
+    return True
 
 
 def _entries(directory: Path) -> list:
@@ -509,15 +522,17 @@ def racy(mtime_ns: int, read_at: float) -> bool:
     return abs(mtime_ns / 1e9 - read_at) < RACY_S
 
 
+def same_stat(row: dict, found: Found) -> bool:
+    """A matching stat still needs a hash check on a coarse clock."""
+    return ((found.size, found.mtime_ns) == (row["size"], row["mtime_ns"])
+            and (not found.file_id or not row["file_id"] or found.file_id == row["file_id"]))
+
+
 def moved(row: dict, found: Found) -> bool:
     """Whether the file ``found`` may differ from what a base ``row`` (its
     ``size``, ``mtime_ns``, ``file_id``, ``read_at``) read: another stat, or a
     racy one (``racy``). The hash decides."""
-    if (found.size, found.mtime_ns) != (row["size"], row["mtime_ns"]):
-        return True
-    if found.file_id and row["file_id"] and found.file_id != row["file_id"]:
-        return True
-    return racy(row["mtime_ns"], row["read_at"])
+    return not same_stat(row, found) or racy(row["mtime_ns"], row["read_at"])
 
 
 # --- evidence of a move -------------------------------------------------------------

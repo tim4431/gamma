@@ -1,0 +1,12 @@
+# Checks the package on every push with the rules of the extension directory.
+# The run of a version tag ends with a link to the filled-in submission form.
+name: check
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  extension:
+    uses: tim4431/Gamma/.github/workflows/check-extension.yml@main

@@ -1,18 +1,32 @@
-// A page's pdf.js text runs as characters, for the viewer's search
-// (PdfViewer's find, normalizeChars in shared/lib/textnorm.js after it).
+import { normalizeChars } from "../shared/lib/textnorm.js";
 
-// One entry per text-layer character, tagged with its run (`it`) and offset.
-// Runs are separated by their PDF line break (`it: -1`), and by a synthetic
-// space where two runs touch without one.
-export function runChars(runs) {
-  const chars = [];
-  runs.forEach((run, it) => {
-    const text = run.text || "";
-    for (let off = 0; off < text.length; off++) chars.push({ ch: text[off], it, off });
-    if (run.hasEOL) chars.push({ ch: "\n", it: -1, off: 0 });
-    else if (text && !/\s$/.test(text) && runs[it + 1]?.text && !/^\s/.test(runs[it + 1].text)) {
-      chars.push({ ch: " ", it: -1, off: 0 });
-    }
+// A search match in pageStr maps directly back to pdf.js runs and offsets.
+// Like RegExp indices, offsets here count UTF-16 code units. A PDF line
+// break or a space added between touching runs has no source run (-1).
+export function pageSearchText(items) {
+  const starts = [];
+  let raw = "";
+  items.forEach((item, i) => {
+    starts.push(raw.length);
+    const text = item.str || "";
+    raw += text;
+    if (item.hasEOL) raw += "\n";
+    else if (text && !/\s$/.test(text) && items[i + 1]?.str && !/^\s/.test(items[i + 1].str)) raw += " ";
   });
-  return chars;
+  const { norm: pageStr, src } = normalizeChars(raw);
+  // A whole book stays in memory. Keep just the two coordinates, using
+  // signed 16-bit indices on pages where both fit (including the -1).
+  const Index = Math.max(items.length, raw.length) <= 32768 ? Int16Array : Int32Array;
+  const it = new Index(src.length), off = new Index(src.length);
+  // Source positions never go backwards, even across a folded ligature.
+  let run = 0;
+  for (let i = 0; i < src.length; i++) {
+    while (run + 1 < starts.length && starts[run + 1] <= src[i]) run++;
+    const offset = src[i] - starts[run];
+    if (offset < (items[run].str || "").length) {
+      it[i] = run;
+      off[i] = offset;
+    } else it[i] = -1;
+  }
+  return { pageStr, it, off };
 }

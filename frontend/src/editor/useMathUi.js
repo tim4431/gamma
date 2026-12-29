@@ -3,7 +3,7 @@
 // (docs/dev/latex_editing.md). `ta` is the editor's textarea-like facade.
 import { useState } from "react";
 import {
-  envCompletions, findMathAtCursor, latexCompletionEdit, latexCompletions, mathTabJump,
+  envCompletions, findMathAtCursor, latexCompletionEdit, latexCompletions, mathPreviewRect, mathTabJump,
 } from "./LatexEditor";
 import { fenceInnerAt } from "./fences.js";
 
@@ -36,21 +36,14 @@ export function useMathUi() {
     // — stable while typing inside a multi-line $$ block — with the caret
     // line as the fallback when the span's edges are off screen
     // (useCaretAnchored). `caret` marks the typing spot in the preview.
-    const previewRect = () => {
-      const box = ta.getBoundingClientRect();
-      const first = ta.caretCoords(seg.start), last = ta.caretCoords(seg.end), at = ta.caretCoords(cursor);
-      return {
-        left: first.left, top: first.top, bottom: last.bottom,
-        caretTop: at.top, caretBottom: at.bottom,
-        dock: { left: box.left, right: box.right },
-      };
-    };
+    const previewRect = () => mathPreviewRect(ta.getBoundingClientRect(),
+      ta.caretCoords(seg.start), ta.caretCoords(seg.end), ta.caretCoords(cursor));
     const next = {
       tex: ta.value.slice(seg.start, seg.end),
       display: seg.display,
       caret: cursor - seg.start,
       anchor: { ...ta.caretCoords(cursor), getRect: () => ta.caretCoords(cursor) },
-      previewAnchor: { ...previewRect(), getRect: previewRect },
+      previewAnchor: { getRect: previewRect },
       ac: null,
     };
     setMathUi((prev) => {

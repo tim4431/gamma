@@ -1,6 +1,6 @@
 # Gamma privacy policy
 
-_Last updated: 2026-11-08._
+_Last updated: 2026-12-23._
 
 Gamma is an open-source PDF annotation and note-taking application
 ([github.com/tim4431/Gamma](https://github.com/tim4431/Gamma)). This
@@ -22,8 +22,9 @@ and of its store editions, referred to below as "we".
   on a Gamma Cloud plan, on a server we run for you.
 - **Network requests only happen for features you use**, and go to the
   services listed below. Only a Gamma Cloud account, which is optional,
-  and a report you choose to make send anything to us; what they hold is
-  listed under "Gamma Cloud" and "Reports".
+  and a report you choose to make send anything about you to us; what they
+  hold is listed under "Gamma Cloud" and "Reports". The list of extensions
+  is a file your server downloads from our website.
 
 ## What Gamma stores, and where
 
@@ -51,7 +52,9 @@ is stored on the Gamma server with the page.
 If you connect the app to a remote Gamma server (for example one you run
 on a home NAS), your data is stored on that server and governed by whoever
 operates it. Gamma servers use their own local accounts; passwords are
-stored as salted hashes. A server never contacts the developer.
+stored as salted hashes. A server contacts the developer's website only to
+download the public list of extensions ("Extensions" below), and says
+nothing about you or your library.
 
 ## Network connections Gamma makes
 
@@ -85,6 +88,15 @@ needs them. What is sent is limited to what the feature requires:
   sent to the translator chosen in Settings: your AI provider, Microsoft's
   translation endpoint (the default when no AI provider is set up), or
   Google Cloud Translation or Youdao with your own key.
+- **GitHub folders**: when you add a GitHub repository, the Gamma server
+  reads its files from GitHub, and sends a commit with the files you select
+  and your message when you choose to push. If you connect your GitHub
+  account, the server keeps your GitHub user name and the access tokens,
+  encrypted, for your account only; Gamma's GitHub App can reach only the
+  repositories you choose at GitHub. *Disconnect* removes them from the
+  server, though full server backups keep older encrypted copies until
+  those backups are deleted. You end the access itself in your GitHub
+  settings.
 - **External assistants (MCP), what the assistant reads**: when you approve a
   workspace in Gamma's browser sign-in flow, or create a manual token and give
   it to an MCP client, that client can read the workspace's pages, notes,
@@ -114,6 +126,18 @@ needs them. What is sent is limited to what the feature requires:
   whose store or next release brings their updates. A self-hosted server asks GitHub's API
   for the latest release to show its administrators that a newer one
   exists; `GAMMA_UPDATE_CHECK=off` turns that off.
+- **Extensions**: when somebody opens the extension marketplace or
+  Settings → Extensions, the server downloads the public list of extensions
+  from gammapdf.com, at most once every six hours unless an administrator
+  asks for it. The request does not say who asked or what is installed.
+  Showing the page of a listed extension that is not installed loads its
+  README and pictures from GitHub, through the server; on a wide window the
+  marketplace shows the first extension's page by itself. When an
+  administrator presses *Check for updates*, the server asks GitHub about each extension installed from there that the list does
+  not have, and installing one downloads it from GitHub. An administrator
+  turns the list, the READMEs and the checks off in Settings → Server →
+  Online services (Extension directory). The iPad and Android apps' own
+  servers, the store editions and servers we host do none of this.
 - **Browser extension (Gamma Connector)**: it keeps your server address
   and preferences in the browser's extension storage and talks only to the
   Gamma server you configured, never to us. It sends that server:

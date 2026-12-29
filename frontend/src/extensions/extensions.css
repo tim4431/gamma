@@ -1,0 +1,117 @@
+/* An extension's button is an item of the top bar. With its name it gives
+   way before the tabs do, down to its icon; the strip then gives way from a
+   third of the bar to the width app/topbarLayout.js counts for it (TABS),
+   which says how many buttons a bar has room for. */
+.topbar .iconBtn.extensionButton {
+  width: auto;
+  min-width: var(--ctl-btn);
+  flex: 0 1000 auto;
+  padding-inline: var(--space-4);
+  gap: var(--space-3);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+.topbar .iconBtn.extensionButton > svg { flex: none; }
+.topbar .iconBtn.extensionButton.iconOnly { width: var(--ctl-btn); flex-shrink: 0; padding-inline: 0; }
+.extensionButton span {
+  color: var(--text-secondary);
+  max-width: 10em;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.topbar:has(.extensionButton) > .tabStrip { flex: 1 1 33%; min-width: 160px; }
+@media (max-width: 70rem) {
+  .topbar .iconBtn.extensionButton { width: var(--ctl-btn); flex-shrink: 0; padding-inline: 0; }
+  .extensionButton span { display: none; }
+}
+/* The Extensions menu: a row per extension, its pin at the end. */
+.extensionsPopover { width: min(calc(280px * var(--ui-scale, 1)), calc(100vw - 24px)); }
+.extensionRow { display: flex; align-items: center; gap: var(--space-1); }
+.extensionRow > .ctxMenuItem { flex: 1; min-width: 0; }
+.extensionRow .ctxMenuText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.extensionPin { flex: none; color: var(--text-dim); }
+.extensionPin.on { color: var(--accent-text); }
+.reportModal.extensionWindow {
+  width: min(850px, calc(100vw - 48px));
+  height: min(780px, calc(100dvh - 72px));
+  max-height: none;
+  overflow: hidden;
+  padding: 0;
+  gap: 0;
+  outline: none;
+}
+.extensionHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--layout-gutter) var(--layout-inset);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.extensionHeader > svg { color: var(--accent); }
+.extensionHeader .uiClose { margin-inline-start: auto; }
+.extensionMessage, .extensionAlert {
+  padding: var(--layout-inset);
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.extensionMessage pre { white-space: pre-wrap; }
+.extensionTriggers {
+  margin-top: var(--layout-inset);
+  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--layout-gutter);
+}
+.extensionTriggers h3 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--fs-md);
+}
+.extensionAlert {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--layout-gutter);
+  max-height: 25%;
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+@media (max-width: 40rem) {
+  .reportModal.extensionWindow {
+    border: 0;
+    border-radius: 0;
+    width: 100%;
+    height: 100%;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+.extensionSlot, .extensionPane, .extensionView {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.extensionView {
+  background: var(--bg-page);
+  color: var(--text-primary);
+  container-type: inline-size;
+  overflow: auto;
+}
+.extensionActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+/* What a package asks for (PermissionSheet.jsx), over any other surface. */
+.permissionSheet .settingsDialogContent { display: flex; flex-direction: column; gap: var(--layout-gutter); }
+.permissionSheet .settingsDialogContent > p { margin: 0; overflow-wrap: anywhere; }
+.permissionLead { color: var(--text-secondary); font-size: var(--fs-sm); line-height: var(--lh-label); }

@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 import traceback
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "tests"))
@@ -17,10 +18,12 @@ from testrun import own_folder, pytest_configure, pytest_enter_pdb, pytest_leave
 # Must happen BEFORE importing gamma — config reads the environment at import.
 os.environ["GAMMA_DATA_DIR"] = own_folder("gamma-test-")
 os.environ["GAMMA_SYNC_INTERVAL"] = "0"  # mirror rounds run only when a test asks
-for var in ("GAMMA_STATIC_DIR", "GAMMA_AI_ANTHROPIC_API_KEY", "GAMMA_AI_OPENAI_API_KEY",
+for var in ("GAMMA_STATIC_DIR", "GAMMA_EXTENSIONS_DIR", "GAMMA_EXTENSION_INSTALL",
+            "GAMMA_AI_ANTHROPIC_API_KEY", "GAMMA_AI_OPENAI_API_KEY",
             "GAMMA_AI_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GAMMA_AI_MODELS", "GAMMA_AI_MODEL",
-            "GAMMA_ADMIN_USER", "GAMMA_ADMIN_PASSWORD", "GAMMA_FOLDER_LINKS", "GAMMA_DESKTOP_SERVER", "GAMMA_SHELL_SECRET",
-            "GAMMA_AGENT_CODEX", "GAMMA_AGENT_CLAUDE", "GAMMA_LOCAL_AGENTS", "GAMMA_AGENT_RUN_TIMEOUT"):
+            "GAMMA_ADMIN_USER", "GAMMA_ADMIN_PASSWORD", "GAMMA_FOLDER_LINKS", "GAMMA_DESKTOP_SERVER",
+            "GAMMA_LAN_ACCESS", "GAMMA_SHELL_SECRET",
+            "GAMMA_AGENT_CODEX", "GAMMA_AGENT_CLAUDE", "GAMMA_AGENT_ANTIGRAVITY", "GAMMA_LOCAL_AGENTS", "GAMMA_AGENT_RUN_TIMEOUT"):
     os.environ.pop(var, None)
 # Nor a developer's off-site bucket: a test server's startup round must never
 # copy into it (gamma/offsite.py reads these at every round). Nor a Zotero
@@ -264,16 +267,31 @@ def _no_network(monkeypatch):
 _SESSION: dict = {}  # "client": the worker's context-managed TestClient
 
 
+@asynccontextmanager
+async def _untimed(seconds, fn, failed):
+    """``gamma.app.every`` for the app the whole suite shares: its rounds
+    run only when a test calls them. On its timer a round lands in whichever
+    test runs then, takes the lock that test is about to use, or opens the
+    users.db of the test's own ``data_dir`` and keeps it open."""
+    yield
+
+
 def session_client():
     """The worker's one context-managed TestClient: it runs the app's
-    lifespan, and its portal is the event loop every client made here
-    shares (``fresh_client``), so the whole suite's sockets live on one
-    loop, as they do under uvicorn. Entered on first use, left when the
-    session ends (``pytest_sessionfinish``)."""
+    lifespan, without its timed rounds (``_untimed``; the backup scheduler's
+    own loop runs only when woken), and its portal is
+    the event loop every client made here shares (``fresh_client``), so the
+    whole suite's sockets live on one loop, as they do under uvicorn.
+    Entered on first use, left when the session ends
+    (``pytest_sessionfinish``)."""
     c = _SESSION.get("client")
     if c is None:
-        from gamma.app import app
-        c = _SESSION["client"] = TestClient(app).__enter__()
+        import gamma.app as app_mod
+        from gamma import backup_schedule
+        with pytest.MonkeyPatch.context() as startup:
+            startup.setattr(app_mod, "every", _untimed)
+            startup.setattr(backup_schedule, "ROUND_S", None)
+            c = _SESSION["client"] = TestClient(app_mod.app).__enter__()
     return c
 
 
@@ -450,10 +468,12 @@ def data_dir(tmp_path, monkeypatch):
     from gamma import config
 
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "EXTENSION_PACKAGES", tmp_path / "extension-packages")
     monkeypatch.setattr(config, "USERS_DB", tmp_path / "users.db")
     monkeypatch.setattr(config, "VAULTS_DB", tmp_path / "vaults.db")
     monkeypatch.setattr(config, "WORKSPACES_DIR", tmp_path / "workspaces")
     monkeypatch.setattr(config, "AGENTS_DIR", tmp_path / "agents")
+    monkeypatch.setattr(config, "ANTIGRAVITY_DIR", tmp_path / "antigravity")
     monkeypatch.setattr(config, "BACKUPS_DIR", tmp_path / "backups")
     monkeypatch.setattr(db_mod, "USERS_DB", tmp_path / "users.db")
     monkeypatch.setattr(db_mod, "VAULTS_DB", tmp_path / "vaults.db")
@@ -558,7 +578,7 @@ def doc_props(hash="", *, url="", name="", at=None, copy=False, format="pdf", ex
 def mark_work_folder(owner, folder_id, *, pull=True, library=False) -> dict:
     """Make the folder ``folder_id`` of the client ``owner``'s workspace (its
     ``X-Gamma-Workspace``, else the account's own) a work folder's root, as
-    its vault does: the mark ``properties.vault = {pull, library}`` set on
+    its vault does: the mark ``properties.vault`` set on
     the folder block as ``DISK_CLIENT``, the one writer a person's op may
     not stand in for (docs/dev/work_folders.md "The mark"). Returns the
     mark."""
@@ -569,9 +589,9 @@ def mark_work_folder(owner, folder_id, *, pull=True, library=False) -> dict:
     session = owner.get("/api/session").json()
     ws = owner.headers.get("X-Gamma-Workspace") or session["default_workspace"]
     mark = {"pull": pull, "library": library}
-    commit_ops(ws, FOLDERS, [{"op": "set", "id": folder_id, "props": {"vault": mark}}],
-               actor=account_of(session["user"]), client=DISK_CLIENT)
-    return mark
+    done = commit_ops(ws, FOLDERS, [{"op": "set", "id": folder_id, "props": {"vault": mark}}],
+                      actor=account_of(session["user"]), client=DISK_CLIENT)
+    return done["ops"][0]["props"]["vault"]
 
 
 def work_props(folder_id, file_name, *, library=False, doc=None, directory="") -> dict:

@@ -148,7 +148,7 @@ export async function pdfTouchScenarios({ server, browser, alice, makePdf, step,
     await until(async () => { const r = await raster(1); return !r.shown && pixels(r.detail) === 0 && r.baseRatio >= 1.99; }, { what: "detail released, base supersampled" });
     assert(await painted(1), "the base alone shows the page");
     assert(withinCap(await holdings()), "bounded backing size");
-    // Into detail mode and back: the spans are re-measured, not rebuilt.
+    // Into detail mode and back, keeping the selected span in place.
     const span = page.locator('[data-page="1"] .textLayer span').filter({ hasText: "line 2:" }).first();
     const selected = await span.evaluate((el) => {
       el.zoomMark = "kept"; el.dataset.zoomMark = "kept";
@@ -159,7 +159,6 @@ export async function pdfTouchScenarios({ server, browser, alice, makePdf, step,
     const base = (await raster(1)).base.join("x");
     await zoomUntil("Zoom in", 1346.4);
     await until(async () => { const r = await raster(1); return r.shown && r.covers && r.base.join("x") !== base; }, { what: "220% redrawn in detail mode" });
-    await sleep(300); // past the text layer's own settle
     const kept = await page.evaluate(() => {
       const el = document.querySelector('[data-page="1"] [data-zoom-mark="kept"]');
       const sel = getSelection();
