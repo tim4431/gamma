@@ -30,6 +30,7 @@ quota, the orphan purge, backups, the off-site copy and a mirror.
 Docs: docs/dev/user_db.md "Stored files".
 """
 
+import builtins
 import hashlib
 import json
 import os
@@ -776,7 +777,7 @@ def is_linked(ws: str, name: str) -> bool:
                             (ws, name)).fetchone() is not None
 
 
-def linked_names(ws: str, names: list[str], *, limit: int) -> set[str]:
+def linked_names(ws: str, names: builtins.list[str], *, limit: int) -> set[str]:
     """The first ``limit`` linked names in input order. A file with several
     paths uses one slot. Empty where links are not kept."""
     if not names or not config.folder_links_enabled():
@@ -896,7 +897,7 @@ def stored_names(ws: str) -> set[str]:
     return {f.name for f in _stored_files(ws)}
 
 
-def list(ws: str, *, names=None):  # noqa: A001 — last in the module: it shadows the builtin below it
+def list(ws: str, *, names=None):  # noqa: A001 — deferred annotations must use builtins.list
     """``(name, size, mtime)`` of the workspace's stored files."""
     out = []
     for f in _stored_files(ws, names):

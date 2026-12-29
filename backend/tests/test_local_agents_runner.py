@@ -229,6 +229,23 @@ def test_what_an_agents_words_load():
     assert prompt.inert("") == "" and prompt.inert(None) == ""
 
 
+def test_an_agents_file_links_name_only_files_in_the_folder(tmp_path):
+    root = tmp_path / "paper"
+    root.mkdir()
+    # A proper URL on either platform, and a native drive path with the
+    # agent's own slash before the file name on Windows.
+    url = (root / "sections" / "new part.tex").as_uri()
+    assert runner.reply_text([f"[here](<{url}#L3-L5>)"], root) == "here (`sections/new part.tex:3`)"
+    assert runner.reply_text([f"[main.tex](file://{root}/main.tex)"], root) == "`main.tex`"
+    assert runner.reply_text([f"[main.tex](file://{root.as_posix()}/main.tex)"], root) == "`main.tex`"
+    # Resolve the whole destination before redacting, including escaped
+    # spaces in a sibling's name. A remote host is no local file.
+    outside = root.as_uri() + "/../paper%20backup/secret.tex#L1"
+    assert runner.reply_text([f"[here]({outside})"], root) == "here (`a file outside the folder`)"
+    other = "[docs](https://example.com/a.tex) [share](file://server/share/a.tex)"
+    assert runner.reply_text([other], root) == other
+
+
 def test_the_details_never_name_a_path_outside():
     assert runner._said({"kind": "read", "path": "sections/intro.tex"}) == "Reading sections/intro.tex"
     assert runner._said({"kind": "edit", "path": str(Path.home() / "x.tex")}) == "Editing a file outside the folder"

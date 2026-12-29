@@ -19,13 +19,12 @@ with watchfiles. No command names them.
 
 The Docker image runs Python 3.12 and the iPad and Android apps 3.13, and CI
 runs the suite on both: 3.12 with the server's pins, 3.13 with the apps'
-(`requirements-mobile.txt`). A venv on a newer Python may accept what they
-refuse. `tests/test_python_versions.py`
-fails on either kind locally: syntax past 3.11, and an annotation that does
-not evaluate (from 3.14 annotations are evaluated only when asked for, before
-it as each function is defined, so a class whose method is named `int` stops
-its module importing at a later method's `-> int | None`; such a module takes
-`from __future__ import annotations`).
+(`requirements-mobile.txt`). `tests/test_python_versions.py` checks for
+syntax newer than 3.11 and annotations that fail to evaluate. Python 3.14
+evaluates annotations on demand, so a later definition in the same class
+or module can shadow a type even in an earlier annotation. Qualify the
+type when names overlap, as in `builtins.set` in `ops._Batch` (which has
+a `set` method) and `builtins.list` in `storage` (which defines `list`).
 
 Frontend (React + Vite):
 
@@ -631,6 +630,12 @@ this computer's own Codex as the answer to that test's stand-in), `at_once` / `t
 (callables in threads started on one barrier), `slowed` (widens a writer's
 window between its check and its write, so a race test fails without the
 lock) and `recv` (the next message of a kind on a page socket).
+
+For a delayed job, check its deadline against the requested delay.
+`threading.TIMEOUT_MAX` limits a single timer wait and varies by platform
+(about 50 days on Windows). Cancel long waits before checking the saved
+deadline or in a `finally` block. If successive tests report the same
+queued job ID at teardown, start with the first test that left it running.
 
 The AI agent's tests are split by area — `test_ai_tools_registry.py`
 (scopes, permissions, the system prompt), `test_ai_tools_pages.py`,

@@ -1102,6 +1102,7 @@ def test_queue_is_checked_when_it_is_called(package, monkeypatch):
     client, owner = account("ext_queue_checks")
     revision = configure(client)
     said = []
+    delay = timedelta(seconds=threading.TIMEOUT_MAX * 2)
 
     def build(ctx, args):
         for bad in ({"action": "add"}, {"action": "missing"}, {"action": "report", "args": ["x"]},
@@ -1113,18 +1114,23 @@ def test_queue_is_checked_when_it_is_called(package, monkeypatch):
                 said.append(str(exc))
         ctx.queue("report", after=1)
         ctx.queue(None)              # withdrawn
-        ctx.queue("report", after=threading.TIMEOUT_MAX * 2)
+        ctx.queue("report", after=delay.total_seconds())
 
     monkeypatch.setitem(package.server.actions, "build", build)
     monkeypatch.setitem(package.server.actions, "read", lambda ctx, args: ctx.queue("build"))
     assert client.post(URL + "/actions/read", json={"revision": revision}).json()["detail"] == (
         "ctx.queue works in background actions; call the action from the page instead.")
-    assert ended(call(client, revision)["job"])["state"] == "done"
+    before = datetime.now(timezone.utc)
+    finished = ended(call(client, revision)["job"])
+    [later] = client.get(URL).json()["waiting"]
+    # Stop the queued call before checking its deadline so a failing
+    # assertion cannot leave a timer behind for every subsequent test.
+    assert client.post(URL + f"/jobs/{later['id']}/stop").is_success
+    assert finished["state"] == "done"
     assert len(said) == 7 and "background actions" in said[0] and "dict" in said[2] and "seconds" in said[3]
     assert said[6] == "Extension data must be JSON."
-    [later] = client.get(URL).json()["waiting"]
-    assert later["waitsFor"] == "time" and later["after"] > "2500"
-    assert client.post(URL + f"/jobs/{later['id']}/stop").is_success
+    assert later["waitsFor"] == "time"
+    assert before + delay <= datetime.fromisoformat(later["after"]) <= datetime.now(timezone.utc) + delay
 
 
 def test_ctx_names_its_action_and_a_fresh_state_has_no_calls(package, monkeypatch):
