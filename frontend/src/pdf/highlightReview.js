@@ -29,12 +29,13 @@ import { plainSnippet } from "../search/snippets.js";
 // of its box as fractions of the page.
 function orderKey(h) {
   const pos = h.position || {};
+  if (pos.line) return [pos.line, pos.col || 0, 0];
   const r = pos.boundingRect || {};
   return [pos.pageNumber || 0, (r.y1 || 0) / (pos.height || 1), (r.x1 || 0) / (pos.width || 1)];
 }
 const compareKeys = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 
-function inOrder(highlights, keep) {
+export function highlightsInOrder(highlights, keep = () => true) {
   return (highlights || [])
     .filter((h) => keep(h?.position))
     .map((h) => [orderKey(h), h])
@@ -45,7 +46,7 @@ function inOrder(highlights, keep) {
 // The page's pending highlights (approx and not lost, dashed), in document
 // order: the Document menu's Accept all.
 export function pendingInOrder(highlights) {
-  return inOrder(highlights, placedToCheck);
+  return highlightsInOrder(highlights, placedToCheck);
 }
 
 // Where a highlight stood and what it quoted before the first of the

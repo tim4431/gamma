@@ -77,7 +77,7 @@ function useHeaderFold(n) {
     const box = row.getBoundingClientRect();
     const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
     const room = box.width + spacer.getBoundingClientRect().width - Math.max(0, box.right - end)
-      + Math.max(0, grip.getBoundingClientRect().width - parseFloat(getComputedStyle(grip).minWidth));
+      + (grip ? Math.max(0, grip.getBoundingClientRect().width - parseFloat(getComputedStyle(grip).minWidth)) : 0);
     const fits = Math.floor((room + gap + 0.5) / (button.getBoundingClientRect().width + gap));
     setFolded(fits >= n ? 0 : n - Math.max(0, fits - 1));
   }, [n]);
@@ -88,7 +88,7 @@ function useHeaderFold(n) {
     const header = headerRef.current;
     if (!n || !header || typeof ResizeObserver === "undefined") return undefined;
     const observer = new ResizeObserver(fit);
-    for (const el of [header, header.querySelector(".dockGrip"), header.querySelector(".dockHeaderSpacer")]) observer.observe(el);
+    for (const el of [header, header.querySelector(".dockGrip"), header.querySelector(".dockHeaderSpacer")]) if (el) observer.observe(el);
     return () => observer.disconnect();
   }, [n, fit]);
   return [n ? folded : 0, headerRef, rowRef];
@@ -117,9 +117,14 @@ function itemRows(items, done) {
   ));
 }
 
+// A dock supplies a layout menu on single windows. In a tab group the
+// strip owns that menu, the titles and the active window's close button.
+const DockChrome = createContext(null);
+
 // `help`: the window's Help topic (HelpButton.jsx helpOf), its (?) before
 // the header's buttons (the Files window's: synced folders).
 function DockHeader({ title, guide, onGrip, onFold, onClose, headerContent, actions = [], collapsed, help, slotRef }) {
+  const chrome = useContext(DockChrome);
   const shown = collapsed ? [] : actions;
   const [folded, headerRef, rowRef] = useHeaderFold(shown.length);
   const { kind, trigger, menu, close } = useMenuTrigger();
@@ -178,16 +183,18 @@ function DockHeader({ title, guide, onGrip, onFold, onClose, headerContent, acti
   const open = shown.find((a) => a.id === kind);
   return (
     <div className="dockWindowHeader" ref={headerRef} onClick={unfold}>
-      <span
-        className="dockGrip"
-        data-guide={guide}
-        onPointerDown={onGrip}
-        {...doublePress(fold)}
-        title={onGrip ? (collapsed ? t("Click to expand · drag to move this window") : t("Drag to move this window · double-click to collapse")) : undefined}
-      ><span className="dockGripTitle">{onGrip ? "⠿ " : null}{title}</span></span>
-      {onClose ? (
-        <button className="uiClose" onClick={onClose} title={t("Close window (reopen from the View menu)")} aria-label={t("Close {title}", { title: title })}><XIcon size={14} /></button>
-      ) : null}
+      {!chrome?.tabbed && (
+        <>
+          <span className="dockGrip" data-guide={guide} onPointerDown={onGrip} {...doublePress(fold)}
+            title={onGrip ? (collapsed ? t("Click to expand · drag to move this window") : t("Drag onto a title to group tabs · double-click to collapse")) : undefined}>
+            <span className="dockGripTitle">{onGrip ? (collapsed ? "▸ " : "⠿ ") : null}{title}</span>
+          </span>
+          {onClose && (
+            <button className="uiClose" onClick={onClose} title={t("Close window (reopen from the View menu)")} aria-label={t("Close {title}", { title })}><XIcon size={14} /></button>
+          )}
+          {chrome?.menu}
+        </>
+      )}
       <span className="dockHeaderSpacer" />
       {slotRef ? <span className="dockHeaderSlot" ref={slotRef} /> : null}
       {collapsed ? null : headerContent}
@@ -244,6 +251,8 @@ function InWindowHeader({ children }) {
 }
 
 function DockWindow({ title, guide, onGrip, onFold, onClose, headerContent, actions, collapsed, help, children }) {
+  const chrome = useContext(DockChrome);
+  collapsed ||= chrome?.inactive;
   const [slot, setSlot] = useState(null);
   return (
     <div className={`dockWindow${collapsed ? " dockWindowFolded" : ""}`} inert={!!collapsed}>
@@ -661,6 +670,7 @@ export {
   BlockDropIndicator,
   ChatMarkdown,
   DockBar,
+  DockChrome,
   DockWindow,
   InWindowHeader,
   linePlace,

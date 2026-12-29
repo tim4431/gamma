@@ -70,6 +70,7 @@ import { androidScenarios } from "./scenarios/android.mjs";
 import { touchScenarios } from "./scenarios/touch.mjs";
 import { quickOpenScenarios } from "./scenarios/quickOpen.mjs";
 import { tabGroupScenarios } from "./scenarios/tabGroups.mjs";
+import { dockTabScenarios } from "./scenarios/dockTabs.mjs";
 import { trashScenarios } from "./scenarios/trash.mjs";
 import { motionScenarios } from "./scenarios/motion.mjs";
 import { folderScenarios } from "./scenarios/folders.mjs";
@@ -161,6 +162,7 @@ const RUNNERS = {
   "auth": authScenarios,
   "quick-open": quickOpenScenarios,
   "tab-groups": tabGroupScenarios,
+  "dock-tabs": dockTabScenarios,
   "folders": folderScenarios,
   "sub-pages": subPageScenarios,
   "trash": trashScenarios,

@@ -735,9 +735,10 @@ export async function assertMenuRoles(menu, what, around = 0) {
 // `rgb` its colour (0 to 1), over `fills`: [{x, y, w, h, rgb}]. `links` are
 // links to a place in the PDF, [{x, y, w, h, to: [page, left, top]}] (pages
 // from 1; the same coordinates, x and y the link's lower left corner), and
-// `rotate` is the page's /Rotate.
+// `rotate` is the page's /Rotate. The optional outline is a tree of
+// {title, page, items?} bookmarks, also numbered from 1.
 // A page's own padBytes must be read to paint it. The file's need not be.
-export function makePdf(pages, { padBytes = 0 } = {}) {
+export function makePdf(pages, { padBytes = 0, outline = [] } = {}) {
   const esc = (s) => s.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
   const objs = [];
   const add = (s) => { objs.push(s); return objs.length; };
@@ -792,7 +793,25 @@ export function makePdf(pages, { padBytes = 0 } = {}) {
 stream
 ${"x".repeat(padBytes)}
 endstream`);
-  objs[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObj} 0 R >>`;
+  let outlines = "";
+  if (outline.length) {
+    const root = add("");
+    const writeItems = (items, parent) => {
+      const refs = items.map(() => add(""));
+      let count = items.length;
+      items.forEach(({ title, page, items: children }, i) => {
+        const prev = i ? ` /Prev ${refs[i - 1]} 0 R` : "";
+        const next = refs[i + 1] ? ` /Next ${refs[i + 1]} 0 R` : "";
+        const nested = children?.length ? writeItems(children, refs[i]) : null;
+        count += nested?.count || 0;
+        objs[refs[i] - 1] = `<< /Title (${esc(title)}) /Parent ${parent} 0 R${prev}${next} /Dest [${kids[page - 1]} 0 R /Fit]${nested?.fields || ""} >>`;
+      });
+      return { count, fields: ` /First ${refs[0]} 0 R /Last ${refs.at(-1)} 0 R /Count ${count}` };
+    };
+    objs[root - 1] = `<< /Type /Outlines${writeItems(outline, root).fields} >>`;
+    outlines = ` /Outlines ${root} 0 R`;
+  }
+  objs[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObj} 0 R${outlines} >>`;
   objs[pagesObj - 1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(" ")}] /Count ${kids.length} >>`;
   let out = "%PDF-1.4\n";
   const offsets = [];

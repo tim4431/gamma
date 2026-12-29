@@ -30,12 +30,13 @@ import { createPageScale } from "./pageScale.js";
 import { BACKFILL_DELAY_MS, chooseTransport, docIdOf, layoutFromManifest, rangeOpenOptions, typicalPageIndex } from "./pdfSource";
 import { apiJson, copyText, getCurrentWorkspace, withShare, withWorkspace } from "../shared/lib/utils";
 import { useCopied } from "../shared/ui/Widgets";
-import { Chevron, Collapse, IconSwap } from "../shared/ui/MotionWidgets";
+import { Chevron, IconSwap } from "../shared/ui/MotionWidgets";
 import { keepSelection, menuPress, tipPress } from "../shared/ui/press.js";
 import { MenuButton } from "../shared/ui/Menus";
 import { lastPointer } from "../shared/lib/pointer.js";
 import { composing, heldAlone, isHeldKey } from "../shared/lib/hotkeys.js";
 import { PdfCitationOverlay } from "./PdfCitationOverlay";
+import { PdfOutline } from "./PdfOutline.jsx";
 import { locateCitation } from "./pdfCitation.js";
 import { charEnd } from "../shared/lib/textnorm.js";
 import { pageSearchText } from "./pageChars.js";
@@ -675,7 +676,7 @@ export async function openPdfDocument(url, { ranged = false } = {}) {
 // labelsRef.current() then answers the document's {labels, pageCount},
 // the page a quote is cited at (docs/dev/citations.md).
 function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef, onJump, onHighlightJump, onLinkHighlight, onSelectionFinished, onAreaSelection, onPenSelection, onHighlightContext, onHighlightThread, searchRef, captureRef, onEffectiveScale, onZoomTo, findMarks, onExternalLink, onLinkContext, onBeforeLinkJump, onLoadState, retryRef, areaMode, areaKey = "Mod", peekKey = "Alt", hideEmbeddedAnnots, darkPage = false, translateKey = "", translateScope = null, translateParallel = 3, onTranslate, onTranslateSelection = null, onTranslateBrief, onTranslateLookup, translateRecall = null, translateKeeps = true, onAddTerm = null, translateCtlRef, onTranslateState, onParagraphContext, selTranslate = "", translateLangLabel = "", selComment = false, highlighter = "", onHighlightAction, moveMode = false, extendId = "", onJoinHighlight, marks, flashHighlightId = null, smoothWheel = false, linkPreviewHover = true, commentMargin = null, anchors = null, marginRef = null, onMarginLost, onPageInView, pageFlow = "down", zoomHeight = 200, onZoomHeight, onZoomChange, onAcceptHighlight, onPlaceHighlight, onMoveHighlight, onDiscardHighlight, discardOf, onUndoReview, reviewPosition = null, reviewNote = null, onReviewFollow, onReviewWaiting, fileId = "", pageId = "", reviewRef = null,
-  citeQuote = null, labelsRef = null, selectable = false }) {
+  citeQuote = null, labelsRef = null, selectable = false, onOutlineChange, onToggleOutline, outlineOpen: dockOpen }) {
   const tools = usePageTools(), { ink, text } = tools;
   const viewerRef = useRef(null);
   // Which way the pages run (pdf/pageLayout.js; Settings → Reading & editing ›
@@ -1997,7 +1998,8 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     if (!pdfDoc) return;
     try {
       const at = await resolveDest(pdfDoc, dest);
-      if (!at) return;
+      // The destination may finish resolving after a document switch.
+      if (!at || !viewerRef.current || displayedDocRef.current !== pdfDoc || urlRef.current !== url) return;
       onBeforeLinkJump?.(); // let the app capture "where I was" for global Back
       const { width, height } = at.page.getViewport({ scale: 1 }), y = at.spot.y ?? 0;
       scrollToPositionRef.current?.({
@@ -2015,30 +2017,40 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   // link boxes tell what they meet through this ref.
   const linkHoverRef = useRef(null);
 
-  // Document outline (table of contents). Loaded per document; the toggle
-  // button only appears when the PDF actually has one.
-  const [outline, setOutline] = useState(null);
-  const [outlineOpen, setOutlineOpen] = useState(false);
+  // The live viewer shares its outline with the dock. Other views (e.g.
+  // a neighbouring group) show the same tree over their own PDF. The old
+  // document can stay on screen while the next URL loads.
+  const [loadedOutline, setLoadedOutline] = useState(null);
+  const outline = loadedOutline?.url === url ? loadedOutline : null;
+  const [popupOpen, setPopupOpen] = useState(false);
+  const outlineOpen = onToggleOutline ? dockOpen : popupOpen;
+  const onOutlineUrl = onExternalLink ? stableCbs.onExternalLink : undefined;
   useEffect(() => {
+    if (!pdfDoc || docUrlRef.current !== url || displayedDocRef.current !== pdfDoc) return;
     let cancelled = false;
-    setOutline(null);
-    if (!pdfDoc) return;
-    pdfDoc.getOutline()
-      .then((o) => { if (!cancelled && o && o.length) setOutline(o); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [pdfDoc]);
-  // Clicking anywhere outside the panel (including a TOC jump landing in the
-  // document) dismisses it, like a menu.
+    pdfDoc.getOutline().then((items) => {
+      if (cancelled || !items?.length) return;
+      const tree = { url, items, onDest: goToDestStable, onUrl: onOutlineUrl };
+      setLoadedOutline(tree);
+      onOutlineChange?.(tree);
+    }).catch(() => {});
+    return () => {
+      cancelled = true;
+      setLoadedOutline(null);
+      setPopupOpen(false);
+      onOutlineChange?.(null);
+    };
+  }, [pdfDoc, url, goToDestStable, onOutlineUrl, onOutlineChange]);
+  // A press outside dismisses only a popup. A dock stays where it was.
   useEffect(() => {
-    if (!outlineOpen) return;
+    if (!popupOpen) return;
     function onDown(e) {
       if (e.target.closest?.(".pdfOutlinePanel") || e.target.closest?.(".pdfOutlineBox")) return;
-      setOutlineOpen(false);
+      setPopupOpen(false);
     }
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
-  }, [outlineOpen]);
+  }, [popupOpen]);
 
   // Text selection for highlight creation. The popup keeps where the viewer
   // stood when it opened (`scroll`, [left, top]), for the scroll that closes
@@ -2101,7 +2113,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   const onTextDrag = useCallback((e) => textDragRef.current?.(e), []);
   const onPenPress = useCallback(() => {
     setSelPopup(null);
-    setOutlineOpen(false);
+    setPopupOpen(false);
     document.activeElement?.blur?.();
     window.getSelection()?.removeAllRanges();
   }, []);
@@ -2431,7 +2443,8 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
         <div className="pdfCtlBox pdfOutlineBox">
           <button
             className={outlineOpen ? "modeActive" : ""}
-            onClick={() => setOutlineOpen((o) => !o)}
+            onClick={() => onToggleOutline ? onToggleOutline() : setPopupOpen((o) => !o)}
+            aria-expanded={!!outlineOpen}
             title={outlineOpen ? t("Hide table of contents") : t("Table of contents")}
             aria-label={t("Toggle table of contents")}
             type="button"
@@ -2466,13 +2479,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           <span className="pdfPageTotal">/ {numPages}</span>
         </label>
       ) : null}
-      {outline && outlineOpen ? (
-        <div className="pdfOutlinePanel">
-          {outline.map((it, i) => (
-            <OutlineNode key={i} item={it} depth={0} onDest={goToDestStable} onUrl={onExternalLink ? stableCbs.onExternalLink : undefined} />
-          ))}
-        </div>
-      ) : null}
+      {outline && popupOpen ? <PdfOutline outline={outline} popup /> : null}
       {/* overflow-anchor off: the browser's own scroll anchoring would fight
           the zoom re-placement above with adjustments of its own. The
           scrollbar's room stays reserved while nothing scrolls, so the
@@ -2617,43 +2624,6 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           height={zoomHeight} onHeight={(px) => onZoomHeight?.(px)} onChange={onZoomChange} onClose={() => onZoomChange(() => null)}
           annotationMode={annotationMode}
           isCancel={(err) => !!pdfjsLib && err instanceof pdfjsLib.RenderingCancelledException} dark={darkPage} />
-      ) : null}
-    </div>
-  );
-}
-
-// One outline entry: click jumps to its destination, chevron collapses its
-// children. Top-level sections start expanded, deeper levels collapsed.
-// Children nest inside a wrapper whose left border draws the indent guide.
-function OutlineNode({ item, depth, onDest, onUrl }) {
-  const [open, setOpen] = useState(depth === 0);
-  const kids = item.items || [];
-  const jump = item.dest ? () => onDest(item.dest) : item.url && onUrl ? () => onUrl(item.url) : null;
-  return (
-    <div className="pdfOutlineNode">
-      <div className="pdfOutlineRow">
-        {kids.length ? (
-          <button
-            className="pdfOutlineChevron"
-            onClick={() => setOpen((o) => !o)}
-            aria-label={open ? t("Collapse section") : t("Expand section")}
-            type="button"
-          >
-            <Chevron open={open} dir="right" size={10} />
-          </button>
-        ) : null}
-        {jump ? (
-          <button type="button" className="pdfOutlineTitle" title={item.title} onClick={jump}>{item.title}</button>
-        ) : <span className="pdfOutlineTitle">{item.title}</span>}
-      </div>
-      {kids.length ? (
-        <Collapse open={open}>
-          <div className="pdfOutlineKids">
-            {kids.map((k, i) => (
-              <OutlineNode key={i} item={k} depth={depth + 1} onDest={onDest} onUrl={onUrl} />
-            ))}
-          </div>
-        </Collapse>
       ) : null}
     </div>
   );

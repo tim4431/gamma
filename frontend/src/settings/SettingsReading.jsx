@@ -184,6 +184,13 @@ export function ReadingPane({ value }) {
           options={[["click", T("Click")], ["double", T("Double-click")]]} />
       </Row>
       <Toggle
+        icon={HighlightIcon}
+        label={t("Separate highlights from Notes")}
+        hint={t("Show highlights in Notes only after you add a note")}
+        checked={value.separateHighlights}
+        onChange={value.setSeparateHighlights}
+      />
+      <Toggle
         icon={LinkIcon}
         label={t("Linked from")}
         hint={t("List the pages whose notes link to this one")}
