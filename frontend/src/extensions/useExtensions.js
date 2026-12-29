@@ -6,6 +6,7 @@ import { onWake } from "../shared/lib/wake.js";
 import { sameJson } from "../shared/lib/keepIfSame.js";
 import { useStableActions } from "../shared/lib/stableActions.js";
 import { t } from "../shared/i18n/i18n.js";
+import { dockSide } from "../workspace/dockLayout.js";
 import { base, createClient } from "./client";
 import { createSlot, isExtensionTab, viewsOf } from "./model";
 import { changeButton, extensionLaunchers, launchView } from "./launchers";
@@ -151,7 +152,7 @@ export function useExtensions(owner, options) {
         if (!valid(id, "dock")) {
           showDocks((old) => old.filter((key) => key !== id));
           options.onCloseDock(id);
-        } else if (!Object.values(layout).some((side) => side.includes(id))) {
+        } else if (!dockSide(layout, id)) {
           options.placeDock(id);
         }
       }

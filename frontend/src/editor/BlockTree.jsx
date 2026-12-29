@@ -745,7 +745,7 @@ const _areaSnapCache = new Map();
 // A crop that came back empty is asked for again after these waits (ms): the
 // viewer may not hold its document yet (a picture still loading).
 const SNAP_RETRIES = [250, 500, 1000, 2000, 4000];
-function AreaSnapshot({ block, captureArea, docNonce, docKey }) {
+export function AreaSnapshot({ block, captureArea, docNonce, docKey }) {
   const r = blockPosition(block, placeKeyOf(block))?.boundingRect;
   const key = `${docKey || ""}|${block.id}:${blockPage(block)}:${r?.x1},${r?.y1},${r?.x2},${r?.y2}`;
   const [src, setSrc] = useState(() => _areaSnapCache.get(key) || null);
@@ -778,7 +778,7 @@ function AreaSnapshot({ block, captureArea, docNonce, docKey }) {
     <img className="blockAreaSnap" src={src} alt={t("Area selection")} draggable={false}
       style={{ borderLeftColor: blockColor(block) }} />
   ) : (
-    <div className="blockAreaSnap blockAreaSnapPending"
+    <span className="blockAreaSnap blockAreaSnapPending"
       style={{ aspectRatio: ratio || undefined, borderLeftColor: blockColor(block) }} />
   );
 }

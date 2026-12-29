@@ -2580,6 +2580,13 @@ body.dialogOpen .statusPill {
 .pillRetryBtn:hover { background: var(--bg-hover); }
 
 /* --- PDF table of contents (document outline) --- */
+.pdfOutline {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: var(--space-3) var(--space-2);
+}
 .pdfOutlinePanel {
   position: absolute;
   /* Below the top-left TOC box (8 px down, a button and 8 px of padding and
@@ -2591,12 +2598,9 @@ body.dialogOpen .statusPill {
   z-index: calc(var(--z-dock) + 5); /* above the zoom column, which sits mid-left under it */
   width: 280px;
   max-width: 70%;
-  overflow-y: auto;
-  overflow-x: hidden;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 6px 4px;
 }
 [data-scheme="light"] .pdfOutlinePanel { box-shadow: var(--shadow-2); }
 
@@ -3862,7 +3866,6 @@ mark.searchMark {
    overflow are inline styles of react-resizable-panels, hence the
    importance. */
 .dockPanelFolded { flex: 0 0 0px !important; overflow: clip !important; }
-.dockPanelFolded > .dockWindow { flex: none; width: var(--fold-w, 100%); height: var(--fold-h, 100%); visibility: hidden; }
 .dockWindowFolded .dockWindowBody { overflow: clip; }
 .sashFolded { display: none; }
 .dockWindowBody {

@@ -47,7 +47,7 @@ export const SECTION_PREFS = Object.freeze({
     // find their text.
     "Opening & replacing PDFs": ["embAnnots", "oaFallback", "metaAutoFetch", "pdfSaveLocal", "openAddsToLibrary",
       "relocateMinMatch", "relocateExactChars"],
-    Notes: ["enterNewBlock", "doubleClickEdits", "backlinksVisible"],
+    Notes: ["enterNewBlock", "doubleClickEdits", "separateHighlights", "backlinksVisible"],
     "Text files": ["fileDiffLayout"],
     Recordings: ["replayLeadIn", "recordingTranscribe"],
   }),

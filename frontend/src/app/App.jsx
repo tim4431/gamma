@@ -46,7 +46,6 @@ import { API, apiJson, jsonInit, assetUrl, getShareToken, setShareView, withShar
 import {
   AutoGrowTextarea,
   BlockDropIndicator,
-  DockBar,
   DockWindow,
   GammaNavContext,
   InWindowHeader,
@@ -124,7 +123,7 @@ import {
   LanguagesIcon, LanguagesOffIcon, LinkIcon, LogOutIcon, MaximizeIcon, MenuIcon, MinimizeIcon, MoreIcon, MoveVerticalIcon, PenIcon, PinIcon, PlusIcon, QuoteMarkIcon,
   RectSelectIcon, RefreshIcon, SettingsIcon, SparklesIcon, TextCursorIcon, Trash2Icon, TrashIcon, TypeIcon, UnlinkIcon, UploadIcon,
   ScissorsIcon, ShareIcon, UserIcon, UsersIcon, XIcon, ZoomInIcon, ZoomOutIcon, NotebookIcon, SheetIcon, MicIcon, MessageSquareIcon, BellIcon,
-  PanelTopIcon, LocateIcon, TextPlusIcon, ScanTextIcon, TextSearchIcon, CloudDownloadIcon, BracesIcon, SplitColumnsIcon, OnePaneIcon,
+  PanelTopIcon, ListIcon, LocateIcon, TextPlusIcon, ScanTextIcon, TextSearchIcon, CloudDownloadIcon, BracesIcon, SplitColumnsIcon, OnePaneIcon,
   StopIcon, GlobeIcon, ChevronRightIcon, FlagIcon, FoldersIcon,
 } from "../shared/ui/Icons";
 import ReportContentHost from "../support/ReportContentHost";
@@ -188,6 +187,9 @@ import {
 import { SAME_PLACE, copyFor } from "../shared/model/blockCopy.js";
 import { BLOCKS_TYPE, encodeBlocks, pastedBlocks, pastedMessage, placeOf, readBlocks } from "../editor/blockClipboard.js";
 import { useBlockSelection } from "../editor/useBlockSelection.js";
+import { noteRows, replaceNoteRows, separateMark } from "../editor/noteRows.js";
+import { useDocumentTools } from "../documents/useDocumentTools.js";
+import { HighlightsPanel } from "../editor/HighlightsPanel";
 import { sourceCopied } from "../editor/sourceCopy.js";
 import { chordLabel, composing, dispatch as dispatchHotkey, effectiveKeys, isTextField } from "../shared/lib/hotkeys.js";
 import { APP_COMMANDS, liveAppCommands } from "./appCommands.js";
@@ -239,6 +241,10 @@ import { useInkRuler } from "../ink/useInkRuler.js";
 import { useInkZoom } from "../ink/useInkZoom.js";
 import { useStripKeys } from "../ink/useStripKeys.js";
 import { usePencil } from "../ink/usePencil.js";
+import DockSlot from "../workspace/DockSlot.jsx";
+import { dockPanes } from "../workspace/dockLayout.js";
+import { dragDock, previewRect, useDockLayout } from "../workspace/useDockLayout.js";
+import { PdfOutline } from "../pdf/PdfOutline.jsx";
 import { useIsPhone } from "./useIsPhone.js";
 import { PhoneTab } from "./PhoneTab";
 import { useShellBar } from "./useShellBar.js";
@@ -445,7 +451,11 @@ const MarkupToolbar = lazySurface(() => import("../markup/MarkupToolbar"), (m) =
 const preloading = (...surfaces) => () => { for (const surface of surfaces) surface.preload(); };
 const preloadAccountMenu = preloading(SettingsDialog, GuideOverlay, HelpPanel, ReportProblem, ImportDialog, ChatDock);
 const preloadViewMenu = preloading(ImportDialog, ChatDock, CommentsPanel, FilesWindow);
-// The dock bar's grip anchor per window (guide/anchors.js).
+// Initial placement is independent of whether a tool is open or available.
+const DEFAULT_DOCK = {
+  left: ["files", "outline", "highlights"], right: ["notes", "chat", "comments"], bottom: [],
+  groups: [{ tabs: ["outline", "highlights"], active: "outline" }],
+};
 const GRIP_GUIDE = { notes: "notes.grip", chat: "chat.grip", comments: "comments.grip", files: "files.grip" };
 // Why a native app's opened files went to another workspace, kept across
 // the reload the switch is (takeOpenedFiles).
@@ -2504,34 +2514,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // (app/useWorkspaceDeleting.js).
   const sayDeleting = useWorkspaceDeleting({ shareMode, setStatus, setWorkspace, setWorkspaces, setReadOnly: setViewOnly, setShareInfo });
   const [loading, setLoading] = useState(false);
-  // Window layout: ordered window ids per dock slot. Sizes are handled by
-  // react-resizable-panels (persisted via autoSaveId), so this only stores
-  // which window lives where and in what order.
-  const [layout, setLayout] = useState(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem("gamma-layout") || "null");
-      if (saved && saved.left && saved.right && saved.bottom) return saved;
-    } catch {}
-    return { left: [], right: ["notes", "chat"], bottom: [] };
-  });
-  useEffect(() => {
-    try { localStorage.setItem("gamma-layout", JSON.stringify(layout)); } catch {}
-  }, [layout]);
-
-  // Move a window to a slot at an index (drag-to-dock and drag-to-reorder).
-  function moveWindow(id, side, index) {
-    setLayout((prev) => {
-      const next = {
-        left: prev.left.filter((w) => w !== id),
-        right: prev.right.filter((w) => w !== id),
-        bottom: prev.bottom.filter((w) => w !== id),
-      };
-      const arr = [...next[side]];
-      arr.splice(Math.max(0, Math.min(index, arr.length)), 0, id);
-      next[side] = arr;
-      return next;
-    });
-  }
+  const dock = useDockLayout(DEFAULT_DOCK);
+  const { layout, restore: setLayout, preview: dockPreview, collapsed: collapsedWins, setCollapsed: setCollapsedWins } = dock;
   // Open tabs (Chrome-style): [{id, title}], stored PER USER. localStorage is
   // only a cache for instant paint — the server (/api/prefs/open-tabs) is the
   // source of truth, so tabs follow the account across browsers. Local changes
@@ -2557,7 +2541,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     onLaunch: (view) => {
       setOpenPopover(null);
       setPhonePanel(isPhone && view.location === "dock" ? view.key : null);
-      if (view.location === "dock") setCollapsedWins((prev) => ({ ...prev, [view.key]: false }));
+      if (!isPhone && view.location === "dock") dock.activate(view.key);
     },
     onTab: (id, title) => {
       if (!openTabs.some((tab) => tab.id === id)) updateTabs((tabs) => tabs.some((t) => t.id === id) ? tabs : [...tabs, { id, title }]);
@@ -2565,7 +2549,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     },
     onCloseTabs: closeTabs, onCloseDock: (id) => setPhonePanel((panel) => panel === id ? null : panel),
     onLayout: (slots) => setLayout((cur) => applyPreset(cur, slots)), onRestoreLayout: setLayout,
-    placeDock: (id) => moveWindow(id, "right", 99),
+    placeDock: (id) => dock.move(id, { side: "right" }),
   });
   // The bars this account arranges and the menu a right-click on one opens,
   // which closes any popover there (BarMenu below).
@@ -3356,8 +3340,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       }
     }
   }
-  const [dockPreview, setDockPreview] = useState(null); // {left, top, width, height} of the drop target while dragging a window
-  const [collapsedWins, setCollapsedWins] = useState({}); // window id -> collapsed to header bar
   // One popover open at a time; any click outside a [data-popover] container closes it.
   const [openPopover, setOpenPopover] = useState(null); // "menu" | "share" | "user" | "search"
   // The Ctrl+P palette (library/QuickOpen.jsx): null, or {prefix} — "" lists
@@ -3854,7 +3836,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     aiEditor.close();
     setSettingsOpen(null);
     setStatus(model ? t("Connected — {model} ready", { model }) : t("Connected"));
-    setChatHidden(false);
+    showChat();
     setChatFocusSignal((n) => n + 1);
   }
 
@@ -4627,15 +4609,17 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
 
 
   const [notesVisible, setNotesVisible] = useState(true);
+  const { pdfOutline, setPdfOutline, outlineShown, setOutlineShown, marksKey,
+    activeHighlight, setActiveHighlight, highlightsShown, setHighlightsShown } = useDocumentTools(doc, pdfUrl);
   // A closed window forgets its fold: shown again, from wherever, it comes
   // back whole rather than as a bare header bar.
   useEffect(() => {
-    const hidden = { chat: chatHidden, notes: !notesVisible, comments: commentsHidden, files: files.hidden };
+    const hidden = { chat: chatHidden, notes: !notesVisible, comments: commentsHidden, files: files.hidden, outline: !outlineShown, highlights: !highlightsShown };
     setCollapsedWins((prev) => {
       const forget = Object.keys(hidden).filter((id) => hidden[id] && prev[id]);
       return forget.length ? { ...prev, ...Object.fromEntries(forget.map((id) => [id, false])) } : prev;
     });
-  }, [chatHidden, notesVisible, commentsHidden, files.hidden]);
+  }, [chatHidden, notesVisible, commentsHidden, files.hidden, outlineShown, highlightsShown]);
   // Phone layout: which overlay panel covers the center ('notes' | 'chat' |
   // null = the main view). Reset on navigation so a new page opens on its content.
   const isPhone = useIsPhone();
@@ -4645,12 +4629,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const stripGroups = useStripGroups({ tabs: openTabs, updateTabs, shownId: tabPick || shownTabId, closeTabs, moveTabsToPane: moveTabsToGroup,
     otherPane: (id) => (isPhone ? null : otherPane(id)), step: stripStep,
     stripOf: (id) => (isPhone ? openTabs : groupTabs(groupOf(tabLayoutRef.current, id) || activeGroup(tabLayoutRef.current))) });
-  // The Comments window's first showing: the right-hand column, last, when
-  // no slot holds it yet (a page's own saved layout may not).
-  useEffect(() => {
-    if (commentsHidden || isPhone) return;
-    if (!["left", "right", "bottom"].some((side) => layout[side].includes("comments"))) moveWindow("comments", "right", 99);
-  }, [commentsHidden, isPhone, layout]); // eslint-disable-line react-hooks/exhaustive-deps
   // A phone overlay stays MOUNTED once it has been opened, hidden rather than
   // unmounted while another tab is up: unmounting threw away the notes scroll
   // position (and the chat's draft) on every flip to the PDF and back. Panels
@@ -4742,6 +4720,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // opening an editor or revealing a block is not an edit, and the live
   // session and the undo history see only document changes.
   const [view, setView] = useState(EMPTY_VIEW);
+  const separateKey = appPrefs.separateHighlights && marksKey;
+  const noteBlocks = useMemo(() => noteRows(blocks, separateKey, view.editingId), [blocks, separateKey, view.editingId]);
   const viewRef = useRef(view);
   viewRef.current = view;
   const startEditing = (id) => setView((v) => withEditing(v, id));
@@ -4944,7 +4924,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     // counts the tries at re-opening an editor a DOM move closed (the blur a
     // browser fires when a focused node moves).
     const req = pendingFocusRef.current;
-    if (!req || readOnly) return;
+    // A folded or inactive Notes pane keeps its editor mounted. Leave the
+    // request pending until its tab can actually receive focus.
+    if (!req || readOnly || liveSidebarRef.current?.closest("[inert]")) return;
     const id = typeof req === "string" ? req : req.id;
     const ref = blockRefs.current[id];
     if (ref?.current) {
@@ -4961,7 +4943,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         startEditing(id);
       }
     }
-  }, [blocks, view.editingId, readOnly]);
+  }, [blocks, view.editingId, readOnly, notesVisible, collapsedWins.notes, layout, phonePanel, pdfHidden]);
   // A DOM move of the open editor's row (a move, an indent or outdent,
   // another client's op) blurs or remounts its editor: onStartEdit ignores
   // that one close (keepEditRef) and the effect above re-opens it, the
@@ -5124,7 +5106,15 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       if (open !== view) setView(open);
       return;
     }
-    const row = document.querySelector(`[data-block-id="${id}"]`);
+    // A bare mark has no row when Highlights and Notes are separate. The
+    // link's viewer jump still runs, even if the pane had been closed.
+    if (noteBlocks !== blocks && blocks.some((b) => b.id === id) && !noteBlocks.some((b) => b.id === id)) {
+      pendingBlockScrollRef.current = null;
+      setActiveHighlight(id);
+      if (pendingJumpRef.current === id) setPdfHidden(false);
+      return;
+    }
+    const row = liveSidebarRef.current?.querySelector(`[data-block-id="${id}"]`);
     if (row && !row.closest("[inert]")) {
       row.scrollIntoView({ block: "center", behavior: "smooth" });
       setFocusedId(id);
@@ -5138,7 +5128,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     // window is closed, or folded — where its row waits inert and out of
     // sight — a highlight made on the PDF alone): keep the ref and try again
     // on the next tree change or when the notes come back.
-  }, [blocks, view, blockScrollReq, notesVisible, collapsedWins.notes, phonePanel]);
+  }, [blocks, noteBlocks, view, blockScrollReq, notesVisible, collapsedWins.notes, layout, phonePanel]);
 
   // A page's passive landing (openBlock): the notes scroll to where the
   // reader left off, else to the top, and that row flashes once — but no
@@ -5160,10 +5150,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // copy; none opens there.
   const blockSel = useBlockSelection({
     enabled: !!focusedBlockId,
-    blocks,
+    blocks: noteBlocks,
     editing: view.editingId,
     list: liveNotesList,
-    tree: () => blocksRef.current,
+    tree: () => noteBlocks,
     view: () => viewRef.current,
     anchorOf: () => viewRef.current.editingId || focusedId,
     closeEditor: () => {
@@ -7703,86 +7693,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     }
   }
 
-  // Where window `winId` would land dropped in `zone` ({side, index}): the
-  // REAL landing geometry — the existing slot's rect (or the default size a
-  // new slot would open with), halved to the drop position when other
-  // windows already live there. The drag's preview, and the guide's scene
-  // of that drag (services.dockZone).
-  function dockPreviewRect(winId, zone) {
-    const wa = document.querySelector(".workArea")?.getBoundingClientRect();
-    if (!wa) return null;
-    const slotEl = document.querySelector(`[data-panel-id="slot-${zone.side}"]`);
-    let r;
-    if (slotEl) {
-      const b = slotEl.getBoundingClientRect();
-      r = { left: b.left, top: b.top, width: b.width, height: b.height };
-    } else if (zone.side === "bottom") {
-      r = { left: wa.left, top: wa.top + wa.height * 0.68, width: wa.width, height: wa.height * 0.32 };
-    } else if (zone.side === "left") {
-      r = { left: wa.left, top: wa.top, width: wa.width * 0.26, height: wa.height };
-    } else {
-      r = { left: wa.left + wa.width * 0.72, top: wa.top, width: wa.width * 0.28, height: wa.height };
-    }
-    const others = layout[zone.side].filter((w) => w !== winId && winVisible[w]).length;
-    if (others > 0) {
-      if (zone.side === "bottom") {
-        r = { ...r, width: r.width / 2, left: zone.index === 0 ? r.left : r.left + r.width / 2 };
-      } else {
-        r = { ...r, height: r.height / 2, top: zone.index === 0 ? r.top : r.top + r.height / 2 };
-      }
-    }
-    return r;
-  }
-
-  // Drag any window by its grip; drop zones dock it left, right, or bottom.
-  // Within a slot the drop half decides the order (top/left half = first),
-  // which is how windows swap places. One implementation for every window.
-  function startWindowDock(e, winId) {
-    e.preventDefault();
-    e.stopPropagation();
-    const target = e.currentTarget;
-    const startX = e.clientX;
-    const startY = e.clientY;
-    const pointerId = e.pointerId;
-    let zone = null; // where it would land, once the press has moved far enough to be a drag
-    try { target.setPointerCapture(pointerId); } catch (_) {}
-
-    function zoneFor(ev) {
-      if (ev.clientY > window.innerHeight * 0.65) {
-        return { side: "bottom", index: ev.clientX < window.innerWidth / 2 ? 0 : 99 };
-      }
-      const side = ev.clientX < window.innerWidth / 2 ? "left" : "right";
-      return { side, index: ev.clientY < window.innerHeight * 0.35 ? 0 : 99 };
-    }
-    // The preview (an App render) changes only when the zone does.
-    function onMove(ev) {
-      if (!zone && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 8) return;
-      const next = zoneFor(ev);
-      if (zone && next.side === zone.side && next.index === zone.index) return;
-      zone = next;
-      setDockPreview(dockPreviewRect(winId, zone));
-    }
-    // A cancelled press (the system took the touch) moves nothing. A drop's
-    // click is no press on the header, which would open a folded window.
-    function onUp(ev) {
-      if (zone && ev.type === "pointerup") {
-        moveWindow(winId, zone.side, zone.index);
-        guideEvents.emit("window.moved", { id: winId, side: zone.side });
-        const swallow = (c) => c.stopPropagation();
-        window.addEventListener("click", swallow, true);
-        setTimeout(() => window.removeEventListener("click", swallow, true));
-      }
-      setDockPreview(null);
-      try { target.releasePointerCapture(pointerId); } catch (_) {}
-      target.removeEventListener("pointermove", onMove);
-      target.removeEventListener("pointerup", onUp);
-      target.removeEventListener("pointercancel", onUp);
-    }
-    target.addEventListener("pointermove", onMove);
-    target.addEventListener("pointerup", onUp);
-    target.addEventListener("pointercancel", onUp);
-  }
-
   // The page header's label field files the open page: a label or a folder
   // picked from the suggestions, or a typed name — the label (else the
   // folder) of that name, or a new label made through the label tree's ops
@@ -8024,9 +7934,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   }
   // The chat window shown and expanded (on a phone, its panel).
   function showChat() {
-    setChatHidden(false);
-    setCollapsedWins((prev) => ({ ...prev, chat: false }));
-    if (isPhone) setPhonePanel("chat");
+    revealDock("chat");
   }
   useEffect(() => {
     const pending = pendingPageActionRef.current;
@@ -8412,11 +8320,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     // an extra click. addHighlightAsBlock appends at the top level. Not on an
     // on-screen keyboard (touchTyping), which the focus would raise over the
     // page at every highlight: there a tap on the row opens its note.
-    if (edit && !touchTyping()) {
+    const separate = separateMark(nextBlocks.at(-1), separateKey);
+    if (!separate && edit && !touchTyping()) {
       startEditing(withId.id);
       pendingFocusRef.current = withId.id;
     }
-    scrollToBlock(withId.id);
+    if (!separate) scrollToBlock(withId.id);
+    setActiveHighlight(withId.id);
     setBlocks(nextBlocks);
     // autosave effect will persist
     setStatus(t("Highlight saved."));
@@ -8769,10 +8679,20 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     reveal(id);
     // The compact shell brings the notes over the page: their panel, or a
     // page with sheets switches to its notes view.
-    if (isPhone && !centerNotes) {
-      if (hasSheets) setNotebookView(focusedBlockId, false);
-      else { setNotesVisible(true); setPhonePanel("notes"); }
+    if (isPhone && !centerNotes && hasSheets) setNotebookView(focusedBlockId, false);
+    else revealDock("notes");
+  }
+
+  // A highlight already owns its note. Keep an empty editor in the notes
+  // projection while it is open. Only typing changes the document.
+  function openHighlightNote(id) {
+    const block = treeById.get(id);
+    if (!block) return;
+    if (!readOnly && !highlights.find((h) => h.id === id)?.hasNote) {
+      pendingFocusRef.current = { id, caret: "end" };
+      startEditing(id);
     }
+    showInNotes(id);
   }
 
   // --- Sheets (docs/dev/notebooks.md) ---------------------------------------------
@@ -9299,7 +9219,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   }
 
   // A highlight's id is its block's.
-  function jumpToHighlightId(id, additive) {
+  function jumpToHighlightId(id, additive, { toChat = true } = {}) {
+    setActiveHighlight(id);
     setPhonePanel(null); // the compact shell: the PDF, not a panel over it
     if (pdfHidden) {
       pendingJumpRef.current = id;
@@ -9312,7 +9233,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       scrollToRef.current({ position: target.position });
       triggerFlash(id);
       // Same chat effect as clicking the highlight on the PDF itself.
-      addHighlightToChat(target, additive);
+      if (toChat) addHighlightToChat(target, additive);
       return;
     }
     const block = findBlock(blocks, id);
@@ -9323,7 +9244,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       if (linkedTarget) {
         scrollToRef.current({ position: linkedTarget.position });
         triggerFlash(linkedId);
-        addHighlightToChat(linkedTarget, additive);
+        if (toChat) addHighlightToChat(linkedTarget, additive);
         return;
       }
     }
@@ -9545,6 +9466,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const marks = useMarks({ ink: inkBySurface, inkSelection, inkFlash, boxes: textBoxes.bySurface, boxSel: textBoxes.sel,
     boxFlash: textBoxes.flash, pictures: pictures.bySurface, pictureSel: pictures.sel, pictureFlash: pictures.flash });
   const homeMode = !shownTabId && !firstPage && lib.browse;
+  const canShowHighlights = !!focusedBlockId && !homeMode && !!marksKey && !extensions.tab;
+  const canShowOutline = docView.shown && !!pdfOutline && !extensions.tab && !homeMode;
   // The Home button (a phone's Library tab): from a page, back to the
   // library view it was opened from, its folder and label kept, as closing
   // the page's tab returns to; over the library, its root. `homeBack` names
@@ -9619,10 +9542,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // next ([] lets the selection go); nothing keeps it.
   function blockSelectionAction(action, ids, data = null) {
     const tree = blocksRef.current;
+    const rows = noteRows(tree, separateKey, view.editingId);
     const n = ids.length;
     const roots = ids.map((id) => findBlock(tree, id)).filter(Boolean);
     // A locked page's notes stay as its file has them (vault/notesLock.js).
-    const locked = (change, dir) => notesLocked && ids.some((id) => touchesLocked(tree, id, change, dir));
+    const locked = (change, dir) => notesLocked && ids.some((id) => touchesLocked(rows, id, change, dir));
     if (action === "copy" || action === "cut") {
       // The Markdown for other apps and the notes as they are for Gamma
       // (editor/blockClipboard.js), remembered by this tab too.
@@ -9645,7 +9569,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       case "indent":
       case "outdent": {
         if (locked(action)) return undefined;
-        const next = action === "indent" ? indentBlocks(tree, ids) : outdentBlocks(tree, ids);
+        const next = action === "indent" ? replaceNoteRows(tree, rows, indentBlocks(rows, ids)) : outdentBlocks(tree, ids);
         if (next === tree) return undefined;
         setBlocks(next);
         // under a parent that may be folded
@@ -9655,8 +9579,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       case "moveUp":
       case "moveDown": {
         const dir = action === "moveUp" ? -1 : 1;
-        if (locked("delete") || (notesLocked && touchesLocked(tree, ids[dir < 0 ? 0 : n - 1], "move", dir))) return undefined;
-        const next = moveSiblings(tree, ids, dir);
+        if (locked("delete") || (notesLocked && touchesLocked(rows, ids[dir < 0 ? 0 : n - 1], "move", dir))) return undefined;
+        const next = replaceNoteRows(tree, rows, moveSiblings(rows, ids, dir));
         if (next !== tree) setBlocks(next);
         return undefined;
       }
@@ -9796,34 +9720,17 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     copyCitations: (bibliography) => cite.copySelection(bibliography),
     organize: lib.organize,
     recentlyDeleted: () => { preloadTrash(); setOpenPopover(null); setTrashOpen(true); },
-    // On a phone Chat and Notes are the bottom bar's panels, which the
-    // desktop windows' hidden flags don't drive.
-    toggleChat: () => {
-      if (isPhone) { setPhonePanel((p) => (p === "chat" ? null : "chat")); return; }
-      if (chatHidden) guideEvents.emit("window.shown", { id: "chat" });
-      setChatHidden((v) => !v);
-    },
-    // The Comments window; on a phone, its panel over the page.
-    toggleComments: () => {
-      if (isPhone) { setPhonePanel((p) => (p === "comments" ? null : "comments")); return; }
-      if (commentsHidden) guideEvents.emit("window.shown", { id: "comments" });
-      setCommentsHidden((v) => !v);
-    },
+    canShowOutline, canShowHighlights,
+    toggleOutline: () => toggleDock("outline"),
+    toggleHighlights: () => toggleDock("highlights"),
+    toggleChat: () => toggleDock("chat"),
+    toggleComments: () => toggleDock("comments"),
     togglePdf: () => {
       if (pdfHidden) guideEvents.emit("window.shown", { id: "pdf" });
       setPdfHidden((v) => !v);
     },
-    toggleNotes: () => {
-      if (isPhone) { setNotesVisible(true); setPhonePanel((p) => (p === "notes" ? null : "notes")); return; }
-      if (!notesVisible) guideEvents.emit("window.shown", { id: "notes" });
-      setNotesVisible((v) => !v);
-    },
-    // The Files window; on a phone, its panel over the page.
-    toggleFiles: () => {
-      if (isPhone) { setPhonePanel((p) => (p === "files" ? null : "files")); return; }
-      if (files.hidden) guideEvents.emit("window.shown", { id: "files" });
-      files.toggle();
-    },
+    toggleNotes: () => toggleDock("notes"),
+    toggleFiles: () => toggleDock("files"),
     openSettings: (pane) => { if (pane) openSettingsPane(pane); else openSettingsHome(); },
     openExtensions: !shareMode && authUser?.user && !authUser.is_guest ? extensions.browse : null,
     exportAs,
@@ -10003,7 +9910,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         if (page) openPage(page.id);
       },
       // A scene's drag of a window to a dock side: where it would land.
-      dockZone: (win, side) => dockPreviewRect(win, { side, index: 99 }),
+      dockZone: (win, side) => previewRect(panes, win, { side }),
       // The held key the area demo drags with (Settings → Keyboard), and
       // the demo paper's attention formula it boxes (guide/previewArea.js).
       areaKey: () => commandChord("pdf.areaDrag", keybindings),
@@ -10021,7 +9928,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         const id = (existing || empty || made).id;
         guideNoteRef.current = { page: focusedBlockId, id };
         pendingFocusRef.current = id;
-        setNotesVisible(true);
+        revealDock("notes");
         startEditing(id);
         if (made) setBlocks((prev) => [...prev, made]);
         return id;
@@ -10295,7 +10202,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const filesOn = !shareMode && !!authUser?.user;
   const filesShown = filesOn && (isPhone ? phonePanel === "files" : !files.hidden);
   const filesTree = useFilesTree({
-    files, shown: filesShown, libTree, workTree, focusedBlockId, focusedRow: pagesById.get(focusedBlockId), layout, moveWindow, isPhone,
+    files, shown: filesShown, libTree, workTree, focusedBlockId, focusedRow: pagesById.get(focusedBlockId),
   });
   // A link by path in a work folder's note (editor/PathLink.jsx): the pages
   // the path names from the note's directory (its first folder, whether or
@@ -10907,6 +10814,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       if (picked) linkHighlightToBlock(hlWait.current("attach"), picked);
       return;
     }
+    setActiveHighlight(hlId);
     if (findBlock(blocks, hlId)) { scrollToBlock(hlId); reveal(hlId); }
     addHighlightToChat(highlights.find((h) => h.id === hlId), additive);
   }
@@ -10986,6 +10894,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       }
       if (scrollTarget && scrollToRef.current) {
         setPhonePanel(null); // the compact shell: the PDF, not a panel over it
+        if (scrollTarget.kind === "highlight") setActiveHighlight(scrollTarget.id);
         cancelCoarseRestoreRef.current();
         scrollToRef.current({ position: scrollTarget.position });
         triggerFlash(scrollTarget.id);
@@ -11177,11 +11086,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     linkPreviewHover: appPrefs.linkPreviewHover,
   }), [pdfDarkShown, embAnnots, pdfFlow, smoothWheel, appPrefs.linkPreviewHover]);
   const paneShared = useMemo(() => ({
+    separateHighlights: appPrefs.separateHighlights,
     refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pages: pageBlocks,
     textScaleStyle: notesTextScale.style, pdfReading,
     canWrite: !viewOnly, labels: !shareMode, review: viewOnly || shareMode ? null : "decide", pageHeader: pageHeaderBar.value, openBarMenu,
     onFetchRefs: (...a) => paneFnsRef.current.onFetchRefs(...a), onCacheRef: (...a) => paneFnsRef.current.onCacheRef(...a),
-  }), [refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pageBlocks, notesTextScale.style, pdfReading, viewOnly, shareMode, pageHeaderBar.value, openBarMenu]);
+  }), [appPrefs.separateHighlights, refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pageBlocks, notesTextScale.style, pdfReading, viewOnly, shareMode, pageHeaderBar.value, openBarMenu]);
 
   // A share link that can't open yet: sign in (signed-in / specific-people
   // shares), or explain why not. "signin" is the blocked page's own sign-in,
@@ -11297,7 +11207,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // the invitation text; the per-row "+" handle covers inserting mid-page.
   function editTail() {
     if (readOnly) return;
-    const last = blocks[blocks.length - 1];
+    const last = noteBlocks.at(-1);
     if (last && !last.content && !(last.children || []).length) {
       pendingFocusRef.current = last.id;
       startEditing(last.id);
@@ -11344,9 +11254,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // notes file: its notes are Gamma's own.
   const notesLocked = vaultNotesLocked(vaultState, doc);
   const notesTail = !homeMode && !readOnly && !notesLocked && focusedBlockId ? (
-    <div className={"notesTail" + (blocks.length ? "" : " isEmpty")} data-motion-key="tail"
+    <div className={"notesTail" + (noteBlocks.length ? "" : " isEmpty")} data-motion-key="tail"
       onMouseDown={(e) => { e.preventDefault(); editTail(); }}>
-      {blocks.length ? null : t("Click to start writing")}
+      {noteBlocks.length ? null : t("Click to start writing")}
     </div>
   ) : null;
 
@@ -11693,8 +11603,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     e.preventDefault();
                     e.currentTarget.blur();
                     // On a fresh page, Enter continues into its empty first block.
-                    const first = blocksRef.current?.[0];
-                    if (blocksRef.current?.length === 1 && first && !first.content && viewRef.current.editingId !== first.id) {
+                    const first = noteBlocks[0];
+                    if (noteBlocks.length === 1 && first && !first.content && viewRef.current.editingId !== first.id) {
                       pendingFocusRef.current = first.id;
                       startEditing(first.id);
                     }
@@ -12187,7 +12097,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   // DOM move when that one was its parent.
                   onMergeAbove: (id) => {
                     if (readOnly || notesLocked) return;
-                    const plan = mergeIntoAbove(blocks, id, view);
+                    const plan = mergeIntoAbove(noteBlocks, id, view);
                     if (!plan || comments.threadsByBlock.get(plan.gone)?.length) return;
                     caretBeforeRef.current = { id, from: 0, to: 0, keyed: true };
                     if (plan.focusId === id) {
@@ -12197,7 +12107,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                       startEditing(plan.focusId);
                       setFocusedId(plan.focusId);
                     }
-                    setBlocks((prev) => mergeIntoAbove(prev, id, view)?.blocks || prev);
+                    setBlocks((prev) => {
+                      const rows = noteRows(prev, separateKey, view.editingId);
+                      return replaceNoteRows(prev, rows, mergeIntoAbove(rows, id, view)?.blocks || rows);
+                    });
                   },
                   onAddChild: (id) => {
                     if (readOnly || notesLocked) return;
@@ -12209,8 +12122,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     setFocusedId(newId);
                   },
                   onIndent: (id) => {
-                    if (readOnly || (notesLocked && touchesLocked(blocks, id, "indent"))) return;
-                    const next = indentBlock(blocks, id);
+                    if (readOnly || (notesLocked && touchesLocked(noteBlocks, id, "indent"))) return;
+                    const next = replaceNoteRows(blocks, noteBlocks, indentBlock(noteBlocks, id));
                     if (next === blocks) return;
                     keepOpenEditor(id);
                     setBlocks(next);
@@ -12238,7 +12151,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   // shown above.
                   onDelete: (id, { keepChildren = false, focusAbove = false } = {}) => {
                     if (readOnly || (notesLocked && touchesLocked(blocks, id, "delete"))) return;
-                    const focus = focusAbove ? (notesLocked ? hopTarget : visibleNeighbor)(blocks, id, -1, view)?.id : null;
+                    const focus = focusAbove ? (notesLocked ? hopTarget : visibleNeighbor)(noteBlocks, id, -1, view)?.id : null;
                     let next = keepChildren ? removeBlockKeepChildren(blocks, id) : removeBlockTree(blocks, id);
                     if (focus && findBlock(next, focus)) {
                       startEditing(focus);
@@ -12255,7 +12168,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   onHop: (id, dir) => {
                     if (readOnly) return false;
                     // past the locked notes, which have no editor to open
-                    const target = (notesLocked ? hopTarget : visibleNeighbor)(blocks, id, dir, view);
+                    const target = (notesLocked ? hopTarget : visibleNeighbor)(noteBlocks, id, dir, view);
                     if (!target) return false;
                     pendingFocusRef.current = { id: target.id, caret: dir < 0 ? "end" : "start" };
                     startEditing(target.id);
@@ -12265,8 +12178,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   // Move block up / down: one step among the siblings, the editor
                   // staying open with its caret (the transition's move op).
                   onMoveBlock: (id, dir) => {
-                    if (readOnly || (notesLocked && touchesLocked(blocks, id, "move", dir))) return false;
-                    const next = moveSibling(blocks, id, dir);
+                    if (readOnly || (notesLocked && touchesLocked(noteBlocks, id, "move", dir))) return false;
+                    const next = replaceNoteRows(blocks, noteBlocks, moveSibling(noteBlocks, id, dir));
                     if (next === blocks) return false;
                     const editor = blockRefs.current[id]?.current;
                     keepEditorThrough(id, editor ? editor.selectionStart : "end");
@@ -12274,7 +12187,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     setFocusedId(id);
                     return true;
                   },
-                  getTree: () => blocks,
+                  getTree: () => noteBlocks,
                   keybindings,
                   // Attach a block to the next chat message (chip with its id).
                   onAddToChat: shareMode ? null : addBlockToChat,
@@ -12457,19 +12370,19 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                 return (
                   <>
                     {notesInkStrip}
-                    {blocks.length || notesTail ? null : <div className="empty">{t("No blocks yet.")}</div>}
+                    {noteBlocks.length || notesTail ? null : <div className="empty">{t("No blocks yet.")}</div>}
                     {/* A block added, removed or moved here glides the rows
                         around it to their new places (docs/dev/ui-design.md,
                         "Lists that change"): not a page opening or reloading,
                         another client's or the agent's change, a text box's
                         measured size, nor while writing on a sheet. */}
-                    <ListMotion shape={blocks} same={sameShape} scope={focusedBlockId}
+                    <ListMotion shape={noteBlocks} same={sameShape} scope={focusedBlockId}
                       still={!!treeOriginRef.current.get(blocks)} off={readOnly || inkUi.open}
                       hold=".slashMenu, .refPopup">
                       <FileChipContext.Provider value={fileChipCtx}>
                         <PathLinkContext.Provider value={pathLinks}>
                           <NoteSheetContext.Provider value={noteSheetCtx}>
-                            <BlockTree blocks={blocks} readOnly={readOnly} rowProps={stableRowProps(rowProps)}
+                            <BlockTree blocks={noteBlocks} readOnly={readOnly} rowProps={stableRowProps(rowProps)}
                               zoteroLock={focusedBlock?.properties?.zotero_readonly ? focusedBlockId : ""} notesLocked={notesLocked} />
                           </NoteSheetContext.Provider>
                         </PathLinkContext.Provider>
@@ -12489,6 +12402,14 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         </div>
   ) : null;
 
+  const highlightsPanel = canShowHighlights ? (
+    <HighlightsPanel key={focusedBlockId} highlights={highlights} byId={treeById} active={activeHighlight}
+      separate={appPrefs.separateHighlights} onSeparate={appPrefs.setSeparateHighlights}
+      onJump={(id) => jumpToHighlightId(id, false, { toChat: false })} onNote={openHighlightNote}
+      onMenu={setHighlightMenu} readOnly={readOnly} captureArea={capturePdfArea} docNonce={pdfDocNonce}
+      docKey={pdfUrl || fileHash(doc)} />
+  ) : null;
+
   // Slot the windows into dock columns / the bottom row (the notes in the
   // center are no window: centerNotes).
   // The docked Notes window while pages stand side by side
@@ -12501,61 +12422,101 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // paper's group live.
   if (focusedBlockId && !centerNotes) notesPaperRef.current = focusedBlockId;
   const notesPaper = (() => {
-    if (isPhone || isSingle(tabLayout) || !centerNotes || !notesVisible) return null;
+    if (isPhone || isSingle(tabLayout) || !centerNotes) return null;
     // a paper another group shows: the last one on screen, else (after a
     // reload) the first group's that has a PDF
     const shown = groupsOf(tabLayout).map((g) => g.active).filter((id) => id && id !== focusedBlockId);
     const kept = notesPaperRef.current;
     return shown.includes(kept) ? kept : shown.find((id) => tabKinds.get(id)?.format === "pdf") || null;
   })();
-  const winVisible = {
-    ...Object.fromEntries(extensions.docks.map((id) => [id, true])),
-    notes: (Boolean(notesWindow) && !centerNotes) || !!notesPaper,
-    chat: !chatHidden && (!shareMode || !!focusedBlockId),
-    comments: !commentsHidden && !!focusedBlockId && !homeMode && commentsOn,
-    files: filesOn && !files.hidden,
+  // Availability belongs to the tool. Layout, selection and fold operate on
+  // window ids only, including dock views supplied by extensions.
+  const dockTools = {
+    notes: { title: t("Notes"), icon: FileTextIcon, available: !centerNotes || !!notesPaper,
+      open: notesVisible, show: setNotesVisible },
+    chat: { title: t("Chat"), icon: SparklesIcon, available: !shareMode || !!focusedBlockId,
+      open: !chatHidden, show: (v) => setChatHidden(!v) },
+    comments: { title: t("Comments"), icon: MessageSquareIcon, available: !!focusedBlockId && !homeMode && commentsOn,
+      open: !commentsHidden, show: (v) => setCommentsHidden(!v) },
+    files: { title: t("Files"), icon: FolderIcon, available: filesOn,
+      open: !files.hidden, show: (v) => files.setHidden(!v) },
+    highlights: { title: t("Highlights"), icon: HighlightIcon, available: canShowHighlights,
+      open: highlightsShown, show: setHighlightsShown, body: highlightsPanel },
+    outline: { title: t("Table of contents"), shortTitle: t("Outline"), icon: ListIcon,
+      available: canShowOutline,
+      open: outlineShown, show: setOutlineShown,
+      body: <PdfOutline outline={pdfOutline} onNavigate={isPhone ? () => setPhonePanel(null) : undefined} /> },
+    ...Object.fromEntries(extensions.docks.map((id) => [id, {
+      title: extensions.byKey.get(id).title, icon: PanelTopIcon, available: true, open: true,
+      show: (v) => { if (!v) extensions.close(id); },
+    }])),
   };
+  const panes = isPhone ? [] : dockPanes(layout, Object.fromEntries(Object.entries(dockTools)
+    .map(([id, tool]) => [id, !!tool.available && tool.open])));
+  const isDockActive = (id) => isPhone ? phonePanel === id : panes.some((p) => p.active === id) && !collapsedWins[id];
+  function revealDock(id) {
+    if (isPhone) {
+      if (id === "notes") setNotesVisible(true);
+      setPhonePanel(id === "notes" && centerNotes ? null : id);
+      return;
+    }
+    dockTools[id].show(true);
+    dock.activate(id);
+  }
+  function toggleDock(id) {
+    const active = isDockActive(id);
+    if (isPhone) setOpenPopover(null);
+    if (active) {
+      if (isPhone) setPhonePanel(null);
+      else dockTools[id].show(false);
+    } else {
+      if (!isPhone && !dockTools[id].open) guideEvents.emit("window.shown", { id });
+      revealDock(id);
+    }
+  }
+  function arrangeDock(id, zone) {
+    dock.move(id, zone);
+    guideEvents.emit("window.moved", { id, side: zone.side });
+  }
   // A window's frame: its title, the grip's drag and fold, and its close.
   // The window and its folded bar share it.
   function windowFrame(id) {
     // Phone: windows are full-screen overlays — no dock dragging or collapsing,
     // and closing just returns to the main view.
+    const pane = panes.find((p) => p.tabs.includes(id));
     const common = {
-      onGrip: isPhone ? undefined : (e) => startWindowDock(e, id),
+      onGrip: isPhone ? undefined : (e) => dragDock(e, id, panes, dock.setPreview, arrangeDock),
       onFold: isPhone ? undefined : () => {
-        const collapsed = !collapsedWins[id];
+        const collapsed = !collapsedWins[pane.active];
         // Folded, the window keeps the size it has now for what it holds
         // (--fold-w, --fold-h; app.css), so nothing in it lays out again
         // while it waits, unseen, in its panel at no size. The focus leaves
         // it, as a press elsewhere takes it: a finger's taps on the grip
         // leave it in a note's editor, which then closes.
-        const panel = collapsed ? document.querySelector(`[data-panel-id="${id}"]`) : null;
+        const panel = collapsed ? document.querySelector(`[data-panel-id="${CSS.escape(pane.id)}"]`) : null;
         const box = panel?.getBoundingClientRect();
         if (box?.width && box.height) {
           panel.style.setProperty("--fold-w", `${box.width}px`);
           panel.style.setProperty("--fold-h", `${box.height}px`);
         }
         if (panel?.contains(document.activeElement)) document.activeElement.blur();
-        setCollapsedWins((prev) => ({ ...prev, [id]: collapsed }));
+        dock.fold(pane.tabs, collapsed);
         guideEvents.emit("window.collapsed", { id, collapsed });
       },
-      collapsed: isPhone ? false : !!collapsedWins[id],
+      collapsed: !!pane && !!collapsedWins[pane.active],
     };
     // A window closed with its × (desktop): the guide's window-closed hint
     // says where it waits (the View menu).
-    const closeWindow = (hide) => () => {
-      if (isPhone) { setPhonePanel(null); return; }
-      hide();
+    const onClose = () => {
+      if (isPhone && !extensions.byKey.has(id)) { setPhonePanel(null); return; }
+      dockTools[id].show(false);
       guideEvents.emit("window.closed", { id });
     };
-    if (extensions.byKey.has(id)) return { title: extensions.byKey.get(id).title, common, onClose: () => extensions.close(id) };
-    if (id === "notes") return { title: t("Notes"), common, onClose: closeWindow(() => setNotesVisible(false)) };
-    if (id === "chat") return { title: t("Chat"), common, onClose: closeWindow(() => setChatHidden(true)) };
-    if (id === "files") return { title: t("Files"), common, onClose: closeWindow(() => files.setHidden(true)) };
-    return { title: t("Comments"), common, onClose: closeWindow(() => setCommentsHidden(true)) };
+    return { ...dockTools[id], guide: GRIP_GUIDE[id], common, onClose };
   }
   function renderWindow(id) {
-    const { title, common, onClose } = windowFrame(id);
+    const { title, common, onClose, body } = windowFrame(id);
+    if (body) return <DockWindow title={title} {...common} onClose={onClose}>{body}</DockWindow>;
     if (extensions.byKey.has(id)) return <DockWindow title={title} {...common} onClose={onClose}>{extensionSlot(id)}</DockWindow>;
     if (id === "notes") {
       return (
@@ -12674,74 +12635,18 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     }
     return null;
   }
-  // Windows per slot, in stored order, visibility-filtered. On a phone the
-  // dock slots are empty — windows render as full-screen overlays instead.
-  const slotWins = (side) => (isPhone ? [] : layout[side].filter((w) => winVisible[w]));
-  function renderSlotGroup(side, direction) {
-    const wins = slotWins(side);
-    // A folded window shows as a bar OUTSIDE the panel group: panel sizes
-    // are percentage-based, so a panel could never be exactly one header
-    // tall. Bars keep their side of the open windows so folding doesn't
-    // reorder the column. The window itself stays in its panel, mounted and
-    // out of sight (DockWindow; .dockPanelFolded in app.css), so a fold
-    // keeps all it holds. While another window of the group is open, a
-    // folded one's panel is pinned at no size (its min, max and default 0),
-    // and the group's sizes are those of the open windows, shared evenly
-    // until a layout is saved; with all of them folded the panels keep
-    // their sizes, unseen.
-    const firstOpen = wins.findIndex((w) => !collapsedWins[w]);
-    const bar = (w) => {
-      const { title, common, onClose } = windowFrame(w);
-      return (
-        <div key={w} className="collapsedBar">
-          <DockBar title={title} guide={GRIP_GUIDE[w]}
-            onGrip={common.onGrip} onFold={common.onFold} onClose={onClose} />
-        </div>
-      );
-    };
-    const before = wins.filter((w, i) => collapsedWins[w] && (firstOpen === -1 || i < firstOpen));
-    const after = wins.filter((w, i) => collapsedWins[w] && firstOpen !== -1 && i > firstOpen);
-    // The group keeps a saved layout per set of folded windows, as it kept
-    // one per set of open windows when a fold took a window out of it. A
-    // panel's `order` names the set too, since the group reads its saved
-    // layout as its panels register: a fold registers them again.
-    const folds = wins.filter((w) => collapsedWins[w]);
-    const foldSet = wins.reduce((n, w, i) => (collapsedWins[w] ? n | (1 << i) : n), 0);
-    return (
-      <div className={`slotStack slotStack-${direction}`}>
-        {before.map(bar)}
-        <div className="slotStackGroup">
-          <PanelGroup direction={direction} autoSaveId={`gamma-slot-${side}${folds.length ? `:${folds.join("+")}` : ""}`}
-            ref={(h) => { panelGroupRefs.current[`slot-${side}`] = h; }}>
-            {wins.map((w, i) => {
-              const folded = !!collapsedWins[w];
-              const pinned = folded && firstOpen !== -1;
-              // One splitter between two open windows, right after the first:
-              // the group moves it past the pinned panels between them.
-              const sash = i > 0 && !collapsedWins[wins[i - 1]] && wins.slice(i).some((x) => !collapsedWins[x]);
-              return (
-                <React.Fragment key={w}>
-                  {i > 0 ? (
-                    <PanelResizeHandle className={sash ? `sash sash-${direction}` : "sashFolded"} disabled={!sash} hitAreaMargins={SASH_MARGINS} />
-                  ) : null}
-                  <Panel id={w} order={foldSet * wins.length + i + 1} minSize={pinned ? 0 : 15} maxSize={pinned ? 0 : 100}
-                    defaultSize={pinned ? 0 : undefined} className={folded ? "dockPanelFolded" : undefined}>{renderWindow(w)}</Panel>
-                </React.Fragment>
-              );
-            })}
-          </PanelGroup>
-        </div>
-        {after.map(bar)}
-      </div>
-    );
-  }
+  const hasSlot = (side) => panes.some((p) => p.side === side);
+  const renderSlotGroup = (side, direction) => (
+    <DockSlot side={side} direction={direction} panes={panes} frame={windowFrame} renderWindow={renderWindow}
+      select={dock.activate} move={arrangeDock} group={dock.group} reset={dock.reset} collapsed={collapsedWins}
+      refs={panelGroupRefs} margins={SASH_MARGINS} />
+  );
 
   // The "≡" View menu's rows (shared/ui/Menus.jsx), shared by the editing
   // and read-only topbars; on a phone the More sheet lists them instead of a
   // View button. A window toggle carries a check while shown. Read-only
-  // share views omit AI chat and the import actions. A phone's bottom tabs
-  // already switch Notes and Chat, so there only the PDF and Files toggles
-  // are windows.
+  // share views omit the import actions. The compact shell's bottom tabs
+  // already switch Notes and Chat, and its More sheet has Comments.
   // Undo, Redo and the two palettes are their commands (app/appCommands.js),
   // keys and all: the way to them without a keyboard.
   const commandRow = (id) => <CommandMenuItem key={id} id={id} ctx={appCmdRef.current} bindings={keybindings} />;
@@ -12749,11 +12654,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const pdfRow = !homeMode && (!!doc || docView.notebookAvailable);
     // A window's row: a toggle, checked while the window shows.
     const exportable = (focusedBlock && !homeMode) || (homeMode && libTree.folders.has(folderFilter));
-    // Bringing a closed window back retires the guide's window-closed hint.
-    const toggleWindow = (id, isShown, toggle) => () => {
-      if (!isShown) guideEvents.emit("window.shown", { id });
-      toggle();
-    };
+    const toolRow = (id, label, preload) => (
+      <MenuItem key={id} icon={dockTools[id].icon} {...checked(isDockActive(id))} onPointerEnter={preload}
+        onClick={() => toggleDock(id)}>{label || dockTools[id].title}</MenuItem>
+    );
     // The Files window beside the listing or a page; on a phone the listing
     // is the explorer, and the row brings the overlay over an open page.
     const filesRow = filesOn && (!isPhone || !homeMode);
@@ -12761,26 +12665,16 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       [
         (!isPhone || pdfRow || shellBar || filesRow) && <div key="windows" className="popoverSection">{t("Windows")}</div>,
         pdfRow && (doc ? (
-          <MenuItem key="pdf" icon={FileIcon} {...checked(!pdfHidden)} onClick={toggleWindow("pdf", !pdfHidden, () => setPdfHidden((v) => !v))}>{paneWord}</MenuItem>
+          <MenuItem key="pdf" icon={FileIcon} {...checked(!pdfHidden)} onClick={appCmdRef.current.togglePdf}>{paneWord}</MenuItem>
         ) : (
           <MenuItem key="pdf" icon={NotebookIcon} {...checked(notebook)} onClick={() => setNotebookView(focusedBlockId, !notebook)}>{t("Notebook view")}</MenuItem>
         )),
-        !homeMode && !isPhone && (
-          <MenuItem key="notes" icon={FileTextIcon} {...checked(notesVisible)} onClick={toggleWindow("notes", notesVisible, () => setNotesVisible((v) => !v))}>{t("Notes")}</MenuItem>
-        ),
-        (!menuReadOnly || focusedBlockId) && !isPhone && (
-          <MenuItem key="chat" icon={SparklesIcon} {...checked(!chatHidden)} onClick={toggleWindow("chat", !chatHidden, () => setChatHidden((v) => !v))}>{t("AI Chat")}</MenuItem>
-        ),
-        !homeMode && focusedBlockId && commentsOn && !isPhone && (
-          <MenuItem key="comments" icon={MessageSquareIcon} {...checked(!commentsHidden)}
-            onPointerEnter={CommentsPanel.preload}
-            onClick={toggleWindow("comments", !commentsHidden, () => setCommentsHidden((v) => !v))}>{t("Comments")}</MenuItem>
-        ),
-        filesRow && (
-          <MenuItem key="files" icon={FolderIcon} {...checked(filesShown)} onPointerEnter={FilesWindow.preload}
-            onClick={isPhone ? () => { setOpenPopover(null); setPhonePanel((p) => (p === "files" ? null : "files")); }
-              : toggleWindow("files", !files.hidden, files.toggle)}>{t("Files")}</MenuItem>
-        ),
+        dockTools.outline.available && toolRow("outline"),
+        dockTools.highlights.available && toolRow("highlights"),
+        dockTools.notes.available && !isPhone && toolRow("notes"),
+        (!menuReadOnly || focusedBlockId) && !isPhone && toolRow("chat", t("AI Chat"), ChatDock.preload),
+        dockTools.comments.available && !isPhone && toolRow("comments", null, CommentsPanel.preload),
+        filesRow && toolRow("files", null, FilesWindow.preload),
         ...extensionViewItems(extensions, isPhone),
         shellBar && (
           <MenuItem key="shellBar" icon={PanelTopIcon} {...checked(shellBar.shown)}
@@ -13366,7 +13260,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // colour), colour and presets, link, reference point, place, comment,
   // properties and Delete. `close` closes the menu they are in; `nested`,
   // they are a flyout's (MarkMenuRows).
-  const highlightRows = (id, close, nested = false) => {
+  const highlightRows = (id, close, nested = false, anchor = null) => {
     const h = highlights.find((x) => x.id === id);
     // a text file's range: no link (the code view's tip has none), its
     // closest match from here (no review card hangs on lines)
@@ -13374,14 +13268,19 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const closest = range && h.position.lost && !readOnly ? closestOf(findBlock(blocks, id)) : null;
     return (
       <>
-        <MarkMenuRows own={{ style: h?.style || "highlight", color: h?.color }} line={!!h && !h.position?.area && !h.linkTarget}
+        {!readOnly && <MarkMenuRows own={{ style: h?.style || "highlight", color: h?.color }} line={!!h && !h.position?.area && !h.linkTarget}
           nested={nested} onClose={close}
           onStyle={(style) => changeHighlightMark(id, { style })}
           onColor={(c) => changeHighlightMark(id, { color: highlightColor(c) })}
           onPreset={(p) => changeHighlightMark(id, { color: highlightColor(p.color), style: p.style })}
-          onSave={readOnly ? null : () => textHighlighter.saveLook({ style: h?.style || "highlight", color: h?.color })} />
+          onSave={() => textHighlighter.saveLook({ style: h?.style || "highlight", color: h?.color })} />}
         {menuGroups(
           [
+            h && !h.linkTarget && (!readOnly || h.hasNote) && (
+              <MenuItem key="note" icon={h.hasNote ? FileTextIcon : TextPlusIcon} onClick={() => { close(); openHighlightNote(id); }}>
+                {h.hasNote ? t("Show in Notes") : t("Add note")}
+              </MenuItem>
+            ),
             !range && !readOnly && (
               <MenuItem key="link" icon={LinkIcon} onClick={() => {
                 setLinkDialog({ position: null, quote: h?.quote || "", editBlockId: id, url: h?.linkTarget?.url || "" });
@@ -13427,7 +13326,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             // its place by hand: on a selection, or a lost range's closest match
             !readOnly && (
               <MenuItem key="move" icon={LocateIcon} title={range ? t("Select the lines where it belongs") : undefined}
-                onClick={() => { startHighlightMove(id); close(); }}>
+                onClick={() => { setPhonePanel(null); setPdfHidden(false); startHighlightMove(id); close(); }}>
                 {t("Move to a selection…")}
               </MenuItem>
             ),
@@ -13435,7 +13334,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             !readOnly && !range && takesParts(h?.position) && (
               <MenuItem key="extend" icon={TextPlusIcon}
                 title={t("Select more text on its page, or press another highlight there, to make them one highlight")}
-                onClick={() => { startHighlightExtend(id); close(); }}>
+                onClick={() => { setPhonePanel(null); setPdfHidden(false); startHighlightExtend(id); close(); }}>
                 {t("Add a passage…")}
               </MenuItem>
             ),
@@ -13448,18 +13347,18 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               // the popover hangs from the highlight on the page
               <MenuItem key="comment" icon={MessageSquareIcon} onClick={() => {
                 close();
-                openThread(id, highlightEl(id), { compose: true, toggle: false, pdf: true });
+                openThread(id, anchor || highlightEl(id), { compose: true, toggle: false, pdf: !anchor });
               }}>
                 {t("Comment")}
               </MenuItem>
             ),
             <MenuItem key="props" icon={BracesIcon} onPointerEnter={BlockProperties.preload}
-              onClick={() => { close(); openProps(id, highlightEl(id)); }}>
+              onClick={() => { close(); openProps(id, anchor || highlightEl(id)); }}>
               {t("Properties")}
             </MenuItem>,
           ],
           [
-            <MenuItem key="delete" icon={TrashIcon} danger onClick={() => { deleteHighlight(id); close(); }}>
+            !readOnly && !(notesLocked && touchesLocked(blocks, id, "delete")) && <MenuItem key="delete" icon={TrashIcon} danger onClick={() => { deleteHighlight(id); close(); }}>
               {t("Delete")}
             </MenuItem>,
           ],
@@ -14022,7 +13921,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
 
       <div className="workArea">
       <PanelGroup direction="horizontal" autoSaveId="gamma-work-h" ref={(h) => { panelGroupRefs.current["work-h"] = h; }}>
-      {slotWins("left").length ? (
+      {hasSlot("left") ? (
         <>
           <Panel id="slot-left" order={1} defaultSize={26} minSize={15} className="dockSlot">
             {renderSlotGroup("left", "vertical")}
@@ -14121,6 +14020,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               by the page so it opens at the page's own place. */}
           <DocumentPane key={ownPane ? focusedBlockId : "host"} view={docView} surface={viewerSurface} render={{ pdf: () => (
             <PdfViewer url={pdfUrl} highlights={highlights} anchors={anchors}
+              onOutlineChange={setPdfOutline} onToggleOutline={() => toggleDock("outline")} outlineOpen={isDockActive("outline")}
               citation={pageTarget?.kind === "citation" && pageTarget.pageId === focusedBlockId ? pageTarget : null}
               {...pdfReading}
               onPageInView={onPageInView}
@@ -14215,7 +14115,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       </div>
         )} />
       </Panel>
-      {slotWins("bottom").length ? (
+      {hasSlot("bottom") ? (
         <>
           <PanelResizeHandle className="sash sash-vertical" hitAreaMargins={SASH_MARGINS} />
           <Panel id="slot-bottom" order={2} defaultSize={32} minSize={12} className="dockSlot">
@@ -14225,7 +14125,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       ) : null}
       </PanelGroup>
       </Panel>
-      {slotWins("right").length ? (
+      {hasSlot("right") ? (
         <>
           <PanelResizeHandle className="sash sash-horizontal" hitAreaMargins={SASH_MARGINS} />
           <Panel id="slot-right" order={3} defaultSize={28} minSize={15} className="dockSlot">
@@ -14235,18 +14135,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       ) : null}
       </PanelGroup>
       {isPhone && extensions.docks.includes(phonePanel) ? <div className="phonePanel">{renderWindow(phonePanel)}</div> : null}
-      {isPhone && winVisible.notes && (phonePanel === "notes" || phoneSeen.current.notes) ? (
-        <div className={`phonePanel ${phonePanel === "notes" ? "" : "phonePanelHidden"}`}>{renderWindow("notes")}</div>
-      ) : null}
-      {isPhone && focusedBlockId && !homeMode && commentsOn && (phonePanel === "comments" || phoneSeen.current.comments) ? (
-        <div className={`phonePanel ${phonePanel === "comments" ? "" : "phonePanelHidden"}`}>{renderWindow("comments")}</div>
-      ) : null}
-      {isPhone && filesOn && (phonePanel === "files" || phoneSeen.current.files) ? (
-        <div className={`phonePanel ${phonePanel === "files" ? "" : "phonePanelHidden"}`}>{renderWindow("files")}</div>
-      ) : null}
-      {isPhone && (!shareMode || focusedBlockId) && (phonePanel === "chat" || phoneSeen.current.chat) ? (
-        <div className={`phonePanel ${phonePanel === "chat" ? "" : "phonePanelHidden"}`}>{renderWindow("chat")}</div>
-      ) : null}
+      {isPhone && Object.entries(dockTools).map(([id, tool]) =>
+        !extensions.byKey.has(id) && tool.available && (phonePanel === id || phoneSeen.current[id]) ? (
+          <div key={id} className={`phonePanel ${phonePanel === id ? "" : "phonePanelHidden"}`} inert={phonePanel !== id}>
+            {renderWindow(id)}
+          </div>
+        ) : null)}
       </div>
       {isPhone ? (
         // Phone: one bottom bar — view tabs on the left, the topbar's action
@@ -14722,6 +14616,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           setEnterNewBlock,
           doubleClickEdits, // › Open a note with
           setDoubleClickEdits,
+          separateHighlights: appPrefs.separateHighlights,
+          setSeparateHighlights: appPrefs.setSeparateHighlights,
           backlinksVisible,
           setBacklinksVisible,
           inboxSystemNotifications,
@@ -15357,7 +15253,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       ) : null}
       {highlightMenu ? (
         <ContextMenu x={highlightMenu.x} y={highlightMenu.y} onClose={() => setHighlightMenu(null)}>
-          {highlightRows(highlightMenu.id, () => setHighlightMenu(null))}
+          {highlightRows(highlightMenu.id, () => setHighlightMenu(null), false, highlightMenu.anchor)}
         </ContextMenu>
       ) : null}
       {/* A translated paragraph's menu (PdfViewer onParagraphContext,

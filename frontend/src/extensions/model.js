@@ -40,8 +40,13 @@ export function viewsOf(item) {
 // A preset arranges windows. A window it leaves out keeps its current side.
 export function applyPreset(current, slots) {
   const placed = new Set(Object.values(slots).flat());
-  return Object.fromEntries(["left", "right", "bottom"].map((side) =>
+  const next = Object.fromEntries(["left", "right", "bottom"].map((side) =>
     [side, [...(slots[side] || []), ...current[side].filter((id) => !placed.has(id))]]));
+  // A preset only separates the tools it explicitly positions.
+  if (current.groups) next.groups = current.groups.map((g) => ({
+    ...g, tabs: g.tabs.filter((id) => !placed.has(id)),
+  })).filter((g) => g.tabs.length > 1);
+  return next;
 }
 
 // React renders a view into one persistent container. Dock and tab frames

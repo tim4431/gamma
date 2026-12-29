@@ -38,6 +38,7 @@ import { groupsBySurface } from "../ink/inkSurfaces.js";
 import { useInkBlocks } from "../ink/useInkSurfaces.js";
 import { inkBySheet, sheetsOf } from "../notebook/notebook.js";
 import { BlockTree } from "../editor/BlockTree";
+import { highlightKey, noteRows } from "../editor/noteRows.js";
 import { PageTitle } from "../editor/PageTitle";
 import { useWatchPage } from "../chat/noteReview.js";
 import { pageReading, useReading } from "../editor/pageReading.js";
@@ -339,6 +340,8 @@ function NotesView({ pageId, block, children_, flat, title, dock, doc, hasSheets
   const [folds, setFolds] = useState(() => ({}));
   foldsRef.current = Object.keys(folds).length ? folds : null;
   const view = useMemo(() => ({ editingId: null, folds }), [folds]);
+  const rows = useMemo(() => noteRows(children_, shared?.separateHighlights && highlightKey(doc, url)),
+    [children_, shared?.separateHighlights, doc, url]);
   const byId = useMemo(() => blocksById(flat), [flat]);
   const prevLabelsRef = useRef(null);
   const refLabelsById = useMemo(() => {
@@ -469,7 +472,7 @@ function NotesView({ pageId, block, children_, flat, title, dock, doc, hasSheets
       <div className="blockList" ref={listRef} style={shared?.textScaleStyle}>
         <FileChipContext.Provider value={shared?.fileChipCtx || null}>
           <NoteSheetContext.Provider value={sheetCtx}>
-            <BlockTree blocks={children_} readOnly={!canWrite} rowProps={rowProps} zoteroLock={props.zotero_readonly ? pageId : ""} />
+            <BlockTree blocks={rows} readOnly={!canWrite} rowProps={rowProps} zoteroLock={props.zotero_readonly ? pageId : ""} />
           </NoteSheetContext.Provider>
         </FileChipContext.Provider>
       </div>

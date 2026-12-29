@@ -11,6 +11,7 @@
 // the browser-only utils and its pure layoutKeeping is node-tested
 // (tests/useFilesWindow.test.mjs).
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { activateDock, DOCK_SIDES, dockPanes, dockSide, moveDock } from "../workspace/dockLayout.js";
 
 // Open folders kept per account and workspace, and file rows handed over.
 const MAX_OPEN = 200;
@@ -41,12 +42,30 @@ function writeOpen(key, ids) {
 // page's, so a page laid out before it existed does not move it.
 export function layoutKeeping(saved, current, id) {
   if (!saved) return current;
-  const sides = ["left", "right", "bottom"];
-  const out = Object.fromEntries(sides.map((side) => [side, (saved[side] || []).filter((w) => w !== id)]));
-  const side = sides.find((s) => current?.[s]?.includes(id));
+  const out = Object.fromEntries(DOCK_SIDES.map((side) =>
+    [side, Array.isArray(saved[side]) ? saved[side].filter((w) => w !== id) : []]));
+  if (Array.isArray(saved.groups)) {
+    out.groups = saved.groups.filter((g) => Array.isArray(g?.tabs))
+      .map((g) => ({ ...g, tabs: g.tabs.filter((w) => w !== id) })).filter((g) => g.tabs.length > 1);
+  }
+  const side = current && dockSide(current, id);
   if (side) {
     const arr = out[side];
-    arr.splice(Math.min(current[side].indexOf(id), arr.length), 0, id);
+    const at = current[side].indexOf(id);
+    const tabs = dockPanes(current).find((p) => p.tabs.includes(id)).tabs;
+    const before = tabs.slice(0, tabs.indexOf(id)).findLast((w) => arr.includes(w));
+    const peer = before || tabs.find((w) => arr.includes(w));
+    if (peer) {
+      const next = moveDock(out, id, { side, target: peer, after: !!before, tab: true });
+      const active = Array.isArray(saved.groups) && saved.groups.find((g) => g?.tabs?.includes?.(peer))?.active;
+      return activateDock(next, active || peer);
+    }
+    // The old index might now fall in the middle of another pane.
+    let index = Math.min(at, arr.length);
+    for (const p of dockPanes(out)) {
+      if (p.side === side && p.tabs.includes(arr[index]) && p.tabs[0] !== arr[index]) index = arr.indexOf(p.tabs.at(-1)) + 1;
+    }
+    arr.splice(index, 0, id);
   }
   return { ...saved, ...out };
 }
