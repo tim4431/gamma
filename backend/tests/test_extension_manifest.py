@@ -99,6 +99,51 @@ def editor(manifest):
     return Draft7Validator(json.loads((ROOT / "docs/extensions/gamma.schema.json").read_bytes())).is_valid(manifest)
 
 
+def test_css_scoping_is_opt_in_and_versioned(tmp_path):
+    manifest = {"id": "tools.sample", "name": "Tools", "version": "1.0.0", "apiVersion": "^2.7.0",
+                "views": [{"id": "main"}]}
+    source = b'@media (min-width: 30em) { button { color: yellow } }'
+    (tmp_path / "ui.css").write_bytes(source)
+    (tmp_path / "ui.js").write_text("export default function Main() {}")
+    (tmp_path / "gamma.json").write_text(json.dumps(manifest))
+    assert inspect_package(tmp_path).assets["ui.css"] == source
+    manifest["cssScope"] = "view"
+    assert editor(manifest)
+    (tmp_path / "gamma.json").write_text(json.dumps(manifest))
+    assert inspect_package(tmp_path).assets["ui.css"] == b'@scope ([data-extension="tools.sample"]) {\n' + source + b"\n}\n"
+    for invalid in ({**manifest, "apiVersion": 2}, {**manifest, "cssScope": "other"}):
+        assert not editor(invalid)
+        with pytest.raises(ValueError):
+            manifest_info(invalid)
+
+
+def test_manual_fields_are_independent_of_chat_and_sizes_only_apply_to_dialogs():
+    title = {"type": "string", "description": "Title", "required": True}
+    form = {"id": "save", "inputs": {"title": title}}
+    dialog = {"id": "edit", "location": "dialog", "size": "compact"}
+    package = {"id": "tools", "name": "Tools", "version": "1.0.0", "apiVersion": "^2.7.0"}
+    for key, item in [("actions", form), ("views", dialog)]:
+        sample = {**package, key: [item]}
+        assert editor(sample)
+        result = manifest_info(sample)[key][0]
+        if key == "actions":
+            assert result["inputs"] == form["inputs"] and result["chat"] is None
+        else:
+            assert result["size"] == "compact"
+        for api in (2, "^2.6.9"):
+            old = {**sample, "apiVersion": api}
+            assert not editor(old)
+            with pytest.raises(ValueError, match="2.7.0"):
+                manifest_info(old)
+    for changes in [{"views": [{**dialog, "location": "dock"}]}, {"views": [{**dialog, "size": "40em"}]},
+                    {"actions": [{**form, "inputs": {}}]}, {"actions": [{**form, "inputs": {"x": {}}}]},
+                    {"actions": [{**form, "inputs": {"x": {**title, "choices": ["a", "a"]}}}]}]:
+        invalid = {**package, **changes}
+        assert not editor(invalid)
+        with pytest.raises(ValueError):
+            manifest_info(invalid)
+
+
 def asking(**changes):
     """A package that uses both fields of API 2.1."""
     return {"id": "tools", "name": "Tools", "version": "1.0.0", "apiVersion": "^2.1.0",

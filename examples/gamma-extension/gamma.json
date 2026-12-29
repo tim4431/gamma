@@ -11,7 +11,8 @@
     { "id": "summary", "title": "Reading summary", "location": "dialog" }
   ],
   "commands": [
-    { "id": "increment", "title": "Count a finished page" }
+    { "id": "increment", "title": "Count a finished page" },
+    { "id": "record", "title": "Count with a title…" }
   ],
   "actions": [
     {

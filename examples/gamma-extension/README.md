@@ -6,6 +6,20 @@ window, a summary dialog and a palette command. The chat's assistant can count
 a page and list them. A background action writes a short digest with your own
 AI model, or without one. It needs no build step.
 
+On an API 2.7 browser, try **Count with a title** in the command palette
+before opening the dock. Cancel once, then enter a title. Choose **Show
+summary** in the success message. The same command runs from a Gamma
+`AsyncButton` in the dock. Older clients keep the original counter and
+show an update hint for the new command.
+
+From a Gamma source checkout with the web app built, run
+`python -m gamma.extensions dev ../examples/gamma-extension` in the
+backend virtual environment from `backend/`. The terminal prints the
+preview URL and a temporary password. Save an edit to update the extension.
+Use **Settings → Extensions** to inspect the log or reload the client.
+Keep [gamma.d.ts](gamma.d.ts), [forms.d.ts](forms.d.ts) and [widgets.d.ts](widgets.d.ts) beside
+`ui.js` for editor completion with `@types/react` 19.
+
 [Build an extension](https://github.com/tim4431/Gamma/blob/main/docs/extensions/README.md)
 · [Publish it](https://github.com/tim4431/Gamma/blob/main/docs/extensions/publishing.md)
 · [API reference](https://github.com/tim4431/Gamma/blob/main/docs/dev/extensions.md#author-a-package)

@@ -1,0 +1,138 @@
+/* Extension controls share the host's buttons, fields, menus and notices.
+   Only the layout within an extension component belongs here. */
+.extUiSection {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--layout-inset);
+  display: flex;
+  flex-direction: column;
+  gap: var(--layout-gutter);
+  color: var(--text-primary);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.extUiSection > * { flex-shrink: 0; }
+.extUiSection > :is(h3, p, .setField, .aiKeyInput) { margin: 0; }
+.extUiSection > h3 { font-size: var(--fs-md); line-height: var(--lh-label); }
+.extUiArea { resize: vertical; }
+.extUiSelect { display: block; min-width: 0; }
+.extUiSelect[aria-invalid=true] > button,
+.extUiInput[aria-invalid=true], .extUiArea[aria-invalid=true] { border-color: var(--danger); }
+.extUiSpinner {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--fs-sm);
+}
+.extUiNotice { margin: 0; overflow-wrap: anywhere; }
+.extUiProgress { width: 100%; }
+.extUiTabs { min-width: 0; }
+.extUiTabs > [role=tablist] {
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
+  padding: var(--space-2);
+  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) var(--space-3);
+}
+.extUiTabs > [role=tablist] > button { flex: none; }
+.extUiMulti {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.extUiMulti > legend {
+  padding: 0;
+  color: var(--text-primary);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.extUiMulti > .scrollBox { margin-top: var(--space-3); }
+.extUiMulti[aria-invalid=true] > .scrollBox { border-color: var(--danger); }
+.extUiMulti .extUiOption {
+  display: flex;
+  align-items: center;
+  padding: var(--space-2) var(--set-pad-x);
+  min-height: var(--layout-row-compact);
+  gap: var(--space-4);
+  overflow-wrap: anywhere;
+}
+.extUiOption:has(:disabled) { color: var(--text-muted); }
+.extUiOption .settingDesc { display: block; }
+.extUiTable {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  font-size: var(--fs-sm);
+}
+.extUiTableScroll {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.extUiTableScroll > table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: start;
+}
+.extUiTableScroll > table > :is(thead, tbody) > tr > :is(th, td) {
+  padding: var(--space-3) var(--space-4);
+  text-align: start;
+}
+.extUiTableScroll > table > thead { background: var(--bg-block); }
+.extUiTableScroll > table > tbody > tr { border-top: 1px solid var(--border); }
+.extUiTableScroll > table > tbody > tr:has(> td:first-child > input:checked) { background: var(--bg-selected); }
+.extUiPages {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  color: var(--text-secondary);
+}
+.extUiTree {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+  overflow: auto;
+}
+.extUiTree > [role=treeitem] {
+  justify-content: flex-start;
+  padding-inline-start: calc(var(--layout-gutter) * var(--ext-level));
+  text-align: start;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.extUiTree > [aria-selected=true] { background: var(--bg-selected); color: var(--accent-text); }
+.extUiMarkdown {
+  min-width: 0;
+  font-size: var(--fs-body);
+  line-height: var(--lh-read);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.extUiMarkdown > :first-child { margin-top: 0; }
+.extUiMarkdown > :last-child { margin-bottom: 0; }
+.extUiMarkdown a { color: var(--accent-text); }
+.extUiMarkdown :is(ul, ol) { padding-inline-start: var(--space-8); }
+.extUiMarkdown :is(pre, code) {
+  font-size: var(--fs-sm);
+  background: var(--bg-block);
+  border-radius: var(--radius-sm);
+}
+.extUiMarkdown pre { overflow-x: auto; padding: var(--space-4); }
+.extUiMarkdown blockquote {
+  margin-inline: 0;
+  padding-inline-start: var(--space-5);
+  border-inline-start: 2px solid var(--border-strong);
+  color: var(--text-secondary);
+}
+.extUiMarkdown table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+.extUiMarkdown :is(th, td) { padding: var(--space-3) var(--space-5); border: 1px solid var(--border); }
+.extUiSplit { min-width: 0; height: min(24rem, 65dvh); }
+.extUiSplit .sash:focus-visible { background: var(--accent-fill); }
+.extUiPane { height: 100%; overflow: auto; }

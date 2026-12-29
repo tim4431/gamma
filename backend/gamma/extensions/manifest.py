@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-API_VERSION = "2.6.0"
+API_VERSION = "2.7.0"
 # What a package may ask each person for. Everything else it can do needs no question.
 PERMISSIONS = ("ai",)
 
@@ -49,9 +49,9 @@ def package_id(value):
 
 
 _FIELDS = {
-    "views": {"location"},
+    "views": {"location", "size"},
     "commands": set(),
-    "actions": {"background", "schedule", "chat"},
+    "actions": {"background", "schedule", "chat", "inputs"},
     "layouts": {"left", "right", "bottom"},
 }
 
@@ -101,8 +101,16 @@ def _chat(value, name):
         raise ValueError(f"expected an object for chat of {name}")
     _known_fields(value, {"description", "changes", "arguments"})
     changes, arguments = value.get("changes", True), value.get("arguments", {})
-    if type(changes) is not bool or not isinstance(arguments, dict) or len(arguments) > 12:
+    if type(changes) is not bool:
         raise ValueError(f"invalid chat fields for {name}")
+    return {"description": _sentence(value.get("description"), f"the chat description of {name}", 500),
+            "changes": changes, "arguments": _arguments(arguments, name)}
+
+
+def _arguments(arguments, name):
+    """Manual inputs and chat arguments use the same types, independently."""
+    if not isinstance(arguments, dict) or len(arguments) > 12:
+        raise ValueError(f"expected at most 12 arguments for {name}")
     clean = {}
     for key, spec in arguments.items():
         if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]{0,39}", key) or not isinstance(spec, dict):
@@ -116,8 +124,7 @@ def _chat(value, name):
             raise ValueError(f"invalid choices for {key} of {name}")
         clean[key] = {"type": kind, "description": _sentence(spec.get("description"), f"the description of {key} of {name}", 300),
                       "required": required, **({"choices": choices} if choices else {})}
-    return {"description": _sentence(value.get("description"), f"the chat description of {name}", 500),
-            "changes": changes, "arguments": clean}
+    return clean
 
 
 def _contributions(meta, kind):
@@ -142,6 +149,11 @@ def _contributions(meta, kind):
             if location not in ("tab", "dialog", "dock"):
                 raise ValueError(f"invalid view location for {name}")
             item["location"] = location
+            if "size" in entry:
+                _needs(meta, "size", "2.7.0")
+                if location != "dialog" or entry["size"] not in ("compact", "regular", "wide"):
+                    raise ValueError("size requires a dialog and must be compact, regular or wide")
+                item["size"] = entry["size"]
         elif kind == "actions":
             background = entry.get("background", False)
             schedule = entry.get("schedule", False)
@@ -149,6 +161,14 @@ def _contributions(meta, kind):
                 raise ValueError("only background actions can be scheduled")
             if "chat" in entry:
                 _needs(meta, "chat", "2.1.0")
+            if "inputs" in entry:
+                _needs(meta, "inputs", "2.7.0")
+                item["inputs"] = _arguments(entry["inputs"], name)
+                if not item["inputs"]:
+                    raise ValueError(f"expected at least one input for {name}")
+                for spec in item["inputs"].values():
+                    if "choices" in spec and len(set(spec["choices"])) != len(spec["choices"]):
+                        raise ValueError(f"expected unique input choices for {name}")
             item.update(background=background, schedule=schedule,
                         chat=_chat(entry["chat"], name) if "chat" in entry else None)
             if background and item["chat"] and not item["chat"]["changes"]:
@@ -186,7 +206,12 @@ def manifest_info(meta):
     info = {"id": key, "name": meta["name"], "version": meta["version"], "apiVersion": meta.get("apiVersion")}
     if not supports(info["apiVersion"]):
         raise Incompatible(info)
-    _known_fields(meta, {"$schema", "id", "name", "version", "apiVersion", "activate", "icon", "description", "permissions", *_FIELDS})
+    _known_fields(meta, {"$schema", "id", "name", "version", "apiVersion", "activate", "icon", "description", "permissions", "cssScope", *_FIELDS})
+    if "cssScope" in meta:
+        _needs(meta, "cssScope", "2.7.0")
+        if meta["cssScope"] != "view":
+            raise ValueError('cssScope must be "view"')
+        info["cssScope"] = "view"
     for field in ("$schema", "description"):
         if not isinstance(meta.get(field, ""), str):
             raise ValueError(f"expected a string for {field}")
@@ -215,6 +240,11 @@ def inspect_package(folder: Path) -> Package:
         assets["ui.js"] = (folder / "ui.js").read_bytes()
         if (folder / "ui.css").is_file():
             assets["ui.css"] = (folder / "ui.css").read_bytes()
+            if info.get("cssScope") == "view":
+                # Native CSS scoping keeps nested rules, media queries and
+                # :scope intact. This is layout isolation for trusted code.
+                start = f'@scope ([data-extension="{info["id"]}"]) {{\n'.encode()
+                assets["ui.css"] = start + assets["ui.css"].removeprefix(b"\xef\xbb\xbf") + b"\n}\n"
         for content in assets.values():
             digest.update(content)
     server = None

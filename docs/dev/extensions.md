@@ -1,6 +1,6 @@
 # In-app extensions
 
-**Extension API 2.6.0** · [Build an extension](../extensions/README.md)
+**Extension API 2.7.0** · [Build an extension](../extensions/README.md)
 · [Publish it](../extensions/publishing.md)
 · [Compatibility and release standard](../extensions/standard.md)
 · [Manifest schema](../extensions/gamma.schema.json)
@@ -332,17 +332,39 @@ required and available API versions. Discovery skips them before loading
 executable code. A managed installation uses its full commit as the build
 id for browser assets. A folder uses the entry point bytes and manifest. From `backend/`, run
 `venv/bin/python -m gamma.extensions check ../examples/gamma-extension`
-to use the same manifest reader without executing package code. The
-[publishing check](../extensions/publishing.md#2-check-it) adds the rules for a listing.
+to validate the manifest and compile the entry points without running
+package code. JavaScript checks need Node.js on the path. Use
+`python -m gamma.extensions dev ../examples/gamma-extension` for a
+[disposable preview with automatic reload](../extensions/development.md).
+The [publishing check](../extensions/publishing.md#2-check-it) adds the rules for a listing.
 
 | Field | What it contributes |
 |---|---|
-| `views` | An array of `{id, title?, location?}`. The first is the initial destination and receives Inbox targets. |
+| `views` | An array of `{id, title?, location?, size?}`. The first is the initial destination and receives Inbox targets. Only dialogs accept `size` (API 2.7.0). |
+| `cssScope` | Set to `"view"` to wrap `ui.css` in [native CSS scope](../extensions/widgets.md#layout-and-customization) for this package. Requires `"^2.7.0"`. By default the stylesheet is shared. |
 | `commands` | An array of `{id, title?}` implemented by the named exports in the `commands` object of `ui.js`. |
 | `layouts` | An array of `{id, title?, left?, right?, bottom?}` dock arrangements. |
 | `activate` | Set to `true` to run an optional `activate(gamma)` from `ui.js` when the account enables the package. |
-| `actions` | An array of `{id, title?, background?, schedule?, chat?}` backed by the `actions` dictionary in `server.py`. `chat` offers one to the [chat's assistant](#actions-for-the-assistant). |
+| `actions` | An array of `{id, title?, background?, schedule?, inputs?, chat?}` backed by the `actions` dictionary in `server.py`. `inputs` generates a [manual form](#manual-inputs) (API 2.7.0). `chat` offers an action to the [chat's assistant](#actions-for-the-assistant). |
 | `permissions` | An object of names and reasons: what the package [asks each person for](#permissions). |
+
+### Manual inputs
+
+Use [`actions[].inputs`](../extensions/README.md#generate-a-form-without-javascript)
+with `"apiVersion": "^2.7.0"`. Each action can declare 1–12 fields
+using the same format as [`chat.arguments`](#actions-for-the-assistant).
+Each field has a `description` for its label and a `type` of `string`,
+`integer`, `number`, `boolean` or `strings`. Set `required: true` to block
+an empty submission. For either string type, `choices` supplies up to
+30 unique values. A free-form list takes one item per line.
+
+With no declared view the host renders the form. In a custom view pass
+the action to [`ui.ActionForm`](../extensions/widgets.md). Blank optional
+fields are omitted. Zero and false are values. Validate inputs in
+`server.py` before making changes. These rules apply to the manual form
+only. Older apps and schedules can still send `{}`, and programmatic
+calls supply their own arguments. Offering an action in chat requires a
+separate `chat` declaration.
 
 ### Views and placement
 
@@ -394,6 +416,10 @@ schedulable action. A blank field leaves that action manual.
   The View menu can hide or show a dock. On compact screens it opens as a
   full-screen panel.
 - **Dialog** has a host title, focus handling, Escape and a close control.
+  With `"apiVersion": "^2.7.0"`, choose `"compact"`, `"regular"` (default)
+  or `"wide"` for `size`. The available screen width limits all three.
+  Use the [`confirmClose` prop](../extensions/widgets.md#layout-and-customization)
+  to ask before discarding a draft on Escape or a close click.
 
 A layout preset lists existing dock ids such as `files`, `notes`, `comments`
 and `chat`. A contributed dock uses `ext:<package>:<view>`. Use each id
@@ -417,7 +443,9 @@ export default function Calculator({ React, gamma, busy }) {
 ```
 
 The component receives the host's `React`, `locale`, `icons`, `viewId`,
-`visible`, `close()`, `navigation`, `state`, `busy` and `gamma`. The
+`visible`, `close()`, `navigation`, `state`, `busy` and `gamma`. API 2.7.0
+adds `actions` (the declared actions) and `ui` (the [widget set](../extensions/widgets.md)).
+See [ViewProps](../../examples/gamma-extension/gamma.d.ts) for editor types. The
 [view host](../../frontend/src/extensions/ExtensionWindow.jsx) supplies the
 named icons, error boundary and job polling. A hidden tab remains mounted.
 Pause expensive work while hidden and release resources on unmount.
@@ -437,7 +465,7 @@ across the package's views and commands in the current workspace.
 | `gamma.permissions.request(name)` | Asks the person for a declared [permission](#permissions) and resolves to whether they allow it. New in API 2.1.0, and missing in an older app: call it as `gamma.permissions?.request("ai")`. |
 | `gamma.storage.list()`, `get(key)` | List `{key, updated}` records in key order or read a value. A missing key yields `undefined`. Watch `state.storageVersion` to refresh data. |
 | `gamma.storage.set(key, value, expected?)`, `delete(key, expected?)`, `update({set, delete}, expected?)` | Write a key, remove it, or atomically apply an object of writes and a list of removals. |
-| `gamma.views.open(id, target?)` | Open this package's named view. Use the component's `close()` to close the current view. |
+| `gamma.views.open(id, target?)` | Opens this package's named view immediately. An unknown explicit id throws in API 2.7.0. Use the component's `close()` to close the current view. |
 | `gamma.commands.execute(id, args = {})` | Invoke a declared `commands[id](gamma, args)` from the same package. The palette also calls it with empty arguments. |
 | `gamma.layouts.apply(id)` | Apply a declared dock preset. |
 | `gamma.workspace.id`, `pageId`, `openPage(id)` | Current workspace id, active page id or null, and navigation to a library page. Since API 2.1.0, `openPage` resolves once the page is open. |
@@ -446,6 +474,10 @@ across the package's views and commands in the current workspace.
 | `gamma.events.on(name, handler)` | Subscribe to `page.opened` or `page.closed` events carrying `{id}`. Returns an unsubscribe function. |
 | `gamma.chat.quote(text)` | Opens the chat with `text`, Markdown, as a quote in its composer, for the person to ask about. They can remove it, and nothing is sent until they send it. So it needs no permission. A message takes 6 quotes of up to 8,000 characters each. A dialog of the extension closes. The quote goes to the chat on screen, and opening a page changes that: to quote about a page, `await gamma.workspace.openPage(id)` first. New in API 2.1.0. |
 | `gamma.showMessage(text)` | Show an ordinary status message. |
+| `gamma.workspace.pages()` | Returns the current library's pages, including notes, in library order as `[{ id, title, folders }]`. Each folder is a path. Use with `ui.PagePicker` (API 2.7.0). |
+| `gamma.ui.prompt(options)`, `confirm(options)`, `pick(options)` | [Ask for a value](#questions-and-feedback) from a command, view or activation hook (API 2.7.0). |
+| `gamma.ui.form(options)`, `gamma.ui.dialog(options)` | [Ask for several values or render React content](../extensions/forms.md). Both return promises and resolve to `null` on cancel (API 2.7.0). |
+| `gamma.ui.message(options)`, `progress(text)` | Post feedback and get a handle to close it (API 2.7.0). |
 
 Browser code loads on demand unless the package declares `"activate": true`.
 One client shares a module across its views and commands. A new account,
@@ -469,6 +501,43 @@ export function activate(gamma) {
   })
 }
 ```
+
+### Questions and feedback
+
+Check for `gamma.ui` in older browsers. Each question returns a promise.
+Questions wait in order across enabled packages in the workspace. The
+host identifies the package, handles focus and Escape, and leaves any
+open view in place. Disabling or reloading a package, leaving the
+workspace or signing out cancels its outstanding questions.
+
+The three single-question methods accept `title`, `message`, `confirmLabel`, `cancelLabel` and
+`danger` in an options object.
+
+| Method | Options and answer |
+|---|---|
+| `prompt("Title")` | The short form sets `label`. The object form also accepts an initial `value`, `placeholder`, `required`, `multiline` and a positive integer `maxLength`. Returns the entered string or `null` on cancel. Required text must contain a non-space character. Enter in a multiline field adds a line. |
+| `confirm("Remove it?")` | A string sets `message`. Cancel receives focus first. Returns `true` on confirmation and `false` on cancel. |
+| `pick({ items })` | Pass strings or `{ label, value, description?, disabled? }` entries. Use unique string values and at least one enabled item. Set `label` for the list, `value` for its initial selection and `placeholder` for search, which appears above eight choices. Clicking returns the chosen value immediately unless you set `confirmLabel` or `danger`. Cancel returns `null`. |
+
+`gamma.ui.message("Saved")` also accepts
+`{ text, level?, duration?, action? }`. The levels are `info` (default),
+`success`, `warning` and `error`. Set `action` to `{ label, run }` for a
+one-use button. The default duration is 3000 ms, or 8000 ms with an
+action or error. Zero keeps the message visible until the person dismisses
+it, the package calls `close()` on its handle, the client posts another
+message or the extension unloads. Newer notices can appear over it.
+
+`gamma.ui.progress(text)` returns `{ update(text), close() }`. Close the
+handle in `finally` as in the [example](../extensions/README.md#forms-dialogs-and-messages).
+Each handle owns a separate entry in the shared status area, which shows
+one entry at a time. For a background job, report progress from Python
+with `ctx.progress` so it stays with the job.
+
+Open `/?extensions=debug` and go to **Settings → Extensions** to inspect
+the build, queue and recent events, reload one client or open the
+[widget playground](../extensions/development.md#widget-playground). **Retry** in
+a broken view also restarts that package, including its activation hook
+and open views. Save drafts before reloading. See [diagnostics](../extensions/development.md#diagnose-a-failure).
 
 ### Server entry point
 

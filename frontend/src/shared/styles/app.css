@@ -2535,6 +2535,8 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
   transition: opacity var(--dur-slow);
 }
 .statusPill.fading { opacity: 0; }
+.statusPill[data-level="success"] > svg { flex: none; color: var(--ok-text); }
+.statusPill[data-level="warning"] > svg { flex: none; color: var(--warn-text); }
 /* An error is read in full (a note too long to save, edits waiting): body
    text beside a red mark, which wraps rather than ending in "…", on a phone
    too, and a pill of two or three lines rounds like a card. */

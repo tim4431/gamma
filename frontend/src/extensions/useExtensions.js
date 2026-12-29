@@ -11,9 +11,14 @@ import { base, createClient } from "./client";
 import { createSlot, isExtensionTab, viewsOf } from "./model";
 import { changeButton, extensionLaunchers, launchView } from "./launchers";
 import { chatOffers } from "./permissions";
+import { createQuestions } from "./interactions.js";
+import { createDiagnostics } from "./diagnostics.js";
 
 const empty = { items: [], loading: true };
-const disabled = new URLSearchParams(window.location.search).get("extensions") === "off";
+const mode = new URLSearchParams(window.location.search).get("extensions");
+const disabled = mode === "off";
+const preview = !!window.__GAMMA_EXTENSION_DEV__;
+const clientKey = (item, restarts) => item.id + "@" + item.build + ":" + (restarts[item.id] || 0);
 
 export function useExtensions(owner, options) {
   const { workspaceId, pageId, tabs, layout } = options;
@@ -38,6 +43,11 @@ export function useExtensions(owner, options) {
   const byKey = useMemo(() => new Map(views.map((v) => [v.key, v])), [views]);
   const tab = scope && selected.scope === scope ? selected.id : "";
   const clients = useMemo(() => new Map(), [scope]);
+  const questions = useMemo(createQuestions, [scope]);
+  const diagnostics = useMemo(() => mode === "debug" || preview ? createDiagnostics() : null, [scope]);
+  const handoff = useMemo(() => new Map(), [scope]);
+  const [previewError, setPreviewError] = useState("");
+  const [restarts, restart] = useState({});
   const slots = useMemo(() => new Map(), [scope]);
 
   async function request(path = "", init, report = true) {
@@ -86,6 +96,34 @@ export function useExtensions(owner, options) {
     },
     context: () => ({ scope, workspaceId, pageId: pageId || null, canEdit: options.canEdit }),
     status: options.onStatus,
+    postPill: options.postPill,
+    restart: (id) => restart((prev) => ({ ...prev, [id]: (prev[id] || 0) + 1 })),
+    previewChanged: (event) => {
+      const change = event.detail;
+      if (!change?.id || !change.build) return;
+      event.preventDefault();
+      setPreviewError(change.error || "");
+      if (change.kind === "error") {
+        options.onStatus(t("Extension reload failed. Check Extension diagnostics."));
+        return;
+      }
+      const client = installed.find((entry) => entry.item.id === change.id);
+      if (client && change.build !== client.item.build) {
+        if (change.kind === "css" && change.previous === client.item.build) {
+          clients.delete(clientKey(client.item, restarts));
+          client.restyle(change.build, change.css);
+          clients.set(clientKey(client.item, restarts), client);
+          setCatalog((prev) => ({ ...prev, items: prev.items.map((item) => item.id === change.id
+            ? { ...item, build: change.build, css: change.css } : item) }));
+        } else if (change.kind !== "package") {
+          // A fresh module gets a new client. Copy only opted-in view drafts,
+          // never old callbacks, pending requests, listeners or permissions.
+          const values = new Map([...client.drafts].map(([id, map]) => [id, new Map(map)]));
+          handoff.set(change.id, { build: change.build, values });
+        }
+      }
+      actions.reload();
+    },
     quote: (text) => {
       showDialog(""); // it would cover the chat
       holdQuotes((prev) => [...prev, text]);
@@ -116,7 +154,7 @@ export function useExtensions(owner, options) {
       else if (view?.location === "dock") {
         showDocks((old) => old.filter((id) => id !== key));
         options.onCloseDock(key);
-      } else showDialog("");
+      } else showDialog((open) => open === key ? "" : open);
     },
     changeButton: (id, patch) => options.setButtons((prev) => changeButton(prev, id, patch)),
     // Settings, at the button's place on the top bar.
@@ -186,6 +224,13 @@ export function useExtensions(owner, options) {
     };
   }, [owner, actions.reload]);
 
+  // The CLI refreshes the catalog in this tab instead of reloading the app.
+  useEffect(() => {
+    if (!preview || disabled) return undefined;
+    window.addEventListener("gamma:extension-dev", actions.previewChanged);
+    return () => window.removeEventListener("gamma:extension-dev", actions.previewChanged);
+  }, [actions.previewChanged]);
+
   // A window without a live page socket can still be running listeners.
   useEffect(() => {
     if (!enabled.length) return undefined;
@@ -203,15 +248,23 @@ export function useExtensions(owner, options) {
 
   // Keep a client across a settings save, dispose it on disable or update.
   const installed = useMemo(() => enabled.map((item) => {
-    const key = item.id + "@" + item.build;
-    if (!clients.has(key)) clients.set(key, createClient(item, actions));
+    const key = clientKey(item, restarts);
+    if (!clients.has(key)) {
+      const next = handoff.get(item.id);
+      const drafts = preview ? (next?.build === item.build ? next.values : new Map()) : null;
+      clients.set(key, createClient(item, { ...actions, questions, diagnostics, drafts }));
+    }
     return clients.get(key);
-  }), [enabled, clients, actions]);
+  }), [enabled, clients, actions, restarts, questions, diagnostics, handoff]);
   useEffect(() => {
+    for (const [id, next] of handoff) {
+      const client = installed.find((entry) => entry.item.id === id);
+      if (!client || client.item.build === next.build) handoff.delete(id);
+    }
     for (const [key, client] of clients) {
       if (!installed.includes(client)) { client.dispose(); clients.delete(key); }
     }
-  }, [clients, installed]);
+  }, [clients, installed, handoff]);
   useEffect(() => {
     actions.reconcile();
   }, [actions, current, scope, tab, tabs, docks, layout, dialog]);
@@ -240,6 +293,8 @@ export function useExtensions(owner, options) {
   }
 
   return { ...actions, ...current, enabled, chatExtensions, quotes, launchers, installed, views, byKey, tab, dialog, navigation, palette, pageId, scope,
+    dialogNotice: options.pillShown?.extension && byKey.get(dialog)?.item.id === options.pillShown.extension ? options.pillShown : null,
+    questions, diagnostics, previewError,
     market: owner && explorer?.owner === owner ? explorer : null,
     canRestoreLayout: beforePreset?.scope === scope && beforePreset.pageId === pageId,
     openViews: views.filter((view) => openKeys.has(view.key)), docks: docks.filter((key) => byKey.has(key)), off: disabled };
