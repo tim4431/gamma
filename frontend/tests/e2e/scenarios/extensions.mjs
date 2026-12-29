@@ -289,7 +289,12 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await go.click();
         const repository = page.getByLabel("Repository");
         await repository.fill("sample/timer");
-        await admin.api("/api/admin/settings", { method: "PUT", body: { options: { extension_install: false } } });
+        // Revoke while the check is in flight. A catalog refresh from
+        // turning installs on can otherwise replace the form before the click.
+        await page.route("**/api/extensions/market/preview", async (route) => {
+          await admin.api("/api/admin/settings", { method: "PUT", body: { options: { extension_install: false } } });
+          await route.continue();
+        }, { times: 1 });
         await button("Check extension").click();
         await allow.getByRole("button", { name: "Cancel" }).click();
         await until(async () => !await toggle.isChecked(), { what: "the switch follows" });
