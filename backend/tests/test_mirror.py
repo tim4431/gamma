@@ -3,9 +3,12 @@ workspace of one account is the "remote", a mirror workspace of another
 account follows it through the real HTTP API — the engine's transport is
 an in-process TestClient carrying the write token."""
 
+import errno
 import io
 import json
+import os
 import sqlite3
+import sys
 import threading
 import time
 from contextlib import closing
@@ -141,6 +144,35 @@ def test_create_validates_the_remote_and_fills_the_copy():
     assert [m["workspace_id"] for m in listed] == [local.ws]
     bad = local.client.post("/api/mirrors", json={"remote_url": "http://testserver", "token": "gamma_wrong"})
     assert bad.status_code == 400
+
+
+def test_first_android_clone_without_hard_links(data_dir, monkeypatch):
+    """Android denies hard links even in the app's own directory (#210).
+    The first clone must save its token there and read it back for sync."""
+    def denied(*args, **kwargs):
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    monkeypatch.delenv("GAMMA_PUBLISHER_SESSION_KEY", raising=False)
+    monkeypatch.setattr(sys, "getandroidapilevel", lambda: 36, raising=False)
+    monkeypatch.setattr(os, "link", denied)
+    remote, local, _ = _pair()
+    up = remote.client.post("/api/uploads", files={"file": ("paper.pdf", PDF, "application/pdf")}).json()
+    page = remote.client.post(f"/api/blocks/by-doc/{up['doc_id']}", json={"default_title": "paper.pdf"}).json()
+    remote.insert(page["id"], "androidNote", "read offline")
+    _sync(local)
+    assert local.texts(page["id"])["androidNote"] == "read offline"
+    assert (ws_uploads_dir(local.ws) / f"{up['doc_id']}.pdf").read_bytes() == PDF
+
+
+def test_unreadable_key_refuses_clone_before_creating_a_workspace(data_dir, monkeypatch):
+    monkeypatch.delenv("GAMMA_PUBLISHER_SESSION_KEY", raising=False)
+    remote, local = Side("mr_key_remote"), Side("mr_key_local")
+    token = create_token(remote.id, remote.ws, "mirror", 90, scope="write")["token"]
+    (data_dir / "publisher-sessions.key").mkdir()  # no readable key file
+    r = local.client.post("/api/mirrors", json={"remote_url": "http://testserver", "token": token})
+    assert r.status_code == 400 and "encrypt" in r.json()["detail"]
+    assert token not in r.text and str(data_dir) not in r.text
+    assert [w["id"] for w in local.client.get("/api/session").json()["workspaces"]] == [local.ws]
 
 
 def test_edits_flow_both_ways_and_different_blocks_merge():

@@ -37,8 +37,8 @@ import org.junit.runner.RunWith
  * a tablet. /api/health proves the start but not the reader, which the
  * server imports at its first PDF read: the manifest's page sizes and a page
  * picture both come from PyMuPDF, and page-image answers 404 when it draws
- * nothing. Last, the text recognition models the build carries are where
- * the server finds them, and served for a run in the window.
+ * nothing. The server also serves the text recognition models and clones
+ * the PDF's workspace on Android's own filesystem.
  *
  * The server runs on a data directory of the test's own, made fresh each
  * run in the app's cache, with a vault of its own and a seed for a vault
@@ -136,12 +136,13 @@ class LocalServerStartTest {
             // The session cookie: Android's HttpURLConnection keeps none itself.
             val cookie = signedIn.cookies.joinToString("; ") { it.substringBefore(';') }
 
-            // Every call below works in the account's default workspace (no
-            // X-Gamma-Workspace header, docs/dev/api.md "Auth model").
+            // Upload to the account's default workspace (no X-Gamma-Workspace
+            // header, docs/dev/api.md "Auth model").
+            val pdf = onePagePdf()
             val boundary = "gamma-${UUID.randomUUID()}"
             val form = ByteArrayOutputStream().apply {
                 write("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"start-test.pdf\"\r\nContent-Type: application/pdf\r\n\r\n".toByteArray())
-                write(onePagePdf())
+                write(pdf)
                 write("\r\n--$boundary--\r\n".toByteArray())
             }.toByteArray()
             val uploaded = call("POST", "$api/uploads", form, "multipart/form-data; boundary=$boundary", cookie)
@@ -180,6 +181,31 @@ class LocalServerStartTest {
             }
             val model = call("GET", "$url$models/eng.traineddata", cookie = cookie)
             if (model.status != 200 || model.body.size < 1_000_000) failed("GET $models/eng.traineddata", model, server)
+
+            // The test server plays both sides of a clone. A fresh install
+            // must save its first token on Android, where hard links are
+            // forbidden (#210). Keep token response bodies out of failures.
+            val grant = Json.write(mapOf("name" to "Start test", "scope" to "write")).toByteArray()
+            val issued = call("POST", "$api/integrations/tokens", grant, "application/json", cookie)
+            val connection = issued.json
+            val token = connection["token"] as? String
+            val original = connection["workspace_id"] as? String
+            assertTrue("POST /api/integrations/tokens answered ${issued.status}",
+                issued.status == 201 && !token.isNullOrEmpty() && !original.isNullOrEmpty())
+            val request = Json.write(mapOf("remote_url" to url, "token" to token)).toByteArray()
+            val clone = call("POST", "$api/mirrors", request, "application/json", cookie)
+            val workspace = clone.json["workspace_id"] as? String
+            assertTrue("POST /api/mirrors answered ${clone.status}", clone.status == 201 && !workspace.isNullOrEmpty() &&
+                workspace != original && clone.json["remote_ws"] == original)
+
+            // A synchronous round waits for any background fill and uses the
+            // saved token. Ask the copy for the original PDF's bytes.
+            val sync = call("POST", "$api/mirrors/$workspace/sync?wait=1", "{}".toByteArray(), "application/json", cookie)
+            if (sync.status != 200 || sync.json["status"].jsonObject()?.get("last_error") != "") {
+                failed("POST /api/mirrors/{workspace}/sync", sync, server)
+            }
+            val copy = call("GET", "$api/uploads/$docId.pdf", cookie = cookie, workspace = workspace)
+            assertTrue("GET /api/uploads (clone) answered ${copy.status}", copy.status == 200 && copy.body.contentEquals(pdf))
         } finally {
             scope.cancel()
         }
@@ -195,6 +221,7 @@ class LocalServerStartTest {
         body: ByteArray? = null,
         type: String? = null,
         cookie: String? = null,
+        workspace: String? = null,
     ): Answer = withContext(Dispatchers.IO) {
         val connection = URI(url).toURL().openConnection() as HttpURLConnection
         try {
@@ -203,6 +230,7 @@ class LocalServerStartTest {
             connection.connectTimeout = 30_000
             connection.readTimeout = 60_000
             if (cookie != null && cookie.isNotEmpty()) connection.setRequestProperty("Cookie", cookie)
+            if (workspace != null) connection.setRequestProperty("X-Gamma-Workspace", workspace)
             if (body != null) {
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", type)

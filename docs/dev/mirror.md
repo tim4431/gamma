@@ -1143,8 +1143,11 @@ who may write there). On the HTTP API a bearer token is the account behind
 it, confined to the token's workspace, never an admin and never a session
 that manages tokens or accounts (`auth.py`, `require_ws`). The token is
 stored Fernet-encrypted in the copy's `users.db` with the data directory's
-key (`publisher_sessions.cipher`). Pushed batches land in the remote's op
-log under that account with client `sync`.
+key (`publisher_sessions.cipher`). `create_mirror` encrypts the token before
+creating a workspace or clearing an existing workspace's sync history.
+If the key cannot be saved or read, `POST /api/mirrors` returns 400 so
+the app can revoke the unused token. Pushed batches land in the remote's
+op log under that account with client `sync`.
 
 **Plain http.** A new copy over http:// to a host on the internet is
 refused before any request (`sync_engine._check_remote`,

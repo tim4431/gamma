@@ -589,7 +589,6 @@ def create_mirror(owner: str, remote_url: str, token: str, *, name: str = "", mo
                                     or not all(isinstance(p, str) and p for p in page_filter)):
         raise ValueError("page_filter must be a list of page ids")
     remote_url, me, mode = _check_remote(remote_url, token, mode, fetch)
-    token = token.strip()
     remote_ws, remote_name = me["workspace"]["id"], me["workspace"].get("name") or "Workspace"
     with connect_users_db() as conn:
         if page_filter is None and conn.execute(
@@ -613,6 +612,14 @@ def create_mirror(owner: str, remote_url: str, token: str, *, name: str = "", mo
             if conn.execute("SELECT 1 FROM zotero_links WHERE workspace_id = ?", (workspace_id,)).fetchone():
                 raise ValueError("that workspace is kept in step with a Zotero library — remove that link first")
         status["adopt"] = adopt
+    # A failed first key write must leave no empty workspace or cleared
+    # sync bases. A definite refusal lets the app revoke the unused token.
+    try:
+        sealed = seal(token.strip())
+    except (OSError, ValueError) as e:
+        raise ValueError("Gamma could not encrypt the sync token. "
+                         "Check this server's data directory and encryption key.") from e
+    if workspace_id:
         _clear_bases(workspace_id)
     else:
         info = workspaces.create(name or f"{remote_name} (offline copy)", owner)
@@ -620,7 +627,7 @@ def create_mirror(owner: str, remote_url: str, token: str, *, name: str = "", mo
         conn.execute(
             "INSERT INTO mirrors (workspace_id, remote_url, remote_ws, remote_name, token, owner, mode, "
             "remote_cursor, local_cursor, status, created_at, page_filter) VALUES (?, ?, ?, ?, ?, ?, ?, '', '', ?, ?, ?)",
-            (info["id"], remote_url, remote_ws, remote_name, seal(token), owner, mode, json.dumps(status), page_now(),
+            (info["id"], remote_url, remote_ws, remote_name, sealed, owner, mode, json.dumps(status), page_now(),
              None if page_filter is None else json.dumps(list(dict.fromkeys(page_filter)))))
         conn.commit()
     _filters.pop(info["id"], None)
