@@ -1029,7 +1029,6 @@ export default function ChatDock({
   // → whether the entry is the conversation shown now.
   async function openHistory(id) {
     if (busyHere) return false;
-    setVoice(false);
     try {
       await session.flush(chatKey);
       const payload = currentPayload();
@@ -1062,6 +1061,7 @@ export default function ChatDock({
   // a computer's agent becomes the bucket's active one first (the one there
   // archived), as Gamma AI's swaps with the one shown.
   async function openRow(row) {
+    setVoice(false);
     if (row.lent) {
       setOpenPopover(null);
       setHistoryRead("");
@@ -1104,6 +1104,7 @@ export default function ChatDock({
   // "Opening the session…" until the conversation is read.
   async function openSession(row) {
     if (openingSessionRef.current) return;
+    setVoice(false);
     const [name, dir] = sessionsKey.split("\n");
     openingSessionRef.current = true;
     setOpeningSession(row.id);
@@ -2267,6 +2268,7 @@ export default function ChatDock({
     askConfirm({
       ...newChatQuestion(next), confirmLabel: t("New chat"),
       onConfirm: async () => {
+        setVoice(false);
         if (next.kind === "computer") {
           try {
             await newComputerChat(chatKey);
@@ -3004,7 +3006,7 @@ export default function ChatDock({
             <button key="stop" className="uiBtn chatCircleBtn chatStopBtn" type="button" onClick={stop.onClick} title={stop.label} aria-label={stop.label}>
               <StopIcon size={14} />
             </button>
-          ) : !chatInput.trim() && !dictation && !closed && (speechRecognizer() || canTranscribe) ? (
+          ) : !chatInput.trim() && !dictation && !closed && !openingSession && !replying && (speechRecognizer() || canTranscribe) ? (
             <button key="voice" className="uiBtn chatCircleBtn chatVoiceBtn" type="button" onMouseDown={keepSelection}
               onClick={() => setVoice(true)} title={t("Start voice mode")} aria-label={t("Start voice mode")}>
               <VoiceIcon size={20} />

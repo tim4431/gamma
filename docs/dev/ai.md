@@ -1677,7 +1677,9 @@ utterance through the browser. Interim words are captions only. Where
 recognition is unavailable, a user with dictation can opt into
 `chat/voiceRecording.js`. It stops the recorder after a pause and uses the
 same `/api/ai/transcribe` request as dictation. Silence and timed-out
-recordings are discarded.
+recordings are discarded. The microphone closes between phrases. The
+session keeps the tap's AudioContext for the next phrase so iOS can
+record again without another tap.
 
 `chat/voiceCommands.js` matches whole English and Chinese commands.
 `PdfViewer` handles them through `readerRef.current.voice`, sharing the

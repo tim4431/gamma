@@ -1,4 +1,5 @@
 import { t } from "../shared/i18n/i18n.js";
+import { codeFences } from "../shared/lib/mdCode.js";
 import { chipSegments } from "./chipText.js";
 
 export const speechRecognizer = () => window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -46,7 +47,12 @@ export function recognizePhrase({ signal, language, onStart, onCaption }) {
 export function speakReply(text, language, signal) {
   const synth = window.speechSynthesis;
   if (!synth || !window.SpeechSynthesisUtterance) return Promise.resolve();
-  const prose = chipSegments(text.replace(/^[ \t]*(~{3,}|\x60{3,})[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*$/gm, " "))
+  let source = "", start = 0;
+  for (const fence of codeFences(text)) {
+    source += text.slice(start, fence.from) + " ";
+    start = fence.end;
+  }
+  const prose = chipSegments(source + text.slice(start))
     .map((s) => s.text || " ").join("").trim();
   const chunks = prose.match(/.{1,160}(?:[。！？.!?]\s*|\s+|$)|.{1,160}/gu) || [];
   return new Promise((resolve) => {

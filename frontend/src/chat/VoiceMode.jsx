@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { gestureContext } from "../recording/recorder.js";
 import { getLocale, t } from "../shared/i18n/i18n.js";
 import { useStableActions } from "../shared/lib/stableActions.js";
 import { MicIcon, MicOffIcon, StopIcon, XIcon } from "../shared/ui/Icons";
@@ -37,6 +38,7 @@ export default function VoiceMode({ settings, canTranscribe, onPdf, onAsk, onEnd
   const [caption, setCaption] = useState("");
   const [error, setError] = useState("");
   const active = useRef(null);
+  const audio = useRef(null);
   const restart = useRef(null);
   const feedback = useRef(null);
   const previous = useRef(null);
@@ -51,7 +53,7 @@ export default function VoiceMode({ settings, canTranscribe, onPdf, onAsk, onEnd
     idle.current = null;
   }
 
-  function release() {
+  function cancelTurn() {
     clearTimeout(restart.current);
     clearTimeout(feedback.current);
     clearIdle();
@@ -59,8 +61,14 @@ export default function VoiceMode({ settings, canTranscribe, onPdf, onAsk, onEnd
     active.current = null;
   }
 
+  function release() {
+    cancelTurn();
+    audio.current?.close().catch(() => {});
+    audio.current = null;
+  }
+
   function resume(note = "") {
-    release();
+    cancelTurn();
     setCaption(note);
     if (note) feedback.current = setTimeout(() => setCaption(""), 4000);
     setPhase("listening");
@@ -88,7 +96,7 @@ export default function VoiceMode({ settings, canTranscribe, onPdf, onAsk, onEnd
         onTranscribing: () => { clearIdle(); setPhase("transcribing"); },
       };
       try {
-        const text = await (browser ? recognizePhrase(options) : recordPhrase(options));
+        const text = await (browser ? recognizePhrase(options) : recordPhrase({ ...options, context: audio.current }));
         if (signal.aborted) return;
         if (!text) {
           restart.current = setTimeout(actions.listen, 400);
@@ -128,6 +136,9 @@ export default function VoiceMode({ settings, canTranscribe, onPdf, onAsk, onEnd
   });
 
   function start() {
+    // Only the tap can unlock Web Audio on iOS. Reuse it on timer restarts,
+    // but release the actual microphone after every phrase.
+    if (!browser) audio.current = gestureContext();
     explained.add(browser);
     setError("");
     setPhase("starting");
@@ -135,13 +146,15 @@ export default function VoiceMode({ settings, canTranscribe, onPdf, onAsk, onEnd
   }
 
   useLayoutEffect(() => {
+    // A retry or queued turn started from the transcript owns the composer.
+    if (busy && !previous.current) return actions.end();
     // A first send gives an empty conversation its id. Any other change
     // of conversation (including New chat) ends this session.
     if (chat.current !== conversation) {
       if (chat.current || !previous.current) actions.end();
       chat.current = conversation;
     }
-  }, [conversation, actions]);
+  }, [conversation, actions, busy]);
 
   useLayoutEffect(() => {
     const hide = () => { if (document.hidden) actions.end(); };

@@ -1,4 +1,4 @@
-import { canRecord, createRecorder, gestureContext } from "../recording/recorder.js";
+import { canRecord, createRecorder } from "../recording/recorder.js";
 import { extensionFor } from "../recording/recording.js";
 import { getLocale, t } from "../shared/i18n/i18n.js";
 import { API, apiJson } from "../shared/lib/utils.js";
@@ -18,25 +18,19 @@ export async function transcribeSpeech(blob, { dictationLang, dictationModel, ch
 
 // One turn on browsers without speech recognition. Release the microphone
 // before uploading. Never send silence, an isolated click or a timed-out turn.
-export async function recordPhrase({ signal, onStart, onTranscribing, settings }) {
+export async function recordPhrase({ signal, onStart, onTranscribing, settings, context }) {
   if (signal.aborted) return "";
-  if (!canRecord()) throw new Error(t("This browser cannot record audio."));
-  const context = gestureContext();
-  if (!context) throw new Error(t("This browser cannot record audio."));
+  if (!canRecord() || !context) throw new Error(t("This browser cannot record audio."));
   let stream, recorder, blob, timeout, complete, finish;
   const ended = new Promise((resolve) => { finish = resolve; });
-  const discard = () => {
-    // The browser may still be asking for permission.
-    if (!stream) context.close().catch(() => {});
-    finish(false);
-  };
+  const discard = () => finish(false);
   signal.addEventListener("abort", discard);
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     if (signal.aborted) return "";
     let last = 0, peaks = 0;
     recorder = createRecorder(stream, {
-      context, segmentMs: 0,
+      context, keepContext: true, segmentMs: 0,
       onSegment: (segment) => { blob = segment.blob; },
       onState: (state) => { if (state === "stopped") discard(); },
       onLevel(level) {
@@ -67,10 +61,7 @@ export async function recordPhrase({ signal, onStart, onTranscribing, settings }
     signal.removeEventListener("abort", discard);
     clearTimeout(timeout);
     if (recorder) await recorder.stop();
-    else {
-      stream?.getTracks().forEach((track) => track.stop());
-      context.close().catch(() => {});
-    }
+    else stream?.getTracks().forEach((track) => track.stop());
   }
   if (!complete || signal.aborted) return "";
   if (!blob?.size) throw new Error(t("This browser cannot record audio."));

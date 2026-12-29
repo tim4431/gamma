@@ -16,10 +16,10 @@ test("only a completed phrase reaches dictation, after the microphone closes", a
   let loud = false;
   const tick = (ms, audible) => { loud = audible; mock.timers.tick(ms); };
   navigator.mediaDevices = { getUserMedia: async () => ({ getTracks: () => [{ stop: () => events.push("stop") }] }) };
-  globalThis.AudioContext = class {
-    createMediaStreamSource() { return { connect() {} }; }
-    createAnalyser() { return { getByteTimeDomainData: (data) => data.fill(loud ? 160 : 128) }; }
-    async close() {}
+  const context = {
+    createMediaStreamSource() { return { connect() {}, disconnect() {} }; },
+    createAnalyser() { return { getByteTimeDomainData: (data) => data.fill(loud ? 160 : 128) }; },
+    async close() { events.push("closed session"); },
   };
   globalThis.MediaRecorder = window.MediaRecorder = class {
     static isTypeSupported(type) { return type === "audio/mp4"; }
@@ -37,7 +37,7 @@ test("only a completed phrase reaches dictation, after the microphone closes", a
     assert.ok(signal);
     return Response.json({ text: "  Next page. " });
   };
-  const turn = (signal = new AbortController().signal) => recordPhrase({ settings, signal,
+  const turn = (signal = new AbortController().signal) => recordPhrase({ settings, signal, context,
     onStart: () => events.push("start"), onTranscribing: () => events.push("transcribing") });
 
   const spoken = turn();

@@ -3,6 +3,7 @@ import http from "node:http";
 import { Account, FAKE_AI_MODELS, aiModelsAnswer, arrived, fakeAiModels, guideProgress, live, wanted } from "../harness.mjs";
 import { TOURS } from "../../../src/guide/tours/index.js";
 import { dragSelectPdfText, waitForPdf } from "./pdf.mjs";
+import { appleTouchMedia } from "./recording.mjs";
 
 // The chat's place as its reader sees it, put in the page (so a frame's
 // callback can read it too): window.chatPlace() is the row at the top of
@@ -2072,6 +2073,8 @@ export async function chatNavigationScenarios(env) {
       if (flags.keep) await page.locator(".chatComposer").screenshot({ path: `${server.dir}/approval-granted.png`, animations: "disabled" });
       // A narrow chat: the send button stays inside the composer.
       const composer = page.locator(".chatComposer");
+      await input.fill("Follow up");
+      await composer.getByRole("button", { name: "Send", exact: true }).waitFor();
       await composer.evaluate((el) => { el.style.width = "200px"; });
       const inside = await page.evaluate(() => {
         const box = document.querySelector(".chatComposer").getBoundingClientRect();
@@ -2080,6 +2083,7 @@ export async function chatNavigationScenarios(env) {
       });
       if (flags.keep) await composer.screenshot({ path: `${server.dir}/approval-granted-narrow.png`, animations: "disabled" });
       await composer.evaluate((el) => { el.style.width = ""; });
+      await input.fill("");
       assert(inside, "the send button stays inside a narrow composer");
 
       // 2. The conversation's grant rides along; a read set to ask is declined.
@@ -3106,7 +3110,7 @@ export async function chatNavigationScenarios(env) {
       assert(await page.evaluate(() => !window.listening), "mute stops recognition");
       await button("Unmute microphone").click();
       await say("highlight this");
-      await page.getByText("Select text on one visible PDF page first.", { exact: true }).waitFor();
+      await page.locator(".chatVoice", { hasText: /select text/i }).waitFor();
       await listening();
       await page.evaluate(() => window.listening.say("Tell me about", false));
       await say("下滑两页");
@@ -3127,12 +3131,30 @@ export async function chatNavigationScenarios(env) {
       await push(page, { delta: "Start with" });
       await page.locator(".chatBubble.ai", { hasText: "Start with" }).waitFor();
       assert(await page.evaluate(() => !window.spoken), "no partial answer read aloud");
-      await push(page, { delta: " the base case." });
+      await push(page, { delta: " the base case.\n\n> ~~~js\n> test(n)\n> ~~~~" });
       await page.evaluate(() => window.chatStream.finish());
       await page.waitForFunction(() => !!window.spoken);
       assertEq(await page.evaluate(() => window.spoken.text), "Start with the base case.");
       assert(await page.evaluate(() => !window.listening), "the mic is off during playback");
       await page.evaluate(() => window.spoken.onend());
+      await listening();
+      await page.evaluate(() => { window.chatStream = null; window.spoken = null; });
+      await say("And then?");
+      await page.waitForFunction(() => !!window.chatStream);
+      await push(page, { delta: "Now take the next step." }, { limit: { kind: "rounds", rounds: 2, changes: 0 } });
+      await page.evaluate(() => window.chatStream.finish());
+      await page.waitForFunction(() => !!window.spoken);
+      await button("Stop reading aloud").click();
+      await listening();
+      assert(await page.evaluate(() => !window.spoken), "interrupt cancels speech before reopening the mic");
+      await page.evaluate(() => { window.chatStream = null; });
+      await page.locator(".chatLimitActions").getByRole("button", { name: "Continue", exact: true }).click();
+      await page.waitForFunction(() => !!window.chatStream);
+      await button("Stop generating").waitFor();
+      assert(await page.evaluate(() => !window.listening), "a separate turn ends listening");
+      await push(page, { delta: "Done." });
+      await page.evaluate(() => window.chatStream.finish());
+      await button("Start voice mode").click();
       await listening();
       await page.evaluate(() => { window.lastMic = window.listening; window.chatStream = null; });
       await button("End voice mode").click();
@@ -3157,6 +3179,45 @@ export async function chatNavigationScenarios(env) {
     } finally { await ctx.close(); }
   });
 
+  await step("chat navigation: voice mode on touch WebKit records two phrases with one tap and releases each microphone", async () => {
+    const ctx = await alice.context(browser);
+    await fakeAiModels(ctx, { ...FAKE_AI_MODELS, transcribe: true });
+    await ctx.addInitScript(appleTouchMedia);
+    await ctx.addInitScript(() => {
+      window.SpeechRecognition = window.webkitSpeechRecognition = undefined;
+      window.tracks = [];
+      window.AudioContext = class extends AudioContext {
+        createMediaStreamSource(stream) {
+          // Only the tap's context can capture. End the tone with silence,
+          // leaving the stream open so the recorder must release each track.
+          window.unlocked ??= this;
+          if (this !== window.unlocked) throw new Error("Audio needs another tap");
+          const [track] = stream.getAudioTracks();
+          window.tracks.push(track);
+          setTimeout(() => { track.enabled = false; }, 900);
+          return super.createMediaStreamSource(stream);
+        }
+      };
+    });
+    const uploads = [];
+    await ctx.route("**/api/ai/transcribe", (route) => {
+      uploads.push(route.request().postDataBuffer());
+      return route.fulfill({ json: { text: uploads.length === 1 ? "Next page" : "Stop listening" } });
+    });
+    const page = await openPage(ctx, server.base + "/?ws=" + alice.ws);
+    try {
+      const voice = page.getByRole("button", { name: "Start voice mode", exact: true });
+      await voice.click();
+      await page.getByRole("button", { name: "Start listening", exact: true }).click();
+      await voice.waitFor({ timeout: 20000 });
+      assertEq(uploads.length, 2);
+      assert(uploads.every((body) => body.includes("RIFF") && body.includes("WAVE")), "both phrases uploaded as WAV");
+      assert(await page.evaluate(() => window.tracks.every((t) => t.readyState === "ended") && window.unlocked.state === "closed"),
+        "ending voice mode releases the tracks and the audio context");
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
   await step("chat navigation: voice mode never falls back to a paid microphone without asking", async () => {
     const ctx = await alice.context(browser);
     await fakeAiModels(ctx, { ...FAKE_AI_MODELS, transcribe: true });
@@ -3177,7 +3238,8 @@ export async function chatNavigationScenarios(env) {
       const button = (name) => page.getByRole("button", { name, exact: true });
       await button("Start voice mode").click();
       await button("Start listening").click();
-      await page.getByText("Microphone access was denied.", { exact: true }).waitFor();
+      const denial = page.locator(".chatVoiceIntro").getByRole("alert").filter({ hasText: /denied/i });
+      await denial.waitFor();
       assertEq(await button("Start listening").count(), 0, "denial never opens a second microphone");
       await button("End voice mode").click();
       await page.evaluate(() => { window.micError = "network"; });
@@ -3185,7 +3247,7 @@ export async function chatNavigationScenarios(env) {
       await page.getByText(/Charges may apply/).waitFor();
       assertEq(await page.evaluate(() => window.recordings), 0, "service failure requires a separate opt-in");
       await button("Start listening").click();
-      await page.getByText("Microphone access was denied.", { exact: true }).waitFor();
+      await denial.waitFor();
       assertEq(await page.evaluate(() => window.recordings), 1);
       await page.keyboard.press("Escape");
       await button("Start voice mode").waitFor();
