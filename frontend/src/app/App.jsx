@@ -8312,7 +8312,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // false: its note is not opened for typing (a comment is written instead).
   // `place`: the key the position is stored under, the PDF's unless a
   // picture's region (addRegion) or a text file's lines (finishSelection).
-  function addHighlight(highlight, { edit = true, place = POSITION_KEY.pdf } = {}) {
+  function addHighlight(highlight, { edit = true, reveal = true, place = POSITION_KEY.pdf } = {}) {
     if (readOnly) return "";
     const withId = { ...highlight, id: highlight.id || makeId() };
     const nextBlocks = addHighlightAsBlock(blocks, { ...withId, place });
@@ -8325,7 +8325,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       startEditing(withId.id);
       pendingFocusRef.current = withId.id;
     }
-    if (!separate) scrollToBlock(withId.id);
+    if (!separate && reveal) scrollToBlock(withId.id);
     setActiveHighlight(withId.id);
     setBlocks(nextBlocks);
     // autosave effect will persist
@@ -8370,7 +8370,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const armed = extras?.highlighter ? textHighlighter.armedPreset : null;
     const color = armed ? highlightColor(armed.color) : highlightColor(extras?.color) || DEFAULT_HIGHLIGHT;
     const style = extras?.comment ? "highlight" : armed ? armed.style : extras?.style || "highlight";
-    const id = addHighlight({ quote, note: extras?.commentText || "", position, color, style }, { edit: !extras?.comment, place });
+    // Revealing the new note also makes it the chat's cursor block. Voice
+    // keeps the selected passage for a follow-up without quoting it twice.
+    const id = addHighlight({ quote, note: extras?.commentText || "", position, color, style },
+      { edit: !extras?.comment && !extras?.voice, reveal: !extras?.voice, place });
     hideTip?.();
     if (extras?.comment && id) commentOnNewHighlight(id);
     return id;
@@ -8784,7 +8787,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const step = fromReview ? reviewStep("moved", {
       position: block.properties?.[place], quote: block.properties?.quote || "", prior: from.prior,
     }, position) : null;
-    if (step) pdfReviewRef.current?.(blockId, { done: step, scroll: false });
+    if (step) pdfReaderRef.current?.review(blockId, { done: step, scroll: false });
   }
 
   // A selection while highlight `blockId` waits for another passage (its
@@ -10735,9 +10738,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // regions and the ink groups (treeDerived.js commentAnchors); the viewer
   // keeps each page's slice while it reads the same.
   const anchors = useMemo(() => commentAnchors(treeBlocks, comments.countByBlock, positionKeyOf(doc)), [treeBlocks, comments.countByBlock, doc]);
-  // set by PdfViewer: scrolls to a highlight to review and opens its card
-  // (with a step, `done`, the card says what it did: after a move from it)
-  const pdfReviewRef = useRef(null);
+  // PdfViewer's actions on the open PDF: review a highlight, or handle a
+  // voice command from chat.
+  const pdfReaderRef = useRef(null);
   function reviewPending() {
     const first = reviewHighlights[0];
     setOpenPopover(null);
@@ -10745,7 +10748,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const wasHidden = pdfHidden;
     setPhonePanel(null); // the compact shell: the PDF, not a panel over it
     if (wasHidden) setPdfHidden(false);
-    setTimeout(() => pdfReviewRef.current?.(first.id, { follow: true }), wasHidden ? 300 : 0);
+    setTimeout(() => pdfReaderRef.current?.review(first.id, { follow: true }), wasHidden ? 300 : 0);
   }
   // The selection popup's Comment highlight (commentOnNewHighlight): its
   // popover open marks it opened; once that popover is closed, or another
@@ -12547,6 +12550,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           onOpenPage={openPageLink}
           extensionHost={profileOwner && !extensions.off ? extensions : null} personal={!!workspace?.personal}
           pdfSelections={pdfSelections} setPdfSelections={setPdfSelections}
+          onVoicePdf={!homeMode && docView.viewer === "pdf" && docView.shown ? (command) => pdfReaderRef.current?.voice(command) : undefined}
           chatNotes={chatNotes} setChatNotes={setChatNotes} focusedNote={focusedNote} onSelectionSent={() => setNoteSel(null)}
           chatImages={chatImages} setChatImages={setChatImages} chatPictureBudget={chatPictures}
           onAttachView={!homeMode && isPdf(doc) && pdfUrl && !pdfHidden ? attachViewToChat : undefined}
@@ -14096,7 +14100,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               onReviewFollow={(hlId) => { if (findBlock(blocks, hlId)) { scrollToBlock(hlId); reveal(hlId); } }}
               fileId={fileHash(doc)}
               pageId={focusedBlockId || ""}
-              reviewRef={pdfReviewRef}
+              readerRef={pdfReaderRef}
               onSelectionFinished={readOnly ? undefined : finishSelection} selectable
               // the bar over a highlight the highlighter just made
               onHighlightAction={readOnly ? undefined : madeHighlightAction}

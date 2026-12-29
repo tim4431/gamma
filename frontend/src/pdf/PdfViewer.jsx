@@ -1,7 +1,7 @@
 // The pdf.js-based viewer: lazy page rendering, highlights, link
 // annotations, text search, and the selection popup. Extracted from
 // App.jsx to keep the God component shrinking.
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 // The worker is the legacy build matching the engine below, bundled by Vite
 // as a content-hashed asset (?url): always the installed pdfjs-dist version,
 // and served immutable for a year like every other asset — a copy under
@@ -43,7 +43,7 @@ import { pageSearchText } from "./pageChars.js";
 import { noteBadgeAnchor } from "./noteAnchor.js";
 import { selectionLines } from "./selectionLines.js";
 import { readsBefore, viewportRects } from "./textOrder.js";
-import { inTextLayer, nearRelease, tipAnchor, tipWaiter } from "./selectionTip.js";
+import { inTextLayer, nearRelease, tipAnchor, tipWaiter, visibleTextSelection } from "./selectionTip.js";
 import { beginTextDrag, textDragging } from "./textDrag.js";
 import { nativeHost, postToHost } from "../shared/lib/host.js";
 import { commentOnlyHighlight } from "../comments/comments.js";
@@ -667,7 +667,7 @@ export async function openPdfDocument(url, { ranged = false } = {}) {
 // none; the Document menu counts them); `fileId` is the stored file the page shows (a lost
 // one's picture is of the file its rectangles were measured on, when that
 // is another) and `pageId` the page: another of either starts the card's
-// walk afresh; reviewRef.current(id, {done, scroll, follow}) scrolls to
+// walk afresh; readerRef.current.review(id, {done, scroll, follow}) scrolls to
 // that one and opens its card (the Document menu's Review, `follow`; App
 // after a move started from the card, `done` what it did and scroll
 // false).
@@ -675,7 +675,7 @@ export async function openPdfDocument(url, { ranged = false } = {}) {
 // pageNumber), hint (its title)}, or null for none (a share view);
 // labelsRef.current() then answers the document's {labels, pageCount},
 // the page a quote is cited at (docs/dev/citations.md).
-function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef, onJump, onHighlightJump, onLinkHighlight, onSelectionFinished, onAreaSelection, onPenSelection, onHighlightContext, onHighlightThread, searchRef, captureRef, onEffectiveScale, onZoomTo, findMarks, onExternalLink, onLinkContext, onBeforeLinkJump, onLoadState, retryRef, areaMode, areaKey = "Mod", peekKey = "Alt", hideEmbeddedAnnots, darkPage = false, translateKey = "", translateScope = null, translateParallel = 3, onTranslate, onTranslateSelection = null, onTranslateBrief, onTranslateLookup, translateRecall = null, translateKeeps = true, onAddTerm = null, translateCtlRef, onTranslateState, onParagraphContext, selTranslate = "", translateLangLabel = "", selComment = false, highlighter = "", onHighlightAction, moveMode = false, extendId = "", onJoinHighlight, marks, flashHighlightId = null, smoothWheel = false, linkPreviewHover = true, commentMargin = null, anchors = null, marginRef = null, onMarginLost, onPageInView, pageFlow = "down", zoomHeight = 200, onZoomHeight, onZoomChange, onAcceptHighlight, onPlaceHighlight, onMoveHighlight, onDiscardHighlight, discardOf, onUndoReview, reviewPosition = null, reviewNote = null, onReviewFollow, onReviewWaiting, fileId = "", pageId = "", reviewRef = null,
+function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef, onJump, onHighlightJump, onLinkHighlight, onSelectionFinished, onAreaSelection, onPenSelection, onHighlightContext, onHighlightThread, searchRef, captureRef, onEffectiveScale, onZoomTo, findMarks, onExternalLink, onLinkContext, onBeforeLinkJump, onLoadState, retryRef, areaMode, areaKey = "Mod", peekKey = "Alt", hideEmbeddedAnnots, darkPage = false, translateKey = "", translateScope = null, translateParallel = 3, onTranslate, onTranslateSelection = null, onTranslateBrief, onTranslateLookup, translateRecall = null, translateKeeps = true, onAddTerm = null, translateCtlRef, onTranslateState, onParagraphContext, selTranslate = "", translateLangLabel = "", selComment = false, highlighter = "", onHighlightAction, moveMode = false, extendId = "", onJoinHighlight, marks, flashHighlightId = null, smoothWheel = false, linkPreviewHover = true, commentMargin = null, anchors = null, marginRef = null, onMarginLost, onPageInView, pageFlow = "down", zoomHeight = 200, onZoomHeight, onZoomChange, onAcceptHighlight, onPlaceHighlight, onMoveHighlight, onDiscardHighlight, discardOf, onUndoReview, reviewPosition = null, reviewNote = null, onReviewFollow, onReviewWaiting, fileId = "", pageId = "", readerRef = null,
   citeQuote = null, labelsRef = null, selectable = false, onOutlineChange, onToggleOutline, outlineOpen: dockOpen }) {
   const tools = usePageTools(), { ink, text } = tools;
   const viewerRef = useRef(null);
@@ -1603,7 +1603,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
 
   // The review card of a dashed or hollow highlight (HighlightReview.jsx):
   // opened by hovering or tapping its rectangles (PdfPage), by its Previous
-  // and Next and its steps, from the Document menu (reviewRef), which
+  // and Next and its steps, from the Document menu (readerRef), which
   // scroll to the highlight first (to `position` when given: a discarded
   // one, drawn no more, where it stood; an undo puts it back there), and by
   // App after a move started from it (`done`, the step, which the card
@@ -1626,8 +1626,6 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     review.open(id, { walked });
     if (follow) onReviewFollow?.(id);
   };
-  if (reviewRef) reviewRef.current = openReview;
-  useEffect(() => () => { if (reviewRef) reviewRef.current = null; }, [reviewRef]);
   useEffect(() => { review.reset(); }, [url, fileId, pageId, review]);
   const anyToReview = displayedUrl === url && (highlights || []).some((h) => placeToReview(h?.position));
   useEffect(() => { if (anyToReview) HighlightReview.preload(); }, [anyToReview]);
@@ -1744,6 +1742,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     // offset 0: land exactly on the page's top edge, not the highlight
     // jump's 80px context margin.
     scrollToPositionRef.current?.({ position: { pageNumber: p }, offset: 0 });
+    return p;
   };
 
   // --- Translation engine ----------------------------------------------------
@@ -2097,6 +2096,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   highlighterRef.current = highlighter;
   const confirmRef = useRef(null);
   confirmRef.current = confirmSelection;
+  const readSelectionRef = useRef(null);
   const onAreaSelected = useCallback((sel) => {
     if (extendIdRef.current) return; // a box is no passage to add
     setSelPopup({ kind: "area", ...sel, scroll: viewerScroll() });
@@ -2190,14 +2190,40 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       // the document selection there — the popup stays, with the snapshot
       // of the PDF selection it was opened for.
       if (sel?.anchorNode && document.querySelector(".plainTip")?.contains(sel.anchorNode)) return;
-      if (!sel || !sel.toString().trim()) { setSelPopup(keepArea); return; }
+      const selection = readSelection(sel, point);
+      if (!selection) { setSelPopup(keepArea); return; }
+      const { snap, had } = selection;
+      if (had) {
+        if (released && highlighterRef.current) window.getSelection()?.removeAllRanges();
+        if (cbRef.current.onHighlightAction) showTip({ ...snap, kind: "made", id: had });
+        else if (released && highlighterRef.current) setSelPopup(null);
+        else showTip(snap);
+        return;
+      }
+      // The highlighter: a release of the mouse or the pen ends the
+      // selection, which is highlighted then; the highlight it made gets
+      // a bar of its own ("made": its colour, comment, link), shown as
+      // the popup would be. A tap after a finger's selection also sends a
+      // mouseup; that one still gets the popup. Where nothing may be
+      // marked, nothing is.
+      if (released && highlighterRef.current && cbRef.current.onSelectionFinished && !moveModeRef.current && !extendIdRef.current
+        && (!point || lastPointer() !== "touch")) {
+        const id = confirmRef.current(snap, "", null, { highlighter: true });
+        if (id && cbRef.current.onHighlightAction) showTip({ ...snap, kind: "made", id });
+        return;
+      }
+      showTip(snap);
+    }
+    // The same passage and original-page rectangles for the popup and a
+    // voice command, even before a mouse moves far enough to show the tip.
+    function readSelection(sel, point) {
+      if (!sel?.rangeCount || !sel.toString().trim()) return;
       const range = sel.getRangeAt(0);
-      if (!range) { setSelPopup(keepArea); return; }
       // A selection with an end in translated text stands for the blocks it
       // touches (transSelect.js); any other is the text layer's own.
       const translated = inTranslation(sel.anchorNode) || inTranslation(sel.focusNode);
       const found = translated ? translatedSelection(sel) : layerSelection(range, sel.toString().trim());
-      if (!found) { setSelPopup(keepArea); return; }
+      if (!found) return;
       // Snapshot the page's offset/size NOW: the confirm click may come after
       // a scroll or zoom, when re-measuring the page would no longer agree
       // with these viewport-space selection rects.
@@ -2235,27 +2261,9 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       // paragraph highlighted from it before is that highlight: its bar, as
       // the highlighter's for a highlight it made, and no second one.
       const had = found.same && !moveModeRef.current && !extendIdRef.current ? found.same : null;
-      if (had) {
-        if (released && highlighterRef.current) window.getSelection()?.removeAllRanges();
-        if (cbRef.current.onHighlightAction) showTip({ ...snap, kind: "made", id: had });
-        else if (released && highlighterRef.current) setSelPopup(null);
-        else showTip(snap);
-        return;
-      }
-      // The highlighter: a release of the mouse or the pen ends the
-      // selection, which is highlighted then; the highlight it made gets
-      // a bar of its own ("made": its colour, comment, link), shown as
-      // the popup would be. A tap after a finger's selection also sends a
-      // mouseup; that one still gets the popup. Where nothing may be
-      // marked, nothing is.
-      if (released && highlighterRef.current && cbRef.current.onSelectionFinished && !moveModeRef.current && !extendIdRef.current
-        && (!point || lastPointer() !== "touch")) {
-        const id = confirmRef.current(snap, "", null, { highlighter: true });
-        if (id && cbRef.current.onHighlightAction) showTip({ ...snap, kind: "made", id });
-        return;
-      }
-      showTip(snap);
+      return { snap, had };
     }
+    readSelectionRef.current = readSelection;
     // A selection of the text layer's: {pageEl, text, lineRects, rect}, rects
     // in viewport px, one per line (selectionLines.js): pdf.js's text layer
     // has many spans per line, a superscript or a subscript among them, and
@@ -2363,6 +2371,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     scroller?.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       clearTimeout(selTimer);
+      readSelectionRef.current = null;
       textDragRef.current = null;
       document.removeEventListener("mouseup", onMouseUp);
       document.removeEventListener("mousemove", onMouseMove);
@@ -2427,6 +2436,25 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   function handleSelConfirm(commentText, color, extra) {
     if (selPopup) confirmSelection(selPopup, commentText, color, extra);
   }
+  useImperativeHandle(readerRef, () => ({
+    review: openReview,
+    voice(command) {
+      // A tab switch can leave the old PDF on screen while the new one loads.
+      if (!pdfDoc || displayedUrl !== url || !numPages) return { error: "unavailable" };
+      if (command.type === "move" || command.type === "page") {
+        const page = jumpToPage(command.type === "move" ? curPage + command.delta : command.page);
+        return page ? { page } : { error: "unavailable" };
+      }
+      // A selection in either mode would move or extend an existing mark.
+      if (command.type !== "highlight" || moveMode || extendId) return { error: "unavailable" };
+      if (!canAnnotate) return { error: "readOnly" };
+      const sel = window.getSelection();
+      const passage = visibleTextSelection(viewerRef.current, sel) && readSelectionRef.current?.(sel);
+      if (!passage) return { error: "selection" };
+      const id = passage.had || confirmSelection(passage.snap, "", null, { voice: true });
+      return id ? { highlighted: true } : { error: "unavailable" };
+    },
+  }));
   // The bar over a highlight the highlighter made acts on that highlight.
   const made = selPopup?.kind === "made" ? selPopup.id : null;
   // its look, which the bar's swatches keep the style of and Save look keeps

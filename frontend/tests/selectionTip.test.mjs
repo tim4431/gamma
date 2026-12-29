@@ -2,7 +2,7 @@
 // mouse's release point when that is near the selection, else under it.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MOVE_TO_SHOW, POINT_GAP, POINT_LEFT, RECT_GAP, RELEASE_NEAR, inTextLayer, nearRelease, tipAnchor, tipWaiter } from "../src/pdf/selectionTip.js";
+import { MOVE_TO_SHOW, POINT_GAP, POINT_LEFT, RECT_GAP, RELEASE_NEAR, inTextLayer, nearRelease, tipAnchor, tipWaiter, visibleTextSelection } from "../src/pdf/selectionTip.js";
 import { placeFloating } from "../src/shared/ui/placement.js";
 
 const rect = { top: 100, left: 200, width: 300, bottom: 140 };
@@ -91,4 +91,25 @@ test("the PDF's text selection is one that starts in a text layer, or has an end
   assert.equal(inTextLayer(sel(text(span), { isCollapsed: true })), false, "a caret");
   assert.equal(inTextLayer(sel(text(span), { rangeCount: 0 })), false, "no range");
   assert.equal(inTextLayer(null), false, "no selection");
+});
+
+test("a spoken highlight applies only to selected text still visible on a single page of this PDF", () => {
+  const page = {}, span = { closest: (s) => (s === ".textLayer" ? span : s === ".pdfPageWrap" ? page : null) };
+  const text = { nodeType: 3, parentElement: span };
+  const view = { top: 10, left: 10, bottom: 110, right: 210 };
+  const viewer = { contains: (el) => el === page, getBoundingClientRect: () => view };
+  const line = { top: 80, bottom: 98, left: 30, right: 90, width: 60, height: 18 };
+  const range = { startContainer: text, commonAncestorContainer: text, getClientRects: () => [line] };
+  const sel = { rangeCount: 1, getRangeAt: () => range };
+  assert.equal(visibleTextSelection(viewer, sel), true);
+  assert.equal(visibleTextSelection({ ...viewer, contains: () => false }, sel), false, "a different pane");
+  range.commonAncestorContainer = viewer;
+  assert.equal(visibleTextSelection(viewer, sel), false, "a selection across pages");
+  range.commonAncestorContainer = span;
+  view.top = 100;
+  assert.equal(visibleTextSelection(viewer, sel), false, "scrolled past");
+  view.top = 90;
+  assert.equal(visibleTextSelection(viewer, sel), true, "partly visible");
+  view.left = 100;
+  assert.equal(visibleTextSelection(viewer, sel), false, "pages run across");
 });

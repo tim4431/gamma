@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import http from "node:http";
 import { Account, FAKE_AI_MODELS, aiModelsAnswer, arrived, fakeAiModels, guideProgress, live, wanted } from "../harness.mjs";
 import { TOURS } from "../../../src/guide/tours/index.js";
+import { dragSelectPdfText, waitForPdf } from "./pdf.mjs";
 
 // The chat's place as its reader sees it, put in the page (so a frame's
 // callback can read it too): window.chatPlace() is the row at the top of
@@ -3032,6 +3033,7 @@ export async function chatNavigationScenarios(env) {
           return Promise.resolve(new Response(new ReadableStream({
             start(controller) {
               window.chatStream = {
+                body: JSON.parse(init.body),
                 push: (event) => controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n")),
                 finish: () => controller.close(),
               };
@@ -3052,6 +3054,135 @@ export async function chatNavigationScenarios(env) {
     await page.waitForFunction(() => !!window.chatStream);
   }
   const push = (page, ...events) => page.evaluate((list) => list.forEach((event) => window.chatStream.push(event)), events);
+
+  await step("chat navigation: voice mode turns pages, highlights a passage, then reads the finished answer with the mic off", async () => {
+    const file = makePdf([["First"], ["Second"], ["Proof by induction"], ["Fourth"]]);
+    const up = await alice.upload("/api/uploads", file, "voice.pdf", "application/pdf");
+    const paper = await alice.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Voice", source_url: up.source_url } });
+    const ctx = await streamingContext();
+    await ctx.addInitScript(() => {
+      // Chromium in CI has no speech service. Hold the spoken answer open
+      // until the test lets it finish, so its own voice cannot become input.
+      window.SpeechRecognition = window.webkitSpeechRecognition = class {
+        start() { window.listening = this; this.onstart?.(); }
+        stop() {
+          if (window.listening !== this) return;
+          window.listening = null;
+          queueMicrotask(() => this.onend?.());
+        }
+        abort() { this.stop(); }
+        say(transcript, isFinal) {
+          const result = Object.assign([{ transcript }], { isFinal });
+          this.onresult?.({ resultIndex: 0, results: [result] });
+          if (isFinal && !this.continuous) this.stop();
+        }
+      };
+      window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+      Object.defineProperty(window, "speechSynthesis", { value: {
+        speak(utterance) { window.spoken = utterance; utterance.onstart?.(); },
+        cancel() { window.spoken = null; },
+      } });
+    });
+    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${paper.id}`);
+    try {
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      const listening = () => page.waitForFunction(() => !!window.listening);
+      const say = async (text) => {
+        await listening();
+        await page.evaluate((words) => window.listening.say(words, true), text);
+      };
+      await waitForPdf(page);
+      const input = page.getByRole("combobox", { name: "Message AI" });
+      await input.fill("Typed draft");
+      await button("Send").waitFor();
+      assertEq(await button("Start voice mode").count(), 0, "typing replaces the waveform with Send");
+      await input.fill("");
+      await button("Start voice mode").click();
+      assert(await page.evaluate(() => !window.listening), "wait for consent before opening the mic");
+      await button("Start listening").click();
+      await button("End voice mode").waitFor();
+      await listening();
+      await button("Mute microphone").click();
+      assert(await page.evaluate(() => !window.listening), "mute stops recognition");
+      await button("Unmute microphone").click();
+      await say("highlight this");
+      await page.getByText("Select text on one visible PDF page first.", { exact: true }).waitFor();
+      await listening();
+      await page.evaluate(() => window.listening.say("Tell me about", false));
+      await say("下滑两页");
+      await until(async () => (await page.locator('input[aria-label="Current page"]:visible').inputValue()) === "3", { what: "page three" });
+      await waitForPdf(page, 3);
+      await dragSelectPdfText(page, 3, "Proof by induction", { moveOn: false });
+      await page.locator(".chatSelChip", { hasText: "Proof by induction" }).waitFor();
+      await say("highlight 这段话");
+      await page.locator('[data-page="3"] [data-hl-id]').first().waitFor();
+      await listening();
+      assertEq(await page.locator(".chatSelChip").count(), 1, "highlighting keeps just the selected passage for the follow-up");
+      assert(await page.evaluate(() => !window.chatStream), "interim speech and reader commands send no chat request");
+      await say("在 chat 里问能不能独立推导");
+      await page.waitForFunction(() => !!window.chatStream);
+      const asked = await page.evaluate(() => window.chatStream.body);
+      assertEq(asked.prompt, "能不能独立推导");
+      assertEq(asked.selections[0]?.text, "Proof by induction", "the selected passage goes with the question");
+      await push(page, { delta: "Start with" });
+      await page.locator(".chatBubble.ai", { hasText: "Start with" }).waitFor();
+      assert(await page.evaluate(() => !window.spoken), "no partial answer read aloud");
+      await push(page, { delta: " the base case." });
+      await page.evaluate(() => window.chatStream.finish());
+      await page.waitForFunction(() => !!window.spoken);
+      assertEq(await page.evaluate(() => window.spoken.text), "Start with the base case.");
+      assert(await page.evaluate(() => !window.listening), "the mic is off during playback");
+      await page.evaluate(() => window.spoken.onend());
+      await listening();
+      await page.evaluate(() => { window.lastMic = window.listening; window.chatStream = null; });
+      await button("End voice mode").click();
+      await button("Start voice mode").waitFor();
+      assert(await page.evaluate(() => !window.listening), "ending releases the mic");
+      await page.evaluate(() => window.lastMic.say("Too late", true));
+      assert(await page.evaluate(() => !window.listening && !window.chatStream), "late results cannot send a message or reopen the mic");
+      await button("Start voice mode").click();
+      await listening();
+      await button("Close Chat").click();
+      await until(() => page.evaluate(() => !window.listening), { what: "closing chat releases the microphone" });
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  await step("chat navigation: voice mode never falls back to a paid microphone without asking", async () => {
+    const ctx = await alice.context(browser);
+    await fakeAiModels(ctx, { ...FAKE_AI_MODELS, transcribe: true });
+    await ctx.addInitScript(() => {
+      window.SpeechRecognition = class {
+        start() { this.onerror({ error: window.micError }); }
+        abort() {}
+      };
+      window.micError = "not-allowed";
+      window.recordings = 0;
+      Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: async () => {
+        window.recordings++;
+        throw new DOMException("Denied", "NotAllowedError");
+      } } });
+    });
+    const page = await openPage(ctx, server.base + "/?ws=" + alice.ws);
+    try {
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      await button("Start voice mode").click();
+      await button("Start listening").click();
+      await page.getByText("Microphone access was denied.", { exact: true }).waitFor();
+      assertEq(await button("Start listening").count(), 0, "denial never opens a second microphone");
+      await button("End voice mode").click();
+      await page.evaluate(() => { window.micError = "network"; });
+      await button("Start voice mode").click();
+      await page.getByText(/Charges may apply/).waitFor();
+      assertEq(await page.evaluate(() => window.recordings), 0, "service failure requires a separate opt-in");
+      await button("Start listening").click();
+      await page.getByText("Microphone access was denied.", { exact: true }).waitFor();
+      assertEq(await page.evaluate(() => window.recordings), 1);
+      await page.keyboard.press("Escape");
+      await button("Start voice mode").waitFor();
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
 
   await step("chat navigation: a question and its reply rise into place under one pill that morphs from Thinking to each step; a loaded conversation shows still", async () => {
     await alice.api("/api/chats/home", { method: "PUT", body: { messages: [

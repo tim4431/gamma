@@ -73,3 +73,16 @@ export function inTextLayer(sel) {
   return Boolean(start?.closest?.(".textLayer")
     || el(sel.anchorNode)?.closest?.(".pdfTransText") || el(sel.focusNode)?.closest?.(".pdfTransText"));
 }
+
+// A voice command has no popup to identify its target. A selection can
+// outlive a page turn, or belong to another pane. Only mark a range in
+// sight in this viewer and contained in a single page's coordinate frame.
+export function visibleTextSelection(viewer, sel) {
+  if (!viewer || !inTextLayer(sel)) return false;
+  const range = sel.getRangeAt(0), node = range.commonAncestorContainer;
+  const page = (node.nodeType === 3 ? node.parentElement : node).closest?.(".pdfPageWrap");
+  if (!page || !viewer.contains(page)) return false;
+  const view = viewer.getBoundingClientRect();
+  return Array.from(range.getClientRects()).some((r) => r.width > 1 && r.height > 1
+    && r.bottom > view.top && r.top < view.bottom && r.right > view.left && r.left < view.right);
+}

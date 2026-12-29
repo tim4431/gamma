@@ -1173,7 +1173,7 @@ Next reach.
 The steps are the viewer's own (`useHighlightReview`'s `steps`): each
 highlight's id mapped to the step last taken on its card and the highlight
 as the card had it. The card records its own steps, and App records a move
-from it (`reviewRef` with `done`). Another page or file or a reload starts
+from it (`readerRef.current.review` with `done`). Another page or file or a reload starts
 them afresh (`review.reset`, on PdfViewer's `url`, `fileId` and `pageId`).
 
 A resolved highlight with no step in effect is back to check at its place.
@@ -1273,7 +1273,7 @@ review.
 A move from the card's Move… is remembered (`startReviewMove`,
 `moveFromReviewRef`: `{id, prior}`, `prior` the card's step in effect if
 any). Any other start of a move forgets it. After the move,
-`moveHighlightTo` reopens the card through `reviewRef`, which records the
+`moveHighlightTo` reopens the card through `readerRef.current.review`, which records the
 step. It does not scroll, since the selection is in sight.
 
 **Undoing a step** is its button pressed again. The card keeps what the
