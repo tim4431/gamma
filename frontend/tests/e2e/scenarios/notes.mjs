@@ -2198,6 +2198,7 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     const labelFetch = new RegExp(`/api/block-search\\?ids=.*${target.id}`);
     const held = [];
     const hold = (route) => { held.push(route); };
+    ctx ??= await alice2.context(browser);
     await ctx.route(labelFetch, hold);
     const p2 = await openPage(ctx, `${server.base}/?ws=${second.id}&page=${src.id}`);
     try {

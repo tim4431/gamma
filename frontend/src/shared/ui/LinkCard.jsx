@@ -346,12 +346,15 @@ export function LinkHover({ describe, edit, siteHref, children }) {
     clearTimeout(timer.current);
     setCard((c) => ({ pinned: true, editing: c?.editing || null }));
   };
-  // A link drawn under a mouse at rest gets no mouseenter: a note draws its
-  // links anew when a [[ref]] label lands (BlockTree's renderers), maybe
-  // just after the pointer came to rest on one. Under the pointer as it
-  // mounts, it counts as entered (where the pointer hovers: pointer.js).
+  // When a [[ref]] label lands, the link can remount under a stationary
+  // cursor without a new mouseenter. The browser may still have :hover on
+  // the old link at mount, so check it at the end of the usual hover delay.
   useEffect(() => {
-    if (ref.current?.matches("[data-hover=hover] :hover")) later(preview, 250);
+    if (document.documentElement.dataset.hover === "hover") {
+      later(() => {
+        if (ref.current?.matches("[data-hover=hover] :hover")) preview();
+      }, 250);
+    }
     return () => clearTimeout(timer.current);
   }, []);
   // A pinned card closes on a press anywhere else, or Escape.

@@ -226,7 +226,9 @@ a work folder's path link its own.
     without words. A bare address has no Remove.
 - **How it opens.**
   - In a rendered note, the chat and comments, a hover after a moment or
-    the focus previews it. A right-click or a held finger pins it
+    the focus previews it. If a label arrives and redraws a link under a
+    stationary pointer, the new link checks for hover at the end of the
+    same delay so the card still opens. A right-click or a held finger pins it
     (`LinkHover`, `menuPress`, as Gamma opens a menu).
   - A click opens the link, and the pointer can cross into the card
     (`menuAim`). A pinned card closes on a press elsewhere or Escape.
