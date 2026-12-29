@@ -252,11 +252,13 @@ export async function remoteChatScenarios(env) {
         await chip.waitFor();
         await until(async () => (await chip.innerText()).includes("p. 1"), { what: `the chip names the page: ${await chip.innerText()}` });
         assert(!(await chip.innerText()).includes(".tex"), "and no source line: that needs the computer's disk");
-        await dock.getByRole("combobox", { name: "Message Codex", exact: true }).fill("tighten this sentence");
+        const box = dock.getByRole("combobox", { name: "Message Codex", exact: true });
+        await box.fill("tighten this sentence");
         await dock.getByRole("button", { name: "Send", exact: true }).click();
         await dock.locator(".chatBubble.user", { hasText: "tighten this sentence" }).waitFor();
         assertEq(await dock.locator(".chatSelChips").count(), 0, "the passage went with the message");
-        await dock.getByRole("button", { name: "Stop Codex", exact: true }).waitFor({ timeout: 10000 });
+        const stop = dock.getByRole("button", { name: "Stop Codex", exact: true });
+        await stop.waitFor({ timeout: 10000 });
         await until(async () => (await dock.locator(".chatSteps").last().innerText().catch(() => "")).includes("Codex is working"),
           { timeout: 20000, every: 250, what: `the turn's pill says Codex is working (the strip: ${await stripText(dock)})` });
         // the turn the NAS holds for the account is a row of Background tasks
@@ -265,7 +267,8 @@ export async function remoteChatScenarios(env) {
         await row.waitFor({ timeout: 10000 });
         await page.keyboard.press("Escape");
         await dock.locator(".chatBubble.ai", { hasText: CHAT_REPLY }).waitFor({ timeout: 60000 });
-        await dock.getByRole("button", { name: "Send", exact: true }).waitFor();
+        await stop.waitFor({ state: "hidden" });
+        assert(await box.isEditable() && (await box.inputValue()) === "", "the composer is ready for a follow-up");
         await until(async () => (await dock.locator(".chatSteps").last().innerText()).trim() === "1 step · ran latexmk",
           { what: `the steps pill: ${await dock.locator(".chatSteps").last().innerText().catch(() => "")}` });
         const ready = `Codex on ${name}${folder ? ` · ${folder}` : ""}`;
@@ -328,15 +331,18 @@ export async function remoteChatScenarios(env) {
       try {
         await waitForPdf(page, 1);
         const dock = await codexSide(page);
-        await dock.getByRole("combobox", { name: "Message Codex", exact: true }).fill("rewrite the whole method");
+        const box = dock.getByRole("combobox", { name: "Message Codex", exact: true });
+        await box.fill("rewrite the whole method");
         await dock.getByRole("button", { name: "Send", exact: true }).click();
         // running on the computer, not merely queued on the NAS: claimed there and Codex's turn started
         await until(async () => (await lastState()) === "running", { timeout: 20000, every: 250, what: "the turn claimed by the computer" });
         await until(async () => heard().slice(before).some((e) => e.in?.method === "turn/start"),
           { timeout: 20000, every: 250, what: "Codex's turn started on the computer" });
-        await dock.getByRole("button", { name: "Stop Codex", exact: true }).click({ timeout: 10000 });
+        const stop = dock.getByRole("button", { name: "Stop Codex", exact: true });
+        await stop.click({ timeout: 10000 });
         await dock.locator(".chatBubble.ai", { hasText: "(stopped)" }).waitFor({ timeout: 30000 });
-        await dock.getByRole("button", { name: "Send", exact: true }).waitFor();
+        await stop.waitFor({ state: "hidden" });
+        assert(await box.isEditable() && (await box.inputValue()) === "", "the composer is ready after Stop");
         assertEq(await lastState(), "stopped", "stored as stopped");
         await dock.getByRole("button", { name: "New chat", exact: true }).click();
         await dock.locator(".chatEmpty", { hasText: "Ask Codex about this file" }).waitFor();
