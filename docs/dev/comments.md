@@ -1024,8 +1024,10 @@ longer on this page." when it is gone), and any other page drops it.
 `openThreadAt(threadId, blockId, pageId)` does the same for a thread in
 this workspace, for the Inbox; on the open page it reads the thread from
 the threads in hand, or from its own `refresh()`. Each ends in
-`showThread`, which takes a note's thread to the notes with `showInNotes`:
-on a phone a page with a PDF opens on its PDF tab, and the notes panel
+`showThread`, which takes a note's thread to the notes with `showInNotes`.
+If the pane containing Notes is folded, it stays folded. The popover
+opens centred near the top and the scroll waits for the pane to reopen.
+On a phone a page with a PDF opens on its PDF tab, and the notes panel
 comes up so the note shows under its popover. A highlight's thread stays
 on the PDF.
 

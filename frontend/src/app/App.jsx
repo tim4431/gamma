@@ -5412,7 +5412,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   function showThread(thread) {
     if (thread.block_id !== focusedBlockId) {
       if (anchorOf(treeById.get(thread.block_id), positionKeyOf(doc))) landOnBlock(thread.block_id);
-      else showInNotes(thread.block_id);
+      else showInNotes(thread.block_id, { keepFold: true });
       triggerFlash(thread.block_id);
     }
     openThread(thread.block_id, null, { threadId: thread.id, toggle: false, pdf: true });
@@ -8679,9 +8679,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     setTimeout(() => scrollToRef.current?.({ position, box: tb || (pic ? { x: box[0], y: box[1] } : undefined), offset: 120 }), wasHidden ? 300 : 0);
     flash();
   }
-  function showInNotes(id) {
+  function showInNotes(id, { keepFold = false } = {}) {
     scrollToBlock(id);
     reveal(id);
+    // A thread can open without its row. Leave a folded pane (including
+    // a group of tabs) folded and let the scroll wait for it to reopen.
+    if (keepFold && panes.some((p) => p.tabs.includes("notes") && collapsedWins[p.active])) return;
     // The compact shell brings the notes over the page: their panel, or a
     // page with sheets switches to its notes view.
     if (isPhone && !centerNotes && hasSheets) setNotebookView(focusedBlockId, false);
