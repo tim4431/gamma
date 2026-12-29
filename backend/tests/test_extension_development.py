@@ -115,12 +115,22 @@ def test_ui_reports_literal_mistakes_but_allows_dynamic_commands(tmp_path, capsy
         assert not capsys.readouterr().err
 
 
-def test_preview_updates_one_package_and_keeps_the_same_session(tmp_path, client, monkeypatch):
-    registry = Registry()
-    monkeypatch.setattr(client.app.state, "extensions", registry)
+@pytest.fixture
+def preview_registry(client):
+    # Starlette keeps extensions outside State.__dict__, so pytest 9.2's
+    # monkeypatch.setattr would delete the shared registry on teardown.
+    state = client.app.state
+    original, state.extensions = state.extensions, Registry()
+    try:
+        yield state.extensions
+    finally:
+        state.extensions = original
+
+
+def test_preview_updates_one_package_and_keeps_the_same_session(tmp_path, client, preview_registry):
     package(tmp_path, views=[{"id": "main"}])
     (tmp_path / "ui.js").write_text("export default () => null")
-    preview = Preview(registry, tmp_path)
+    preview = Preview(preview_registry, tmp_path)
     first = preview.build
     make_user("dev-author", "test-pw", is_admin=1)
     page = TestClient(_preview_app(client.app, preview, "<head></head>", 9421))
@@ -132,7 +142,7 @@ def test_preview_updates_one_package_and_keeps_the_same_session(tmp_path, client
     assert page.cookies["session"] == "another-Gamma"
     url = "/api/extensions/local.dev"
     assert page.put(url, json={"enabled": True, "revision": "", "settings": {"count": 4}}).status_code == 200
-    old = registry.installed["local.dev"]
+    old = preview_registry.installed["local.dev"]
     (tmp_path / "gamma.json").write_text("{")
     with pytest.raises(ValueError):
         preview.refresh()
