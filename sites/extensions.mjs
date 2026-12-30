@@ -40,12 +40,12 @@ export function buildExtensions({ write, template }) {
     <section><h2>What happens next</h2>
       <ol>
         <li>A check reads the repository at that tag without running it, and posts the result on your issue within a few minutes. If something is missing, the result lists all of it and says <a href="${publishing}#if-the-check-refuses-it">how to correct it</a>.</li>
-        <li>A maintainer looks at the exact commit the check found and approves it.</li>
-        <li>The listing appears here right away. A server fetches it when somebody opens the marketplace and its copy is over six hours old.</li>
+        <li>A maintainer reviews the exact commit for a first listing or a community update.</li>
+        <li>Once approved, the listing appears here. A server fetches it when somebody opens the marketplace and its copy is over six hours old.</li>
       </ol>
     </section>
     <section><h2>Later versions</h2>
-      <p>A daily check looks at the newest version tag of each listed extension. If it is newer than the listed version and passes the checks, Gamma opens a review issue. To get feedback sooner, submit the tag yourself.</p>
+      <p>Gamma checks the newest version tag daily. After a successful check, Gamma lists official updates automatically and opens a review issue for community updates. To get feedback sooner, submit the tag yourself.</p>
       <p>To take an extension out of the directory, <a href="${REPO}/issues">open an issue</a> with the reason.</p>
     </section>` }));
 }

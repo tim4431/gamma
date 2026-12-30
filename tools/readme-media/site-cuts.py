@@ -1,4 +1,4 @@
-"""Re-render the homepage's three short loops from the README's retina takes.
+"""Re-render the homepage's short loops from retina takes.
 
 Use the capture marks instead of frame numbers in an already compressed WebP.
 The website supplies the frame. Each poster shows the result of the action.
@@ -67,18 +67,29 @@ def notes(source):
     render('notes', 'math', Capture(folder / 'frames'), segments, camera, m['m1'])
 
 
+def daily_arxiv(source):
+    take = Take(source / 'daily-arxiv')
+    m = take.marks
+    # Keep the feed, topic filter and the new PDF tab in the same window.
+    render('daily-arxiv', 'feed', take.capture, [(m['start'], m['end'])], Camera(), m['poster'])
+
+
 def agentic(source):
     take = Take(source / 'native-agentic')
-    m, pane = take.marks, take.framing['pdf']
-    # One question. Leave the figure beside the answer until the citation
-    # is followed, then fill the window with the marked caption.
-    w = pane['width']
-    camera = Camera().move(m['marked'] - .08, (pane['x'], pane['y'], w, w * VH / VW))
+    m, pane, passage = take.marks, take.framing['pdf'], take.framing['passage']
+    # Keep the split at 1:1 until the citation is followed. In the short
+    # take the toolbar fits in the paper margin. Zoom past it to the
+    # caption, starting in the white gap below the graphs.
+    inset = pane['width'] * .058 if 'a2Resp' not in m else 0
+    w = pane['width'] - 2 * inset
+    top = passage['y'] - .024 * pane['width']
+    camera = Camera().move(m['marked'], (pane['x'] + inset, top, w, w * VH / VW), .6)
     segments = [
         (m['glide1'] - .55, m['toInput'], 1.2),
         (m['type1'] - .05, m['send1'] + .35),
         (m['a1Start'], m['a1Done'], 2, 0),
         (m['a1Done'], m['toChip']),
+        hold(m['toChip'], .9),
         (m['toChip'], m['preview'], 1.2),
         (m['preview'], m['toPassage']),
         (m['toPassage'], m['pointed'], 1.2),
@@ -88,11 +99,12 @@ def agentic(source):
 
 
 if __name__ == '__main__':
-    cuts = {'ink': ink, 'notes': notes, 'agentic': agentic}
+    cuts = {'ink': ink, 'notes': notes, 'agentic': agentic, 'daily-arxiv': daily_arxiv}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('clip', nargs='?', choices=cuts)
-    parser.add_argument('--captures', type=Path, default=SCRATCH)
+    parser.add_argument('--captures', type=Path)
     args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     for name in [args.clip] if args.clip else cuts:
-        cuts[name](args.captures)
+        default = SCRATCH / 'site' if name in ('agentic', 'daily-arxiv') else SCRATCH
+        cuts[name](args.captures or default)

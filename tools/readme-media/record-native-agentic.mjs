@@ -29,10 +29,13 @@
 // three arXiv PDFs are requested once from here, so the first download on
 // camera does not wait on a cold mirror (nothing is cached in Gamma).
 //
-//   node tools/readme-media/record-native-agentic.mjs [--inspect]
+//   node tools/readme-media/record-native-agentic.mjs [--inspect] [--site]
 // Writes artifacts/readme-media/native-agentic/:
 // frames/, timing.json, saved-chat.json, final.png; --inspect stops before
 // the take with inspect-*.png. Edit: render_feature_demos.py native-agentic.
+// --site records just the figure and citation, with no registry or arXiv
+// requests. It keeps the longer README take intact. Render the short take
+// with site-cuts.py agentic --captures artifacts/readme-media/site.
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -41,11 +44,11 @@ import { library, openPage, hand, typeText, Take, demoModel, scratch, sleep, ATO
 import { REFS, ASKS_REFS } from './models/ai-reading.mjs';
 
 const lib = (p) => import(pathToFileURL(path.join(ROOT, p)).href);
-const { getDocument } = await lib('frontend/node_modules/pdfjs-dist/legacy/build/pdf.mjs');
 const { parseGammaLink } = await lib('frontend/src/shared/model/gammaLinks.js');
 
 const NAME = 'native-agentic';
-const DIR = scratch(NAME);
+const SITE = process.argv.includes('--site');
+const DIR = scratch(SITE ? 'site/' + NAME : NAME);
 const Q1 = 'What do panels c and d show?';
 const Q2 = 'Read refs 3–5 and compare what each one showed.';
 if (!ASKS_REFS.test(Q2) || ASKS_REFS.test(Q1)) throw new Error('The scripted model would not tell the two questions apart');
@@ -64,11 +67,10 @@ const ARXIV = ['quant-ph/0004038', '0805.0758', '1908.06101'];
 // plain text, so a superscript would read "generation3–5" there).
 const CLAUSE = { from: 'excitation into Rydberg states is', last: 'used for entanglement generation' };
 const CLAUSE_RE = /^excitation into Rydberg states is used for entanglement generation$/;
-const SASH_X = 760;   // PDF left of it, chat right
-// Settings → Interface size: the chat's text readable at README width with
-// the whole window in view (the edit frames the window whole but for the
-// citation's push-in; the PDF's size is the pane's, not this).
-const UI_SCALE = 1.5;
+const SASH_X = SITE ? 876 : 760;   // PDF left of it, chat right
+// The site's close-up needs the PDF and chat controls at their normal size.
+// Enlarge the transcript alone with Gamma's text zoom before the take.
+const UI_SCALE = SITE ? 1 : 1.5;
 const union = (bs) => {
   bs = bs.filter((b) => b && b.width > 0);
   const x = Math.min(...bs.map((b) => b.x)), y = Math.min(...bs.map((b) => b.y));
@@ -143,7 +145,7 @@ const PROBE = () => {
 const take = new Take(DIR, NAME);
 let server, model, browser;
 try {
-  const lib0 = await library({ options: { metadata_lookup: 'on' } });
+  const lib0 = await library(SITE ? {} : { options: { metadata_lookup: 'on' } });
   server = lib0.server;
   const account = lib0.account;
   const pageId = ATOMS.id;
@@ -153,30 +155,32 @@ try {
   await account.api(`/api/chats/${pageId}`, { method: 'DELETE' }).catch(() => {});
   await account.api('/api/prefs/open-tabs', { method: 'PUT', body: { value: [] } }).catch(() => {});
 
-  // Page 6's reference list as the viewer's pdf.js reads it.
-  const block = await account.api(`/api/blocks/${pageId}`);
-  const doc = block.properties.doc;
-  const pdfUrl = doc.at === 'url' ? doc.url : `/api/uploads/${doc.hash}${doc.ext}`;
-  const pdf = await getDocument({ data: new Uint8Array(await (await account.api(pdfUrl, { raw: true })).arrayBuffer()), verbosity: 0 }).promise;
-  const refList = (await (await pdf.getPage(6)).getTextContent()).items.map((i) => i.str + (i.hasEOL ? ' ' : '')).join('').replace(/\s+/g, ' ');
-  await pdf.destroy();
   // A quote found exactly on its page, as a citation's click finds it
   // (GET /api/pages/{id}/citation, docs/dev/pdf_citations.md).
   const exact = async (n, quote) => {
     const m = await account.api(`/api/pages/${pageId}/citation?${new URLSearchParams({ pdf_page: String(n), quote })}`).catch(() => null);
     return m?.status === 'matched' && m.match === 1 && m.page === n;
   };
-  for (const [k, q] of Object.entries(QUOTES)) if (!(await exact(q.page, q.text))) throw new Error(`Quote ${k} is not verbatim on p. ${q.page}: ${q.text}`);
-  // Refs 3–5 are the papers the model compares.
-  for (const r of REFS) if (!refList.includes(`${r.n}. ${r.who}`) || !refList.toLowerCase().includes(r.title.toLowerCase()) || !refList.includes(`(${r.year})`)) throw new Error(`Ref. ${r.n} is not ${r.who} ${r.year} on p. 6`);
+  const quotes = SITE ? { fig: QUOTES.fig } : QUOTES;
+  for (const [k, q] of Object.entries(quotes)) if (!(await exact(q.page, q.text))) throw new Error(`Quote ${k} is not verbatim on p. ${q.page}: ${q.text}`);
   const citationsIn = async (md) => (await Promise.all([...String(md || '').matchAll(/\]\((\/\?page=[^)\s]+)\)/g)].map(async (m) => {
     const p = parseGammaLink(m[1], server.base);
     return p?.kind === 'citation' ? { pageId: p.pageId, page: p.page, quote: p.quote, exact: p.pageId === pageId && !!p.quote && await exact(p.page, p.quote) } : null;
   }))).filter(Boolean);
 
+  if (!SITE) {
+    // Refs 3–5 as the viewer's pdf.js reads them, then warm the arXiv mirror.
+    const { getDocument } = await lib('frontend/node_modules/pdfjs-dist/legacy/build/pdf.mjs');
+    const block = await account.api(`/api/blocks/${pageId}`);
+    const doc = block.properties.doc;
+    const pdfUrl = doc.at === 'url' ? doc.url : `/api/uploads/${doc.hash}${doc.ext}`;
+    const pdf = await getDocument({ data: new Uint8Array(await (await account.api(pdfUrl, { raw: true })).arrayBuffer()), verbosity: 0 }).promise;
+    const refList = (await (await pdf.getPage(6)).getTextContent()).items.map((i) => i.str + (i.hasEOL ? ' ' : '')).join('').replace(/\s+/g, ' ');
+    await pdf.destroy();
+    for (const r of REFS) if (!refList.includes(`${r.n}. ${r.who}`) || !refList.toLowerCase().includes(r.title.toLowerCase()) || !refList.includes(`(${r.year})`)) throw new Error(`Ref. ${r.n} is not ${r.who} ${r.year} on p. 6`);
+    await Promise.allSettled(ARXIV.map((id) => fetch(`https://arxiv.org/pdf/${id}`, { signal: AbortSignal.timeout(30000) }).then((r) => r.arrayBuffer())));
+  }
   model = await demoModel(account, 'ai-reading', { quotes: QUOTES });
-  // Warm the arXiv mirror once from here (Gamma keeps nothing of it).
-  await Promise.allSettled(ARXIV.map((id) => fetch(`https://arxiv.org/pdf/${id}`, { signal: AbortSignal.timeout(30000) }).then((r) => r.arrayBuffer())));
 
   browser = await launchRetina();
   const page = await openPage(browser, account, { url: `/?page=${pageId}&ws=${account.ws}`, uiScale: UI_SCALE, init: keycapOverlay });
@@ -225,65 +229,76 @@ try {
   const scrollTo = (top) => page.evaluate((top) => { document.querySelector('[data-na-scroller]').scrollTop = top; }, top);
   let clauseTop = await clauseScroll();
   if (clauseTop === null) throw new Error('The abstract clause or the PDF scroller was not found');
-  await scrollTo(clauseTop);
-  await sleep(900);
-  const geo = await page.evaluate(({ from, last }) => {
-    const spans = [...document.querySelectorAll('[data-page="1"] .textLayer span')].filter((s) => !s.childElementCount);
-    const a = spans.find((s) => s.textContent.includes(from));
-    const c = spans.find((s) => s.textContent.includes(last));
-    if (!a || !c) return null;
-    const box = (el, i) => { const r = document.createRange(); r.setStart(el.firstChild, i); r.setEnd(el.firstChild, i + 1); return r.getBoundingClientRect(); };
-    const f = box(a, a.textContent.indexOf(from)), n = box(c, c.textContent.indexOf(last) + last.length - 1);
-    // From the left edge of "excitation" to the right part of generation's
-    // last "n", on whole pixels.
-    return { start: [Math.ceil(f.x + 1), Math.round(f.y + f.height / 2)], end: [Math.floor(n.x + n.width * 0.8), Math.round(n.y + n.height / 2)],
-      texts: [a.textContent, c.textContent] };
-  }, CLAUSE);
-  if (!geo) throw new Error('The clause was not found in the text layer');
-  console.log('clause spans:', JSON.stringify(geo.texts));
-  // The reference link over the "3–5" next to it could take the release
-  // point (pdf.js then selects to the page's end): it lets the pointer
-  // through for this drag.
-  await page.addStyleTag({ content: '.pdfLinkBox { pointer-events: none !important }' }).then((h) => h.evaluate((el) => el.setAttribute('data-na-drag', '')));
-  const hlBefore = await page.locator('[data-hl-id]').evaluateAll((es) => es.map((e) => e.dataset.hlId));
-  await page.mouse.move(...geo.start);
-  await page.mouse.down();
-  for (let i = 1; i <= 24; i++) await page.mouse.move(geo.start[0] + (geo.end[0] - geo.start[0]) * i / 24, geo.start[1] + (geo.end[1] - geo.start[1]) * i / 24);
-  await page.mouse.up();
-  await page.mouse.move(geo.end[0] + 6, geo.end[1] + 8, { steps: 2 }); // the popup opens as the mouse moves on
-  const selected = (await page.evaluate(() => String(window.getSelection() || ''))).replace(/\s+/g, ' ').trim();
-  await page.evaluate(() => document.querySelector('style[data-na-drag]')?.remove());
-  if (!CLAUSE_RE.test(selected)) throw new Error(`The drag selected ${JSON.stringify(selected)}`);
-  const color = page.locator('.plainTip .colorBtn').first();
-  await color.waitFor();
-  await sleep(200);
-  await color.click();
   let hlId = null;
-  for (let i = 0; i < 40 && !hlId; i++) {
+  if (SITE) {
+    const transcript = page.locator('.chatMessages');
+    for (let i = 0; i < 3; i++) await transcript.dispatchEvent('wheel', { ctrlKey: true, deltaY: -100 });
+    await transcript.locator('.textScaleBadge').waitFor({ state: 'hidden' });
+    const scale = await transcript.evaluate(el => ({
+      ui: Number(getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')),
+      text: Number(getComputedStyle(el).getPropertyValue('--text-scale')),
+    }));
+    take.check('chat text enlarged without enlarging buttons', scale.ui === 1 && scale.text === 1.33, scale);
+  } else {
+    await scrollTo(clauseTop);
+    await sleep(900);
+    const geo = await page.evaluate(({ from, last }) => {
+      const spans = [...document.querySelectorAll('[data-page="1"] .textLayer span')].filter((s) => !s.childElementCount);
+      const a = spans.find((s) => s.textContent.includes(from));
+      const c = spans.find((s) => s.textContent.includes(last));
+      if (!a || !c) return null;
+      const box = (el, i) => { const r = document.createRange(); r.setStart(el.firstChild, i); r.setEnd(el.firstChild, i + 1); return r.getBoundingClientRect(); };
+      const f = box(a, a.textContent.indexOf(from)), n = box(c, c.textContent.indexOf(last) + last.length - 1);
+      // From the left edge of "excitation" to the right part of generation's
+      // last "n", on whole pixels.
+      return { start: [Math.ceil(f.x + 1), Math.round(f.y + f.height / 2)], end: [Math.floor(n.x + n.width * 0.8), Math.round(n.y + n.height / 2)],
+        texts: [a.textContent, c.textContent] };
+    }, CLAUSE);
+    if (!geo) throw new Error('The clause was not found in the text layer');
+    console.log('clause spans:', JSON.stringify(geo.texts));
+    // The reference link over the "3–5" next to it could take the release
+    // point (pdf.js then selects to the page's end): it lets the pointer
+    // through for this drag.
+    await page.addStyleTag({ content: '.pdfLinkBox { pointer-events: none !important }' }).then((h) => h.evaluate((el) => el.setAttribute('data-na-drag', '')));
+    const hlBefore = await page.locator('[data-hl-id]').evaluateAll((es) => es.map((e) => e.dataset.hlId));
+    await page.mouse.move(...geo.start);
+    await page.mouse.down();
+    for (let i = 1; i <= 24; i++) await page.mouse.move(geo.start[0] + (geo.end[0] - geo.start[0]) * i / 24, geo.start[1] + (geo.end[1] - geo.start[1]) * i / 24);
+    await page.mouse.up();
+    await page.mouse.move(geo.end[0] + 6, geo.end[1] + 8, { steps: 2 }); // the popup opens as the mouse moves on
+    const selected = (await page.evaluate(() => String(window.getSelection() || ''))).replace(/\s+/g, ' ').trim();
+    await page.evaluate(() => document.querySelector('style[data-na-drag]')?.remove());
+    if (!CLAUSE_RE.test(selected)) throw new Error(`The drag selected ${JSON.stringify(selected)}`);
+    const color = page.locator('.plainTip .colorBtn').first();
+    await color.waitFor();
     await sleep(200);
-    hlId = (await page.locator('[data-page="1"] [data-hl-id]').evaluateAll((es, before) => es.map((e) => e.dataset.hlId).find((id) => !before.includes(id)) || null, hlBefore));
+    await color.click();
+    for (let i = 0; i < 40 && !hlId; i++) {
+      await sleep(200);
+      hlId = (await page.locator('[data-page="1"] [data-hl-id]').evaluateAll((es, before) => es.map((e) => e.dataset.hlId).find((id) => !before.includes(id)) || null, hlBefore));
+    }
+    if (!hlId) throw new Error('No highlight appeared');
+    let hlBlock = null;
+    for (let i = 0; i < 20 && !hlBlock; i++) {
+      await sleep(250);
+      const find = (node) => (node?.id === hlId ? node : (node?.children || []).map(find).find(Boolean));
+      hlBlock = find((await account.api(`/api/blocks/${pageId}/subtree`)).block);
+    }
+    if (!hlBlock) throw new Error('The highlight was not saved');
+    take.details.highlight = { id: hlId, selected, block: hlBlock.id };
+    if (INSPECT) await page.screenshot({ path: path.join(DIR, 'inspect-highlight.png') });
+    // Back to a clean start: no selection, no chips, Notes closed.
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
+    if (await notesClose.isVisible()) await notesClose.click();
+    for (let i = 0; i < 8; i++) {
+      const close = page.locator('.chatSelChip .chatSelChipClose').first();
+      if (!await close.count()) break;
+      await close.click();
+      await sleep(200);
+    }
+    await page.evaluate((id) => { window.__naHl = id; }, hlId);
+    if (INSPECT) await page.screenshot({ path: path.join(DIR, 'inspect-clean.png') });
   }
-  if (!hlId) throw new Error('No highlight appeared');
-  let hlBlock = null;
-  for (let i = 0; i < 20 && !hlBlock; i++) {
-    await sleep(250);
-    const find = (node) => (node?.id === hlId ? node : (node?.children || []).map(find).find(Boolean));
-    hlBlock = find((await account.api(`/api/blocks/${pageId}/subtree`)).block);
-  }
-  if (!hlBlock) throw new Error('The highlight was not saved');
-  take.details.highlight = { id: hlId, selected, block: hlBlock.id };
-  if (INSPECT) await page.screenshot({ path: path.join(DIR, 'inspect-highlight.png') });
-  // Back to a clean start: no selection, no chips, Notes closed.
-  await page.evaluate(() => window.getSelection()?.removeAllRanges());
-  if (await notesClose.isVisible()) await notesClose.click();
-  for (let i = 0; i < 8; i++) {
-    const close = page.locator('.chatSelChip .chatSelChipClose').first();
-    if (!await close.count()) break;
-    await close.click();
-    await sleep(200);
-  }
-  await page.evaluate((id) => { window.__naHl = id; }, hlId);
-  if (INSPECT) await page.screenshot({ path: path.join(DIR, 'inspect-clean.png') });
 
   // ---- the first view: Fig. 1 on page 2
   // Fig. 1's caption just under the PDF pane's foot, so panels c and d sit
@@ -409,72 +424,74 @@ try {
   await sleep(1300);
   take.mark('passageEnd');
 
-  // 2. Up to page 1's abstract (cut in the edit): the highlight in view.
-  await h.glide([fig.x + fig.width * 0.4, fig.y + fig.height + 60], 400);
-  take.mark('scroll');
-  clauseTop = await clauseScroll();
-  await scrollTo(clauseTop);
-  await take.until('hlVisible', 10000);
-  await page.locator('[data-page="1"] .textLayer span').first().waitFor();
-  await sleep(900);
-  take.mark('part2');
-  const hlRects = await page.locator(`[data-hl-id="${hlId}"]`).evaluateAll((es) => es.map((e) => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; }).filter((b) => b.width > 1));
-  await take.frame('highlight', union(hlRects));
-  // A point on the clause's longest line that the highlight itself takes.
-  const line = hlRects.reduce((a, b) => (b.width > a.width ? b : a));
-  let target = null;
-  for (const f of [0.45, 0.35, 0.55, 0.65, 0.25]) {
-    const p = [Math.round(line.x + line.width * f), Math.round(line.y + line.height / 2)];
-    if (await page.evaluate(({ p, id }) => document.elementFromPoint(...p)?.closest?.('[data-hl-id]')?.getAttribute('data-hl-id') === id, { p, id: hlId })) { target = p; break; }
-  }
-  if (!target) throw new Error('No point of the highlight takes a click');
-  await h.glide(target, 600);
-  await sleep(200);
-  take.mark('hlClick');
-  await h.press();
-  await take.until('chip', 5000);
-  await take.frame('passageChip', page.locator('.chatSelChip').first());
-  take.details.notesOpenedByClick = await notesClose.isVisible();
-  await sleep(800);   // the chip holds before the question is typed
+  if (!SITE) {
+    // 2. Up to page 1's abstract (cut in the edit): the highlight in view.
+    await h.glide([fig.x + fig.width * 0.4, fig.y + fig.height + 60], 400);
+    take.mark('scroll');
+    clauseTop = await clauseScroll();
+    await scrollTo(clauseTop);
+    await take.until('hlVisible', 10000);
+    await page.locator('[data-page="1"] .textLayer span').first().waitFor();
+    await sleep(900);
+    take.mark('part2');
+    const hlRects = await page.locator(`[data-hl-id="${hlId}"]`).evaluateAll((es) => es.map((e) => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; }).filter((b) => b.width > 1));
+    await take.frame('highlight', union(hlRects));
+    // A point on the clause's longest line that the highlight itself takes.
+    const line = hlRects.reduce((a, b) => (b.width > a.width ? b : a));
+    let target = null;
+    for (const f of [0.45, 0.35, 0.55, 0.65, 0.25]) {
+      const p = [Math.round(line.x + line.width * f), Math.round(line.y + line.height / 2)];
+      if (await page.evaluate(({ p, id }) => document.elementFromPoint(...p)?.closest?.('[data-hl-id]')?.getAttribute('data-hl-id') === id, { p, id: hlId })) { target = p; break; }
+    }
+    if (!target) throw new Error('No point of the highlight takes a click');
+    await h.glide(target, 600);
+    await sleep(200);
+    take.mark('hlClick');
+    await h.press();
+    await take.until('chip', 5000);
+    await take.frame('passageChip', page.locator('.chatSelChip').first());
+    take.details.notesOpenedByClick = await notesClose.isVisible();
+    await sleep(800);   // the chip holds before the question is typed
 
-  take.mark('toInput2');
-  await h.click(input, 550, 0.2);
-  await sleep(100);
-  take.mark('type2');
-  await typeText(page, Q2);
-  take.mark('typed2');
-  await sleep(200);
-  take.mark('send2');
-  await page.keyboard.press('Enter');
-  await sleep(120);
-  // Off the transcript, to the window's right edge by the composer.
-  await h.glide([1440 - 14, h.at[1] + 30], 500);
-  await take.until('thinking2', 20000);
-  await take.until('searchingShown', 60000);
-  await take.until('searchingGone', 120000);
-  await take.until('fetchingShown', 120000);
-  await take.until('fetchingGone', 240000);
-  await take.until('a2Start', 240000);
-  await take.until('a2Done', 120000);
-  await take.until('a2Settled', 10000);
-  await take.seen();
-  const reply2 = page.locator('.chatBubbleRow.ai').last();
-  await take.frame('answer2', reply2);
-  await take.frame('table', reply2.locator('table').first());
-  await take.frame('steps', reply2.locator('.chatSteps').first());
-  await take.frame('transcript', '.chatMessages');
-  // The finished answer's steps pill and table are both in the chat's view.
-  take.details.inView = await page.evaluate(() => {
-    const view = document.querySelector('.chatMessages').getBoundingClientRect();
-    const row = [...document.querySelectorAll('.chatBubbleRow.ai')].at(-1);
-    const inside = (el) => { const b = el?.getBoundingClientRect(); return !!b && b.top >= view.top - 1 && b.bottom <= view.bottom + 1; };
-    return { pill: inside(row.querySelector('.chatSteps')), table: inside(row.querySelector('table')) };
-  });
-  take.details.table = await reply2.locator('table').first().evaluate((t) => ({
-    rows: [...t.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.innerText.replace(/\s+/g, ' ').trim())),
-    overflow: t.scrollWidth > t.clientWidth + 1 }));
-  // The finished table, held in the edit before the loop.
-  await sleep(2500);
+    take.mark('toInput2');
+    await h.click(input, 550, 0.2);
+    await sleep(100);
+    take.mark('type2');
+    await typeText(page, Q2);
+    take.mark('typed2');
+    await sleep(200);
+    take.mark('send2');
+    await page.keyboard.press('Enter');
+    await sleep(120);
+    // Off the transcript, to the window's right edge by the composer.
+    await h.glide([1440 - 14, h.at[1] + 30], 500);
+    await take.until('thinking2', 20000);
+    await take.until('searchingShown', 60000);
+    await take.until('searchingGone', 120000);
+    await take.until('fetchingShown', 120000);
+    await take.until('fetchingGone', 240000);
+    await take.until('a2Start', 240000);
+    await take.until('a2Done', 120000);
+    await take.until('a2Settled', 10000);
+    await take.seen();
+    const reply2 = page.locator('.chatBubbleRow.ai').last();
+    await take.frame('answer2', reply2);
+    await take.frame('table', reply2.locator('table').first());
+    await take.frame('steps', reply2.locator('.chatSteps').first());
+    await take.frame('transcript', '.chatMessages');
+    // The finished answer's steps pill and table are both in the chat's view.
+    take.details.inView = await page.evaluate(() => {
+      const view = document.querySelector('.chatMessages').getBoundingClientRect();
+      const row = [...document.querySelectorAll('.chatBubbleRow.ai')].at(-1);
+      const inside = (el) => { const b = el?.getBoundingClientRect(); return !!b && b.top >= view.top - 1 && b.bottom <= view.bottom + 1; };
+      return { pill: inside(row.querySelector('.chatSteps')), table: inside(row.querySelector('table')) };
+    });
+    take.details.table = await reply2.locator('table').first().evaluate((t) => ({
+      rows: [...t.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.innerText.replace(/\s+/g, ' ').trim())),
+      overflow: t.scrollWidth > t.clientWidth + 1 }));
+    // The finished table, held in the edit before the loop.
+    await sleep(2500);
+  }
 
   take.mark('end');
   await take.stop();
@@ -490,26 +507,31 @@ try {
   take.details.modelLog = log;
   take.details.problems = problems;
   take.check('the cited passage was off screen before the click', take.details.passageBefore.length > 0 && take.details.passageBefore.every((b) => b.top > b.paneBottom), take.details.passageBefore);
-  const pills = ['searchingShown', 'searchingGone', 'fetchingShown', 'fetchingGone', 'a2Resp', 'a2Settled'];
-  take.check('each tool label rested on screen', pills.every((k) => k in take.marks)
-    && take.marks.searchingShown < take.marks.searchingGone && take.marks.searchingGone <= take.marks.fetchingShown && take.marks.fetchingShown < take.marks.fetchingGone
-    && take.marks.fetchingGone <= take.marks.a2Resp, pills.map((k) => take.marks[k]));
   take.check('figure attached to question 1', requests[0]?.images.length === 1 && requests[0].images[0].kind === 'area' && requests[0].images[0].page === 2
     && (users[0]?.images?.length || 0) === 1 && log.find((entry) => entry.question === Q1)?.images === 1, requests[0]?.images);
   const c1s = await citationsIn(ais[0]?.text);
   const shown1 = parseGammaLink(href1, server.base);
   take.check('answer 1 cites p. 2 exactly', c1s.length >= 1 && c1s.every((c) => c.exact && c.page === 2) && shown1?.page === 2 && await exact(2, shown1.quote), c1s);
   take.check('citation click marks the passage without a notice', take.details.cite1Marks > 0 && !take.details.cite1Notice.length, { marks: take.details.cite1Marks, notice: take.details.cite1Notice });
-  take.check('passage chip sent with question 2', requests[1]?.selections.length === 1 && CLAUSE_RE.test(requests[1].selections[0].text.replace(/\s+/g, ' ').trim()) && requests[1].selections[0].page === 1, requests[1]?.selections);
-  take.check('question 2 is a page agent chat without the read helper', requests[1]?.agent_scope === 'page' && requests[1]?.delegate_reads === false && requests[1]?.page_id === pageId);
-  const actions = ais[1]?.actions || [];
-  const searches = actions.filter((a) => a.tool === 'search_papers'), fetches = actions.filter((a) => a.tool === 'fetch_paper');
-  take.details.actions = actions.map((a) => ({ tool: a.tool, args: a.args, error: !!a.error, summary: a.summary, ms: a.ms }));
-  take.check('3 searches and 3 fetches ran without error', searches.length === 3 && fetches.length === 3 && actions.length === 6
-    && actions.every((a) => !a.error) && searches.every((a) => !/— 0 results|no results/i.test(a.summary || '')), take.details.actions);
-  take.check('every fact grounded in its paper', log.at(-1)?.grounded === true, log.at(-1)?.grounding);
-  const c2s = await citationsIn(ais[1]?.text);
-  take.check('p. 6 citations exact', c2s.length === 3 && c2s.every((c) => c.exact && c.page === 6), c2s);
+  take.check('the model passed the tool check', !ais[0]?.toolsOff && !(await page.getByText('No tools', { exact: true }).isVisible()));
+  if (!SITE) {
+    const pills = ['searchingShown', 'searchingGone', 'fetchingShown', 'fetchingGone', 'a2Resp', 'a2Settled'];
+    take.check('each tool label rested on screen', pills.every((k) => k in take.marks)
+      && take.marks.searchingShown < take.marks.searchingGone && take.marks.searchingGone <= take.marks.fetchingShown && take.marks.fetchingShown < take.marks.fetchingGone
+      && take.marks.fetchingGone <= take.marks.a2Resp, pills.map((k) => take.marks[k]));
+    take.check('passage chip sent with question 2', requests[1]?.selections.length === 1 && CLAUSE_RE.test(requests[1].selections[0].text.replace(/\s+/g, ' ').trim()) && requests[1].selections[0].page === 1, requests[1]?.selections);
+    take.check('question 2 is a page agent chat without the read helper', requests[1]?.agent_scope === 'page' && requests[1]?.delegate_reads === false && requests[1]?.page_id === pageId);
+    const actions = ais[1]?.actions || [];
+    const searches = actions.filter((a) => a.tool === 'search_papers'), fetches = actions.filter((a) => a.tool === 'fetch_paper');
+    take.details.actions = actions.map((a) => ({ tool: a.tool, args: a.args, error: !!a.error, summary: a.summary, ms: a.ms }));
+    take.check('3 searches and 3 fetches ran without error', searches.length === 3 && fetches.length === 3 && actions.length === 6
+      && actions.every((a) => !a.error) && searches.every((a) => !/— 0 results|no results/i.test(a.summary || '')), take.details.actions);
+    take.check('every fact grounded in its paper', log.at(-1)?.grounded === true, log.at(-1)?.grounding);
+    const c2s = await citationsIn(ais[1]?.text);
+    take.check('p. 6 citations exact', c2s.length === 3 && c2s.every((c) => c.exact && c.page === 6), c2s);
+    take.check('table has 3 rows', take.details.table.rows.length === 3 && !take.details.table.overflow, take.details.table);
+    take.check('the steps pill and the table in view at the end', take.details.inView.pill && take.details.inView.table, take.details.inView);
+  }
   // A busy machine drops screencast frames and slows the pointer: the
   // pointer's moves (a repaint every 16 ms while it travels) then stutter in
   // the clip, so such a take is recorded again.
@@ -520,14 +542,13 @@ try {
     const dragMs = (take.marks.drop - take.marks.dragStart) * 1000;
     take.check('the capture kept up (>= 18 fps while the pointer moves, the drag on time)', Object.values(rates).every((r) => r >= 18) && dragMs < 1600, { rates, dragMs });
   }
-  take.check('table has 3 rows', take.details.table.rows.length === 3 && !take.details.table.overflow, take.details.table);
-  take.check('the steps pill and the table in view at the end', take.details.inView.pill && take.details.inView.table, take.details.inView);
-  // After a reload: both questions and both answers are there.
+  // Every question and answer survives a reload.
+  const turns = SITE ? 1 : 2;
   await page.reload({ waitUntil: 'networkidle' });
-  await page.locator('.chatBubbleRow.ai').nth(1).waitFor({ timeout: 20000 }).catch(() => {});
+  await page.locator('.chatBubbleRow.ai').nth(turns - 1).waitFor({ timeout: 20000 }).catch(() => {});
   const after = { user: await page.locator('.chatBubbleRow.user').count(), ai: await page.locator('.chatBubbleRow.ai').count(),
     table: await page.locator('.chatBubbleRow.ai').last().locator('table tbody tr').count() };
-  take.check('chat persisted after reload', users.length === 2 && ais.length === 2 && after.user === 2 && after.ai === 2 && after.table === 3, after);
+  take.check('chat persisted after reload', users.length === turns && ais.length === turns && after.user === turns && after.ai === turns && (SITE || after.table === 3), after);
   await take.finish();
 } catch (error) {
   if (error.inspect) console.log(error.message);

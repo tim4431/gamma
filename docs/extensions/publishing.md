@@ -4,8 +4,9 @@ Your GitHub repository is the package, and a version is a tag in it. There
 is nothing to upload. A server admin can already install a trusted package
 with **Add from GitHub…** when installation is allowed. A
 [directory listing](https://gammapdf.com/extensions/) helps other people
-discover it. Listing a version requires a maintainer's approval. It
-doesn't install or enable the extension on anyone's server.
+discover it. A maintainer approves the first listing and each community
+update. Updates to official extensions are listed automatically after
+checks. Each server admin still decides which releases to install.
 
 [Build an extension](README.md) · [Starter](../../examples/gamma-extension/)
 · [Compatibility and release standard](standard.md)
@@ -18,7 +19,7 @@ doesn't install or enable the extension on anyone's server.
 | [3. Tag](#3-tag-and-try-it) | `git tag v0.1.0`, `git push origin v0.1.0` | A run that ends with a link to the filled-in form |
 | [4. Submit](#4-submit-it) | Open the link, tick three boxes and submit | The result as a comment, within a few minutes |
 | [5. Approval](#5-approval) | Answer questions on the issue | A maintainer reviews the exact commit and can approve it for listing |
-| [Later versions](#release-a-new-version) | Raise `version` and push its tag | An update for everyone who has it, once it is approved |
+| [Later versions](#release-a-new-version) | Raise `version` and push its tag | After checks, official updates are listed automatically and community updates go to review |
 
 ## 1. Prepare the repository
 
@@ -152,8 +153,9 @@ every problem.
 
 ## 5. Approval
 
-A maintainer [reviews the source](review.md) at the commit in the newest
-passing report. There is no fixed review time. Answer questions in a
+For a first listing or a community update, a maintainer [reviews the
+source](review.md) at the commit in the newest passing report. There is
+no fixed review time. Answer questions in a
 comment. Editing the submission triggers a fresh check. If the report
 is stale, close and reopen the issue and wait for the new result.
 After approval, the workflow checks that the published listing matches
@@ -173,11 +175,18 @@ changes nothing for anybody.
 2. If stored data changes shape, [migrate it](standard.md#migrate-package-data).
 3. Push the commit, then its tag.
 
-The daily check looks at the newest version tag of each listed package
-and opens an issue if the new version passes. Each update still needs
-approval, including updates to official extensions. If the tag does
-not pass, nobody is told except by the check in your own repository, so
-look at its result. Submitting the tag with the form is faster and answers you.
+The daily scan checks the newest version tag of each active listing.
+[Submit the tag](#4-submit-it) to start the check sooner and see the
+result on GitHub.
+
+- **Community** updates need a maintainer's approval. The scan opens a
+  review issue for a new version that passes the checks.
+- **Official** updates are listed automatically once the latest version
+  passes the checks. The repository and package id must match the existing
+  official listing. The workflow verifies the published commit.
+
+If the scan rejects a tag, it logs the failure. Check the result in your
+own repository or submit the tag for a detailed report.
 
 Leave the tag of a listed version where it is. A correction is a new version.
 Servers offer the newest listed version that fits their extension API. An

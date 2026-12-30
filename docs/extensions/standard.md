@@ -267,7 +267,7 @@ entry = {"name", "repository", "manifest", "releases": [{"version", "apiVersion"
          "stars"?, "updated"?, "withdrawn"?}
 ```
 
-Both follow the same rules and get their versions the same way.
+Both use the same package checks. Their approval rules differ.
 The part an entry is in says what it is, so no field of a package can claim
 to be official. A daily job writes `stars` and `updated`, the last push, from
 GitHub.
@@ -297,20 +297,26 @@ the rules that need no network over every entry, and keeps the index within
 
 ### List, update and withdraw an extension
 
-A maintainer [reviews each version](review.md), official or community.
 The [extension-directory workflow](../dev/github_actions.md#extension-directoryyml)
-posts its check on the [submission issue](publishing.md#4-submit-it).
-For an update it summarizes changes since the newest listed version and
-links to the comparison between the two commits. A daily check can open
-the same issue for a newer tag. Neither check publishes a release.
+checks a [submission](publishing.md#4-submit-it) when the issue opens.
+It also scans the newest version tags daily or when a maintainer chooses
+**Run workflow → look for new versions**. It skips withdrawn entries.
+
+- **First listings and community updates** require [maintainer review](review.md).
+  The scan opens a review issue for a new community version that passes.
+  The report links to the checked commit and, for an update, compares it
+  with the newest listed release.
+- **Official updates** can be listed automatically by either route. The
+  newest version tag must pass the checks and match the id and repository
+  of an existing official listing. The workflow pins the checked commit.
 
 **Approve on the issue.** Wait for the newest check on the current
-request to pass and review that commit. With write access, add the
-label `extension-approved`. Publication starts at once. The workflow
-checks that the issue is still open, the request still matches and the
-label is still there. It lists the checked commit and keeps the address
-of the issue. An edit takes back approval. Wait for the new result and
-review it before adding the label again.
+request to pass and review that commit. A maintainer with write access
+can post a new comment containing only `/approve` or add the
+`extension-approved` label. Either action starts publication immediately.
+The workflow verifies that the issue remains open and the request and
+approval still match. Editing a comment to add the command has no effect.
+After a submission edit, review the new report and approve again.
 
 **List by hand.** Under **Actions → extension-directory → Run workflow**,
 choose **list**. Give `owner/repo`, the version tag and the full
@@ -325,7 +331,7 @@ alone. An empty reason lists the extension again.
 The workflow reads back the listing or withdrawal from the published
 index. On success it closes a submission issue with a link to the
 listing. If the run stops after writing, check the index before retrying.
-An edit or a removed label cannot undo a published release.
+Once published, a release stays listed even if the approval is removed.
 
 The tool prints the change as SQL and has no access to the database.
 To inspect a proposed change, run it from the repository's root with
@@ -347,14 +353,15 @@ the version tag and the full reviewed SHA. The same choice promotes a
 community entry. A promotion requires the newest version, since the
 designation applies to the whole entry, including older releases. Add a
 row to the [official list](README.md#official-extensions). Neither the
-package nor an issue can give it that designation. Later versions follow
-the usual review on an issue.
+package nor an issue can give it that designation. Granting official
+status lets future releases from that repository enter the directory
+automatically after checks.
 
 Each key in the index is the stable package id. Its object contains
 `name`, an HTTPS GitHub `repository`, the `gamma.json` of the newest release
 as `manifest` and a `releases` array, newest first. Each release has the
 manifest's `version` and `apiVersion`, plus the complete 40-character Git
-`commit`, since a tag or a branch can move after review. Older releases
+`commit`, since a tag or a branch can move after the check. Older releases
 stay, so a server with an older extension API still finds a compatible one.
 
 The [website](../../sites/README.md#extension-directory) draws one listing

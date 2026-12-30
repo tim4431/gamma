@@ -101,6 +101,8 @@ export function complete(req) {
 }
 
 export function reply(req, ctx) {
+  // Gamma checks tool support before the first chat turn.
+  if (req.tools.includes('report_ok')) return { calls: [{ name: 'report_ok', args: { status: 'ok' } }] };
   const { quotes } = ctx.args;
   const pageId = req.pageId;
   if (!ASKS_REFS.test(req.question)) {

@@ -68,7 +68,32 @@ test('without script the store badges, extension and full-size demos are links',
   assert.equal(await page.locator('#ipad .store').getAttribute('href'), apple + 'ipad');
   assert.equal(await page.locator('#macos .store').getAttribute('href'), apple + 'mac');
   assert.equal(await page.locator('#extensions a[href="/extensions/daily-arxiv/"]').count(), 1);
-  assert.equal(await page.locator('a.preview[href$=".webp"] img[data-clip]').count(), 3);
+  const previews = page.locator('a.preview:has(img[data-clip])');
+  assert.equal(await previews.count(), 4);
+  for (const link of await previews.all()) {
+    assert.match(await link.getAttribute('href'), /\.webp\?v=[a-f0-9]{12}$/);
+    assert.match(await link.locator('img').getAttribute('src'), /-still\.webp\?v=[a-f0-9]{12}$/);
+  }
+});
+
+test('Daily arXiv plays in the feed section and opens at its native aspect ratio', async t => {
+  const page = await home(t, 'Android', { width: 360, hasTouch: true, reducedMotion: 'no-preference' });
+  const link = page.locator('#extensions .preview');
+  const image = link.locator('img');
+  const clip = await link.evaluate(el => el.href);
+  assert.equal(new URL(clip).pathname, '/media/demo-daily-arxiv-feed.webp');
+  const response = page.waitForResponse(clip);
+  await image.scrollIntoViewIfNeeded();
+  assert.ok((await response).ok());
+  for (const img of [image, page.locator('.viewer__image img')]) {
+    const size = await img.evaluate(async el => {
+      await el.decode();
+      return [el.src, el.naturalWidth, el.naturalHeight, el.clientWidth, el.clientHeight];
+    });
+    assert.deepEqual(size.slice(0, 3), [clip, 1440, 900]);
+    assert.ok(Math.abs(size[3] * 900 / 1440 - size[4]) < 1);
+    if (img === image) await image.tap();
+  }
 });
 
 test('reduced motion waits for Play, and Stop in the viewer survives closing it', async t => {
@@ -99,7 +124,7 @@ test('demos fetch on screen, respect a motion change and recover from a missing 
   await first.scrollIntoViewIfNeeded();
   assert.ok((await response).ok());
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.waitForFunction(() => document.querySelector('img[data-clip]').src.endsWith('-still.webp'));
+  await page.waitForFunction(() => new URL(document.querySelector('img[data-clip]').src).pathname.endsWith('-still.webp'));
   const missing = await demos.last().evaluate(link => link.href);
   await page.route(missing, route => route.fulfill({ status: 404 }));
   await demos.last().scrollIntoViewIfNeeded();
@@ -108,6 +133,6 @@ test('demos fetch on screen, respect a motion change and recover from a missing 
   assert.equal((await failed).status(), 404);
   await page.waitForFunction(() => {
     const img = [...document.querySelectorAll('img[data-clip]')].at(-1);
-    return img.src.endsWith('-still.webp') && img.complete && img.naturalWidth > 0;
+    return new URL(img.src).pathname.endsWith('-still.webp') && img.complete && img.naturalWidth > 0;
   });
 });

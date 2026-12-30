@@ -15,7 +15,7 @@ function Review({ preview, installed, listing }) {
   const updating = state === "update";
   const channel = channelOf(item, source, listing);
   const older = updating && !!installed?.version && olderVersion(item.version, installed.version);
-  const trust = channel === "official" ? t("Reviewed by Gamma maintainers at this commit.")
+  const trust = channel === "official" ? t("Listed in the official directory at this commit. Updates are listed automatically after checks.")
     : channel === "community" ? t("Listed in the community directory at this commit. Only install code you trust.") : t("Only install code you trust.");
   return <>
     <header className="marketHero">

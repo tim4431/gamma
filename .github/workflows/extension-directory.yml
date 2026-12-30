@@ -4,10 +4,10 @@
 #
 # - an issue made with the extension form is checked when it is opened, edited
 #   or reopened, and the result is posted on it with the exact commit;
-# - the label `extension-approved`, set by somebody with write access, lists
-#   the commit of the newest result, and closes the issue;
-# - every day, the newest tag of each listed package gets an issue if it
-#   passes the checks for a new release, and the stars are read again;
+# - a maintainer's /approve comment or extension-approved label lists the
+#   commit of the latest report and closes the issue;
+# - the daily scan proposes community updates for review. Only existing
+#   official repositories publish their newest checked tag automatically;
 # - by hand, "Run workflow" does the same check, starts an official listing
 #   or withdraws one.
 #
@@ -21,6 +21,8 @@ name: extension-directory
 on:
   issues:
     types: [opened, edited, reopened, labeled]
+  issue_comment:
+    types: [created]
   schedule:
     - cron: "41 5 * * *"  # daily, 05:41 UTC
   workflow_dispatch:
@@ -47,8 +49,11 @@ jobs:
   validate:
     if: >-
       github.event_name == 'issues' && github.event.action != 'labeled'
+      && !github.event.issue.pull_request && github.event.issue.state == 'open'
       && (startsWith(github.event.issue.title, '[Extension]')
           || contains(github.event.issue.labels.*.name, 'extension-submission'))
+    outputs:
+      official: ${{ steps.check.outputs.official }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -74,9 +79,14 @@ jobs:
         with:
           python-version: "3.12"
       - name: Check the package
+        id: check
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python tools/extension_directory.py submission "$GITHUB_EVENT_PATH" --out "$RUNNER_TEMP/submission"
+        run: |
+          python tools/extension_directory.py submission "$GITHUB_EVENT_PATH" --out "$RUNNER_TEMP/submission"
+          if jq -e 'length > 0' "$RUNNER_TEMP/submission/official.json" >/dev/null; then
+            echo "official=$(cat "$RUNNER_TEMP/submission/official.json")" >> "$GITHUB_OUTPUT"
+          fi
       - name: Post the result
         env:
           GH_TOKEN: ${{ github.token }}
@@ -93,26 +103,47 @@ jobs:
           The check itself failed, which says nothing about this version. A maintainer looks at the log of $RUN. Close and reopen this issue to try again."
 
   register:
+    # A scan or submission can produce checked official releases. A manual
+    # dispatch or reviewer approval runs once, without a release matrix entry.
+    # A later failure posting a community issue needn't block a checked tag.
+    needs: [validate, update]
     if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.action != 'look for new versions')
-      || (github.event.action == 'labeled' && github.event.label.name == 'extension-approved')
+      !cancelled() && (
+        (needs.validate.result == 'success' && needs.validate.outputs.official != '')
+        || needs.update.outputs.official != ''
+        || (github.event_name == 'workflow_dispatch' && inputs.action != 'look for new versions')
+        || (github.event_name == 'issues' && github.event.action == 'labeled'
+            && github.event.label.name == 'extension-approved' && !github.event.issue.pull_request)
+        || (github.event_name == 'issue_comment' && !github.event.issue.pull_request
+            && github.event.issue.state == 'open' && github.event.comment.body == '/approve'
+            && github.event.sender.type == 'User'
+            && (startsWith(github.event.issue.title, '[Extension]')
+                || contains(github.event.issue.labels.*.name, 'extension-submission')))
+      )
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ${{ fromJSON(needs.validate.outputs.official || needs.update.outputs.official || '[{"id":"","ref":"","commit":""}]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
       issues: write
     concurrency:
-      group: extension-directory-${{ github.event.issue.number || github.run_id }}
+      group: extension-directory-${{ matrix.release.id || github.event.issue.number || github.run_id }}
       cancel-in-progress: false
     env:
       GH_REPO: ${{ github.repository }}
-      ISSUE: ${{ github.event.issue.number }}  # empty by hand
+      ISSUE: ${{ github.event.issue.number }}
+      OFFICIAL_ID: ${{ matrix.release.id }}
+      COMMENT_ID: ${{ github.event.comment.id }}
       CHANGE: ${{ github.workspace }}/change.sql
     steps:
       # An app that answers issues can set labels too, and triage rights in an
       # organization are enough for one. This publishes to every server.
       - name: Only somebody with write access approves
-        if: env.ISSUE != ''
+        id: authorize
+        if: env.ISSUE != '' && env.OFFICIAL_ID == ''
         env:
           GH_TOKEN: ${{ github.token }}
           WHO: ${{ github.event.sender.login }}
@@ -134,7 +165,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: sites/package-lock.json
+          cache-dependency-path: |
+            sites/package-lock.json
+            frontend/package-lock.json
+      - name: Install Gamma's JavaScript parser for automatic listings
+        if: env.OFFICIAL_ID != ''
+        working-directory: frontend
+        run: npm ci --ignore-scripts
       - run: npm ci --ignore-scripts
         working-directory: sites
       - name: Write the change
@@ -146,7 +183,18 @@ jobs:
           EXTENSION: ${{ inputs.extension }}
           DETAIL: ${{ inputs.detail }}
           REVIEWED: ${{ inputs.commit }}
+          TAG: ${{ matrix.release.ref }}
+          COMMIT: ${{ matrix.release.commit }}
         run: |
+          if [ -n "$OFFICIAL_ID" ]; then
+            if [ -n "$ISSUE" ]; then
+              gh api "repos/$GH_REPO/issues/$ISSUE" > "$RUNNER_TEMP/issue.json"
+              jq -e --slurpfile event "$GITHUB_EVENT_PATH" '
+                .state == "open" and .body == $event[0].issue.body' "$RUNNER_TEMP/issue.json" >/dev/null
+            fi
+            python tools/extension_directory.py publish-official "$OFFICIAL_ID" --ref "$TAG" --commit "$COMMIT" > "$CHANGE"
+            exit
+          fi
           case "$ACTION" in
             list) set -- add "$EXTENSION" --ref "$DETAIL" --commit "$REVIEWED" ;;
             "list as official") set -- add "$EXTENSION" --ref "$DETAIL" --commit "$REVIEWED" --official ;;
@@ -166,15 +214,28 @@ jobs:
         run: |
           gh api "repos/$GH_REPO/issues/$ISSUE" |
             jq -e --slurpfile old "$RUNNER_TEMP/issue.json" '
-              .state == "open" and any(.labels[]; .name == "extension-approved")
-              and .updated_at == $old[0].updated_at and .body == $old[0].body'
+              .state == "open" and .number == $old[0].number
+              and .updated_at == $old[0].updated_at and .body == $old[0].body
+              and ((env.OFFICIAL_ID // "") != "" or (env.COMMENT_ID // "") != ""
+                   or any(.labels[]; .name == "extension-approved"))'
+          if [ -n "$COMMENT_ID" ]; then
+            gh api "repos/$GH_REPO/issues/comments/$COMMENT_ID" |
+              jq -e --slurpfile event "$GITHUB_EVENT_PATH" '
+                $event[0].comment as $cmd |
+                .id == $cmd.id and .user.id == $cmd.user.id and .user.login == $cmd.user.login
+                and .user.type == "User" and .body == "/approve"
+                and .created_at == $cmd.created_at and .updated_at == .created_at'
+          fi
       - name: Change the register
         id: change
         working-directory: sites
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler d1 execute DB --remote --yes --command "$(cat "$CHANGE")"
+        run: |
+          if [ -s "$CHANGE" ]; then
+            npx wrangler d1 execute DB --remote --yes --command "$(cat "$CHANGE")"
+          fi
       - name: Read it back from the website
         id: listed
         env:
@@ -194,7 +255,7 @@ jobs:
           gh issue comment "$ISSUE" --body "Listed: https://gammapdf.com/extensions/$ID/. Gamma servers find it the next time they read the directory."
           gh issue close "$ISSUE"
       - name: Say that it did not work
-        if: failure() && env.ISSUE != ''
+        if: failure() && env.ISSUE != '' && (env.OFFICIAL_ID != '' || steps.authorize.outcome == 'success')
         env:
           GH_TOKEN: ${{ github.token }}
           CHANGED: ${{ steps.change.outcome }}
@@ -202,14 +263,16 @@ jobs:
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           if [ "$LISTED" = success ]; then exit; fi
-          said="This run did not list the approved commit."
-          if [ "$CHANGED" = success ]; then said="The approved commit is in the register, but the website did not show it."; fi
-          gh issue comment "$ISSUE" --body "$said See the log of $RUN. Check the public listing before retrying. For a stale check, close and reopen this issue, review the new report and apply the label again."
+          said="This run did not list the checked commit."
+          if [ "$CHANGED" = success ]; then said="The checked commit is in the register, but the website did not show it."; fi
+          gh issue comment "$ISSUE" --body "$said See the log of $RUN. Check the public listing before retrying. For a stale check, close and reopen this issue, review the new report and approve again if needed."
 
   update:
     if: >-
       github.event_name == 'schedule'
       || (github.event_name == 'workflow_dispatch' && inputs.action == 'look for new versions')
+    outputs:
+      official: ${{ steps.scan.outputs.official }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -248,12 +311,16 @@ jobs:
           path: ${{ runner.temp }}/register.sql
           retention-days: 90
       - name: Look for newer versions
+        id: scan
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           gh api --paginate --slurp "repos/$GH_REPO/issues?state=all&labels=extension-submission&per_page=100" | jq 'add // []' > "$RUNNER_TEMP/issues.json"
           python tools/extension_directory.py update "$RUNNER_TEMP/issues.json" --out "$RUNNER_TEMP/found"
+          if jq -e 'length > 0' "$RUNNER_TEMP/found/official.json" >/dev/null; then
+            echo "official=$(cat "$RUNNER_TEMP/found/official.json")" >> "$GITHUB_OUTPUT"
+          fi
       - name: Write the stars
         working-directory: sites
         env:

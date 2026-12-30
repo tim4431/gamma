@@ -1,9 +1,11 @@
 # Review an extension for the directory
 
-A maintainer approves **each version**, including updates to official
-extensions. The daily check can open an issue. Only an approval lists the
-release. A listing gives the package no extra permissions. Each server's
-admin still decides whether to install it.
+Maintainers review first listings, every community update and requests
+for official status. Once an extension is official, the workflow lists
+new versions from its registered repository automatically after the
+[package checks](standard.md#rules-for-a-listing). A listing gives the
+package no extra permissions. Each server's admin still decides whether
+to install it.
 
 ## Start with the commit
 
@@ -48,12 +50,13 @@ and stored data as well as a fresh install.
 ## Record the decision
 
 Leave a short note on the issue with the commit you read, what you tried
-and any questions. While a question is open, leave the approval label
-off. After a correction, wait for the new check and review that commit.
+and any questions. Wait for answers before approving. After a correction,
+wait for the new check and review that commit.
 To decline, explain why and close the issue without approving it.
 
 When ready, follow the [listing steps](standard.md#list-update-and-withdraw-an-extension).
-Adding `extension-approved` starts publication immediately. For an
-[official listing](standard.md#add-an-official-extension), review the
-package and its tests. A community listing carries no assurance of a
-full code audit.
+With write access, post a new comment containing only `/approve` or add
+the `extension-approved` label. Either action starts publication immediately.
+To [grant official status](standard.md#add-an-official-extension), review
+the package and its tests and use the manual workflow. A community listing
+carries no assurance of a full code audit.
