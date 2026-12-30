@@ -657,7 +657,10 @@ export async function androidScenarios(env) {
       window.e2eCalls.push([method, ...args.filter((a) => a != null && typeof a !== "object")].join(" "));
       return method === "state" || method === "list" ? state : method === "keeping" ? state.kept ?? state.keeping : null;
     };
-    window.gammaShell = { platform, onState: () => () => {} };
+    window.gammaShell = { platform, onState: (cb) => {
+      window.e2ePushState = cb;
+      return () => { delete window.e2ePushState; };
+    } };
     if (platform === "win32" || platform === "darwin") {
       Object.assign(window.gammaShell, { addLocal: call("addLocal"), addVault: call("addVault"), canRemoveLocal: true });
     }
@@ -699,7 +702,6 @@ export async function androidScenarios(env) {
       platform: document.body.dataset.platform, touch: document.body.hasAttribute("data-touch"),
       device: document.getElementById("thisDevice")?.textContent, version: document.getElementById("version")?.textContent,
       addLocal: css("#btnAddLocal")?.display,
-      removes: [...document.querySelectorAll(".card")].map((c) => [c.dataset.id, getComputedStyle(c.querySelector('button[title="Remove server"]')).display !== "none"]),
       ctlBtn: css(".card .ctlBtn")?.width,
     };
   });
@@ -715,21 +717,57 @@ export async function androidScenarios(env) {
     try {
       // the launcher
       const launchers = {};
+      const narrow = chromeState("0.1.0");
+      narrow.servers[1].name = "Research".repeat(12);
+      narrow.servers[1].url = `https://lab.example.org/${"library".repeat(16)}`;
       for (const shell of ["android", "ipad", "win32"]) {
-        const { ctx, page } = await chromePage("launcher.html", shell);
+        const { ctx, page } = await chromePage("launcher.html", shell, shell === "android" ? narrow : null);
         contexts.push(ctx);
+        if (shell === "android") await page.setViewportSize({ width: 320, height: 568 });
         await page.locator('.card[data-id="lab"]').waitFor();
-        launchers[shell] = await look(page);
+        const view = await look(page);
+        assert(await page.evaluate(() => document.body.scrollWidth <= document.body.clientWidth
+          && document.documentElement.scrollWidth <= innerWidth), `${shell}: server rows fit the window`);
+        for (const id of ["local", "lab"]) {
+          const row = page.locator(`.card[data-id="${id}"]`);
+          const more = row.locator(".more"), menu = row.locator(".serverMenu");
+          if (view.touch) await more.tap();
+          else await more.click();
+          await menu.waitFor();
+          assertEq(await more.getAttribute("aria-expanded"), "true", `${shell}: ${id} actions open`);
+          assert(await menu.evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight;
+          }), `${shell}: ${id} menu fits the window`);
+          assertEq(await menu.locator('button[title="Remove server"]').isVisible(), shell === "win32" || id === "lab", `${shell}: ${id} removal`);
+          assertEq(await menu.locator('button[title="Show credentials"]').isVisible(), id === "local", `${shell}: only local credentials`);
+          if (shell === "win32" && id === "lab") {
+            // A probe can finish or another server disappear while choosing an action.
+            await page.keyboard.press("ArrowDown");
+            await page.evaluate(async () => {
+              const state = await window.gammaShell.list();
+              state.servers.shift();
+              state.servers[0].reachable = false;
+              window.e2ePushState(state);
+            });
+            await row.locator(".dot.off").waitFor();
+            assert(await menu.locator('button[title="Remove server"]').evaluate((el) => el === document.activeElement),
+              "refreshing and moving the row keeps the focused menu action");
+          }
+          await page.keyboard.press("Escape");
+          await menu.waitFor({ state: "hidden" });
+          assertEq(await more.getAttribute("aria-expanded"), "false", `${shell}: ${id} actions closed`);
+        }
+        launchers[shell] = view;
         assertNoProblems(page);
       }
-      // the local server's Remove is the desktop's alone; a remote's is everyone's
       assertEq(JSON.stringify(launchers.android), JSON.stringify({ platform: "android", touch: true, device: "this device", version: "Gamma for Android 0.1.0",
-        addLocal: "none", removes: [["local", false], ["lab", true]], ctlBtn: "36px" }), "the Android app's launcher");
+        addLocal: "none", ctlBtn: "36px" }), "the Android app's launcher");
       assertEq(JSON.stringify(launchers.ipad), JSON.stringify({ platform: "ipad", touch: true, device: "this iPad", version: "Gamma for iPad 0.2.0",
-        addLocal: "none", removes: [["local", false], ["lab", true]], ctlBtn: "36px" }), "the iPad's, as before");
+        addLocal: "none", ctlBtn: "36px" }), "the iPad's, as before");
       const desktop = launchers.win32;
       assert(!desktop.touch && desktop.device === "this computer" && desktop.version === "Gamma desktop 1.0.0 (dev)" && desktop.addLocal !== "none"
-        && desktop.removes.every(([, shown]) => shown) && desktop.ctlBtn !== "36px", `the desktop's, as before: ${JSON.stringify(desktop)}`);
+        && desktop.ctlBtn !== "36px", `the desktop's, as before: ${JSON.stringify(desktop)}`);
 
       // the bar
       const bars = {};

@@ -4,9 +4,7 @@
     "space": 35
   },
   "desktop/ui/launcher.html": {
-    "color": 1,
-    "duration": 1,
-    "space": 22
+    "color": 1
   },
   "desktop/ui/theme.css": {
     "color": 4,
