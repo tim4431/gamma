@@ -1408,6 +1408,12 @@ A manual token (`gamma_…`, not an OAuth one) is also accepted on every `/api/*
 
 ### Mirrors (`routers/mirrors.py`, prefix `/api/mirrors`) — see [mirror.md](mirror.md)
 
+Creating or relinking a clone queues the first round just like Sync now.
+Follow `status.asked_at` and then `status.running` until both clear.
+During a transfer, `status.progress.file` gives `name`, `dir` (`up` or
+`down`), and `done` and `total` in bytes. A zero total means the size is
+unknown.
+
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/mirrors` | the caller's offline copies with their sync status |

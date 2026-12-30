@@ -60,14 +60,14 @@ function refreshKeeping() {
     for (const srv of servers) {
       if (srv.type !== 'local' || !sidecar.status(srv.id)) continue;
       try {
-        const { origin, api } = await ctx.localServer(srv.id);
+        const { origin, api } = await ctx.localServer(srv.id, 5000);
         // (a server from before the Zotero links has no list of them: none; the session's
         // workspaces say which vaults' workspaces the account is still in, unread when it does not answer;
         // the agents it finds on this computer, none from a server that runs no agents, which answers 404;
         // the servers it shows this computer on, for its vaults of another server, unsaid when it does not answer)
         const [m, f, z, who, found, shown] = await Promise.all([api(origin, '/api/mirrors'), api(origin, '/api/folder-links'),
           api(origin, '/api/zotero/links').catch(() => null), api(origin, '/api/session').catch(() => null),
-          api(origin, '/api/local-agents', { signal: AbortSignal.timeout(5000) }).catch(() => null),
+          api(origin, '/api/local-agents').catch(() => null),
           api(origin, '/api/computer-links').catch(() => null)]);
         const roles = who && Array.isArray(who.workspaces) ? who.workspaces : null;
         const agents = found && Array.isArray(found.agents) ? found.agents : null;
@@ -111,7 +111,9 @@ function refreshKeeping() {
     for (const item of detached) ctx.forgetDetached(item);
   })().finally(() => {
     keepingRead = null;
-    scheduleKeeping(keepingState.summary.state === 'busy' ? KEEPING_BUSY_MS : KEEPING_MS);
+    // A problem may outrank a running clone on the button. Its progress
+    // still needs the fast timer.
+    scheduleKeeping(keepingState.items.some((i) => i.state === 'busy') ? KEEPING_BUSY_MS : KEEPING_MS);
   });
   return keepingRead;
 }

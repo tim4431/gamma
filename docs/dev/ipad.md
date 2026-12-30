@@ -1266,8 +1266,9 @@ which opens the workspace it follows while its server is listed
 links (`Keeping`, `App/Keeping.swift`): `GET /api/mirrors` and `GET
 /api/zotero/links` as the page's account (`LocalAPI`, signing no one
 in), while the server runs: as it starts running, every 15 s, every 2 s
-while a round runs, as the desktop's button does, when the panel opens
-and after a row's action. Only the newest reading applies; a failed one,
+while a round runs or a clone is queued, when the panel opens and after
+a row's action. A new clone triggers an immediate read.
+Only the newest reading applies; a failed one,
 the server stopping or no one signed in drops the rows, so the button
 says nothing it cannot know. The state carries the
 rows as the server sent them (`kept`), and the bar words them with the

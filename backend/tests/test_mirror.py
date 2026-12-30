@@ -847,14 +847,20 @@ def test_the_sync_log_names_what_a_round_did():
 
 
 def test_a_round_reports_its_progress_and_an_interrupted_one_is_reset(monkeypatch):
-    remote, local, _ = _pair()
+    remote, local, mirror = _pair()
+    # The background worker hasn't started. A list read now must tell
+    # Settings to poll again, even before the first page is known.
+    asked = mirror["status"]["asked_at"]
+    assert asked and local.client.get("/api/mirrors").json()["mirrors"][0]["status"]["asked_at"] == asked
     for i in range(3):
         remote.page(f"Progress {i}")
     seen = []
     real = sync_engine._sync_page
 
     def spy(ws, *a, **kw):
-        seen.append(sync_engine.get_mirror(ws)["status"]["progress"])
+        status = sync_engine.get_mirror(ws)["status"]
+        assert status["running"] and "asked_at" not in status
+        seen.append(status["progress"])
         return real(ws, *a, **kw)
 
     monkeypatch.setattr(sync_engine, "_sync_page", spy)
@@ -1063,7 +1069,8 @@ def test_detach_keeps_the_link_and_relink_merges_three_ways():
     # relink with the stored token: what both sides did meanwhile merges from the saved base
     r = local.client.post(f"/api/mirrors/{local.ws}/relink", json={})
     assert r.status_code == 200 and r.json()["mode"] == "two-way", r.text
-    _sync(local)
+    assert r.json()["status"]["asked_at"]
+    assert "asked_at" not in _sync(local)
     assert local.texts(page["id"])["dt1"] == "ONE two THREE" == remote.texts(page["id"])["dt1"]
     assert local.client.get(f"/api/mirrors/{local.ws}").json()["conflicts_open"] == 1  # the same-block merge, to look at
     assert next(w for w in local.client.get("/api/workspaces/mine").json()["workspaces"] if w["id"] == local.ws)["mirror_of"]
@@ -1904,6 +1911,37 @@ class _Page(BaseHTTPRequestHandler):
 
     def log_message(self, *_args):
         pass
+
+
+@pytest.mark.parametrize("length", [len(PDF), 0])
+def test_a_slow_download_reports_partial_bytes_before_a_full_chunk(monkeypatch, length):
+    monkeypatch.setattr(sync_engine, "default_fetch", None)
+    reported = threading.Event()
+    seen = []
+
+    class SlowFile(_Page):
+        def do_GET(self):
+            self.send_response(200)
+            if length:
+                self.send_header("Content-Length", str(length))
+            self.end_headers()
+            self.wfile.write(PDF[:16])
+            if reported.wait(5):
+                self.wfile.write(PDF[16:])
+
+    def progress(done, total):
+        seen.append((done, total))
+        reported.set()
+
+    server, url = _serving(SlowFile)
+    try:
+        remote = sync_engine.Remote(url, "w1", "gamma_secret")
+        assert remote.get_bytes("/api/uploads/a.pdf", progress) == PDF
+        assert 0 < seen[0][0] <= 16 and seen[0][1] == length
+        assert seen[-1] == (len(PDF), length)
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 HTML = b"<html><head><title>nginx</title></head><body>no</body></html>"

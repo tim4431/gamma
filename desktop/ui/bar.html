@@ -58,7 +58,7 @@
   .wsBtn .kind svg { width: 16px; height: 16px; stroke-width: 2.4; }
   .wsBtn .chev { color: var(--text-dim); display: inline-flex; }
   .wsBtn .chev svg { width: 14px; height: 14px; stroke-width: 2.74; }
-  .status { display: inline-flex; align-items: center; gap: 7px; color: var(--text-muted); font-size: var(--fs-xs); margin-left: var(--space-2); }
+  .status { display: inline-flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; white-space: nowrap; color: var(--text-muted); font-size: var(--fs-xs); margin-left: var(--space-2); }
   .status:empty { display: none; }
   /* Update now: the one attention-seeking control in the bar, an icon in
      the accent colour from the moment a newer version is found; a spinner
@@ -71,14 +71,19 @@
   .updBtn.installing:disabled { opacity: 1; }
   /* The sync button: what this computer keeps, summed up; its panel lists it. */
   .syncBtn {
+    position: relative;
     display: inline-flex; align-items: center; gap: var(--space-3); height: 26px; padding: 0 var(--space-4); margin-right: var(--space-1);
     border: 1px solid transparent; border-radius: var(--radius-md); background: transparent; color: var(--text-tertiary);
     font-family: inherit; font-size: var(--fs-xs); font-weight: 500; cursor: pointer; white-space: nowrap;
   }
   .syncBtn:hover, .syncBtn.open { background: var(--bg-hover); border-color: var(--border); color: var(--text-primary); }
-  .syncBtn .ico { display: inline-flex; }
+  .wsBtn, .syncBtn, .syncBtn .text { min-width: 0; }
+  .syncBtn .text { overflow: hidden; text-overflow: ellipsis; }
+  .syncBtn .ico { display: inline-flex; flex-shrink: 0; }
   .syncBtn svg { width: 16px; height: 16px; stroke-width: 2.4; }
   .syncBtn .text:empty { display: none; }
+  .cloneProgress { display: block; width: 100%; height: 6px; accent-color: var(--accent); }
+  .syncBtn .cloneProgress { position: absolute; left: 0; bottom: -2px; }
   .syncBtn[data-state="error"] { color: var(--danger); }
   .syncBtn[data-state="conflicts"], .syncBtn[data-state="pending"], .syncBtn[data-state="outdated"] { color: var(--warn); }
 
@@ -116,7 +121,7 @@
   .item .lines .label { flex: none; }
   .item .lines .head { display: flex; align-items: center; min-width: 0; }
   .item .lines .head .label { flex: 0 1 auto; }
-  .item .lines .state { color: var(--text-muted); font-size: var(--fs-2xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .lines :is(.state, .fileProgress) { color: var(--text-muted); font-size: var(--fs-2xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* A vault's direction as two small arrows, the ones its view's Pull now
      and Push now carry: pull (Gamma to disk) and push (disk to Gamma), lit
      where it goes that way, half-lit where it pushes PDFs only, dim where
@@ -176,6 +181,7 @@
   :where([data-hover=hover]) .item:not(:hover, :focus-within) .rowAct:not(.on) { display: none; }
   .item .rowAct.on { color: var(--accent); background: var(--accent-bg-light); border-color: transparent; }
   .item .rowAct:hover { background: var(--accent-bg-light); color: var(--accent); border-color: var(--accent); }
+  .item .rowAct[aria-disabled="true"] { opacity: 0.5; cursor: wait; }
   .item .rowAct svg { width: 14px; height: 14px; stroke-width: 2.74; }
   /* A round icon button, named by its tooltip: a kept row's actions
      (keptRow: pause or resume, sync, and a vault's menu), shown without
@@ -252,11 +258,11 @@
   body[data-touch] .bar { height: calc(44px + var(--inset-top, 0px)); padding-top: var(--inset-top, 0px); padding-right: var(--space-4); }
   body[data-touch] .mark { padding: var(--space-4); }
   body[data-touch] .wsBtn { height: 36px; }
-  body[data-touch] .status { min-width: 0; overflow: hidden; white-space: nowrap; }
   body[data-touch] .item { padding: 9px; }
   body[data-touch] .keepAct { width: 30px; height: 30px; }
   body[data-touch] .vaultBar .keepAct { width: 34px; height: 34px; }
   body[data-touch] .menu { top: calc(42px + var(--inset-top, 0px)); left: 44px; max-height: calc(100vh - 42px - var(--inset-top, 0px) - 16px); overflow-y: auto; }
+  body[data-touch] .menu:not(.right) { min-width: min(280px, calc(100vw - 52px)); max-width: min(380px, calc(100vw - 52px)); }
   /* the sync panel under its button, at the row's right end (placePanel), within a narrow window */
   body[data-touch] .menu.right { left: auto; min-width: min(320px, calc(100vw - 16px)); max-width: min(420px, calc(100vw - 16px)); }
 </style>
@@ -283,7 +289,7 @@
   <span class="status" id="status"></span>
   <span class="askTitle" id="askTitle">Gamma · Approval needed on this computer</span>
   <div class="drag"></div>
-  <button class="syncBtn" id="syncBtn" hidden><span class="ico" id="syncIco"></span><span class="text" id="syncText"></span></button>
+  <button class="syncBtn" id="syncBtn" hidden><span class="ico" id="syncIco"></span><span class="text" id="syncText"></span><progress class="cloneProgress" hidden></progress></button>
   <button class="ctlBtn updBtn" id="btnUpdate" hidden>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4"/><path d="M12 16V8"/></svg>
     <span class="spin"></span>
@@ -368,6 +374,7 @@
   // bar view covers the window (barExpand) and a press outside closes it.
   const DROPS = { menu: { btn: 'wsBtn', panel: 'menu' }, sync: { btn: 'syncBtn', panel: 'syncPanel' } };
   let openDrop = null;
+  let cloning = null; // from the chip press until the host opens the copy or refuses
   // The sync panel's second levels: the folders of the open workspace to
   // sync with this computer ({ ws, folders, links }), and one vault's own
   // view (its key); null = the panel's list. The vault dialog
@@ -437,10 +444,10 @@
     updBtn.classList.toggle('installing', installing);
     const st = $('status');
     st.innerHTML = '';
-    if (state.busy) {
+    if (state.busy || cloning) {
       const s = document.createElement('span'); s.className = 'spin';
       st.appendChild(s);
-      st.appendChild(document.createTextNode(state.busy));
+      st.appendChild(document.createTextNode(state.busy || `Cloning ${cloning.name}…`));
     } else if (state.notice || said) {
       st.appendChild(document.createTextNode(state.notice || said));
     }
@@ -585,6 +592,20 @@
     return l;
   }
 
+  // A missing total (the first server read, a streamed file) leaves the
+  // browser's progress bar indeterminate. Zero done is a real count.
+  function showProgress(bar, label, progress) {
+    bar.className = 'cloneProgress';
+    bar.setAttribute('aria-label', label);
+    if (progress?.total > 0 && Number.isFinite(progress.done)) {
+      bar.max = progress.total;
+      bar.value = progress.done;
+    } else {
+      bar.removeAttribute('value');
+    }
+    return bar;
+  }
+
   // The sync button: the worst state of everything kept, a word or two
   // (kept.js summarize). Shown once a server is open, anything is kept or
   // the vault dialog is up. A shell without addVault has no action in
@@ -597,7 +618,22 @@
     $('syncIco').innerHTML = sum.state === 'busy' ? '<span class="spin"></span>'
       : ['error', 'conflicts', 'held', 'outdated'].includes(sum.state) ? ICONS.alert : ICONS.cloud;
     $('syncText').textContent = sum.text;
-    b.hidden = !state.keeping || (!state.current && sum.state === 'none' && !state.vaultAsk) || Boolean(!canAddVault && sum.state === 'none');
+    b.hidden = !state.keeping || (sum.state === 'none' && !cloning && (!canAddVault || (!state.current && !state.vaultAsk)));
+    // Keep the most relevant transfer visible with the panel closed.
+    // A file can take minutes while the page count stays still.
+    const transfers = (state.keeping?.items || []).filter((i) => i.kind === 'clone' && i.progress);
+    const active = transfers.find((i) => i.server === state.current?.id && i.id === state.gamma?.current)
+      || transfers.find((i) => i.progress.first) || transfers[0];
+    const bar = b.querySelector('progress');
+    bar.hidden = !active && !cloning;
+    if (active) {
+      if (sum.state === 'busy') $('syncText').textContent = active.text;
+      b.title += `\n${active.name} · ${active.title}`;
+      showProgress(bar, active.title, active.progress.file || active.progress);
+    } else if (cloning) {
+      if (sum.state === 'none') b.title = `Cloning ${cloning.name}…`;
+      showProgress(bar, `Cloning ${cloning.name}…`);
+    }
   }
 
   // A vault's direction as two arrows, where its switches stand at a
@@ -630,6 +666,7 @@
     const b = document.createElement('button');
     b.className = 'item keepItem';
     b.dataset.kind = i.kind;
+    b.dataset.key = i.key;
     if (i.scope) b.dataset.scope = i.scope;
     b.title = `${i.where}\n${i.title}`;
     // A vault of a workspace its maker left runs no round; another account's, seen by a viewer, takes no action.
@@ -678,6 +715,17 @@
     }
     b.querySelector('.label').textContent = i.name;
     b.querySelector('.state').textContent = i.kind === 'vault' ? i.text : `${i.text} · ${i.where}`;
+    if (i.kind === 'clone' && i.progress) {
+      const lines = b.querySelector('.lines');
+      const p = i.progress;
+      if (p.total || !p.file) lines.append(showProgress(document.createElement('progress'), i.text, p));
+      if (p.file) {
+        const detail = document.createElement('span');
+        detail.className = 'fileProgress';
+        detail.textContent = i.file;
+        lines.append(detail, showProgress(document.createElement('progress'), i.file, p.file));
+      }
+    }
     b.onclick = () => (i.kind === 'vault' && i.seen ? openVault(i) : runKept(i, 'open'));
     for (const act of b.querySelectorAll('[data-act]')) {
       const go = (e) => {
@@ -708,7 +756,7 @@
   // open workspace (the chooser, a second level, as a vault's own view is).
   function renderSync() {
     const panel = $('syncPanel');
-    panel.innerHTML = '';
+    if (state.vaultAsk || chooser || vaultView) panel.replaceChildren();
     if (state.vaultAsk) {
       renderVaultAsk(panel, state.vaultAsk);
       return;
@@ -726,6 +774,13 @@
       }
       vaultView = null; // gone since
     }
+    const list = document.createDocumentFragment();
+    renderSyncList(list, items);
+    updateRows(panel, list);
+    if (openDrop === 'sync') placePanel();
+  }
+
+  function renderSyncList(panel, items) {
     const groups = [['clone', 'Clones'], ['zotero', 'Zotero links'], ['vault', 'Synced folders and files']];
     for (const [kind, title] of groups) {
       const rows = items.filter((i) => i.kind === kind);
@@ -755,6 +810,7 @@
       const b = document.createElement('button');
       b.className = 'item';
       b.id = 'syncFolderBtn';
+      b.dataset.ws = ws.id;
       b.innerHTML = `<span class="ico">${ICONS.disk}</span><span class="label"></span>`;
       b.querySelector('.label').textContent = `Sync a folder of ${ws.name}…`;
       b.title = `A folder of ${ws.name} and a directory on this computer kept in step${state.current.type === 'remote' ? ', by the local server on this computer, no clone' : ''}`;
@@ -1091,8 +1147,7 @@
   }
 
   function renderMenu() {
-    const menu = $('menu');
-    menu.innerHTML = '';
+    const menu = document.createDocumentFragment();
     // Gamma's workspaces on the open server first: the everyday switch.
     const g = state.gamma;
     if (state.current && g && g.list.length) {
@@ -1125,11 +1180,24 @@
         b.onclick = () => { closeMenu(); if (!isCur) gammaShell.openWorkspace(w.id).catch(() => {}); };
         for (const act of b.querySelectorAll('.rowAct')) {
           const kind = act.dataset.act;
-          const go = (e) => {
+          if (kind === 'keep' && cloning) {
+            act.setAttribute('aria-disabled', 'true');
+            act.title = `Cloning ${cloning.name}…`;
+          }
+          const go = async (e) => {
             e.stopPropagation(); e.preventDefault();
+            if (e.repeat || (kind === 'keep' && cloning)) return;
             closeMenu();
             const run = kind === 'copy' ? gammaShell.openCopy : kind === 'original' ? gammaShell.openOriginal : gammaShell.keepOffline;
-            run(w.id).catch(() => {});
+            if (kind === 'keep') { cloning = w; said = null; render(); }
+            try {
+              await run(w.id);
+            } catch {
+              // The host gives the detailed reason in its dialog.
+              if (kind === 'keep') say(`Could not clone ${w.name}.`);
+            } finally {
+              if (kind === 'keep') { cloning = null; render(); }
+            }
           };
           act.onclick = go;
           act.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') go(e); };
@@ -1167,12 +1235,41 @@
     all.innerHTML = `<span class="ico">${ICONS.plus}</span><span class="label">All servers…</span><span class="sub">${KEYS.launcher}</span>`;
     all.onclick = () => { closeMenu(); gammaShell.launcher(); };
     menu.appendChild(all);
+    updateRows($('menu'), menu);
+  }
+
+  // A session refresh, probe or sync update can land between press and
+  // release. Leave unchanged rows and a running clone's controls in place
+  // so a refresh loses neither the click nor keyboard focus.
+  function updateRows(live, menu) {
+    const rows = Array.from(menu.children);
+    rows.forEach((row, index) => {
+      const old = live.children[index];
+      if (!old) live.append(row);
+      else if (old.isEqualNode(row)) return;
+      else if (row.dataset.kind === 'clone' && row.dataset.key === old.dataset.key
+          && row.querySelector('.acts').isEqualNode(old.querySelector('.acts'))) {
+        old.title = row.title;
+        old.querySelector('.lines').replaceWith(row.querySelector('.lines'));
+        old.querySelector('.dot').replaceWith(row.querySelector('.dot'));
+      } else {
+        const focused = old.dataset.ws && old.dataset.ws === row.dataset.ws && old.querySelector('.rowAct:focus');
+        old.replaceWith(row);
+        if (focused) {
+          // The chip is only visible to a keyboard inside a focused row.
+          row.focus({ preventScroll: true });
+          row.querySelector('.rowAct')?.focus({ preventScroll: true });
+        }
+      }
+    });
+    while (live.childElementCount > rows.length) live.lastElementChild.remove();
   }
 
   // The sync panel sits under its button, its right edge on the button's.
   function placePanel() {
     const r = $('syncBtn').getBoundingClientRect();
-    $('syncPanel').style.right = `${Math.max(8, window.innerWidth - r.right)}px`;
+    const panel = $('syncPanel');
+    panel.style.right = `${Math.max(8, Math.min(window.innerWidth - r.right, window.innerWidth - panel.offsetWidth - 8))}px`;
   }
   function openDropdown(which) {
     closeMenu();
@@ -1183,8 +1280,15 @@
     gammaShell.barExpand(true);
     // Fresh on every open: servers added and workspaces joined, or what is kept, since the last push.
     // (a touch shell answers keeping() with its server's rows, as its state carries them)
-    if (which === 'menu') gammaShell.state().then((s) => { state = withKeeping(s); render(); });
-    else gammaShell.keeping().then((k) => { state = state.kept ? withKeeping({ ...state, kept: k }) : { ...state, keeping: k }; render(); });
+    if (which === 'menu') readState();
+    else {
+      const before = state;
+      gammaShell.keeping().then((k) => {
+        if (state !== before) return;
+        state = state.kept ? withKeeping({ ...state, kept: k }) : { ...state, keeping: k };
+        render();
+      }).catch(() => {});
+    }
   }
   // Closes whichever dropdown is open. The sync panel closed while it shows
   // the vault dialog cancels the dialog.
@@ -1236,8 +1340,13 @@
     }
     render();
   }
+  // An older snapshot must never undo a push (e.g. clone → open clone).
+  function readState() {
+    const before = state;
+    gammaShell.state().then((s) => { if (state === before) takeState(s); }).catch(() => {});
+  }
   gammaShell.onState(takeState);
-  gammaShell.state().then(takeState);
+  readState();
 </script>
 </body>
 </html>

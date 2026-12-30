@@ -10,4 +10,5 @@
 :is(.setGroup, .setRows) .setRow.syncRow[data-tone="error"] > .setIcon { color: var(--danger); }
 .syncRow[data-tone="busy"] > .setIcon svg { animation: mirrorSpin 1.2s linear infinite; }
 .syncRow :is(.syncWhere, .syncStatus) { display: block; }
+.syncRow .settingDesc > :is(.taskBar, .mirrorFile) { margin-top: var(--space-2); }
 .syncWhere > svg { vertical-align: -2px; }

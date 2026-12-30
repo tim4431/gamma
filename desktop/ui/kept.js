@@ -150,6 +150,14 @@
       ...(failure.fix ? { fix: failure.fix } : {}) };
   }
 
+  // A byte count as the frontend's fmtBytes writes it ("4.2 MB").
+  function size(n) {
+    if (n < 1024) return `${n} B`;
+    if (n < 1048576) return `${(n / 1024).toFixed(0)} KB`;
+    if (n < 1073741824) return `${(n / 1048576).toFixed(1)} MB`;
+    return `${(n / 1073741824).toFixed(1)} GB`;
+  }
+
   // A clone of local server `server`: one row of its `GET /api/mirrors`.
   // `paused`: detached, which the panel's pause and resume do.
   function clone(server, info, servers, net = {}, device = COMPUTER) {
@@ -164,8 +172,13 @@
     if (item.paused) {
       return { ...item, state: 'detached', text: 'Detached', title: 'Nothing is pulled or pushed until you resume it; what both sides did meanwhile merges then.' };
     }
-    if (s.running) {
-      return { ...item, state: 'busy', text: `${p.first ? 'Cloning' : 'Syncing'}${p.total ? ` ${p.done} / ${p.total}` : '…'}`, title: 'A round is running.' };
+    if (s.running || s.asked_at) {
+      const first = p.first ?? !s.last_sync;
+      const text = `${first ? 'Cloning' : 'Syncing'}${p.total ? ` ${count(p.done)} / ${count(p.total)}` : '…'}`;
+      const f = p.file;
+      const file = f ? `${f.dir === 'up' ? '↑' : '↓'} ${size(f.done)}${f.total ? ` / ${size(f.total)}` : ''} · ${f.name}` : '';
+      return { ...item, state: 'busy', text, progress: { first, done: p.done, total: p.total, file: f },
+        file, title: [text, p.page, file].filter(Boolean).join(' · ') };
     }
     // The two servers keep the workspace's data in different shapes (one
     // runs a release with a migration the other lacks): paused until the
@@ -383,6 +396,6 @@
     return '';
   }
 
-  return { COMPUTER, RANK, QUIET, plural, listed, clock, nameOf, originOf, hostOfUrl, upgradeOf, failureOf, failedState, count,
+  return { COMPUTER, RANK, QUIET, plural, listed, clock, nameOf, originOf, hostOfUrl, upgradeOf, failureOf, failedState, count, size,
     clone, zotero, rowsOf, isPublication, summarize, actionSaid };
 })());

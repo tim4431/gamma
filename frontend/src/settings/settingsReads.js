@@ -116,10 +116,12 @@ export function createSettingsReads() {
     // may predate). Only the newest read sent lands, and not after set()
     // has written the path since it was sent: it would bring an older copy
     // than the one shown. A failed one keeps the data shown and says why.
-    read(path, { force = false } = {}) {
+    // A poll bypasses the cache but shares an outstanding read. Otherwise
+    // a list slower than the polling interval never gets to update the UI.
+    read(path, { force = false, poll = false } = {}) {
       if (!force && pending.has(path)) return pending.get(path);
       const now = store.get(path);
-      if (!force && now.at && Date.now() - now.at < FRESH_MS) {
+      if (!force && !poll && now.at && Date.now() - now.at < FRESH_MS) {
         return now.error ? Promise.reject(new Error(now.error)) : Promise.resolve(now.data);
       }
       const written = writes.get(path) || 0;
@@ -129,7 +131,9 @@ export function createSettingsReads() {
         pending.delete(path);
         return (writes.get(path) || 0) === written;
       };
-      const read = apiJson(`${API}${path}`).then((data) => {
+      // Polls can also join the initial or post-create read of this list.
+      const bounded = poll || path === LINK_BASES.mirror || path === LINK_BASES.zotero;
+      const read = apiJson(`${API}${path}`, bounded ? { signal: AbortSignal.timeout?.(30_000) } : {}).then((data) => {
         if (!settle()) return store.get(path).data;
         put(path, { data, error: "", at: Date.now() });
         return data;
@@ -200,7 +204,7 @@ export function useSettingsRead(path, { poll = 0, store: given = null } = {}) {
     if (!path) return undefined;
     store.read(path).catch(() => {});
     if (!poll) return undefined;
-    const timer = setInterval(() => store.read(path, { force: true }).catch(() => {}), poll);
+    const timer = setInterval(() => store.read(path, { poll: true }).catch(() => {}), poll);
     return () => clearInterval(timer);
   }, [store, path, poll]);
   const set = React.useCallback((next) => {

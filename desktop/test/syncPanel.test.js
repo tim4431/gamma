@@ -11,6 +11,28 @@ const { timers, registry, shell, synced, link, detached, server, fresh, until } 
 // The next keeping reading's timer, as the last reading set it.
 const keepingTimer = () => timers.filter((t) => !t.cleared && (t.ms === 15_000 || t.ms === 2_000)).at(-1);
 
+test('a queued clone and its download poll quickly even while another row has a problem', async () => {
+  fresh();
+  const host = server('Local', [link('failed', { status: { last_error: 'offline' } })]);
+  const copy = { workspace_id: 'copy', status: { asked_at: 'now' } };
+  host.fake.routes = (path) => path === '/api/mirrors' ? { mirrors: [copy] } : null;
+  const row = () => shell.keeping().items.find((i) => i.kind === 'clone');
+  await shell.refreshKeeping();
+  assert.equal(shell.keeping().summary.state, 'error');
+  assert.equal(keepingTimer().ms, 2000);
+  assert.equal(row().text, 'Cloning…');
+  const file = { dir: 'down', name: 'paper.pdf', done: 2048, total: 0 };
+  copy.status = { running: true, progress: { first: true, done: 3, total: 9, file } };
+  await shell.refreshKeeping();
+  assert.deepEqual(row().progress, copy.status.progress);
+  assert.equal(row().file, '↓ 2 KB · paper.pdf');
+  assert.equal(keepingTimer().ms, 2000);
+  copy.status = synced;
+  await shell.refreshKeeping();
+  assert.equal(row().progress, undefined);
+  assert.equal(keepingTimer().ms, 15_000);
+});
+
 test('a reading records the servers that hold a Zotero link that is not detached, and only from a list that came', async () => {
   fresh();
   const live = server('Live', [link('w1')]);

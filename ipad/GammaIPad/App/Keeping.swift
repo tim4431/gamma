@@ -39,11 +39,12 @@ enum Kept {
         (row["detached"] as? Bool) == true || (row["mode"] as? String) == "off"
     }
 
-    /// A round running: the next reading comes sooner, as the desktop's does while its button says busy.
+    /// Poll through the wait for a clone's first progress report as well as a running round.
     static func busy(_ rows: KeptRows) -> Bool {
-        (rows.mirrors + rows.zotero).contains { row in
-            ((row["status"] as? [String: Any])?["running"] as? Bool) == true
-        }
+        rows.mirrors.contains { row in
+            guard !publication(row), !detached(row), let status = row["status"] as? [String: Any] else { return false }
+            return (status["running"] as? Bool) == true || (status["asked_at"] as? String)?.isEmpty == false
+        } || rows.zotero.contains { (($0["status"] as? [String: Any])?["running"] as? Bool) == true }
     }
 
     /// The whole-workspace clones among a server's mirrors, detached ones
@@ -79,7 +80,7 @@ enum Kept {
 /// Android's app/Keeping.kt.
 ///
 /// `rows` are the last reading's, read while This iPad's server runs: when
-/// it starts running, every 15 s, every 2 s while a round runs, and when
+/// it starts running, every 15 s, every 2 s while a round runs or a clone is queued, and when
 /// asked (`readNow`, `refresh`). Only a reading for a clone the person asked
 /// for signs in (`signIn`, LocalAPI): the others find the rows of whoever
 /// the page has signed in there, and none once no one is. Each reading has a number,
@@ -107,6 +108,7 @@ final class Keeping: ObservableObject {
     private let defaults: UserDefaults
     private let read: @MainActor (_ signIn: Bool) async throws -> KeptRows
     private var loop: Task<Void, Never>?
+    private var waitingIdle = false
     private var started = 0
     private var applied = 0
 
@@ -120,21 +122,33 @@ final class Keeping: ObservableObject {
     /// and dropped when it stops.
     func localChanged(running: Bool) {
         if running {
-            guard loop == nil else { return }
-            loop = Task { [weak self] in
-                while !Task.isCancelled {
-                    guard let self else { return }
-                    await self.tick()
-                    try? await Task.sleep(nanoseconds: Kept.busy(self.rows) ? Keeping.busyWait : Keeping.idle)
-                }
-            }
+            if loop == nil { poll(now: true) }
             return
         }
         loop?.cancel()
         loop = nil
+        waitingIdle = false
         started += 1
         applied = started // a reading of the server before it stopped is no one's
         drop()
+    }
+
+    /// Replace a long wait after a clone was made or a panel reading found work.
+    private func poll(now: Bool) {
+        loop?.cancel()
+        waitingIdle = false
+        loop = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            if now { await self?.tick() }
+            while !Task.isCancelled {
+                guard let self else { return }
+                self.waitingIdle = !Kept.busy(self.rows)
+                try? await Task.sleep(nanoseconds: self.waitingIdle ? Keeping.idle : Keeping.busyWait)
+                guard !Task.isCancelled else { return }
+                self.waitingIdle = false
+                await self.tick()
+            }
+        }
     }
 
     /// A reading now, its rows applied when no newer reading was; throws when it failed.
@@ -155,6 +169,7 @@ final class Keeping: ObservableObject {
         if mine > applied {
             applied = mine
             take(got)
+            if waitingIdle && Kept.busy(got) { poll(now: false) }
         }
         return got
     }
@@ -168,10 +183,14 @@ final class Keeping: ObservableObject {
     /// launch from now on.
     func hosting(_ clone: KeptClone? = nil) {
         defaults.set(true, forKey: Self.hostsKey)
-        if let clone, !clones.contains(where: { $0.workspace == clone.workspace }) {
+        guard let clone else { return }
+        started += 1
+        applied = started // a reading begun before creation cannot erase the new clone
+        if !clones.contains(where: { $0.workspace == clone.workspace }) {
             clones.append(clone)
             save()
         }
+        if loop != nil { poll(now: true) }
     }
 
     private func tick() async {

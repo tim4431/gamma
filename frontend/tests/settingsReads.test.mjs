@@ -51,6 +51,21 @@ test("sections asking for one path together make one request, and a fresh answer
   assert.equal(asked.length, 2, "force reads again");
 });
 
+test("a progress poll bypasses the cache and a slow response survives the next tick", async () => {
+  asked = [];
+  const path = LINK_BASES.mirror;
+  const reads = createSettingsReads();
+  reads.set(path, { mirrors: [] });
+  answers.set(path, { mirrors: [{ workspace_id: "copy", status: { running: true } }] });
+  const release = gate(path);
+  const first = reads.read(path, { poll: true });
+  assert.equal(reads.read(path, { poll: true }), first);
+  assert.deepEqual(asked, [path]);
+  release();
+  await first;
+  assert.equal(reads.get(path).data.mirrors[0].status.running, true);
+});
+
 test("a read that lands after a write brings an older copy and is dropped; a failed one keeps what was shown", async () => {
   asked = [];
   answers.set("/admin/settings", { quota_mb: 1 });

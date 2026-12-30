@@ -720,7 +720,7 @@ export function WorkspacesSettings({ value }) {
   const currentId = workspace?.id;
   // `value` comes only to a signed-in account that is no guest (App.jsx),
   // so the account's clones and Zotero links are always read.
-  const [mirrors, refreshMirrors] = useMirrors();
+  const [mirrors, refreshMirrors, showClone] = useMirrors();
   const [links, refreshLinks] = useZoteroLinks();
 
   const readAdmin = admin.reload;
@@ -737,7 +737,10 @@ export function WorkspacesSettings({ value }) {
 
   const all = data?.workspaces || [];
   const sync = useSyncLinks({ mirrors, links, refresh: refreshClones, workspaces: all, currentId, switchWorkspace, closeSettings,
-    confirm, setStatus, refreshSession });
+    confirm, setStatus, refreshSession, onCloned(copy) {
+      showClone(copy);
+      if (view.query || view.kind !== "all") onView({ kind: "synced", query: "" });
+    } });
   const mine = new Set(all.map((w) => w.id));
   // every clone and link, detached ones too (their mirror_of / zotero_of read "")
   const linkOf = new Map([...sync.clones, ...sync.zoteroLinks].map((m) => [m.workspace_id, m]));

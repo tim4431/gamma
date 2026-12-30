@@ -1070,7 +1070,9 @@ the web app's settings. The pieces, in Kotlin:
   start kept in the app's preferences (`gamma.local.clones`,
   `gamma.local.hosts`). With a mirror (a clone or a publication) or a
   Zotero link not detached, This device's server starts at launch
-  (`AppModel`). What a row is (a publication, detached, a round running)
+  (`AppModel`). A new clone triggers an immediate read. The bar checks
+  every 2 s while the clone is queued or running and every 15 s when idle.
+  What a row is (a publication, detached, a round running)
   is held to `tests/shared/kept.json`, as the desktop's `ui/kept.js` and
   the iPad's are.
 

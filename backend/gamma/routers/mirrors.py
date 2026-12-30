@@ -89,7 +89,7 @@ def create_mirror(payload: MirrorCreate, request: Request):
     made on the remote (Settings → Integrations there); a read token, or a
     viewer's, gives a pull-only copy. ``workspace_id`` links an existing
     workspace of the caller's under the ``adopt`` policy. The first fill
-    runs in the background."""
+    runs in the background. Follow its status as for Sync now."""
     user_id = _me(request)
     try:
         mirror = sync_engine.create_mirror(user_id, payload.remote_url, payload.token, name=payload.name,
@@ -98,7 +98,9 @@ def create_mirror(payload: MirrorCreate, request: Request):
         raise HTTPException(status_code=400, detail=str(e))
     except sync_engine.RemoteError as e:
         raise HTTPException(status_code=502, detail=e.said)
-    sync_engine.sync_in_background(mirror["workspace_id"])
+    # Clients can read the list before the worker starts. Leave the same
+    # pending mark as Sync now so they keep polling until the fill ends.
+    mirror["status"] = sync_engine.ask_round(mirror["workspace_id"])
     return _info(mirror)
 
 
@@ -135,7 +137,7 @@ def relink(ws: str, payload: Relink, request: Request):
         raise HTTPException(status_code=400, detail=str(e))
     except sync_engine.RemoteError as e:
         raise HTTPException(status_code=502, detail=e.said)
-    sync_engine.sync_in_background(ws)
+    mirror["status"] = sync_engine.ask_round(ws)
     return _info(mirror)
 
 

@@ -847,7 +847,9 @@ async function keepOffline(wsId) {
   const known = registry.findMirror(remoteOrigin, wsId);
   if (known && registry.get(known.server)) return openCopy(wsId);
   const ses = content.webContents.session;
-  const api = serverApi(ses);
+  // Bound each request independently of native confirmation dialogs.
+  // Creation also waits for the host's 60 s check with the origin.
+  const api = serverApi(ses, 30_000);
   const headers = { 'X-Gamma-Workspace': wsId, 'X-Gamma-User': g.user };
   const name = 'Gamma desktop offline copy';
   busy = `Cloning ${ws.name}…`;
@@ -860,6 +862,9 @@ async function keepOffline(wsId) {
       return copies.find((m) => m.remoteUrl === remoteOrigin && m.remoteWs === wsId);
     };
     const open = async (workspace) => {
+      // Follow the first download while the workspace opens, including
+      // when we recovered the copy after losing the create response.
+      syncPanel.refreshKeeping().catch(() => {});
       await openServer(local.id);
       await openGammaWorkspace(workspace);
       buildMenu();
@@ -876,7 +881,7 @@ async function keepOffline(wsId) {
     let mirror;
     try {
       mirror = await api(origin, '/api/mirrors', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(90_000),
         body: JSON.stringify({ remote_url: remoteOrigin, token: token.token, name: `${ws.name} (clone)` }),
       });
       if (!mirror.workspace_id) throw new Error('The local server returned no clone.');
@@ -897,7 +902,6 @@ async function keepOffline(wsId) {
     registry.addMirror({ server: local.id, ...mirrorEntry(mirror) });
     const result = await open(mirror.workspace_id);
     offerBackground(`The clone of ${ws.name}`).catch(() => {});
-    syncPanel.refreshKeeping().catch(() => {});
     return result;
   } finally {
     busy = null;
@@ -911,10 +915,11 @@ async function keepOffline(wsId) {
 // followed (`redirect: 'error'`): a token minted or revoked here goes only
 // to the address it was asked of (docs/dev/https.md "No redirects between
 // Gamma servers").
-function serverApi(ses) {
+function serverApi(ses, timeoutMs = 0) {
   return async (origin, apiPath, init) => {
     let r;
     try {
+      if (timeoutMs && !init?.signal) init = { ...init, signal: AbortSignal.timeout(timeoutMs) };
       r = await ses.fetch(origin + apiPath, { credentials: 'include', cache: 'no-store', ...init, redirect: 'error' });
     } catch (e) {
       const why = `${(e && e.message) || ''} ${(e && e.cause && e.cause.message) || ''}`;
@@ -1080,12 +1085,12 @@ async function signIn(api, local, origin) {
 // local server gets a cookie jar of its own (an in-memory partition): every
 // sidecar is 127.0.0.1, and a cookie does not tell ports apart, so signing
 // into one in the window's session would sign the window out of another.
-async function localServer(serverId) {
+async function localServer(serverId, timeoutMs) {
   const srv = registry.get(serverId);
   const entry = srv && srv.type === 'local' ? sidecar.status(serverId) : null;
   if (!entry) throw new Error('That server is not running');
   const origin = new URL(entry.url).origin;
-  const api = serverApi(session.fromPartition(`keeping-${serverId}`));
+  const api = serverApi(session.fromPartition(`keeping-${serverId}`), timeoutMs);
   await signIn(api, srv, origin);
   return { srv, origin, api };
 }
