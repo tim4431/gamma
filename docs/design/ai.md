@@ -101,9 +101,9 @@ see what you said and interrupt the spoken answer.
 - Say “next page”, “scroll down two pages” or “go to page five” to move
   in the open PDF. Select text on a single visible page and say “highlight
   this” to mark it with the usual highlight permissions and undo.
-- Ask to see a figure and the same temporary mark as a citation frames
-  the area for ten seconds. Click its citation to bring it back. Ask to
-  save a drawing to keep one in the notes.
+- A figure citation frames the area until you click outside it, press
+  Escape or open another citation, just like a text citation. Click the
+  citation to bring it back. Ask to save a drawing to keep one in the notes.
 - Only a complete command operates the reader. Document questions and
   edits go to the selected chat with its history, passages and permissions.
   “Ask in chat” makes even a command a question.

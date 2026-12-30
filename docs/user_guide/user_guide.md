@@ -394,7 +394,7 @@ For ordinary conversation, Realtime answers you directly. Completed exchanges ap
 
 Try “read the second page and find the proof”, “zoom to 125 percent”, “explain the selected text” or “open the second citation”. Realtime can request text from your selection or the open PDF. Gamma sends the requested excerpts to OpenAI. **Tools & permissions** controls which tools can run. Gamma asks for confirmation if the model proposes a highlight. A direct command such as “highlight this” acts on the visible selection immediately.
 
-With a PDF open, try “Which figure best supports that claim? Circle it.” Gamma Chat uses the page you were reading when you started speaking. A chat model that can see images and use tools can briefly frame the figure, leaving your notes and PDF unchanged. This uses **View pages and handwriting** and **Show pages**. The frame clears after ten seconds or when you click outside it. Click its citation in chat to see it again. You can type the same request.
+With a PDF open, try “Which figure best supports that claim? Circle it.” Gamma Chat uses the page you were reading when you started speaking. A chat model that can see images and use tools can frame the figure, leaving your notes and PDF unchanged. This uses **View pages and handwriting** and **Show pages**. Like a quoted passage, the frame stays visible until you click outside it, press Escape or open another citation. Click its citation in chat to see it again. You can type the same request.
 
 To keep a drawing, ask explicitly, for example “Draw a red ellipse around Figure 4 and save it as an annotation.” If **Draw on pages** is set to **Ask**, review the proposed change in chat first.
 

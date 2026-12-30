@@ -274,11 +274,10 @@ zoom carries them without a lookup. They are the glyph boxes the finder
 read, one per line (MuPDF's, or the recognized words' on a recognized page),
 as an agent's highlight is drawn. The marks (`.pdfCitationMark`, the
 translation shimmer) ignore pointer input and never touch the annotation or
-note store. A click outside the passage or Escape removes them; there is no
-close button. For a figure, `locateCitation` uses the supplied rectangle
+note store. For a figure, `locateCitation` uses the supplied rectangle
 directly, skipping quote lookup and OCR. The mark carries the area
-selection border and expires after ten seconds for hands-free reading.
-Showing another citation cancels the old timer.
+selection border. Both types of mark stay visible until a click outside
+the mark, Escape or another citation replaces them.
 
 Coverage: `frontend/tests/pdfCitation.test.mjs` and the Chinese scan in
 `frontend/tests/e2e/scenarios/scanLayer.mjs` (both OCR paths),
