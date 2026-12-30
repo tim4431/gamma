@@ -210,10 +210,11 @@ if npm reports pending install scripts, run `npm approve-scripts` for
 static file server over `dist/` shows the site (serve `index.html` for a
 directory URL, as the Worker's `auto-trailing-slash` handling does).
 
-After building, run `node --test test/home.browser.mjs` with the frontend's
-Playwright and Chromium installed. It serves the built files to an intercepted
-test origin and checks platform downloads, GitHub failure, Google Play
-availability and demo playback without a network connection.
+After building, run `node --test test/*.browser.mjs` with the frontend's
+Playwright and Chromium installed. The tests serve the built files to an
+intercepted test origin and check platform downloads, GitHub failure, Google
+Play availability, demo playback and marketplace search without a network
+connection.
 
 ## Extension directory
 
@@ -286,9 +287,14 @@ This is read from wrangler's code and was never needed so far.
 
 The header's **Extensions** link opens the marketplace on desktop and in
 the phone menu. The directory and detail pages remain readable without
-JavaScript. With JavaScript, search is available even for a single listing.
+JavaScript. The official Daily arXiv listing reuses the homepage preview.
+The preview belongs to the listing, so filtering or withdrawing it also
+hides the preview. Other listings use a compact layout.
+
+With JavaScript, search is available even for a single listing.
 It filters the public catalog in the browser by name, id, description,
 repository, publisher and contributions, and hides a section with no match. Queries stay on the device.
+Ctrl+K or ⌘K focuses the field and selects the query.
 **Clear search** and Escape restore the listings and keep focus in the
 field. Use a text field with the searchbox role and a search keyboard.
 The native search control caused WebKit to close the page when opening
