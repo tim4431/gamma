@@ -1668,9 +1668,8 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     review.ghost(id);
   };
 
-  // Wait for this document, scroll to the cited page and ask the server
-  // where the quote stands (pdfCitation.js). A scan may take a few seconds
-  // to read. Dismissing it also stops the lookup, even before its notice.
+  // Quotes and areas stay marked until dismissed or replaced. Only a
+  // quote needs a lookup, with a delayed notice while a scan is read.
   const [activeCitation, setActiveCitation] = useState(null);
   useEffect(() => {
     setActiveCitation(null);
@@ -1683,19 +1682,16 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       setActiveCitation(null);
       onMarkDone?.(citation);
     };
-    let timer = citation.quote && setTimeout(() => {
+    const pending = citation.quote ? setTimeout(() => {
       if (!signal.aborted) setActiveCitation({ ...citation, place: { status: "looking" } });
-    }, 500);
-    signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+    }, 500) : null;
+    signal.addEventListener("abort", () => clearTimeout(pending), { once: true });
     const found = locateCitation(citation, { signal, pdfDoc, apiJson });
     Promise.all([shown, found]).then(([, place]) => {
       if (signal.aborted) return;
-      clearTimeout(timer);
+      clearTimeout(pending);
       const page = place?.page >= 1 && place.page <= pdfDoc.numPages ? place.page : citation.page;
       setActiveCitation({ ...citation, page, place });
-      // A visual pointer clears even while reading hands-free. Its link
-      // can show it again. Never expire a newer citation with this timer.
-      if (citation.box) timer = setTimeout(dismiss, 10_000);
     });
     const onKey = (e) => { if (e.key === "Escape") dismiss(); };
     const clickAway = (e) => {

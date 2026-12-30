@@ -3361,7 +3361,7 @@ export async function chatNavigationScenarios(env) {
     } finally { await ctx.close(); }
   });
 
-  await step("chat navigation: voice mode briefly frames a figure like a citation and only saves ink on a separate approved request", async () => {
+  await step("chat navigation: voice mode frames a figure until dismissed and only saves ink on a separate approved request", async () => {
     const me = await reviewAccount();
     const quote = "Figure 4 illustrates the local patch";
     const figure = {
@@ -3429,15 +3429,18 @@ export async function chatNavigationScenarios(env) {
       await page.evaluate(() => window.rt.finish());
       await listening(page);
       if (flags.keep) await page.screenshot({ path: `${server.dir}/voice-figure.png` });
-      await page.clock.fastForward(10_100);
-      await mark.waitFor({ state: "detached" });
-      const link = page.getByRole("link", { name: "p. 2", exact: true });
-      await link.click();
-      await frame.waitFor();
+      await page.clock.fastForward(15_000);
+      assert(await frame.isVisible(), "the figure stays marked past the former ten-second cutoff");
       const r = await frame.boundingBox();
       await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
       assertEq(await mark.count(), 1, "a click inside the area keeps the citation");
       await page.mouse.click(r.x - 15, r.y + r.height / 2);
+      await mark.waitFor({ state: "detached" });
+      await page.getByRole("link", { name: "p. 2", exact: true }).click();
+      await frame.waitFor();
+      await page.clock.fastForward(15_000);
+      assert(await frame.isVisible(), "reopening the citation also keeps the frame until dismissed");
+      await page.locator(".chatBubble.ai strong", { hasText: "Figure 4" }).click();
       await mark.waitFor({ state: "detached" });
       assertEq(JSON.stringify(await children()), JSON.stringify(before), "showing and reopening leave the notes alone");
       await until(async () => {

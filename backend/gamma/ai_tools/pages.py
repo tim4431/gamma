@@ -237,7 +237,7 @@ TOOLS = [
             "name": "show_page",
             "description": (
                 "Show the user a page in the app. On a PDF (`pdf_page`), point out a passage with a `quote` "
-                "or briefly frame a figure with a `box` after viewing the page. This saves no marks. "
+                "or frame a figure with a `box` after viewing the page. This saves no marks. "
                 "For a note use `block_id`, for a text file use `line`. When the chat is beside that page it "
                 "jumps there at once; another page opens when your reply ends. Use it when the user asks you to "
                 "show, open or take them to something; once a reply."),
