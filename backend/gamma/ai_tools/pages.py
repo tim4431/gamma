@@ -5,17 +5,18 @@ notes that link to a page or a block)."""
 import re
 
 from ..ai_context import is_text_document
+from ..ai_pictures import parse_box
 from ..blocks_store import FOLDERS, page_ancestors, page_root_id, write_lock
-from ..documents.model import is_pdf, page_document
-from .base import (_NOTE_SNIPPET, _TITLE_MAX, _drawing_hand, _int_arg, _load_scoped_block, _load_scoped_page, _made,
-                   _one_line, _resolve_folder, _save_folder, _scope_pages, _where)
+from ..documents.model import is_pdf, page_document, pdf_file_hash
+from .base import (_BOX_ARG, _NOTE_SNIPPET, _TITLE_MAX, _drawing_hand, _int_arg, _load_scoped_block, _load_scoped_page,
+                   _made, _one_line, _resolve_folder, _save_folder, _scope_pages, _where)
 
 
 # --- showing a page in the app ------------------------------------------------------
 
 def _run_show_page(conn, ws: str, scope: dict, args: dict):
     """Ask the app to show the user a page (``needs: "app"``: only a live
-    chat in the app has one): at a PDF page and passage, a note, or a text
+    chat in the app has one): at a PDF page, passage or area, a note, or a text
     file's line. The app jumps at once when the page is open in the chat's
     view, and opens it when the reply ends otherwise (App.jsx
     ``handleAgentEvent``); nothing is stored."""
@@ -29,7 +30,22 @@ def _run_show_page(conn, ws: str, scope: dict, args: dict):
     page_no = _int_arg(args, "pdf_page", 0, 0, 100_000)
     line = _int_arg(args, "line", 0, 0, 10_000_000)
     quote = " ".join(str(args.get("quote") or "").split())[:500]
-    if block_id and block_id != page_id:
+    cite = ""
+    if args.get("box") is not None:
+        if not is_pdf(view) or not page_no or block_id or line or quote:
+            return "error: give a PDF page_id, pdf_page and box alone for a temporary region", None
+        box = parse_box(args["box"])
+        if not box:
+            return "error: box needs [left, top, right, bottom] in page fractions, from 0 to 1", None
+        if (page_id, page_no, pdf_file_hash(view)) not in scope.get("pdf_views", ()):
+            return ("error: call view_pdf_page for this page and wait for the picture before choosing a box. "
+                    "If viewing is unavailable, use the caption's exact quote or just the page."), None
+        show.update(pdf_page=page_no, box=list(box))
+        where = f" at an area of PDF page {page_no}"
+        coords = ",".join(f"{v:g}" for v in box)
+        cite = (" This is temporary. Include this citation so the user can show it again: "
+                f"[p. {page_no}](/?page={page_id}&pdf_page={page_no}&box={coords})")
+    elif block_id and block_id != page_id:
         if page_root_id(conn, block_id) != page_id:
             return "error: that block is not a note of this page: read_block lists its notes", None
         show["block_id"], where = block_id, f" at note [{block_id}]"
@@ -45,7 +61,7 @@ def _run_show_page(conn, ws: str, scope: dict, args: dict):
         show.update(pdf_page=page_no, **({"quote": quote} if quote else {}))
         where = f" at PDF page {page_no}" + (f", “{quote[:60]}”" if quote else "")
     return (f"ok — the app shows the user “{title}”{where}: at once when the chat is beside that page, else "
-            "when your reply ends. Don't describe the navigation; say what to look at there.",
+            "when your reply ends. Don't describe the navigation; say what to look at there." + cite,
             {"kind": "show", "page_id": page_id, "title": title, "show": show,
              "summary": f"Showed “{title[:60]}”{where[:60]}"})
 
@@ -220,8 +236,9 @@ TOOLS = [
         "spec": {
             "name": "show_page",
             "description": (
-                "Show the user a page in the app: at a PDF page and passage (`pdf_page`, with a `quote` of "
-                "it), at a note (`block_id`), or at a text file's `line`. When the chat is beside that page it "
+                "Show the user a page in the app. On a PDF (`pdf_page`), point out a passage with a `quote` "
+                "or frame a figure with a `box` after viewing the page. This saves no marks. "
+                "For a note use `block_id`, for a text file use `line`. When the chat is beside that page it "
                 "jumps there at once; another page opens when your reply ends. Use it when the user asks you to "
                 "show, open or take them to something; once a reply."),
             "parameters": {
@@ -230,6 +247,7 @@ TOOLS = [
                     "page_id": {"type": "string"},
                     "pdf_page": {"type": "integer", "minimum": 1},
                     "quote": {"type": "string", "description": "the passage, verbatim, to light up"},
+                    "box": _BOX_ARG,
                     "block_id": {"type": "string", "description": "a note of the page"},
                     "line": {"type": "integer", "minimum": 1},
                 },

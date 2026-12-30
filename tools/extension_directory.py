@@ -10,8 +10,8 @@ workflow can check a repository anybody submits
 (.github/workflows/extension-directory.yml). ``try`` gives an author the same
 answer before that, by hand or on every push
 (.github/workflows/check-extension.yml). The rules for authors:
-docs/extensions/publishing.md. Needs Python 3.12 and no packages, and Git
-for ``try``.
+docs/extensions/publishing.md. Needs Python 3.12 and Git for ``try``. The
+entry checks use Node.js and Gamma's frontend parser when available.
 
     python tools/extension_directory.py try <folder> [--repository owner/repo] [--ref v1.0.0] [--offline]
     python tools/extension_directory.py check
@@ -19,10 +19,11 @@ for ``try``.
     python tools/extension_directory.py withdraw <id> "<reason>"
     python tools/extension_directory.py import
     python tools/extension_directory.py update issues.json --out <dir>
+    python tools/extension_directory.py publish-official <id> --ref v1.0.0 --commit <checked-sha>
     python tools/extension_directory.py submission event.json --out <dir>
     python tools/extension_directory.py approve event.json comments.json issue.json
 
-``add``, ``approve``, ``withdraw`` and ``import`` print SQL. ``--index`` before
+``add``, ``approve``, ``publish-official``, ``withdraw`` and ``import`` print SQL. ``--index`` before
 the command names another published index, as an address or a file.
 GITHUB_TOKEN, when set, raises GitHub's rate limit. It needs no permission.
 """
@@ -360,12 +361,12 @@ def inspect(raw, repository="", ref="", commit="", *, check_entries=False):
     return item, problems
 
 
-def examine(index, name, ref, commit="", *, official=False, again=False):
+def examine(index, name, ref, commit="", *, official=False, again=False, check_entries=False):
     """Read one version of a package from GitHub and apply every rule. The
     commit is the tag's, unless an earlier check settled it. With again,
     listing what is listed already is no problem."""
     repository, commit, raw, problem = download(name, ref, commit)
-    item, problems = inspect(raw, repository, "" if problem else ref, commit)
+    item, problems = inspect(raw, repository, "" if problem else ref, commit, check_entries=check_entries)
     if problem:
         problems.insert(0, problem)
     if item:
@@ -473,6 +474,37 @@ def register(index, item, source, official=False):
                       item.id, item.id, count, item.id, release["version"], item.commit)
     tell(item.id, channel="official" if official else channel or "community", repository=repository, release=release)
     return change
+
+
+def publish_official(index, key, ref, commit):
+    """Only the newest tag of an active official repository. Derive the
+    repository from the directory again in the job that can publish."""
+    if problems := list(directory_problems(index)):
+        raise Refused(problems)
+    entry = index["official"].get(key)
+    if not entry or entry.get("withdrawn") or key in index["community"]:
+        raise ValueError(f"{key} is not an active official extension.")
+    name = remote.repository(entry["repository"])
+    latest = newest_tag(github(name).tags())
+    if not latest or latest[1:] != (ref, commit) or not re.fullmatch("[0-9a-f]{40}", commit):
+        raise ValueError("The checked commit must still be the newest version tag.")
+    item = examine(index, name, ref, commit, again=True, check_entries=True)
+    if item.id != key or not same_repository(entry, item.repository) or item.commit != commit:
+        raise ValueError("The checked repository, extension id or commit changed.")
+    release = {"version": item.info["version"], "apiVersion": item.info["apiVersion"], "commit": commit}
+    tell(key, channel="official", repository=entry["repository"], release=release)
+    if is_listed(index, item):
+        return ""  # A concurrent run published it. Still verify the public entry.
+    # The register is append-only. Test the baseline and channel in the
+    # INSERT itself, so a concurrent withdrawal or update stops this write.
+    base = newest(entry)
+    return sql("INSERT INTO releases (extension, version, sha, api, manifest, source) "
+               "SELECT id, ?, ?, ?, ?, ? FROM extensions WHERE id = ? AND repository = ? "
+               "AND official = 1 AND coalesce(withdrawn, '') = '' "
+               "AND (SELECT count(*) FROM releases WHERE extension = ?) = ? "
+               "AND EXISTS (SELECT 1 FROM releases WHERE extension = ? AND version = ? AND sha = ?)",
+               release["version"], commit, json.dumps(release["apiVersion"]), dump(item.manifest).decode(),
+               by_hand(), key, entry["repository"], key, len(entry["releases"]), key, base["version"], base["commit"])
 
 
 def older_manifest(key, entry, release):
@@ -700,6 +732,10 @@ def report(index, item, body):
     asks = "".join(f"\n**It asks each person for {PERMISSIONS[name]}.** Its reason: {plain(reason)}\n"
                    for name, reason in item.info["permissions"].items())
     rows = "\n".join(most([f"| {plain(title, 80)} | {kind} |" for title, kind in additions(item.info)], 50, "| … and {} more | |"))
+    next_step = ("Gamma will recheck the newest tag and publish this official update automatically."
+                 if item.id in index["official"] else
+                 "After reviewing this commit, a maintainer with write access can comment `/approve` "
+                 "or add the `extension-approved` label. Editing the issue checks it again.")
     return marker, f"""### `{item.id}` {item.info['version']} passes the checks
 
 **{plain(item.info['name'], 80)}**: {plain(item.info['description'])}
@@ -721,18 +757,33 @@ These declarations come from the author. Check actual data access and external r
 |---|---|
 {rows}
 
-The checks read the files and ran nothing. A maintainer looks at this commit next and lists it with the label `extension-approved`. Editing the issue checks it again.
+The checks read the files and ran nothing. {next_step}
 """
+
+
+def official_updates(out, items):
+    """Pass only checked ids, tags and commits to the publishing job."""
+    out.mkdir(parents=True, exist_ok=True)
+    updates = [{"id": item.id, "ref": item.ref, "commit": item.commit} for item in items]
+    (out / "official.json").write_bytes(dump(updates))
 
 
 def submission(index, event, out):
     issue = event["issue"]
     result = {"ok": False}
+    automatic = []
     try:
         repository, ref = field(issue["body"], "Repository"), field(issue["body"], "Version tag")
         if not repository or not ref:
             raise ValueError("The issue names no repository or no version tag.")
-        marker, text = report(index, examine(index, repository, ref), issue["body"])
+        item = examine(index, repository, ref)
+        if item.id in index["official"]:
+            latest = newest_tag(github(item.repository).tags())
+            if not latest or latest[1:] != (item.ref, item.commit):
+                raise ValueError("Submit the newest version tag of this official extension.")
+        marker, text = report(index, item, issue["body"])
+        if item.id in index["official"]:
+            automatic.append(item)
         result = {"ok": True, **marker}
     except (ValueError, remote.Problem) as exc:
         result["problems"] = getattr(exc, "problems", [str(exc)])
@@ -740,7 +791,7 @@ def submission(index, event, out):
                 + "\n".join(most(["- " + plain(problem) for problem in result["problems"]], 25, "- … and {} more"))
                 + f"\n\n[How to correct it]({FIXES}). Edit this issue, or close and reopen it, to have it checked again.\n")
         marker = {}
-    out.mkdir(parents=True, exist_ok=True)
+    official_updates(out, automatic)
     (out / "result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     (out / "comment.md").write_text(comment(marker, text), encoding="utf-8")
 
@@ -749,20 +800,48 @@ def comment(marker, text):
     return f"<!-- gamma-extension-submission {json.dumps(marker)} -->\n{text}"
 
 
+def approval_time(event, comments, current):
+    """A label or a new, still present /approve from the user the workflow authorized."""
+    issue = event["issue"]
+    if (current["number"] != issue["number"] or current["state"] != "open"
+            or "pull_request" in current or "pull_request" in issue or request_id(current["body"]) != request_id(issue["body"])):
+        raise ValueError("The issue or approval changed. Review the open issue and approve again.")
+    labels = {label["name"] for label in current["labels"]}
+    if "comment" not in event:
+        if "extension-approved" not in labels or current["updated_at"] != issue["updated_at"]:
+            raise ValueError("The issue or approval changed. Review the open issue and apply the approval label again.")
+        return issue["updated_at"]
+
+    command = event["comment"]
+    sender = event["sender"]
+    at = command["created_at"]
+    live = next((note for note in comments if note.get("id") == command["id"]), None)
+
+    def unchanged(note):
+        return (note["body"] == "/approve" and note["created_at"] == note["updated_at"] == at
+                and all(note["user"][key] == sender[key] for key in ("login", "id", "type")))
+
+    # The event's issue snapshot can predate its comment. The comment, not
+    # the issue's last activity, determines which reports it can approve.
+    if (event["action"] != "created" or sender["type"] != "User" or issue["state"] != "open"
+            or not (current["title"].startswith("[Extension]") or "extension-submission" in labels)
+            or current["updated_at"] not in (issue["updated_at"], at)
+            or not live or not unchanged(command) or not unchanged(live)):
+        raise ValueError("Expected a new, unedited /approve comment from the approving maintainer on an open extension issue.")
+    return at
+
+
 def approve(index, event, comments, current):
     """Only the latest, unedited check of this exact request can be approved."""
     issue = event["issue"]
-    if (current["number"] != issue["number"] or current["state"] != "open"
-            or not any(label["name"] == "extension-approved" for label in current["labels"])
-            or current["updated_at"] != issue["updated_at"] or request_id(current["body"]) != request_id(issue["body"])):
-        raise ValueError("The issue or approval changed. Review the open issue and apply the approval label again.")
+    approved = approval_time(event, comments, current)
     result = next(((comment, json.loads(match[1])) for comment in reversed(comments)
                    if comment["user"]["login"] == BOT and (match := MARKER.match(comment["body"]))), None)
     if not result or not result[1]:
-        raise ValueError("The newest check before the label was added did not pass.")
+        raise ValueError("The newest check before approval did not pass.")
     posted, marker = result
-    # GitHub exposes seconds. A report in the label's second might be newer.
-    if (posted["created_at"] >= issue["updated_at"] or posted.get("updated_at", posted["created_at"]) != posted["created_at"]
+    # GitHub exposes seconds. A report in the approval's second might be newer.
+    if (posted["created_at"] >= approved or posted.get("updated_at", posted["created_at"]) != posted["created_at"]
             or marker.get("request") != request_id(issue["body"])):
         raise ValueError("This check does not cover the approved request. Reopen the issue for a fresh check and approve again.")
     item = examine(index, marker["repository"], marker["ref"], marker["commit"], again=True)
@@ -794,10 +873,8 @@ def proposed(issues):
 
 
 def update(index, issues, out):
-    """Read every listed repository again: popularity.sql has the stars and
-    the last push, and each newer version tag gets a folder in issues/ with the
-    issue its author could have opened and the answer to it."""
-    known, statements = proposed(issues), []
+    """Check the newest tags. Only community updates need review issues."""
+    known, statements, automatic = proposed(issues), [], []
     (out / "issues").mkdir(parents=True, exist_ok=True)
     for key, entry in {key: entry for entries in index.values() for key, entry in entries.items()}.items():
         if entry.get("withdrawn"):
@@ -811,6 +888,14 @@ def update(index, issues, out):
                                   stars if type(stars) is int else None, pushed if isinstance(pushed, str) else None, key))
             last = newest_tag(git.tags())
             if not last or last[0] <= version(newest(entry)["version"]):
+                continue
+            if key in index["official"]:
+                # An open issue, even one submitted by a stranger, must not
+                # prevent a checked update of the official repository.
+                item = examine(index, name, *last[1:])
+                if item.id != key or not same_repository(entry, item.repository):
+                    raise ValueError("The official repository or extension id changed.")
+                automatic.append(item)
                 continue
             number = known.get((name.lower(), last[1]))
             if number == 0:
@@ -828,6 +913,7 @@ def update(index, issues, out):
         except (ValueError, remote.Problem) as exc:
             # One broken repository does not hold the others up.
             print(one_line(f"{key}: {exc}"), file=sys.stderr)
+    official_updates(out, automatic)
     (out / "popularity.sql").write_text("".join(statements), encoding="utf-8")
 
 
@@ -852,6 +938,10 @@ def main(argv=None):
     one = commands.add_parser("update", help="look for newer version tags of the listed packages")
     one.add_argument("issues", type=Path)
     one.add_argument("--out", type=Path, required=True)
+    one = commands.add_parser("publish-official", help="print SQL for a checked update of an existing official extension")
+    one.add_argument("id")
+    one.add_argument("--ref", required=True)
+    one.add_argument("--commit", required=True)
     one = commands.add_parser("withdraw", help="print the SQL that withdraws a listing, or reinstates it with an empty reason")
     one.add_argument("id")
     one.add_argument("reason")
@@ -880,6 +970,8 @@ def main(argv=None):
             print(import_sql(index, args.index or INDEX), end="")
         elif args.command == "update":
             update(index, json.loads(args.issues.read_bytes()), args.out)
+        elif args.command == "publish-official":
+            print(publish_official(index, args.id, args.ref, args.commit), end="")
         elif args.command == "withdraw":
             print(withdraw(index, args.id, args.reason), end="")
         elif args.command == "submission":

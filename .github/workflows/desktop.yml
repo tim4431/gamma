@@ -650,7 +650,7 @@ jobs:
             # The stores take a release from main that is not a pre-release
             # (the store job; the Mac App Store's build is made by hand).
             if [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$PRERELEASE" != "true" ]; then
-              badge "Download on the Mac App Store" "https://toolbox.marketingtools.apple.com/api/v2/badges/download-on-the-mac-app-store/black/en-us" "https://apps.apple.com/us/app/gamma-pdf-reader/id6814705181?mt=12" 172
+              badge "Download on the Mac App Store" "https://toolbox.marketingtools.apple.com/api/v2/badges/download-on-the-mac-app-store/black/en-us" "https://apps.apple.com/us/app/gamma-pdf-reader/id6814705181?platform=mac" 172
               badge "Download from the Microsoft Store" "https://get.microsoft.com/images/en-us%20dark.svg" "https://apps.microsoft.com/detail/9N8WGWR2J2MV" 161
               echo
               echo
@@ -670,7 +670,7 @@ jobs:
             echo "<details><summary><b>First launch, install and updates</b></summary>"
             echo
             if [ -n "$stores" ]; then
-              echo "- **Stores** — the Mac App Store and the Microsoft Store install Gamma signed and keep it up to date. Each takes a release after its store's review, so it can trail this one. The Mac App Store's runs in Apple's sandbox: it opens PDFs from the Finder but not folders, and keeps its data apart from a dmg install's."
+              echo "- **Stores** — the Mac App Store and the Microsoft Store keep Gamma up to date after each store's review. To install extensions locally, choose a standalone installer. The Mac App Store and DMG builds keep separate libraries."
             fi
             if [ "$WIN_SIGNED" = "true" ]; then
               echo "- **Windows** — code-signed (Azure Trusted Signing)."
@@ -704,10 +704,11 @@ jobs:
             if [ "$GITHUB_REF" = "refs/heads/main" ]; then
               echo "## iPad app"
               echo
+              badge "Download on the App Store for iPad" "$drawn/app-store.svg" "https://apps.apple.com/us/app/gamma-pdf-reader/id6814705181?platform=ipad" 132
               badge "Get the iPad app beta on TestFlight" "$drawn/testflight-ipad.svg" "https://testflight.apple.com/join/nTmSHDx6" 161
               echo
               echo
-              echo "Install Apple's TestFlight app, then open the link on the iPad. The iPad build of this release reaches TestFlight once it has been built and Apple has processed it."
+              echo "Get the stable iPad app from the App Store. To try this release, open the beta invitation on your iPad after Apple processes the TestFlight build."
               echo
             fi
             if [ -n "$apk" ]; then

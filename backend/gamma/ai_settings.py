@@ -1034,6 +1034,18 @@ def require_enabled(rt: dict) -> dict:
     return rt
 
 
+def realtime_connection(rt: dict, model_hint: str = "") -> dict | None:
+    """A personal voice connection, preferring the current chat's provider.
+
+    WebRTC usage goes directly to the browser. Gamma cannot enforce a shared
+    allowance on that connection, so even an unlimited shared key stays out.
+    """
+    hinted = model_hint.partition(":")[0] if model_hint else (rt["default"] or {}).get("provider")
+    eligible = {pid: conf for pid, conf in rt["providers"].items()
+                if not is_server_id(pid) and ai_protocols.of(conf).realtime(conf)}
+    return eligible.get(hinted) or next(iter(eligible.values()), None)
+
+
 def transcriber_of(rt: dict, model_hint: str = "") -> str:
     """The id of the connection of ``rt`` (an ai_runtime) speech-to-text
     goes through, "" when none can take it. It needs an OpenAI credential,

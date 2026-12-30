@@ -18,9 +18,9 @@ export default {
   parts: [
     { clip: "window-dock", title: T("Arrange windows"),
       steps: [
-        { beat: 0, text: T("Drag a window by its title; a lit box shows where it will dock") },
-        { beat: 1, text: T("Drop on the lit box to dock, or on another title to group windows as tabs. Use **Arrange windows** to split or move the group.") },
-        { beat: 2, text: T("Double-click a title to fold the window to a bar; click the bar to open it") },
+        { beat: 0, text: T("Drag a title to a document edge to dock it, or onto another title to group tabs.") },
+        { beat: 1, text: T("Drop near a window edge to split it where the preview shows. Drag **Arrange windows** to move the whole group.") },
+        { beat: 2, text: T("Double-click a title to fold the window. Click a tab to reopen it, right-click to arrange it or use its × to close it.") },
         { text: T("Enable a tool in **Settings › Extensions** to see its windows and layouts in **View**") },
       ] },
     { clip: "split-panes", title: T("Two pages side by side"),

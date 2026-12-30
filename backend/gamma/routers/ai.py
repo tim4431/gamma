@@ -1,6 +1,7 @@
 """AI chat, provider settings, model discovery, and the subscription sign-in routes."""
 
 import hashlib
+import http.client
 import ipaddress
 import json
 import queue
@@ -10,7 +11,7 @@ import threading
 import time
 import urllib.error
 from typing import Literal
-from urllib.request import urlopen
+from urllib.request import HTTPRedirectHandler, urlopen
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
@@ -37,6 +38,7 @@ from ..ai_agent import AgentLoop, ApprovalGate, Conversation, Helper, PaperWait
 from ..ai_tools import extensions as extension_tools
 from ..ai_tools.base import READ_CHARS_MAX
 from ..ai_tools.prompt import AGENT_PROMPT, CITATION_PROMPT, agent_system
+from ..ai_voice import voice_context
 from ..ai_tools.registry import (
     DATED_TOOLS,
     chat_tools,
@@ -63,7 +65,8 @@ from ..ai_decisions import DecisionRequest, InvalidAnswers, NetworkDecisionReque
 from ..ai_permissions import permission_state
 from ..ai_protocols import DEFAULT_MAX_TOKENS
 from ..ai_protocols.base import reasoning_text, truncated_stop
-from ..ai_roles import ROLES, ModelUnavailable, import_roles, resolve_model as _resolve_model, routed, set_roles
+from ..ai_roles import (MAX_PICK_LEN, ROLES, ModelUnavailable, import_roles, resolve_model as _resolve_model,
+                        routed, set_roles)
 from ..ai_settings import (
     MAX_MODELS_LEN,
     MAX_NAME_LEN,
@@ -88,6 +91,7 @@ from ..ai_settings import (
     own_entries,
     protocol_choices,
     provider_label,
+    realtime_connection,
     renew_rejected,
     require_ai_runtime,
     save_tool_check,
@@ -124,10 +128,16 @@ FALLBACK_EFFORTS = ["low", "medium", "high"]
 # values. The chat offers each model just the tiers it has (GET
 # /ai/model-info) and sends nothing unless the user picked one.
 SPEED_LEVELS = set(ai_protocols.SPEED_ORDER)
+_VOICE_LANGUAGE = r"^([a-z]{2})?$"
 
 
 class AIChatRequest(BaseModel):
     prompt: str
+    # A spoken question routed to this same chat. Physical page in the
+    # focused PDF at speech onset, never a document id or a grant of access.
+    voice: bool = False
+    voice_page: int | None = Field(default=None, strict=True, ge=1, le=100000)
+    voice_language: str = Field("", pattern=_VOICE_LANGUAGE)
     # Context is PAGES from the user's knowledge base: `pages` (several — a
     # report across pages) or, when empty, the one page of `page_id` (the
     # open page; its PDF, if any, is derived server-side from its document,
@@ -612,6 +622,7 @@ def ai_models(request: Request):
         # an OpenAI-protocol key; the chat's mic shows only then). The same
         # entries /ai/transcribe picks from, models picked or not.
         "transcribe": any(ai_protocols.of(conf).transcription(conf) for conf in rt["providers"].values()),
+        "realtime": not request.state.is_guest and realtime_connection(rt) is not None,
         # The connection dictation goes through with the chat model as the
         # hint (ai_settings.transcriber_of), null when none can take it:
         # the Speech to text row of Settings → AI → Models names it.
@@ -1464,6 +1475,57 @@ def search_service_test(service: str, request: Request):
     return search_services.test(user_id, service)
 
 
+# --- Voice conversations -----------------------------------------------------
+
+_SDP_LIMIT = 64 * 1024
+
+
+class RealtimeRequest(BaseModel):
+    sdp: str = Field(max_length=_SDP_LIMIT)
+    language: str = Field("", pattern=_VOICE_LANGUAGE)
+    model_hint: str = Field("", max_length=MAX_PICK_LEN)
+
+
+class _NoVoiceRedirects(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def _audio_sdp(sdp: str) -> bool:
+    return sdp.startswith(("v=0\r\n", "v=0\n")) and "\nm=audio " in sdp and "\0" not in sdp
+
+
+@router.post("/ai/realtime")
+def ai_realtime(payload: RealtimeRequest, request: Request):
+    """Negotiate WebRTC for this browser. Only the SDP traverses Gamma.
+    The API key stays here and the microphone and reply audio use the peer connection."""
+    user_id = require_personal_user_id(request, "Voice mode needs a personal OpenAI API key.")
+    if not _audio_sdp(payload.sdp):
+        raise HTTPException(400, "Invalid voice session offer.")
+    conf = realtime_connection(ai_runtime(user_id, refresh=False), payload.model_hint)
+    if not conf:
+        raise HTTPException(503, "Voice mode needs a personal OpenAI API key in Settings → AI → Models.")
+    req = ai_protocols.of(conf).realtime_request(conf, payload.sdp, payload.language)
+    try:
+        with net_proxy.build_opener(_NoVoiceRedirects()).open(req, timeout=15) as response:
+            answer = response.read(_SDP_LIMIT + 1)
+        if len(answer) > _SDP_LIMIT or not _audio_sdp(sdp := answer.decode()):
+            raise HTTPException(502, "OpenAI returned an invalid voice session answer.")
+    except urllib.error.HTTPError as error:
+        # The provider's error text may echo credentials or network addresses.
+        error.close()
+        if error.code == 429:
+            raise HTTPException(429, "OpenAI Realtime has reached a rate or usage limit.")
+        if error.code in (401, 403):
+            raise HTTPException(502, "Check the OpenAI API key and its access to Realtime.")
+        raise HTTPException(502, f"OpenAI could not start a voice session (HTTP {error.code}).")
+    except (OSError, ValueError, http.client.HTTPException) as error:
+        if isinstance(getattr(error, "reason", error), TimeoutError):
+            raise HTTPException(504, "OpenAI Realtime did not respond in time.")
+        raise HTTPException(502, "Could not connect to OpenAI Realtime.")
+    return JSONResponse({"sdp": sdp}, headers={"Cache-Control": "no-store"})
+
+
 # --- Voice dictation ----------------------------------------------------------
 
 # Default = ChatGPT's dictation model (user-overridable per request); whisper-1
@@ -1876,6 +1938,9 @@ def _chat_prompt(ws: str, payload, scope: dict, tools, allow_native: bool, drop:
     # (read_page never repeats it; the prompt names the pages to read).
     scope["coverage"] = coverage
     scope["quoted"] = quoted
+    if payload.voice:
+        voice = voice_context(payload.page_id, payload.voice_page, coverage, tools, payload.voice_language)
+        message_context = f"{message_context}\n\n{voice}" if message_context else voice
     located = next((c["selection"]["passages"] for c in coverage if c.get("selection")), None)
     budget = payload.max_pictures  # the model's field clamps it (1 … MAX_BUDGET, default DEFAULT_BUDGET)
     own, own_left_out = _request_pictures(ws, payload, scope, pictures_ok, budget)
@@ -2235,10 +2300,22 @@ def ai_chat(payload: AIChatRequest, request: Request):
         and a fetch a sign-in page, bot check or paywall stopped waits here
         for the PDF the user's own browser can get. Both need a live client,
         so a non-streamed reply only gets the approval-free loop."""
+        # Coordinates have to refer to an image the model actually saw.
+        # A view in the same batch as a show/draw cannot inform that call.
+        scope["voice"] = payload.voice
+        scope["pdf_views"] = set()
+        scope["pending_views"] = []
+
+        def open_round(talk):
+            response = open_upstream(talk.messages, talk.system, talk.files, True)
+            scope["pdf_views"].update(scope["pending_views"])
+            scope["pending_views"].clear()
+            return response
+
         loop = AgentLoop(
             ws=ws, scope=scope, tools=tools,
             conversation=Conversation(state["messages"], state["system"], state["pdf_b64s"]),
-            open_round=lambda talk: open_upstream(talk.messages, talk.system, talk.files, True),
+            open_round=open_round,
             read_events=lambda resp: _sse_events(resp, proto),
             on_usage=count_usage,
             max_rounds=payload.tool_rounds,

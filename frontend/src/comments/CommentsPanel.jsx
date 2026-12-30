@@ -11,7 +11,7 @@
 // is the page's Notify me.
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import ListMotion from "../shared/ui/ListMotion";
-import { DockWindow } from "../shared/ui/Widgets";
+import { InWindowHeader } from "../workspace/DockActions.jsx";
 import { Empty, Segmented } from "../settings/SettingsKit";
 import { BellIcon, CheckIcon, MessageSquareIcon } from "../shared/ui/Icons";
 import { ActorAvatar } from "../collaboration/Presence";
@@ -51,7 +51,6 @@ function useNotifyLevel(pageId, enabled, onStatus) {
   return [level, choose];
 }
 
-// common: the dock window's grip, fold and collapse (App's renderWindow).
 // `threads`: the page's, open and resolved. anchorText(blockId): the words
 // of the block a thread is on (comments.js anchorWords; "" when the page
 // does not show it); `pageId`: the page's own thread reads "This page".
@@ -61,7 +60,7 @@ function useNotifyLevel(pageId, enabled, onStatus) {
 // refused. A row's tag is its thread's turn row's (Thread.jsx TurnTag): the
 // reader's turn of it with an agent while it is to end (comments.js
 // turnChip), else their send to one that started none (refusalChip).
-export default function CommentsPanel({ threads, pageId, anchorText, labelOf, onOpen, onClose, notify = false, onStatus, ...common }) {
+export default function CommentsPanel({ threads, pageId, anchorText, labelOf, onOpen, notify = false, onStatus }) {
   const [filter, setFilter] = useState("open");
   const [level, setLevel] = useNotifyLevel(pageId, notify, onStatus);
   const list = threadsIn(threads || [], filter);
@@ -74,15 +73,15 @@ export default function CommentsPanel({ threads, pageId, anchorText, labelOf, on
     ["open", t("Open ({n})", { n: threadsIn(threads || [], "open").length }), MessageSquareIcon],
     ["resolved", t("Resolved ({n})", { n: threadsIn(threads || [], "resolved").length }), CheckIcon],
   ];
-  // The header's actions (DockWindow), folded into its "⋯" when the window
-  // is too narrow for them.
   const actions = [
     notify && { id: "notify", icon: BellIcon, label: t("Notify me"), disabled: !level,
       choice: { value: level, onChange: setLevel, options: [["all", t("All comments")], ["replies", t("Replies and @mentions")]] } },
   ].filter(Boolean);
   return (
-    <DockWindow title={t("Comments")} guide="comments.grip" {...common} onClose={onClose}
-      headerContent={<Segmented value={filter} onChange={setFilter} options={filters} />} actions={actions}>
+    <>
+      <InWindowHeader actions={actions}>
+        <Segmented value={filter} onChange={setFilter} options={filters} />
+      </InWindowHeader>
       <div className="commentsPanel">
         <ListMotion keys={list.map((th) => th.id)} scope={`${pageId}:${filter}`} enter="rise" still={!had.current}>
           {list.length ? list.map((th) => {
@@ -116,6 +115,6 @@ export default function CommentsPanel({ threads, pageId, anchorText, labelOf, on
           )}
         </ListMotion>
       </div>
-    </DockWindow>
+    </>
   );
 }

@@ -1,8 +1,8 @@
 // Assemble ./dist for `wrangler deploy`:
 //   ./site/**            copied as-is, `<!--#include name -->` expanded from ./templates
 //                        and `<!--#repofile path -->` from the repository (below);
-//                        site/media holds the front page's cuts of two demos and the
-//                        stills of its clips, from tools/readme-media/site-cuts.py
+//                        site/media holds the homepage demos and stills from
+//                        tools/readme-media/site-cuts.py
 //   ./dist/media/**      brand artwork, demos, the screenshot, the badges, the favicon and the Inter font
 //                        with its licence, copied from the repository (the site keeps no
 //                        copies), the clips' docs copies under media/clips/, plus any
@@ -17,6 +17,7 @@
 // `node build.mjs --strict` fails on a broken internal link, picture or anchor,
 // or a diagram wider than the page's column (CI does this); without the flag
 // they are warnings.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,19 +35,19 @@ const STRICT = process.argv.includes('--strict');
 
 const ORIGIN = 'https://gammapdf.com';
 // What the Worker answers from its database, so no file in dist/ has it.
-const DYNAMIC = ['/extensions/index.json'];
+const DYNAMIC = ['/extensions/index.json', '/extensions/daily-arxiv/'];
 
 // Destination (under dist/media) → source (under the repository root).
 const MEDIA = {
   'favicon.svg': 'frontend/public/media/icons/favicon.svg',
   'logo.svg': 'docs/assets/branding/gamma-logo.svg',
   'app.webp': 'docs/assets/screenshots/hero-app.webp',
+  'daily-arxiv.webp': 'docs/assets/screenshots/daily-arxiv.webp',
   'hero-light.png': 'docs/assets/branding/gamma-hero-light.png',
   'mac-app-store.svg': 'docs/assets/badges/mac-app-store.svg',
-  'testflight-ipad.svg': 'docs/assets/badges/testflight-ipad.svg',
+  'app-store.svg': 'docs/assets/badges/app-store.svg',
   'android-apk.svg': 'docs/assets/badges/android-apk.svg',
   'chrome-web-store.png': 'docs/assets/badges/chrome-web-store.png',
-  'demo-native-agentic.webp': 'docs/assets/demos/demo-native-agentic.webp',
   'inter.woff2': 'desktop/ui/fonts/inter-latin-wght-normal.woff2',
   'inter-OFL.txt': 'desktop/ui/fonts/OFL.txt',
   // The headline's rendered LaTeX: KaTeX's main face, from the site's own dev dependency.
@@ -124,10 +125,18 @@ const posix = p => p.split(path.sep).join('/');
 fs.rmSync(DIST, { recursive: true, force: true });
 
 // 1. The hand-written pages and their static files.
+// /media is cached for a day. Give each new recording and poster its own
+// cache key, while keeping the original asset URLs valid for shared links.
+const versionDemos = html => html.replace(/\/media\/demo-[\w-]+\.webp/g, url => {
+  const bytes = fs.readFileSync(path.join(SITE, url));
+  return url + '?v=' + createHash('sha256').update(bytes).digest('hex').slice(0, 12);
+});
 for (const abs of walk(SITE)) {
   const rel = path.relative(SITE, abs);
-  if (abs.endsWith('.html')) write(rel, expand(fs.readFileSync(abs, 'utf8')));
-  else write(rel, fs.readFileSync(abs));
+  if (abs.endsWith('.html')) {
+    const html = expand(fs.readFileSync(abs, 'utf8'));
+    write(rel, rel === 'index.html' ? versionDemos(html) : html);
+  } else write(rel, fs.readFileSync(abs));
 }
 
 // 2. The artwork the pages use.
@@ -416,9 +425,9 @@ const exists = url => {
 for (const f of htmlFiles) {
   const from = urlOf(f);
   const html = fs.readFileSync(f, 'utf8');
-  for (const [, href] of html.matchAll(/\b(?:href|src|srcset|data-clip)="([^"]+)"/g)) {
+  for (const [, href] of html.matchAll(/\b(?:href|src|srcset)="([^"]+)"/g)) {
     if (!/^[/#]/.test(href) || href.startsWith('//')) continue;
-    const [, p, hash] = href.match(/^([^#]*)(#.*)?$/);
+    const [, p, hash] = href.match(/^([^?#]*)(?:\?[^#]*)?(#.*)?$/);
     const target = p || from;
     if (p && !exists(target)) { warn(`${from}: link to a page that does not exist: ${href}`); continue; }
     if (hash && hash.length > 1 && idsByUrl.has(target) && !idsByUrl.get(target).has(decodeURIComponent(hash.slice(1)))) {

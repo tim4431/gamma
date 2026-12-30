@@ -4,7 +4,7 @@
 // PDF text on another page.
 import { execFileSync } from "node:child_process";
 import { blockSearchQuery, closeEditor, tree, same, partialBlockSearch } from "./notes.mjs";
-import { PYTHON, arrived, assert, assertEq, atRest, fakeAiModels, settingsPane, until } from "../harness.mjs";
+import { PYTHON, arrived, assert, assertEq, atRest, clickDockAction, fakeAiModels, settingsPane, until } from "../harness.mjs";
 import { DEFAULT_PALETTE, darkPageColor, darkPageLine } from "../../../src/shared/model/palette.js";
 
 // Select `needle` inside one text-layer span of `pageNo` and release the
@@ -1143,14 +1143,15 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
       // As pasted from a chat answer (relative), and as copied from a server
       // this library no longer lives on (absolute, another host).
       content: `See [p. 2](/?page=${pageId}&pdf_page=2&quote=${encodeURIComponent(quote)})`
-        + ` and [moved](https://old-host.invalid:9001/?page=${pageId}&pdf_page=2&quote=${encodeURIComponent(quote)})`,
+        + `, [moved](https://old-host.invalid:9001/?page=${pageId}&pdf_page=2&quote=${encodeURIComponent(quote)})`
+        + ` and [figure](/?page=${pageId}&pdf_page=2&box=0.1,0.2,0.5,0.6)`,
     } });
     await page.reload();
     await waitForPdf(page);
     const pill = page.locator(`.blockRow a.gammaLink-citation`, { hasText: "p. 2" });
     await pill.waitFor();
     assertEq(await page.locator(".blockRow a.linkChip").count(), 0, "a Gamma link is never an external link chip");
-    assertEq(await page.locator(".blockRow a.citePill").count(), 2, "both citations are pills, the moved one too");
+    assertEq(await page.locator(".blockRow a.citePill").count(), 3, "the passage, moved link and area are citation pills");
     assertEq(await page.locator(".blockRow a.gammaLinkCard").count(), 0, "a citation is not a card");
     await pill.hover();
     const preview = page.locator(".citePreview");
@@ -1193,7 +1194,18 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
     // what identifies the page, not the host.
     await page.locator(".blockRow a.gammaLink-citation", { hasText: "moved" }).click();
     await mark.waitFor();
+    const figure = page.locator(".blockRow a.gammaLink-citation", { hasText: "figure" });
+    await figure.click();
+    const frame = mark.locator(".pdfAreaMarquee");
+    await frame.waitFor();
+    assertEq(await page.locator(".pdfCitationMark").count(), 1, "the area replaces the passage");
+    await pill.click();
+    await frame.waitFor({ state: "detached" });
+    await until(() => citationOverText(page, 2, quote), { what: "the passage replaces the area" });
+    await figure.click();
+    await frame.waitFor();
     await page.keyboard.press("Escape");
+    await mark.waitFor({ state: "detached" });
     await account.api(`/api/blocks/${note.id}`, { method: "DELETE" });
     assertNoProblems(page);
   });
@@ -1416,7 +1428,7 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
       // Exporting the conversation packs both pictures beside the transcript.
       await page.getByText("A picture.").waitFor();
       const downloadEvent = page.waitForEvent("download");
-      await page.getByRole("button", { name: "Export chat", exact: true }).click();
+      await clickDockAction(page, "chat", "Export chat");
       await page.getByRole("menuitem", { name: "Export conversation", exact: true }).click();
       const download = await downloadEvent;
       assert(download.suggestedFilename().endsWith(".zip"), download.suggestedFilename());

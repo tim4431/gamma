@@ -147,6 +147,12 @@ on one page and identify one passage. Copy it verbatim, including
 parenthetical references. A shorter distinctive substring is also valid; do
 not add a period where the source continues.
 
+A figure citation uses `/?page=PAGE_ID&pdf_page=N&box=left,top,right,bottom`.
+The four coordinates are fractions measured from the top left, as in an
+area note. A link can target a box or a quote. The chat's
+[`show_page`](ai_tools.md#show_page-both-scopes) tool returns this link
+after showing the region. Clicking it opens the same temporary frame.
+
 The link is plain Markdown, so it persists with the reply.
 `shared/model/gammaLinks.js` classifies one link into this library
 (`parseGammaLink` → `block` / `page` / `citation` / `line`, the last for a
@@ -268,8 +274,10 @@ zoom carries them without a lookup. They are the glyph boxes the finder
 read, one per line (MuPDF's, or the recognized words' on a recognized page),
 as an agent's highlight is drawn. The marks (`.pdfCitationMark`, the
 translation shimmer) ignore pointer input and never touch the annotation or
-note store. A click outside the passage or Escape removes them; there is no
-close button.
+note store. For a figure, `locateCitation` uses the supplied rectangle
+directly, skipping quote lookup and OCR. The mark carries the area
+selection border. Both types of mark stay visible until a click outside
+the mark, Escape or another citation replaces them.
 
 Coverage: `frontend/tests/pdfCitation.test.mjs` and the Chinese scan in
 `frontend/tests/e2e/scenarios/scanLayer.mjs` (both OCR paths),

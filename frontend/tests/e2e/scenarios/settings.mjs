@@ -1,4 +1,4 @@
-import { Account, FAKE_AI_MODELS, PYTHON, ROOT, Server, aiModelsAnswer, arrived, fakeAiModels, keyLabel, keyParts, makePdf, wakeLater, wanted } from "../harness.mjs";
+import { Account, FAKE_AI_MODELS, PYTHON, ROOT, Server, aiModelsAnswer, arrived, clickDockAction, fakeAiModels, keyLabel, keyParts, makePdf, wakeLater, wanted } from "../harness.mjs";
 import { formatViolation, gridShot, probeGrid } from "../gridProbe.mjs";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -2157,6 +2157,35 @@ export async function settingsScenarios(env) {
     } finally { await ctx.close(); }
   });
 
+  await step("settings: a failed backup task wraps a long URL and copies its original multiline error", async () => {
+    const message = `Upload failed\n  PUT https://example.test/snapshot.zip?uploadId=${"x".repeat(360)}\nTimed out`;
+    const task = { state: "failed", scope: "all_owned", cron: "0 3 * * *", retention_value: 7 };
+    const { ctx, page } = await setup(undefined, (context) => context.addInitScript(() => localStorage.setItem("gamma-ui-scale", "1.6")));
+    try {
+      await page.route("**/api/backup-tasks", (route) => route.fulfill({ json: { tasks: [
+        { ...task, id: "weekly", name: "Weekly", enabled: false, last_error: "Disk full" },
+        { ...task, id: "daily", name: "Daily", enabled: true, next_run: "2030-01-02T03:00:00Z", last_error: message },
+      ] } }));
+      await page.evaluate(() => { navigator.clipboard.writeText = async (text) => { window.copiedError = text; }; });
+      await openSettings(page);
+      await nav(page, "Backups").click();
+      const error = page.getByRole("alert").filter({ hasText: "Upload failed" });
+      const copy = page.getByRole("button", { name: "Copy error for Daily" });
+      assert((await error.innerText()).includes(message), "the error keeps its line breaks and indentation");
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        const fits = await error.evaluate((el) => [el, el.closest(".setGroup")].every((box) => box.scrollWidth <= box.clientWidth));
+        assert(fits, `the URL fits the error and the card at ${width}px`);
+        const text = await error.boundingBox();
+        assert(text.x + text.width <= (await copy.boundingBox()).x, "the enlarged copy button stays clear of the error");
+      }
+      await copy.click();
+      assertEq(await page.evaluate(() => window.copiedError), message, "only the chosen error, with no inserted line breaks");
+      await page.getByRole("status").filter({ hasText: "Copied" }).waitFor({ state: "attached" });
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
   // An account keeps at most five tasks (backup_schedule.MAX_TASKS): at five,
   // Add task and Duplicate are disabled and a line under the rows says why.
   // On a short window the pane scrolls, and the rows' card keeps its full
@@ -3571,13 +3600,13 @@ export async function settingsScenarios(env) {
       await page.getByRole("listbox", { name: "All models", exact: true }).getByRole("option", { name: /^test-model-a/ }).first().click();
       await until(async () => (await modelChip.innerText()).includes("test-model-a"), { what: "the chip on the pick" });
       await until(async () => (await user.api("/api/ai/models")).roles.chat.pick.endsWith(":test-model-a"), { what: "the account's chat model" });
-      await page.locator('[title^="Chat settings"]').click();
+      await clickDockAction(page, "chat", "Chat settings");
       const popover = page.locator(".chatSettingsPop");
       await popover.locator('input[type="number"]').fill("42000");
       await popover.locator('input[type="number"]').press("Tab");
       // The master switch is worded as Settings words it.
       await popover.getByRole("checkbox", { name: "Assistant tools", exact: true }).uncheck();
-      await page.locator('[title^="Chat settings"]').click();
+      await clickDockAction(page, "chat", "Chat settings");
       await openSettings(page);
       await nav(page, "Models").click();
       await until(async () => (await defaultModel()) === "Remove test-model-a from the chat models", { what: "the chip's pick, the default" });
@@ -3609,7 +3638,7 @@ export async function settingsScenarios(env) {
       await pick(page, "Rename pages — Folder chat", "Off");
       await pick(page, "Use journal sign-ins — Folder chat", "Off");
       await page.getByRole("button", { name: "Close settings", exact: true }).click();
-      await page.locator('[title^="Chat settings"]').click();
+      await clickDockAction(page, "chat", "Chat settings");
       const state = (name) => popover.getByRole("button", { name, exact: true }).innerText();
       assertEq(await popover.getByRole("checkbox", { name: "Assistant tools", exact: true }).isChecked(), true);
       assertEq(await state("Rename pages"), "Off");
@@ -3618,7 +3647,7 @@ export async function settingsScenarios(env) {
       assertEq(await state("Use journal sign-ins"), "Off");
       // And back: the popover's choice is the one Settings shows.
       await pick(popover, "Rename pages", "Allow");
-      await page.locator('[title^="Chat settings"]').click();
+      await clickDockAction(page, "chat", "Chat settings");
       await openSettings(page);
       await nav(page, "Tools & permissions").click();
       // A kind set tool by tool opens the pane with the table unfolded.
@@ -3927,6 +3956,64 @@ export async function settingsScenarios(env) {
     } finally { await ctx.close(); }
   });
 
+  await step("settings: spoken language starts on Auto-detect and remembers Chinese even without a speech connection", async () => {
+    await server.manage("create-user", "settings-voice", "voice-pw");
+    const account = await new Account(server, "settings-voice", "voice-pw").login();
+    const ctx = await account.context(browser);
+    try {
+      await ctx.addInitScript(() => {
+        // Earlier versions saved an empty string for the default on first load.
+        if (localStorage.getItem("gamma-dictation-lang") === null) localStorage.setItem("gamma-dictation-lang", "");
+      });
+      const models = `${server.base}/?settings=ai`;
+      const page = await openPage(ctx, models);
+      const model = page.getByRole("button", { name: "Speech to text", exact: true });
+      const language = page.getByRole("button", { name: "Spoken language", exact: true });
+      const choice = (name) => page.getByRole("menuitemradio", { name, exact: true });
+      await row(page, "Voice mode").getByText("OpenAI Realtime requires your own OpenAI API key").waitFor();
+      await model.click();
+      await choice("whisper-1").click();
+      await language.click();
+      assertEq(await choice("Auto-detect").getAttribute("aria-checked"), "true", "the old default no longer forces English");
+      await choice("中文").click();
+      await until(() => page.evaluate(() => localStorage.getItem("gamma-dictation-lang") === "zh"), { what: "the spoken language saved in this browser" });
+      await page.goto(models);
+      assertEq((await model.innerText()).trim(), "whisper-1", "the speech model survives a reload");
+      await language.click();
+      assertEq(await choice("中文").getAttribute("aria-checked"), "true", "the shared preference survives a reload");
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  await step("settings: voice mode can be turned off for this browser without hiding dictation", async () => {
+    const { ctx, page } = await setup(undefined, (c) => fakeAiModels(c, { ...FAKE_AI_MODELS, transcribe: true, realtime: true }));
+    try {
+      const voice = page.getByRole("button", { name: "Start voice mode", exact: true });
+      const dictate = page.getByRole("button", { name: "Start dictation", exact: true });
+      const toggle = page.getByRole("checkbox", { name: "Voice mode", exact: true });
+      const close = page.getByRole("button", { name: "Close settings", exact: true });
+      await voice.waitFor();
+      await openSettings(page);
+      await search(page, "realtime", "Voice mode");
+      assert(await toggle.isChecked(), "voice mode starts enabled");
+      await toggle.uncheck();
+      await close.click();
+      await dictate.waitFor();
+      assertEq(await voice.count(), 0, "only the waveform disappears");
+      await page.reload();
+      await dictate.waitFor();
+      assertEq(await voice.count(), 0, "the browser remembers the switch");
+      await openSettings(page);
+      await nav(page, "Models").click();
+      assert(!(await toggle.isChecked()));
+      await toggle.check();
+      await close.click();
+      await voice.waitFor();
+      await dictate.waitFor();
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
   await step("settings: the composer's mic shows only when a connection can transcribe; the PDF switch only with a PDF in context", async () => {
     for (const transcribe of [false, true]) {
       const { ctx, page } = await setup(undefined, (c) => fakeAiModels(c, { ...FAKE_AI_MODELS, transcribe }));
@@ -3982,7 +4069,7 @@ export async function settingsScenarios(env) {
       const input = page.getByRole("combobox", { name: "Message AI" });
       assert(await input.isDisabled(), "a send could only fail");
       assertEq(await input.getAttribute("placeholder"), "Connect an AI service to start chatting");
-      assertEq(await page.getByRole("button", { name: "Find in this conversation" }).count(), 0, "no header tools without AI");
+      assertEq(await page.locator(".dockWindow:has(.chatPanel) .dockHeaderActions").count(), 0, "no header tools without AI");
       assertEq(await page.getByRole("button", { name: "Start dictation" }).count(), 0, "no mic without AI");
       const anthropic = tiles.getByRole("button", { name: /^Anthropic/ });
       const settings = page.getByRole("dialog", { name: "Settings", exact: true });
@@ -4050,10 +4137,9 @@ export async function settingsScenarios(env) {
     const { ctx, page } = await setup(undefined, (c) => c.route("**/api/ai/model-info?**", (route) => route.fulfill({
       json: { model: "test-model-a", context_window: 128000, source: "provider", efforts: null, efforts_source: "" } })));
     try {
-      const ring = page.getByRole("button", { name: "Context: 64k of 128k tokens (50%)", exact: true });
-      await ring.waitFor();
-      await ring.click();
-      assert((await page.locator(".chatSettingsPop").innerText()).includes("Context: 64k of 128k tokens (50%)"));
+      const context = "Context: 64k of 128k tokens (50%)";
+      await clickDockAction(page, "chat", context);
+      await page.locator(".chatSettingsPop").getByText(context, { exact: true }).waitFor();
       assertNoProblems(page);
     } finally {
       await ctx.close();

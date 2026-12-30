@@ -28,10 +28,13 @@ const visit = (url) => window.open(url, "_blank", "noopener");
 // what reads it in one Settings dialog.
 export const useGitHubAccount = () => useSettingsRead(ACCOUNT);
 
-export function GitHubAccount({ account: { data: account, error: readError, set }, onChanged, setStatus, confirm }) {
+export function GitHubAccount({ account: { data: account, error: readError, set, reload }, adding = false, onChanged, setStatus, confirm }) {
   const [dialog, setDialog] = useState(""); // "" | "code" | "token"
   const [error, setError] = useState("");
-  if (!account) return readError ? <FormNotice>{readError}</FormNotice> : null;
+  if (!account) return readError ? <div className="ghRow">
+    <FormNotice>{readError}</FormNotice>
+    <button type="button" className="uiBtn sm" onClick={() => reload().catch(() => {})}>{t("Try again")}</button>
+  </div> : null;
 
   function changed(next, words) {
     set(next);
@@ -55,8 +58,12 @@ export function GitHubAccount({ account: { data: account, error: readError, set 
     { icon: KeyIcon, label: T("Use an access token…"), title: T("Paste a token you make at GitHub"), onClick: () => open("token") },
   ] : [{ icon: KeyIcon, label: T("Use another token…"), title: T("Paste a token you make at GitHub"), onClick: () => open("token") }];
   const since = account.connected ? fmtDate(account.connected_at, { dateStyle: "medium" }) : "";
+  const hint = !account.available ? t("GitHub sign-in isn’t set up on this server.")
+    : adding ? t("Sign in at GitHub or use an access token.") : t("Not connected");
   return <>
-    <Row icon={BranchIcon} label={t("GitHub account")} hint={account.connected ? "@" + login : t("Not connected")}
+    <Row icon={BranchIcon} data-setting={t("GitHub account")}
+      label={adding && !account.connected ? t("Private repositories and push") : t("GitHub account")}
+      hint={account.connected ? "@" + login : hint}
       title={!account.connected ? t("Connect once, then choose from your repositories. It works for every GitHub folder you own.")
         : via === "app" ? t("Connected {date} by signing in at GitHub.", { date: since }) : t("Connected {date} with an access token.", { date: since })}>
       <span className="setRowControls">
@@ -71,7 +78,7 @@ export function GitHubAccount({ account: { data: account, error: readError, set 
             { icon: XIcon, label: T("Disconnect"), title: T("Gamma forgets its access"), danger: true, onClick: disconnect },
           ].filter(Boolean)} />
         </> : account.available ? <ActionMenu label={T("Connect")} items={ways} />
-          : <button type="button" className="uiBtn sm" title={t("Paste a token you make at GitHub")} onClick={() => open("token")}>{t("Connect…")}</button>}
+          : <button type="button" className="uiBtn sm" onClick={() => open("token")}>{t("Use an access token…")}</button>}
       </span>
     </Row>
     {error ? <FormNotice>{error}</FormNotice> : null}

@@ -1113,6 +1113,68 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       { op: "insert", id, parent: parent || pg.id, position: `a${"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[i]}`, content })) } });
     return pg;
   };
+
+  await step("notes: opening a block's editor keeps the words on both sides of a wrap in place", async () => {
+    // The height can stay the same even when a word drops onto the next line.
+    // Leave just enough room for "edge" but not the space after it. Measure
+    // in the browser's own font, without assuming a particular screen scale.
+    const samples = [
+      ["wrapPlain", "Check the last word at the edge again."],
+      ["wrapMath", "Compare $n^2$ and $n^{-2}$ at the edge again."],
+      ["wrapCode", "Try `a   b` at the edge again."],
+      ["wrapSpaces", "Keep  both spaces near the edge again."],
+      ["wrapHead", "Intro\n## A **bold heading** at the edge again"],
+      ["wrapQuote", "Intro\n> Read the words at the edge again."],
+      ["wrapBullet", "Intro\n- Check the outer edge again."],
+      ["wrapNumber", "Intro\n1. Check the outer edge again."],
+      ["wrapTask", "Intro\n- [ ] Check the outer edge again."],
+    ];
+    const pg = await seedNotes("Wrapping", [...samples, ["wrapLongNumber", "123456789. An item with a wide marker"]]);
+    const context = await alice2.context(browser);
+    try {
+      const p = await openPage(context, `${server.base}/?ws=${second.id}&page=${pg.id}`);
+      await p.locator(".blockRendered .katex").first().waitFor();
+      await p.evaluate(() => document.fonts.ready);
+      for (const [id] of samples) {
+        const body = p.locator(`.blockRowWrap[data-block-id="${id}"] > .blockRow > .blockBody`);
+        const positions = (size) => body.evaluate((el, size) => {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          let text = walker.nextNode();
+          while (text && !text.data.includes("edge again")) text = walker.nextNode();
+          const rect = (word) => {
+            const r = document.createRange(), i = text.data.indexOf(word);
+            r.setStart(text, i); r.setEnd(text, i + word.length);
+            return r.getBoundingClientRect();
+          };
+          if (size) el.style.maxWidth = `${rect("edge").right - el.getBoundingClientRect().left + 1}px`;
+          const box = el.getBoundingClientRect();
+          return ["edge", "again"].flatMap((word) => {
+            const r = rect(word);
+            return [r.left - box.left, r.top - box.top];
+          });
+        }, size);
+        const before = await positions(true);
+        // Click the prose, leaving heading and quote prefixes hidden.
+        await body.click({ position: { x: 10, y: 10 } });
+        await body.locator(".cm-content").waitFor();
+        const editing = await positions(false);
+        assert(before.every((v, i) => Math.abs(v - editing[i]) <= 1),
+          `${id} word positions changed from ${JSON.stringify(before)} to ${JSON.stringify(editing)}`);
+        await closeEditor(p);
+      }
+      const wide = p.locator('.blockRowWrap[data-block-id="wrapLongNumber"] .blockBody');
+      await pressToEdit(wide);
+      const left = await wide.locator(".cmListNum").evaluate((num) => {
+        const r = document.createRange();
+        r.selectNodeContents(num);
+        return r.getBoundingClientRect().left - num.closest(".cm-line").getBoundingClientRect().left;
+      });
+      assert(left >= -1, `the editable number stays clear of the row controls (${left}px)`);
+      await closeEditor(p);
+      assertNoProblems(p);
+    } finally { await context.close(); }
+  });
+
   // A row's top in the box its list scrolls in, and that box's scrollTop.
   const headOf = (p, id) => p.evaluate((id) => {
     const row = document.querySelector(`.blockRowWrap[data-block-id="${id}"]`);

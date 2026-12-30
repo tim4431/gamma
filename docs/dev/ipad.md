@@ -1266,8 +1266,9 @@ which opens the workspace it follows while its server is listed
 links (`Keeping`, `App/Keeping.swift`): `GET /api/mirrors` and `GET
 /api/zotero/links` as the page's account (`LocalAPI`, signing no one
 in), while the server runs: as it starts running, every 15 s, every 2 s
-while a round runs, as the desktop's button does, when the panel opens
-and after a row's action. Only the newest reading applies; a failed one,
+while a round runs or a clone is queued, when the panel opens and after
+a row's action. A new clone triggers an immediate read.
+Only the newest reading applies; a failed one,
 the server stopping or no one signed in drops the rows, so the button
 says nothing it cannot know. The state carries the
 rows as the server sent them (`kept`), and the bar words them with the
@@ -1927,12 +1928,11 @@ Only an iPad can show these, and none has been run yet:
   Anyone joins the beta through the public link
   <https://testflight.apple.com/join/nTmSHDx6>, which the README, the
   website and every release's notes carry.
-  They go to the App Store Connect record the Mac App Store build shares,
+  The [public iPad app](https://apps.apple.com/us/app/gamma-pdf-reader/id6814705181?platform=ipad)
+  uses the same App Store Connect record as the Mac App Store build,
   `net.blitzbuild.gamma` of team `A436A36DDC`
   ([research/mac-app-store.md](../research/mac-app-store.md)).
-  CI itself signs and uploads nothing, the App
-  Store submission is not automated, and App Review has not been tried
-  ([research/ipad-web-shell.md](../research/ipad-web-shell.md), risk 9).
+  CI itself signs and uploads nothing. App Store submission is manual.
 - **PyMuPDF on a device.** The framework step in `project.yml` was
   written and dry-run on Windows. On the simulator CI checks it: the
   start test ([Tests](#tests)) reads a PDF through the server, so a pull

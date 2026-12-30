@@ -32,5 +32,8 @@ test("a show lands as the reply's links land", () => {
   assert.deepEqual(landing({ page_id: "p", line: 40 }), { page: "p", target: { kind: "line", pageId: "p", line: 40 } });
   assert.deepEqual(landing({ page_id: "p", pdf_page: 3, quote: "the fit" }),
     { page: "p", target: { kind: "citation", pageId: "p", page: 3, quote: "the fit" } });
+  const box = [0.2, 0.2, 0.8, 0.6];
+  assert.deepEqual(landing({ page_id: "p", pdf_page: 3, box }),
+    { page: "p", target: { kind: "citation", pageId: "p", page: 3, quote: "", box } });
   assert.deepEqual(landing({ page_id: "p" }), { page: "p", target: null });
 });

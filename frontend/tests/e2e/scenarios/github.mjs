@@ -105,16 +105,39 @@ export async function githubScenarios(env) {
         const dialog = page.locator(".ghDialog");
         const editor = page.locator(".ghEditor");
         const button = (name) => dialog.getByRole("button", { name, exact: true });
+        // A server without a GitHub App can still import a public URL.
+        await page.route("**/api/github/account", (route) => route.fulfill({ json: { available: false, connected: false } }), { times: 1 });
         await page.locator('[data-guide="header.add"]').first().click();
         const field = page.locator('[data-guide="add.urlInput"]');
         await field.fill("https://github.com/lab/paper.git");
         await field.press("Enter");
         assertEq(await dialog.getByLabel("Repository", { exact: true }).inputValue(),
           "https://github.com/lab/paper.git", "repository prefilled");
-        await dialog.getByLabel("Directory", { exact: true }).fill("sections");
+        await dialog.getByText(/without signing in to GitHub/).waitFor();
+        await dialog.getByText(/GitHub sign-in isn’t set up/).waitFor();
+        await button("Use an access token…").click();
+        const token = page.getByRole("dialog", { name: "Connect GitHub with a token" });
+        await token.getByRole("button", { name: "Cancel" }).click();
+        await token.waitFor({ state: "detached" });
+        const subfolder = dialog.getByLabel("Repository subfolder", { exact: true });
+        await subfolder.fill("sections");
+        await page.setViewportSize({ width: 360, height: 600 });
+        await page.route("**/api/github/preview", (route) => route.fulfill({
+          status: 502, contentType: "text/html", body: "<!DOCTYPE html><title>Bad gateway</title>" + "proxy".repeat(1000),
+        }), { times: 1 });
         await button("Preview files").click();
+        const alert = dialog.getByRole("alert");
+        await alert.getByText(/HTTP 502/).waitFor();
+        assert(!(await dialog.textContent()).includes("DOCTYPE"), "the gateway page stays out of the form");
+        assertEq(await subfolder.inputValue(), "sections", "a failed preview keeps the path");
+        assert(await dialog.locator(":scope > .settingsDialogContent").evaluate((el) => el.scrollWidth <= el.clientWidth), "no horizontal scroll");
+        assert(await button("Preview files").evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight), "preview stays in reach");
+        assertNoProblems(page, [/github\/preview -> 502$/]);
+        await button("Preview files").click();
+        await alert.waitFor({ state: "hidden" });
         await dialog.getByText("summary.tex", { exact: true }).waitFor();
         assertEq(await dialog.locator(".ghPathList > div").count(), 1, "only the selected directory");
+        await page.setViewportSize({ width: 1280, height: 900 });
         await button("Add synced folder").click();
         await page.locator(".folderTree .fileTreeRow", { hasText: "summary.tex" }).dblclick();
         await editor.getByText("Our result is promising.", { exact: true }).waitFor();
@@ -189,7 +212,7 @@ export async function githubScenarios(env) {
         await page.getByText("Add GitHub repository…", { exact: true }).click();
         await dialog.getByLabel("Repository", { exact: true }).fill("lab/paper");
         await dialog.getByLabel("Branch", { exact: true }).fill("main");
-        await dialog.getByLabel("Directory", { exact: true }).fill("code");
+        await dialog.getByLabel("Repository subfolder", { exact: true }).fill("code");
         await button("Preview files").click();
         await button("Add synced folder").click();
         const row = page.locator(".folderTree .fileTreeRow", { hasText: "plot.py" });
@@ -275,7 +298,7 @@ export async function githubScenarios(env) {
         assertEq(await repositories.count(), 1, "the search narrows the list");
         await page.keyboard.press("Enter");
         await button("Branch").getByText("main", { exact: true }).waitFor();
-        await dialog.getByLabel("Directory", { exact: true }).fill("sections");
+        await dialog.getByLabel("Repository subfolder", { exact: true }).fill("sections");
         await button("Preview files").click();
         await button("Add synced folder").click();
         await page.locator(".folderTree .fileTreeRow", { hasText: "summary.tex" }).waitFor({ timeout: 15000 });

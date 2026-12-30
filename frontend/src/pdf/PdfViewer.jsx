@@ -40,6 +40,7 @@ import { PdfOutline } from "./PdfOutline.jsx";
 import { locateCitation } from "./pdfCitation.js";
 import { charEnd } from "../shared/lib/textnorm.js";
 import { pageSearchText } from "./pageChars.js";
+import { voiceExcerpt, voiceFind, voiceZoom } from "./voiceReader.js";
 import { noteBadgeAnchor } from "./noteAnchor.js";
 import { selectionLines } from "./selectionLines.js";
 import { readsBefore, viewportRects } from "./textOrder.js";
@@ -676,7 +677,7 @@ export async function openPdfDocument(url, { ranged = false } = {}) {
 // labelsRef.current() then answers the document's {labels, pageCount},
 // the page a quote is cited at (docs/dev/citations.md).
 function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef, onJump, onHighlightJump, onLinkHighlight, onSelectionFinished, onAreaSelection, onPenSelection, onHighlightContext, onHighlightThread, searchRef, captureRef, onEffectiveScale, onZoomTo, findMarks, onExternalLink, onLinkContext, onBeforeLinkJump, onLoadState, retryRef, areaMode, areaKey = "Mod", peekKey = "Alt", hideEmbeddedAnnots, darkPage = false, translateKey = "", translateScope = null, translateParallel = 3, onTranslate, onTranslateSelection = null, onTranslateBrief, onTranslateLookup, translateRecall = null, translateKeeps = true, onAddTerm = null, translateCtlRef, onTranslateState, onParagraphContext, selTranslate = "", translateLangLabel = "", selComment = false, highlighter = "", onHighlightAction, moveMode = false, extendId = "", onJoinHighlight, marks, flashHighlightId = null, smoothWheel = false, linkPreviewHover = true, commentMargin = null, anchors = null, marginRef = null, onMarginLost, onPageInView, pageFlow = "down", zoomHeight = 200, onZoomHeight, onZoomChange, onAcceptHighlight, onPlaceHighlight, onMoveHighlight, onDiscardHighlight, discardOf, onUndoReview, reviewPosition = null, reviewNote = null, onReviewFollow, onReviewWaiting, fileId = "", pageId = "", readerRef = null,
-  citeQuote = null, labelsRef = null, selectable = false, onOutlineChange, onToggleOutline, outlineOpen: dockOpen }) {
+  onMarkDone, citeQuote = null, labelsRef = null, selectable = false, onOutlineChange, onToggleOutline, outlineOpen: dockOpen }) {
   const tools = usePageTools(), { ink, text } = tools;
   const viewerRef = useRef(null);
   // Which way the pages run (pdf/pageLayout.js; Settings → Reading & editing ›
@@ -874,6 +875,13 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     if (el) return installScrollSnap(el, { across });
   }, [pdfScaleValue, pdfDoc, across]);
 
+  // A voice search flashes one match without disturbing the panel's marks.
+  const [voiceHit, setVoiceHit] = useState(null);
+  useEffect(() => {
+    if (!voiceHit) return;
+    const timer = setTimeout(() => setVoiceHit(null), 4000);
+    return () => clearTimeout(timer);
+  }, [voiceHit]);
   // Group find marks per page once, sharing one frozen empty array so pages
   // without marks keep referentially-equal props (memo stays effective).
   const marksByPage = useMemo(() => {
@@ -882,8 +890,12 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       if (!map.has(m.page)) map.set(m.page, []);
       map.get(m.page).push(m);
     }
+    if (voiceHit) {
+      const { page, rects } = voiceHit;
+      map.set(page, [...(map.get(page) || []), ...rects.map((rect) => ({ rect, page, active: true }))]);
+    }
     return map;
-  }, [findMarks]);
+  }, [findMarks, voiceHit]);
 
   // Highlights grouped per page — and only for the document actually on
   // screen: during a tab switch the incoming page's highlights arrive before
@@ -984,12 +996,13 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   // (SEARCH_TEXT, by the document, so it goes with it): a second query over
   // a book is a regex over strings, not a worker round trip per page. A
   // query the panel has moved past stops at its next page and answers
-  // `stale` (searchGen), which the panel ignores.
+  // `stale` (searchGen), which the panel ignores. A voice request has its
+  // own cancellation check so it never supersedes the panel's query.
   const searchGenRef = useRef(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!searchRef) return;
-    searchRef.current = pdfDoc ? async (re) => {
-      const gen = ++searchGenRef.current;
+    searchRef.current = pdfDoc ? async (re, current) => {
+      const gen = current ? null : ++searchGenRef.current;
       const out = [];
       const rev = ocrState.revision(ocrDocRef.current);
       let texts = SEARCH_TEXT.get(pdfDoc);
@@ -998,6 +1011,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
         let text = texts.get(p);
         if (!text) {
           const page = await pdfDoc.getPage(p);
+          if (current && !current()) return Object.assign([], { stale: true });
           const vp = page.getViewport({ scale: 1 });
           // the text layer's words: a scan's OCR layer repaired (pdf/pageText.js)
           const tc = await pageText(page);
@@ -1005,7 +1019,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           // pictures decoded with it: a page away from the view lets them go,
           // as a translation job's segmenting does.
           if (!nearView(p)) page.cleanup();
-          if (gen !== searchGenRef.current) return Object.assign([], { stale: true });
+          if (current ? !current() : gen !== searchGenRef.current) return Object.assign([], { stale: true });
           text = {
             items: tc.items, ...pageSearchText(tc.items),
             transform: vp.transform, width: vp.width, height: vp.height,
@@ -1422,8 +1436,8 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   // paint means no visible jump at all.
   const prevScaleRef = useRef(scale);
   const anchorRafRef = useRef(0); // live settle-loop frame — cancelled on re-zoom AND on document swap
-  // A page the pages' turn to the other way lands on once its fit settles
-  // (the flow effect below), else 0.
+  // The page to land on after a change in flow or a voice request to fit
+  // the whole page, once its scale settles. Otherwise zoom about the anchor.
   const flowPageRef = useRef(0);
   useLayoutEffect(() => {
     const prev = prevScaleRef.current;
@@ -1654,31 +1668,31 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     review.ghost(id);
   };
 
-  // Wait for this document, scroll to the cited page and ask the server
-  // where the quote stands (pdfCitation.js). A scan may take a few seconds
-  // to read. Dismissing it also stops the lookup, even before its notice.
+  // Quotes and areas stay marked until dismissed or replaced. Only a
+  // quote needs a lookup, with a delayed notice while a scan is read.
   const [activeCitation, setActiveCitation] = useState(null);
   useEffect(() => {
     setActiveCitation(null);
     if (!citation || !pdfDoc || displayedUrl !== url || citation.page > pdfDoc.numPages) return;
     const ctl = new AbortController(), { signal } = ctl;
     const shown = scrollToPositionRef.current?.({ position: { pageNumber: citation.page }, behavior: "auto", signal });
-    if (!citation.quote) return () => ctl.abort();
-    const pending = setTimeout(() => {
+    if (!citation.quote && !citation.box) return () => ctl.abort();
+    const dismiss = () => {
+      ctl.abort();
+      setActiveCitation(null);
+      onMarkDone?.(citation);
+    };
+    const pending = citation.quote ? setTimeout(() => {
       if (!signal.aborted) setActiveCitation({ ...citation, place: { status: "looking" } });
-    }, 500);
+    }, 500) : null;
+    signal.addEventListener("abort", () => clearTimeout(pending), { once: true });
     const found = locateCitation(citation, { signal, pdfDoc, apiJson });
     Promise.all([shown, found]).then(([, place]) => {
-      clearTimeout(pending);
       if (signal.aborted) return;
+      clearTimeout(pending);
       const page = place?.page >= 1 && place.page <= pdfDoc.numPages ? place.page : citation.page;
       setActiveCitation({ ...citation, page, place });
     });
-    const dismiss = () => {
-      ctl.abort();
-      clearTimeout(pending);
-      setActiveCitation(null);
-    };
     const onKey = (e) => { if (e.key === "Escape") dismiss(); };
     const clickAway = (e) => {
       // The marks let pointer input through to the PDF text, so hit-test
@@ -1692,13 +1706,10 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       }
       dismiss();
     };
-    document.addEventListener("keydown", onKey, { signal });
+    window.addEventListener("keydown", onKey, { capture: true, signal });
     document.addEventListener("click", clickAway, { capture: true, signal });
-    return () => {
-      clearTimeout(pending);
-      ctl.abort();
-    };
-  }, [citation, pdfDoc, displayedUrl, url]);
+    return () => ctl.abort();
+  }, [citation, pdfDoc, displayedUrl, url, onMarkDone]);
 
   // Current-page widget (top-right): tracks scrolling, and typing a number
   // jumps. The "current" page is the one covering a point a third of the way
@@ -1708,12 +1719,16 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   // out when the value is unchanged, so scroll events don't re-render.
   const [curPage, setCurPage] = useState(1);
   const [pageInput, setPageInput] = useState(null); // non-null while the box is being edited
-  const syncCurPage = () => {
+  const viewportPage = () => {
     const v = viewerRef.current;
     if (!v || !numPages) return;
     const runs = acrossRef.current;
     const at = runs ? v.scrollLeft + v.clientWidth / 3 : v.scrollTop + v.clientHeight / 3;
-    setCurPage(Math.min(numPages, pageAt(runSizes(), scale, at, runs ? FALLBACK_W : FALLBACK_H).idx + 1));
+    return Math.min(numPages, pageAt(runSizes(), scale, at, runs ? FALLBACK_W : FALLBACK_H).idx + 1);
+  };
+  const syncCurPage = () => {
+    const page = viewportPage();
+    if (page) setCurPage(page);
   };
   // The pages turned the other way (Settings → Reading & editing › Viewing
   // PDFs › Page direction): the page being read is the one in view again, laid out the
@@ -2436,13 +2451,78 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   function handleSelConfirm(commentText, color, extra) {
     if (selPopup) confirmSelection(selPopup, commentText, color, extra);
   }
+  // Never complete a pending read or search against a replacement viewer,
+  // even when the same cached PDF is reopened before the worker finishes.
+  const voiceCursorRef = useRef(null);
+  useLayoutEffect(() => {
+    voiceCursorRef.current = {};
+    setVoiceHit(null);
+    return () => { voiceCursorRef.current = null; };
+  }, [pdfDoc, url, pageId, ocrRev]);
+  async function readForVoice(pn, current) {
+    if (!Number.isInteger(pn) || pn < 1 || pn > numPages) return { error: "invalid" };
+    try {
+      const page = await pdfDoc.getPage(pn);
+      if (!current()) return { error: "unavailable" };
+      const tc = await pageText(page);
+      if (!current()) return { error: "unavailable" };
+      if (!nearView(pn)) page.cleanup();
+      return { page: pn, pages: numPages, ...voiceExcerpt(tc.items) };
+    } catch { return { error: "unavailable" }; }
+  }
   useImperativeHandle(readerRef, () => ({
     review: openReview,
     voice(command) {
       // A tab switch can leave the old PDF on screen while the new one loads.
-      if (!pdfDoc || displayedUrl !== url || !numPages) return { error: "unavailable" };
+      const viewer = viewerRef.current, cursor = voiceCursorRef.current;
+      const current = () => cursor && cursor === voiceCursorRef.current && !command.signal?.aborted
+        && viewer === viewerRef.current && url === urlRef.current && docUrlRef.current === url
+        && displayedDocRef.current === pdfDoc && !skeletonRef.current;
+      if (!viewer || !pdfDoc || displayedUrl !== url || !numPages || !current()) return { error: "unavailable" };
+      const at = viewportPage();
+      if (command.type === "status") return { page: at, pages: numPages, zoom: Math.round(scale * 100), flow: pageFlow };
+      if (command.type === "read") return readForVoice(command.page ?? at, current);
+      if (command.type === "find") {
+        if (!searchRef?.current || !scrollToPositionRef.current) return { error: "unavailable" };
+        const show = async (hit, signal) => {
+          const position = { pageNumber: hit.page, width: hit.pageW, height: hit.pageH, boundingRect: hit.rects[0] };
+          await scrollToPositionRef.current({ position, signal, behavior: "auto" });
+          if (current()) setVoiceHit(hit);
+        };
+        return voiceFind(command, cursor, searchRef.current, show, current).catch(() => ({ error: "unavailable" }));
+      }
+      if (command.type === "zoom") {
+        if (!onZoomTo) return { error: "unavailable" };
+        const widths = pageWidthsRef.current, heights = pageHeightsRef.current;
+        const next = voiceZoom(command, { scale, across, viewer, fit: () => fitScale(widths, heights),
+          width: widths[at - 1], height: heights[at - 1] });
+        if (!next) return { error: "invalid" };
+        if (command.mode === "fit_page") {
+          if (next.scale === scale) landOnPage(at, scale);
+          else flowPageRef.current = at;
+        }
+        onZoomTo(next.value);
+        return { zoom: Math.round(next.scale * 100) };
+      }
+      if (command.type === "scroll") {
+        const { direction, screens = 1 } = command;
+        if (!["up", "down"].includes(direction) || !Number.isFinite(screens) || screens <= 0 || screens > 10) return { error: "invalid" };
+        const pixels = (direction === "up" ? -1 : 1) * screens * (across ? viewer.clientWidth : viewer.clientHeight);
+        viewer.scrollBy({ [across ? "left" : "top"]: pixels, behavior: "instant" });
+        return { page: viewportPage() };
+      }
       if (command.type === "move" || command.type === "page") {
-        const page = jumpToPage(command.type === "move" ? curPage + command.delta : command.page);
+        const target = command.type === "move" ? at + command.delta : command.page;
+        if (!Number.isInteger(target)) return { error: "invalid" };
+        // A single response can request a jump and then read the current
+        // page. Finish measuring and scrolling before the next tool runs.
+        if (command.signal && scrollToPositionRef.current) {
+          const page = Math.max(1, Math.min(numPages, target));
+          return scrollToPositionRef.current({
+            position: { pageNumber: page }, offset: 0, behavior: "instant", signal: command.signal,
+          }).then(() => current() ? { page } : { error: "unavailable" });
+        }
+        const page = jumpToPage(target);
         return page ? { page } : { error: "unavailable" };
       }
       // A selection in either mode would move or extend an existing mark.

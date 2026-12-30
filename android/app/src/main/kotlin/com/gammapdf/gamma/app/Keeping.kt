@@ -19,7 +19,7 @@ import com.gammapdf.gamma.shell.Origin
  * [rows] are the last reading's (GET /api/mirrors' `mirrors`, GET
  * /api/zotero/links' `links`, as the server sent them: the bar words them,
  * desktop/ui/kept.js), read while this device's server runs: when it starts
- * running, every [IDLE_MS], every [BUSY_MS] while a round runs, and when
+ * running, every [IDLE_MS], every [BUSY_MS] while a round runs or a clone is queued, and when
  * asked ([readNow], [refresh]). Only a reading for a clone the person asked
  * for signs in (`signIn`, server/LocalApi.kt): the others find the rows of
  * whoever the page has signed in there, and none once no one is. Each reading has a number,
@@ -66,26 +66,36 @@ class Keeping(
     var onChange: (() -> Unit)? = null
 
     private var loop: Job? = null
+    private var waitingIdle = false
     private var started = 0L
     private var applied = 0L
 
     /** The local server's state changed: its rows are read while it runs, and dropped when it stops. */
     fun localChanged() {
         if (local.state is LocalState.Running) {
-            if (loop?.isActive != true) {
-                loop = scope.launch {
-                    while (isActive) {
-                        tick()
-                        sleep(if (busy(rows)) BUSY_MS else IDLE_MS)
-                    }
-                }
-            }
+            if (loop?.isActive != true) poll(now = true)
             return
         }
         loop?.cancel()
         loop = null
+        waitingIdle = false
         applied = ++started // a reading of the server before it stopped is no one's
         drop()
+    }
+
+    /** Replace a long wait after a clone was made or a panel reading found work. */
+    private fun poll(now: Boolean) {
+        loop?.cancel()
+        waitingIdle = false
+        loop = scope.launch {
+            if (now) tick()
+            while (isActive) {
+                waitingIdle = !busy(rows)
+                sleep(if (waitingIdle) IDLE_MS else BUSY_MS)
+                waitingIdle = false
+                tick()
+            }
+        }
     }
 
     /** A reading now, its rows applied when no newer reading was; throws when it failed. */
@@ -105,6 +115,7 @@ class Keeping(
         if (mine > applied) {
             applied = mine
             take(got)
+            if (waitingIdle && busy(got)) poll(now = false)
         }
         return got
     }
@@ -117,11 +128,14 @@ class Keeping(
     /** A clone was made, or a clone or a link resumed: this device starts at launch from now on. */
     fun hosting(clone: Clone? = null) {
         prefs.putBool(HOSTS_KEY, true)
-        if (clone != null && clones.none { it.workspace == clone.workspace }) {
+        if (clone == null) return
+        applied = ++started // a reading begun before creation cannot erase the new clone
+        if (clones.none { it.workspace == clone.workspace }) {
             clones = clones + clone
             save()
             changed()
         }
+        if (loop != null) poll(now = true)
     }
 
     private suspend fun tick() {
@@ -169,8 +183,12 @@ class Keeping(
 
         fun detached(row: Map<String, Any?>): Boolean = row["detached"] == true || row["mode"] == "off"
 
-        /** A round running: the next reading comes sooner, as the desktop's does while its button says busy. */
-        fun busy(rows: Rows): Boolean = (rows.mirrors + rows.zotero).any { (it["status"] as? Map<*, *>)?.get("running") == true }
+        /** Poll through the wait for a clone's first progress report as well as a running round. */
+        fun busy(rows: Rows): Boolean = rows.mirrors.any { row ->
+            val status = row["status"] as? Map<*, *> ?: return@any false
+            !publication(row) && !detached(row) &&
+                (status["running"] == true || !(status["asked_at"] as? String).isNullOrEmpty())
+        } || rows.zotero.any { (it["status"] as? Map<*, *>)?.get("running") == true }
 
         /** The whole-workspace clones among a server's mirrors, detached ones too: a workspace's copy all the same. */
         fun clonesOf(mirrors: List<Map<String, Any?>>): List<Clone> = mirrors.filter { !publication(it) }.mapNotNull {

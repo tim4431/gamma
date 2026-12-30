@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activateDock, dockPanes, dockSide, groupDock, moveDock, normalizeDock } from "../src/workspace/dockLayout.js";
+import { activateDock, dockPanes, dockSide, groupDock, moveDock, normalizeDock, visibleActionCount } from "../src/workspace/dockLayout.js";
+import { changesOrder, dockEdges, paneDrop } from "../src/workspace/dockDrag.js";
 import { applyPreset } from "../src/extensions/model.js";
 import { layoutKeeping } from "../src/explorer/useFilesWindow.js";
 
@@ -8,6 +9,45 @@ const flat = { left: ["a"], right: ["b", "c"], bottom: ["ext:demo:one"] };
 const grouped = moveDock(flat, "b", { side: "left", target: "a", tab: true });
 const shown = (...ids) => Object.fromEntries(ids.map((id) => [id, true]));
 const strips = (layout) => dockPanes(layout).map((p) => p.tabs.join(","));
+
+test("header actions leave room for More, in the same order as the window shrinks and grows", () => {
+  const counts = [600, 380, 300, 230, 130, 230, 300, 380, 600].map((width) =>
+    visibleActionCount(6, width - 100, width, 29, 2));
+  assert.deepEqual(counts, [6, 3, 2, 1, 0, 1, 2, 3, 6]);
+  assert.equal(visibleActionCount(3, 58, 640, 29, 2), 0, "one cell goes to More");
+  assert.equal(visibleActionCount(3, 60, 640, 29, 2), 1);
+  assert.equal(visibleActionCount(1, 38, 135, 38, 2), 1, "one action is its own shortcut");
+});
+
+test("drag geometry distinguishes a split, a tab insertion and a move of all the tabs", () => {
+  const [pane, other] = dockPanes(grouped);
+  const drop = (id, whole, position, tab, after) => paneDrop(pane, id, whole, position, tab, after);
+  assert.equal(drop("a", true, 0.2), null, "a pane cannot split against itself");
+  assert.equal(drop("a", false, 0, "b", false), null, "already before b");
+  assert.deepEqual(strips(moveDock(grouped, "a", drop("a", false, 0, "b", true))), ["b,a", "c", "ext:demo:one"]);
+  assert.deepEqual(strips(moveDock(grouped, "a", drop("a", false, 0.9))), ["b", "a", "c", "ext:demo:one"]);
+  assert.deepEqual(strips(moveDock(grouped, "c", drop("c", false, 0.1))), ["c", "a,b", "ext:demo:one"]);
+  assert.deepEqual(strips(moveDock(grouped, "c", drop("c", false, 0.5))), ["a,b,c", "ext:demo:one"]);
+  const moved = moveDock(grouped, "b", paneDrop(other, "b", true, 0.5));
+  assert.deepEqual(strips(moved), ["c,a,b", "ext:demo:one"]);
+  assert.equal(dockPanes(moved)[0].active, "b");
+  const edges = dockEdges({ left: 260, top: 40, width: 600, height: 500 });
+  assert.equal(edges.left.left, 260);
+  assert.equal(edges.bottom.top + edges.bottom.height, 540);
+  assert(edges.left.left + edges.left.width < edges.right.left, "the document center is neutral");
+});
+
+test("a drag only offers placements that would actually move the pane", () => {
+  const panes = dockPanes(flat);
+  const [, b, c] = panes;
+  const change = (from, zone) => changesOrder(panes, from, { side: "right", ...zone });
+  assert.equal(change(b, { target: "c", after: false }), false);
+  assert.equal(change(c, { target: "b", after: true }), false);
+  assert.equal(change(b, { target: "c", after: true }), true);
+  assert.equal(change(c, { after: true }), false);
+  assert.equal(change(c, { after: false }), true);
+  assert.equal(change(c, { target: "b", after: true, tab: true }), true);
+});
 
 test("old and malformed slots get each tool once and only missing tools take their defaults", () => {
   assert.deepEqual(normalizeDock(null, grouped), grouped);

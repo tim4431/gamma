@@ -97,6 +97,19 @@ def _quote_box(page_id):
     return r["x1"], r["y1"], r["x2"], r["y2"]
 
 
+def test_voice_draw_checks_coordinates_before_approval_but_quotes_locate_themselves(tim):
+    from gamma.ai_tools.registry import approval_preview
+
+    pdf = tim.pages["pdf"]
+    scope = _chat(pdf, voice=True, pdf_views=set())
+    args = {"page_id": pdf, "pdf_page": 1, "shapes": [{"kind": "ellipse", "box": [0.1, 0.1, 0.9, 0.9]}]}
+    card, refusal = approval_preview(workspace_of(USER), scope, "draw", args)
+    assert card is None and "view_pdf_page" in refusal
+    quoted = {**args, "shapes": [{"kind": "ellipse", "around": QUOTE}]}
+    card, refusal = approval_preview(workspace_of(USER), scope, "draw", quoted)
+    assert card["pdf_page"] == 1 and refusal is None
+
+
 def test_a_box_around_a_passage_and_an_arrow_to_it(tim):
     pdf = tim.pages["pdf"]
     text, action = _run("draw", {"page_id": pdf, "pdf_page": 1, "shapes": [

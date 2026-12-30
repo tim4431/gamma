@@ -8,6 +8,7 @@ import json
 import re
 from urllib.request import Request as URLRequest
 
+from ..ai_voice import realtime_instructions
 from .base import (EMPTY_REPLY_HINT, OPENAI_PICTURE_TOKENS, TOOL_IMAGES_NOTE, EmptyReply, Protocol, api_url, as_int,
                    attach_target, bearer, multipart_body, note_speed, parse_tool_args, served_speed_name,
                    tool_image_turns, turn_attachments)
@@ -284,6 +285,39 @@ class OpenAIChat(Protocol):
                 continue
             offered.append(model)
         return offered
+
+    def realtime(self, conf):
+        return bool(conf.get("api_key")) and is_openai_platform(conf["base_url"])
+
+    def realtime_request(self, conf, sdp, language):
+        # The client uses the transcript to intercept PDF commands before
+        # asking for a spoken response to the original audio.
+        # WebRTC needs semantic VAD. gpt-live-transcribe disables it and
+        # committed-turn gpt-transcribe requires WebSocket. Migrate before
+        # 2027-02-26 (https://developers.openai.com/api/docs/deprecations).
+        transcription = {"model": "gpt-4o-mini-transcribe"}
+        if language:
+            transcription["language"] = language
+        session = {
+            "type": "realtime",
+            "model": "gpt-realtime-2.1",
+            "instructions": realtime_instructions(language),
+            "audio": {
+                "input": {
+                    "transcription": transcription,
+                    "noise_reduction": {"type": "near_field"},
+                    # A VAD start may just be mic noise. Let the client
+                    # verify speech before cancelling the preceding turn.
+                    "turn_detection": {"type": "semantic_vad", "create_response": False, "interrupt_response": False},
+                },
+                "output": {"voice": "marin"},
+            },
+        }
+        body, mime = multipart_body({"sdp": sdp, "session": json.dumps(session)},
+                                    field_types={"sdp": "application/sdp", "session": "application/json"})
+        return URLRequest("https://api.openai.com/v1/realtime/calls", data=body, headers={
+            **bearer(conf["api_key"]), "Content-Type": mime,
+        })
 
     def transcription(self, conf):
         # OpenAI surely transcribes; a compatible server (DeepSeek) may not.

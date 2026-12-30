@@ -26,10 +26,6 @@ export async function contextualGuideScenarios(env) {
       await page.locator('.dockWindow.collapsed [data-guide="chat.grip"]').waitFor();
       await grip.dblclick();
       await until(async () => await page.locator('.dockWindow.collapsed [data-guide="chat.grip"]').count() === 0, { what: "a second double-click unfolds it" });
-      // A press soon after the double-click that unfolded Chat reads as its
-      // echo (Widgets.jsx, UNFOLD_ECHO_MS): the drag comes a moment later,
-      // as a hand's would.
-      await page.waitForTimeout(1000);
       const box = await grip.boundingBox();
       const viewport = page.viewportSize();
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);

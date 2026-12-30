@@ -44,31 +44,18 @@ export class TaskCheckboxWidget extends WidgetType {
   }
 }
 
-export class BulletWidget extends WidgetType {
-  eq() { return true; }
-  toDOM(view) {
-    const span = document.createElement("span");
-    span.className = "cmBulletDot";
-    span.textContent = "•";
-    span.addEventListener("mousedown", (e) => {
-      e.preventDefault();
-      placeCaretInside(view, span, 1);
-    });
-    return span;
-  }
-}
-
-// A list item's label in its marker's place (a LaTeX enumerate's 1., (a),
-// i., A.), in tabular figures as the notes' numbers are.
+// A bullet or a LaTeX enumerate's label. Markdown's bullet includes the
+// space it replaces. A TeX item's space stays in the source.
 export class MarkerWidget extends WidgetType {
-  constructor(label) {
+  constructor(label, className) {
     super();
     this.label = label;
+    this.className = className;
   }
-  eq(other) { return other.label === this.label; }
+  eq(other) { return other.label === this.label && other.className === this.className; }
   toDOM(view) {
     const span = document.createElement("span");
-    span.className = "cmListNum";
+    span.className = this.className;
     span.textContent = this.label;
     span.addEventListener("mousedown", (e) => {
       e.preventDefault();

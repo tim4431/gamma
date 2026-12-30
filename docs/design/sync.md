@@ -183,7 +183,7 @@ train is not sent to your NAS.
 
 ## GitHub
 
-A workspace owner can [add a repository](../user_guide/user_guide.md#github-repositories) from the browser. The folder belongs to the workspace. Every editor saves the same way they do in a computer-backed project. An owner connects their GitHub account once and picks repositories from it, and pulls and publishes as themselves.
+A workspace owner can [add a repository](../user_guide/user_guide.md#github-repositories) on any device. A public URL suffices to import files and pull changes. The optional subfolder is relative to the repository root. The folder belongs to the workspace. Every editor saves the same way they do in a computer-backed project. For private repositories and publishing, each owner connects their own GitHub account.
 
 The branch button shows the number of changed files. A down arrow signals a new commit. Open the button to compare the saved files with GitHub, review word changes and settle conflicts. A pull applies the reviewed changes together. A push commits the selected changes together and requires GitHub to still have the reviewed branch head. Only the files taking part have to be as they were reviewed, so nobody has to stop writing for a sync.
 

@@ -938,3 +938,16 @@ export function wakeLater(page) {
     window.dispatchEvent(new Event("focus"));
   });
 }
+
+// Use the same action whether the reader's window is wide or compact.
+// More can contain a command, a toggle or a submenu.
+export async function clickDockAction(page, tool, name) {
+  const header = page.locator(".dockWindowHeader", { has: page.locator(`[data-dock-tab="${tool}"][aria-selected="true"]`) });
+  const direct = header.getByRole("button", { name, exact: true });
+  const more = header.getByRole("button", { name: "More", exact: true });
+  await direct.or(more).first().waitFor();
+  if (await direct.isVisible()) return direct.click();
+  await more.click();
+  const row = page.getByRole("menu", { name: "More", exact: true }).getByText(name, { exact: true });
+  await row.click();
+}

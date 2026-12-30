@@ -37,30 +37,39 @@ function Identity({ project, children }) {
   );
 }
 
-// Add: a repository of the connected account, or any by its URL, then a
-// preview of what would be imported. The account's row and its dialogs stay
-// outside the form, whose Enter previews.
-function Connect({ repo = "", busy, run, error, confirm, onClose, onChanged }) {
+// Enter previews the current source. Only the second step adds its files.
+function Connect({ repo = "", busy, run, error, clearError, confirm, onClose, onChanged }) {
   const account = useGitHubAccount();
+  const hintId = React.useId();
   const [byUrl, setByUrl] = useState(!!repo);
   const [source, setSource] = useState({ repo, directory: "", branch: "", token: "" });
   const [preset, setPreset] = useState(""); // the chosen repository's default branch
   const [preview, setPreview] = useState(null);
   const picking = !!account.data?.connected && !byUrl;
-  const set = (key) => (value) => setSource({ ...source, [key]: value });
+  function change(fields) {
+    clearError();
+    // A retry of the account lookup can reveal a connected account after
+    // the user has already typed a URL. Keep that input visible.
+    if (!picking && fields.repo?.trim()) setByUrl(true);
+    setSource({ ...source, ...fields });
+  }
+  const set = (key) => (value) => change({ [key]: value });
   const field = (key) => ({ value: source[key], onChange: (e) => set(key)(e.target.value),
     autoCapitalize: "off", autoComplete: "off", spellCheck: false, className: "aiKeyInput" });
   function from(url) {
     setByUrl(url);
     setPreset("");
-    setSource({ ...source, repo: "", branch: "", token: "" });
+    change({ repo: "", branch: "", token: "" });
   }
   // Another account lists other repositories: a choice from the old one's
   // list ends, with its branch and token. An address that was typed stays,
   // in the field that shows it.
   function accountChanged() {
     if (picking || !source.repo.trim()) from(byUrl);
-    else setByUrl(true);
+    else {
+      clearError();
+      setByUrl(true);
+    }
   }
   function submit(e) {
     e.preventDefault();
@@ -80,55 +89,69 @@ function Connect({ repo = "", busy, run, error, confirm, onClose, onChanged }) {
     });
   }
   const ready = !!account.data || !!account.error;
+  function back() {
+    if (!preview) return onClose();
+    clearError();
+    setPreview(null);
+  }
   return (
-    <div className="ghStack">
-      {!preview && <>
-        <div className="reportModalHint">{t("Edit files in a synced folder. Gamma saves your work here. You decide when to pull or publish changes.")}</div>
-        <GitHubAccount account={account} confirm={confirm} onChanged={accountChanged} />
-        {!ready && <div role="status" className="reportModalHint">{t("Loading…")}</div>}
-      </>}
-      <form className="ghStack" onSubmit={submit}>
-        {preview ? <>
-          <Identity project={preview} />
-          <div className="ghSummary">
-            <strong>{tn("{n} file", "{n} files", preview.files.length)} · {fmtBytes(preview.size)}</strong>
-            <span>{source.directory || "/"}</span>
-          </div>
-          <div className="ghPathList">{preview.files.map((path) => <div key={path}>{path}</div>)}</div>
-          <Skipped paths={preview.skipped} />
-          <FormNotice tone="warn">{t("Everyone with access to this workspace can see the imported files, including files from a private repository. Editors can change them. Only workspace owners can push, each through their own GitHub connection.")}</FormNotice>
-        </> : ready && <fieldset className="ghStack" disabled={!!busy}>
-          {picking ? (
-            <RepositoryPicker account={account.data} value={source.repo} disabled={!!busy}
-              onPick={(row) => { setPreset(row.branch); setSource({ ...source, repo: row.repo, branch: "" }); }} />
-          ) : (
+    <form className="ghStack ghConnect" onSubmit={submit}>
+      {preview ? <>
+        <Identity project={preview} />
+        <div className="ghSummary">
+          <strong>{tn("{n} file", "{n} files", preview.files.length)} · {fmtBytes(preview.size)}</strong>
+          <span>{source.directory.trim() || t("Entire repository")}</span>
+        </div>
+        <div className="ghPathList">{preview.files.map((path) => <div key={path}>{path}</div>)}</div>
+        <Skipped paths={preview.skipped} />
+        <FormNotice tone="warn">{t("Everyone with access to this workspace can see the imported files, including files from a private repository. Editors can change them. Only workspace owners can push, each through their own GitHub connection.")}</FormNotice>
+      </> : !ready ? <div role="status" className="reportModalHint">{t("Loading…")}</div> : <fieldset className="ghStack" disabled={!!busy}>
+        {picking ? (
+          <RepositoryPicker account={account.data} value={source.repo} disabled={!!busy}
+            onPick={(row) => { setPreset(row.branch); change({ repo: row.repo, branch: "" }); }} />
+        ) : (
+          <div className="ghField">
             <label className="ghField">{t("Repository")}
-              <input {...field("repo")} autoFocus required placeholder="https://github.com/owner/repository" />
+              <input {...field("repo")} autoFocus required placeholder="https://github.com/owner/repository"
+                aria-describedby={account.data?.connected ? undefined : hintId} />
             </label>
-          )}
-          {account.data?.connected && <div>
-            <button type="button" className="uiBtn sm" onClick={() => from(!byUrl)}>
-              {byUrl ? t("Choose from your repositories") : t("Enter a URL instead")}
-            </button>
-          </div>}
-          <div className="ghPair">
-            <BranchPicker source={picking ? source.repo : ""} preset={preset} value={source.branch} onChange={set("branch")} disabled={!!busy}
-              read={(signal) => github("/branches", { repo: source.repo }, "POST", signal)} />
-            <label className="ghField">{t("Directory")}<input {...field("directory")} placeholder={t("Entire repository")} /></label>
+            {!account.data?.connected && <span id={hintId} className="reportModalHint">
+              {t("You can add and pull from public repositories without signing in to GitHub.")}
+            </span>}
           </div>
+        )}
+        {account.data?.connected && <div>
+          <button type="button" className="uiBtn sm" onClick={() => from(!byUrl)}>
+            {byUrl ? t("Choose from your repositories") : t("Enter a URL instead")}
+          </button>
+        </div>}
+        <div className="ghPair">
+          <BranchPicker source={picking ? source.repo : ""} preset={preset} value={source.branch} onChange={set("branch")} disabled={!!busy}
+            read={(signal) => github("/branches", { repo: source.repo }, "POST", signal)} />
+          <div className="ghField">
+            <label className="ghField">{t("Repository subfolder")}
+              <input {...field("directory")} placeholder={t("Entire repository")} aria-describedby={hintId + "-folder"} />
+            </label>
+            <span id={hintId + "-folder"} className="reportModalHint">{t("Relative to the root, e.g. {path}", { path: <code>docs/guide</code> })}</span>
+          </div>
+        </div>
+        <div className="ghStack ghAccess">
+          <GitHubAccount account={account} adding confirm={confirm} onChanged={accountChanged} />
           {!picking && <RepositoryToken value={source.token} onChange={set("token")} />}
-        </fieldset>}
+        </div>
+      </fieldset>}
+      <div className="ghFooter">
         {error}
         <div className="reportModalBtns">
-          <button type="button" className="uiBtn" disabled={!!busy && !!preview} onClick={() => preview ? setPreview(null) : onClose()}>
+          <button type="button" className="uiBtn" disabled={!!busy && !!preview} onClick={back}>
             {preview ? t("Back") : t("Cancel")}
           </button>
-          <button type="submit" className="uiBtn primary" disabled={!!busy || !source.repo.trim()}>
+          <button type="submit" className="uiBtn primary" disabled={!ready || !!busy || !source.repo.trim()}>
             {busy || (preview ? t("Add synced folder") : t("Preview files"))}
           </button>
         </div>
-      </form>
-    </div>
+      </div>
+    </form>
   );
 }
 
@@ -243,7 +266,7 @@ export default function GitHubDialog({ folder, ws, repo, initialTab = "sync", co
   return (
     <SubDialog title={folder ? t("GitHub sync") : t("Add GitHub repository")} onClose={close}
       className={`ghDialog${folder ? " ghWide" : ""}`}>
-      {!folder ? <Connect repo={repo} run={run} busy={busy} error={failure} confirm={confirm} onClose={onClose} onChanged={changed} /> :
+      {!folder ? <Connect repo={repo} run={run} busy={busy} error={failure} clearError={() => setError("")} confirm={confirm} onClose={onClose} onChanged={changed} /> :
         <div className="ghStack">
           {project && <>
             <Identity project={project}>

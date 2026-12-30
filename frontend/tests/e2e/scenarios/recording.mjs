@@ -109,6 +109,7 @@ export async function recordingScenarios({ server, browser, alice, makePdf, step
     pageId = created.id;
     ctx = await account.context(browser);
     await ctx.addInitScript(fakeMedia);
+    await ctx.addInitScript(() => localStorage.setItem("gamma-dictation-model", "whisper-1"));
     page = await openPage(ctx, `${server.base}/?page=${pageId}&ws=${account.ws}`);
     await waitForPdf(page, 1);
     await page.click("button[aria-label='Record audio']");
@@ -158,7 +159,17 @@ export async function recordingScenarios({ server, browser, alice, makePdf, step
     await page.waitForSelector(".ctxMenu", { timeout: 5000 });
     const items = await page.locator(".ctxMenu .ctxMenuItem").evaluateAll((els) => els.map((el) => el.textContent.trim()));
     assertEq(items.join(" | "), "Transcribe | Download audio", "the recording's menu");
-    await page.keyboard.press("Escape");
+    // Capture the actual job request without sending the test audio to a provider.
+    const endpoint = "**/api/jobs/transcribe";
+    await page.route(endpoint, (route) => route.fulfill({ json: {
+      id: "test-transcription", kind: "transcribe", state: "cancelled", params: { block_id: rec.id },
+    } }), { times: 1 });
+    const response = page.waitForResponse(endpoint);
+    await page.locator(".ctxMenu .ctxMenuItem", { hasText: "Transcribe" }).click();
+    const job = (await response).request().postDataJSON();
+    assertEq(job.block_id, rec.id);
+    assertEq(job.model, "whisper-1", "recordings use the shared speech model");
+    assertEq(job.language, "", "the job accepts an empty language for Auto-detect");
     await until(async () => !(await page.$(".ctxMenu")), { what: "menu closed" });
     if (flags.keep) await page.screenshot({ path: `${server.dir}/recording-done.png` });
     assertNoProblems(page);

@@ -90,7 +90,7 @@
 .docReviewStrip > .reviewBtns { align-self: center; margin: 0; }
 /* In a narrow pane the layout switch shows each choice's icon alone, the
    word kept as its name and tooltip (SettingsKit Segmented), as a window
-   header's does (app.css .dockWindowHeader). */
+   header's does (workspace/dock.css .dockWindowHeader). */
 @container ec (max-width: 520px) {
   .docReviewStrip > .segGroup > .uiBtn > .segLabel { display: none; }
   .docReviewStrip > .segGroup > .uiBtn:has(> .segLabel) { padding-inline: var(--space-4); }

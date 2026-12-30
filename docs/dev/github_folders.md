@@ -4,7 +4,7 @@
 
 A GitHub folder pairs one workspace folder with one GitHub.com repository, branch and optional directory. Each file is a Gamma page. Gamma stores the working copy and uses the same [text editor](documents.md) as other [work folders](work_folders.md). Only an explicit push changes GitHub. A desktop computer can be offline throughout.
 
-A person connects their GitHub account once, then chooses repositories from it. Every GitHub folder they own uses that connection.
+With a public repository URL an owner can preview, import and pull without a GitHub account connection. Gamma reads a snapshot over HTTPS and stores the selected subtree as pages, without a Git checkout or local commit history. For private repositories and publishing, a person can connect their GitHub account once and choose repositories from it.
 
 ## The account's connection
 
@@ -36,6 +36,8 @@ To register one, open GitHub → Settings → Developer settings → GitHub Apps
 5. Under *Where can this GitHub App be installed?* choose *Any account*.
 
 The app's page then shows the client ID (`Iv…`), and its address ends in the name. No client secret or private key is needed, so make neither. Changing the permissions later asks everyone who installed the app to accept them.
+
+Set both environment variables on the Gamma backend that holds the workspace (see [the Compose example](../../docker-compose.yml.example)) and restart it, recreating the container for Compose. Open **Settings → Workspaces → GitHub**. If you haven't connected GitHub yet, you should see **Connect → Sign in at GitHub…**. This connection is separate from signing in to Gamma Cloud. Each user authorizes the app and chooses repositories on GitHub.
 
 ## Identity and data
 

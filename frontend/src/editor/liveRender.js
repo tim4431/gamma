@@ -67,7 +67,7 @@ import { formulaHtml } from "../shared/lib/mathRender.js";
 import { DRAG_MIN } from "../shared/ui/press.js";
 import { escapedAt } from "./latexInput.js";
 import { latexErrors, visibleLatexErrors } from "./latexLint.js";
-import { BulletWidget, CodeBlockWidget, HrWidget, MarkerWidget, TaskCheckboxWidget } from "./liveWidgets.js";
+import { CodeBlockWidget, HrWidget, MarkerWidget, TaskCheckboxWidget } from "./liveWidgets.js";
 
 // The language liveRender draws with: the first one given.
 export const liveLanguage = Facet.define({ combine: (values) => values[0] ?? null });
@@ -344,8 +344,9 @@ const LINK_TEXT = Decoration.mark({ class: "cmLinkText" });
 
 function markerWidget(state, p) {
   if (p.widget === "task") return new TaskCheckboxWidget(p.checked, p.checkOffset, state.readOnly);
-  if (p.widget === "label") return new MarkerWidget(p.label);
-  return p.widget === "hr" ? new HrWidget() : new BulletWidget();
+  if (p.widget === "hr") return new HrWidget();
+  if (p.widget === "label") return new MarkerWidget(p.label, "cmListNum");
+  return new MarkerWidget(p.label ?? "•", "cmBulletDot");
 }
 
 // The decorations of `pieces` (each drawn, or its source shown), pushed onto

@@ -54,13 +54,6 @@ function webLinkShown(state, p) {
     || state.field(typedLinkField, false) === p.from;
 }
 
-// A bullet's source shows while the selection reaches inside its "- ", the
-// dash it draws and the space after it.
-function bulletShown(state, p) {
-  const sel = state.selection.main;
-  return sel.from < p.from + 2 && sel.to > p.from;
-}
-
 // The lines of text that start at or after `from` and end at or before
 // `to`, as {from, to}.
 function linesWithin(text, from, to) {
@@ -369,8 +362,10 @@ function prose(st, from, to, claimed, note, broken = false) {
     const bullet = /^(\s*)[-*+] (?!\[[ xX]\])\S/.exec(body);
     if (bullet) {
       const bFrom = at + bullet[1].length;
-      if (!overlapsClaimed(bFrom, bFrom + 1)) {
-        pieces.push({ type: "marker", widget: "bullet", from: o + bFrom, to: o + bFrom + 1, reveal: bulletShown });
+      // Include the space in the marker's width. A caret between the dash
+      // and its space still shows the source, as it does in a task.
+      if (!overlapsClaimed(bFrom, bFrom + 2)) {
+        pieces.push({ type: "marker", widget: "bullet", label: "• ", from: o + bFrom, to: o + bFrom + 2, reveal: "inside" });
       }
       return;
     }
@@ -379,7 +374,7 @@ function prose(st, from, to, claimed, note, broken = false) {
     // text would not line up (the rendered view hangs its markers outside).
     const num = /^(\s*)\d+[.)] /.exec(body);
     if (num) {
-      const nFrom = at + num[1].length, nTo = at + num[0].length - 1;
+      const nFrom = at + num[1].length, nTo = at + num[0].length;
       if (!overlapsClaimed(nFrom, nTo)) pieces.push({ type: "mark", from: o + nFrom, to: o + nTo, open: 0, close: 0, cls: "cmListNum", reveal: null });
       return;
     }

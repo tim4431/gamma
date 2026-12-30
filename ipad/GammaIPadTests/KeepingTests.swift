@@ -136,6 +136,26 @@ final class KeepingTests: XCTestCase {
     }
 
     @MainActor
+    func testMakingACloneCutsShortAnIdleWait() async throws {
+        let server = FakeReads()
+        let readClone = expectation(description: "The bar reads the new clone immediately")
+        let keeping = Keeping(defaults: try suite()) { signIn in
+            let rows = try await server.read(signIn)
+            if server.reads == 2 { readClone.fulfill() }
+            return rows
+        }
+        keeping.localChanged(running: true)
+        defer { keeping.localChanged(running: false) }
+        while server.reads == 0 { await Task.yield() }
+        let row = KeptTests.mirror("c1", "w1", ["status": ["asked_at": "now"]])
+        server.answer = KeptRows(mirrors: [row], zotero: [])
+        keeping.hosting(try XCTUnwrap(Kept.clones(of: [row]).first))
+        await fulfillment(of: [readClone], timeout: 1)
+        XCTAssertTrue(Kept.busy(keeping.rows))
+        XCTAssertEqual(server.signIns, [false, false])
+    }
+
+    @MainActor
     func testTheLoopsReadingsSignNoOneIn() async throws {
         let server = FakeReads()
         server.answer = KeptRows(mirrors: [KeptTests.mirror("c1", "w1")], zotero: [])

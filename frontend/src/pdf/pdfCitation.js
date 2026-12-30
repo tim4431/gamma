@@ -15,10 +15,13 @@
 // only its words to the matcher. No OCR job, changes to the document or
 // saved words. A failed lookup leaves the page open without a mark.
 const missing = Object.freeze({ status: "missing" });
-export async function locateCitation({ pageId, page, quote }, {
+export async function locateCitation({ pageId, page, quote, box }, {
   signal: outer, pdfDoc, apiJson, load = () => import("./ocrTab.js"), timeout = 120_000,
 }) {
   if (outer.aborted) return missing;
+  // A visual citation already has the area note's top-left page fractions.
+  // It needs neither text lookup nor OCR, even on a scan.
+  if (box) return { status: "matched", page, match: 1, rects: [box] };
   const ctl = new AbortController(), { signal } = ctl;
   const cancel = () => ctl.abort();
   outer.addEventListener("abort", cancel, { once: true });

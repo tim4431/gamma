@@ -10,7 +10,7 @@ wrote."""
 import json
 
 from ..annotations import anchors
-from .base import _annotation_origin, _card_place, _load_scoped_page, _writer, text_diff
+from .base import _BOX_ARG, _annotation_origin, _card_place, _load_scoped_page, _writer, text_diff
 
 
 def _thread_place(conn, found: dict) -> dict:
@@ -199,12 +199,6 @@ def _run_highlight(conn, ws: str, scope: dict, args: dict):
             {"kind": "highlight", "page_id": plan["page_id"], "block_id": out["block_id"], "title": plan["title"],
              "link": link, **({"area": True} if area else {}), **({"revert": revert} if revert else {}),
              "summary": f"Highlighted {'an area' if area else 'a passage'} in “{plan['title'][:60]}”"})
-
-
-# A region of a PDF page, as clip_region's box: an area to highlight or
-# comment on.
-_BOX_ARG = {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
-            "description": "an area of the PDF page: [x0, y0, x1, y1] as fractions of the page, top-left origin"}
 
 
 TOOLS = [

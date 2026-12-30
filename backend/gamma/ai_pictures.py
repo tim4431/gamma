@@ -244,13 +244,16 @@ def stored_picture(ws: str, ref: dict, group: str = "user") -> dict | None:
 def parse_box(value) -> tuple | None:
     """A region's box ``[x0, y0, x1, y1]`` as page fractions, top-left
     origin, or None for anything that is not one."""
+    if not isinstance(value, (list, tuple)) or len(value) != 4 or any(isinstance(v, bool) for v in value):
+        return None
     try:
         x0, y0, x1, y1 = (float(v) for v in value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
         return None
-    return tuple(round(v, 4) for v in (x0, y0, x1, y1))
+    box = tuple(round(v, 4) for v in (x0, y0, x1, y1))
+    return box if box[0] < box[2] and box[1] < box[3] else None
 
 
 # --- the picture a page shows -------------------------------------------------------------

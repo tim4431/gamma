@@ -307,7 +307,15 @@ async function apiError(r) {
     err = new Error(proxyRefusal(r.status, j) || (typeof j?.detail === "string" ? j.detail : text || `HTTP ${r.status}`));
     err.data = j;
   } catch {
-    err = new Error(proxyRefusal(r.status, null) || text || `HTTP ${r.status}`);
+    // A gateway may send its entire error page, sometimes as plain text.
+    // Keep short text errors useful without showing markup in a form.
+    const html = /^(?:text\/html|application\/xhtml\+xml)\b/i.test(r.headers?.get("content-type"))
+      || /^\s*</.test(text);
+    const shortText = !html && text.length <= 512 && text.trim();
+    const gateway = [502, 503, 504].includes(r.status);
+    err = new Error(proxyRefusal(r.status, null) || shortText || (gateway
+      ? t("The server is temporarily unavailable (HTTP {status}). Try again later.", { status: r.status })
+      : t("The server returned an unexpected response (HTTP {status}).", { status: r.status })));
   }
   err.status = r.status;
   return err;

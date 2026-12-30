@@ -1070,7 +1070,9 @@ the web app's settings. The pieces, in Kotlin:
   start kept in the app's preferences (`gamma.local.clones`,
   `gamma.local.hosts`). With a mirror (a clone or a publication) or a
   Zotero link not detached, This device's server starts at launch
-  (`AppModel`). What a row is (a publication, detached, a round running)
+  (`AppModel`). A new clone triggers an immediate read. The bar checks
+  every 2 s while the clone is queued or running and every 15 s when idle.
+  What a row is (a publication, detached, a round running)
   is held to `tests/shared/kept.json`, as the desktop's `ui/kept.js` and
   the iPad's are.
 
@@ -1306,9 +1308,10 @@ dispatched from `main` (the `release` skill):
   app** section with its download button, a Google Play button once the
   `PLAY_URL` variable is set (only when the app is public on production),
   and how to install and update it: install the next release's APK over
-  it. gammapdf.com's `/android` and `/download/android` lead to the
-  latest release, and the site offers the APK to a visitor on Android
-  once a release carries one ([sites/README.md](../../sites/README.md)).
+  it. Both `/android` and `/download/android` lead to the site's Android
+  card. It always offers the APK and shows Google Play when the latest
+  stable release with an APK links the public listing
+  ([sites/README.md](../../sites/README.md)).
 - **Google Play.** The bundle is the `store-android` artifact, kept 30
   days. The `play` job ([github_actions.md "The store jobs"](github_actions.md#the-store-jobs))
   sends it to Google Play's internal track and the closed test's track

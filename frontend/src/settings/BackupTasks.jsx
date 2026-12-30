@@ -9,10 +9,11 @@
 // GET/POST/PUT/DELETE /api/backup-tasks (gamma/backup_schedule.py).
 // docs/dev/settings.md "Automatic backups".
 import React from "react";
-import { API, apiJson, jsonInit, fmtBytes } from "../shared/lib/utils";
+import { API, apiJson, copyText, jsonInit, fmtBytes } from "../shared/lib/utils";
 import { ActionMenu, MenuSelect } from "../shared/ui/Menus";
 import { ClockIcon, CloudUploadIcon, DuplicateIcon, MoreIcon, PencilIcon, PlayIcon, PlusIcon, Trash2Icon } from "../shared/ui/Icons";
 import { MorphText } from "../shared/ui/MotionWidgets";
+import { CopyBox, useCopied } from "../shared/ui/Widgets";
 import { Empty, FormNotice, Row, Section, Segmented } from "./SettingsKit";
 import { DialogButtons, Field, SubDialog } from "./DialogKit";
 import { ToggleGroup } from "./SettingsPaneKit";
@@ -96,6 +97,28 @@ function LastRun({ task, onShow }) {
         ...STORES.filter((store) => result[store] != null).map((store) => storeText.held(store))].filter(Boolean).map((part) => ` · ${part}`).join("")}
     </> : null}
   </>;
+}
+
+// Copy the server's message verbatim, without the task label or retry time.
+function TaskError({ task }) {
+  const [result, flash] = useCopied();
+  const label = t("Copy error for {name}", { name: task.name });
+  const copied = result === "copied";
+  async function copy() {
+    flash(await copyText(task.last_error) ? "copied" : "failed");
+  }
+  return (
+    <CopyBox copied={copied} onCopy={copy} label={label} title={label}>
+      <FormNotice className="settingsNoMargin">
+        <strong>{task.name}</strong><br />
+        {task.last_error}
+      </FormNotice>
+      {task.enabled ? <div className="settingDesc">{t("Next attempt: {next_run}.", { next_run: date(task.next_run) })}</div> : null}
+      <span role="status" className={copied ? "srOnly" : "settingDesc"}>
+        {copied ? t("Copied") : result === "failed" ? t("Copy failed—copy manually.") : null}
+      </span>
+    </CopyBox>
+  );
 }
 
 // The task row a snapshot's detail leads to ("Automatic · Nightly"),
@@ -344,9 +367,7 @@ export function BackupTasks({ workspaces, stores = {}, confirm, onRefresh, onRan
             ]} />
           </span>
         </div>
-        {task.last_error ? (
-          <FormNotice><strong>{task.name}:</strong> {task.last_error}{task.enabled ? t(" Next attempt: {next_run}.", { next_run: date(task.next_run) }) : ""}</FormNotice>
-        ) : null}
+        {task.last_error ? <TaskError task={task} /> : null}
       </React.Fragment>
     );
   };

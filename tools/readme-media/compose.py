@@ -177,21 +177,24 @@ def mix(layers):
     return acc
 
 
-def render_master(capture, segments, camera, master, width=1600, fps=25, fade=0.3, loop_fade=0.5):
+def render_master(capture, segments, camera, master, width=1600, fps=25, fade=0.3, loop_fade=0.5, framed=True):
     """Write `master` (lossless FFV1) from capture-time `segments` (the module docstring).
 
     Cuts dissolve over `fade` seconds unless a segment names its own; the last frame dissolves
     into the first over `loop_fade`, so the loop has no jump. Camera moves get
     a light motion blur: each frame averages the camera across `SHUTTER` of it.
-    Returns the output duration in seconds.
+    With framed=False, fill the canvas at the app's aspect ratio. The website
+    supplies its own border, radius and shadow. Returns the duration in seconds.
     """
-    frame = Frame(width)
-    cw, ch = frame.card
+    frame = Frame(width) if framed else None
+    size = (frame.width, frame.height) if frame else (width, round(width * VH / VW))
+    app_size = frame.card if frame else size
+    cw, _ = app_size
     step = 1 / fps
 
     def card(t, rect):
         x, y, w, h = (v * capture.scale for v in rect)
-        return capture.image(capture.index(t)).resize(frame.card, Image.LANCZOS, box=(x, y, x + w, y + h))
+        return capture.image(capture.index(t)).resize(app_size, Image.LANCZOS, box=(x, y, x + w, y + h))
 
     def blurred(t, rate):
         """(cache key, output px the camera travels in half a frame, renderer).
@@ -234,7 +237,7 @@ def render_master(capture, segments, camera, master, width=1600, fps=25, fade=0.
     timeline += [[(1 - ease((k+1)/(n+1)), last, 0), (ease((k+1)/(n+1)), first, 0)] for k in range(n)]
 
     proc = subprocess.Popen([get_ffmpeg_exe(), '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24',
-                             '-s', f'{frame.width}x{frame.height}', '-r', str(fps), '-i', '-',
+                             '-s', f'{size[0]}x{size[1]}', '-r', str(fps), '-i', '-',
                              '-an', '-c:v', 'ffv1', '-level', '3', '-pix_fmt', 'bgr0', str(master)], stdin=subprocess.PIPE)
     previous_key, data, motion = None, None, []
     try:
@@ -242,7 +245,8 @@ def render_master(capture, segments, camera, master, width=1600, fps=25, fade=0.
             parts = [(w, *blurred(t, r)) for w, t, r in layers if w > 0]
             key = tuple((round(w, 4), k) for w, k, _, _ in parts)
             if key != previous_key:
-                data = frame.compose(mix((w, make()) for w, _, _, make in parts)).tobytes()
+                app = mix((w, make()) for w, _, _, make in parts)
+                data = (frame.compose(app) if frame else app).tobytes()
                 previous_key = key
             proc.stdin.write(data)
             # How much of the frame is in flux: camera travel, or a dissolve.
@@ -251,7 +255,7 @@ def render_master(capture, segments, camera, master, width=1600, fps=25, fade=0.
         proc.stdin.close()
         if proc.wait():
             raise RuntimeError('ffmpeg could not write the master')
-    Path(master).with_suffix('.json').write_text(json.dumps({'fps': fps, 'size': [frame.width, frame.height], 'motion': motion}), encoding='utf-8')
+    Path(master).with_suffix('.json').write_text(json.dumps({'fps': fps, 'size': size, 'motion': motion}), encoding='utf-8')
     return len(timeline) / fps
 
 

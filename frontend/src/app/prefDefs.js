@@ -396,13 +396,14 @@ export const PREFS = {
     return out;
   })),
 
-  // --- Speech to text (Settings → AI → Models › What each task uses) ---
-  // The task models themselves are the account's, on this server
-  // (ai/useAiModels.js). Voice dictation (mic button): transcription model +
-  // spoken language ("" = the display language, "auto" = let the model
-  // detect it), this browser's.
+  // --- Voice (Settings → AI → Models) ---
+  // All three share the language. Dictation and recordings use the selected
+  // transcription model. Voice mode has its own Realtime connection.
+  // The old persisted default "" becomes auto. "display" now explicitly
+  // follows the interface, distinct from the default.
+  voiceModeEnabled: flag("gamma-voice-mode", BROWSER, true),
   dictationModel: pref("gamma-dictation-model", BROWSER, "gpt-4o-transcribe"),
-  dictationLang: pref("gamma-dictation-lang", BROWSER, ""),
+  dictationLang: pref("gamma-dictation-lang", BROWSER, "auto", { parse: (raw) => raw || undefined }),
 
   // --- Chat behaviour (Settings → AI → Chat / Tools & permissions) ---
   // The chat's reasoning effort and speed have no Settings row: the

@@ -69,6 +69,16 @@ test("a host's refresh draws its widgets again from its context, the text and th
 const lines = (n, prefix = "line", apart = false) => Array.from({ length: n }, (_, i) => `${prefix} ${i}`).join(apart ? "\n\n" : "\n");
 const markdownState = (doc) => EditorState.create({ doc, extensions: liveRender(markdownLive()) });
 
+test("a list marker includes its space and a caret inside the bullet reveals the source", () => {
+  const doc = "- one\n2. two";
+  const markers = (anchor) => {
+    const state = EditorState.create({ doc, selection: { anchor }, extensions: liveRender(markdownLive()) });
+    return list(proseDecos(state, [{ from: 0, to: doc.length }]));
+  };
+  assert.deepEqual(markers(2), ["0-2 MarkerWidget:• ", "6-9 cmListNum"]);
+  assert.deepEqual(markers(1), ["6-9 cmListNum"]);
+});
+
 test("a text of at most 20,000 characters is read whole for its prose, wherever the screen is", () => {
   const state = markdownState("a\n".repeat(10000));
   assert.equal(state.doc.length, 20000);

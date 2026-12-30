@@ -128,8 +128,8 @@ rather than shown.
 
 The story: the library home, ≡ View → Import… → Notability & GoodNotes → Choose
 files… (answered by `setFiles`, so no picker shows), the review with the note
-under "Library after import", Import to library, Import complete, Done; the
-new page opens with the pencil marks and their ink cards in Notes; then
+under "Library after import", Import to library. The new page opens
+automatically with the pencil marks and their ink cards in Notes. Then
 Handwriting tools → Blue pen rings "neutral atom arrays" and draws an arrow
 up to "how?". The take checks the imported page's PDF and strokes per page,
 and the three new blue strokes in the page's ink after a reload. The edit
@@ -452,12 +452,38 @@ contact sheets in `artifacts/readme-media/qa/`. Review the contact sheets and
 loop playback before updating README links. Timing manifests, masters and
 render reports stay next to the captures in scratch.
 
-`site-cuts.py` derives what the website shows from the published demos: the
-front page's cuts of ink-import and notes and the stills of its three clips,
-in `sites/site/media/`. Their frames are at the top of the script. After
-re-recording ink-import, notes or native-agentic, check those frames still land
-on the payoff and run it. A cut copies the demo's frames as they are and encodes
-only its first one again, so it needs no master.
+### Website
+
+Keep the original 2× frames and timing files from ink-import and notes. The
+homepage has its own takes of AI chat and Daily arXiv in
+`artifacts/readme-media/site/`. The AI take uses the default interface size
+with 133% transcript text. It follows one citation and leaves the two-question
+README recording intact.
+
+For Daily arXiv, check out the
+[0.8.1 release](https://github.com/tim4431/gamma-daily-arxiv/tree/24680711e644db4df08d711b83eb8395a20e9ca2)
+at `artifacts/readme-media/arxiv-source/`. The recorder loads only its manifest,
+`ui.js` and `ui.css`. A sample feed pairs [a graphene paper](https://arxiv.org/abs/2112.03891)
+with [the atom-arrays paper](https://arxiv.org/abs/2112.03923). The summaries
+and matches are scripted. Figure 1 and the PDF come from the curated export
+(Bluvstein et al., Nature 604, 451–456, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+The take checks that filtering leaves one match and that **Add to library**
+creates its page and opens its PDF in an isolated workspace.
+
+From the repository root, capture the two takes, render all four homepage
+loops and posters, then inspect the contact sheets in `artifacts/readme-media/qa/site/`.
+
+```powershell
+node tools/readme-media/record-native-agentic.mjs --site
+node tools/readme-media/record-daily-arxiv.mjs
+backend/venv/Scripts/python.exe tools/readme-media/site-cuts.py
+node tools/readme-media/check-media.mjs --site
+```
+
+To refresh one clip, pass `ink`, `notes`, `agentic` or `daily-arxiv` to
+`site-cuts.py`. Use `--captures PATH` to read takes directly from another
+folder. The 1440 × 900 WebPs go into `sites/site/media/` and the masters
+stay in scratch. The repository README shares the Daily arXiv animation.
 
 ## Shared helpers
 

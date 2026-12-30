@@ -101,12 +101,17 @@ see what you said and interrupt the spoken answer.
 - Say “next page”, “scroll down two pages” or “go to page five” to move
   in the open PDF. Select text on a single visible page and say “highlight
   this” to mark it with the usual highlight permissions and undo.
-- Only a complete command operates the reader. Other speech goes to the
-  selected chat with the same passages and attachments as a typed question.
+- A figure citation frames the area until you click outside it, press
+  Escape or open another citation, just like a text citation. Click the
+  citation to bring it back. Ask to save a drawing to keep one in the notes.
+- Only a complete command operates the reader. Document questions and
+  edits go to the selected chat with its history, passages and permissions.
   “Ask in chat” makes even a command a question.
-- Listening pauses while the assistant answers and the browser reads the
-  answer aloud. Mute to pause the microphone. Say “stop listening”, press
-  Escape or use the close button to end voice mode.
+- The microphone pauses while the chat agent works. During playback,
+  speak a new request or tap Stop to interrupt. The app waits for
+  transcribed words so a burst of noise leaves the answer playing.
+  Mute to pause the microphone. Say “stop listening”, press Escape or
+  use the close button to end voice mode.
 
 ## What the library agent may reach
 

@@ -36,10 +36,32 @@ export async function mirrorScenarios(env) {
       await dlg.locator("input").nth(0).fill(server.base);
       await dlg.locator("input").nth(1).fill(token.token);
       await dlg.locator("input").nth(2).fill("My clone");
+      // The real local clone can finish between two reads. Hold its status at
+      // each stage until the UI has shown it, then let the next poll advance.
+      let status = { asked_at: new Date().toISOString() };
+      const filling = async (route) => {
+        if (route.request().method() !== "GET") return route.continue();
+        const res = await route.fetch();
+        const body = await res.json();
+        const show = (m) => ({ ...m, status });
+        await route.fulfill({ response: res, json: body.mirrors ? { ...body, mirrors: body.mirrors.map(show) } : show(body) });
+      };
+      await page.route("**/api/mirrors", filling);
       await dlg.getByRole("button", { name: "Clone", exact: true }).click();
       const row = page.locator(".wsRow", { hasText: "clone of" });
       await row.waitFor();
       assert((await row.textContent()).includes("My clone"), "the row carries the chosen name");
+      const bars = row.getByRole("progressbar");
+      await bars.waitFor();
+      assertEq(await bars.getAttribute("aria-valuenow"), null, "the queued clone has no known total yet");
+      const file = { name: "paper.pdf", dir: "down", done: 2048, total: 8192 };
+      status = { running: true, progress: { first: true, done: 3, total: 10, file } };
+      await row.locator('[role="progressbar"][aria-valuenow="30"][aria-valuemax="100"]').waitFor();
+      await row.locator('[role="progressbar"][aria-valuenow="25"][aria-valuemax="100"]').waitFor();
+      assert((await row.textContent()).includes("paper.pdf"), "the row names the file being downloaded");
+      assert((await row.textContent()).includes("2 KB / 8 KB"), "the row reports the file bytes");
+      await page.unroute("**/api/mirrors", filling);
+      await bars.first().waitFor({ state: "hidden" });
 
       // Sync asks for a round and is answered at once (no request held open for it, which a proxy cuts
       // after 100 s); the row follows the round through the clone's status to its end, then says when.
@@ -78,8 +100,14 @@ export async function mirrorScenarios(env) {
       const pill = page.getByRole("button", { name: "Sync status", exact: true });
       await until(() => pill.getAttribute("data-state").then((t) => t === "ok"), { what: "the pill reports the sync" });
       assertEq(await pill.locator(".mirrorPillDot.ok").count(), 1, "a green dot: up to date");
+      // A download without Content-Length still shows the bytes received.
+      status = { running: true, progress: { file: { ...file, total: 0 } } };
+      await page.route(`**/api/mirrors/${copy.workspace_id}`, filling);
       await pill.click();
       const pop = page.getByRole("dialog", { name: "Sync status", exact: true });
+      await pop.locator(".mirrorFile", { hasText: "2 KB" }).locator('[role="progressbar"]:not([aria-valuenow])').waitFor();
+      await page.unroute(`**/api/mirrors/${copy.workspace_id}`, filling);
+      await pop.getByRole("progressbar").first().waitFor({ state: "hidden" });
       await pop.getByText("Log", { exact: true }).waitFor();
       await pop.getByText("Mirrored paper", { exact: true }).waitFor();
       // the row carries its git-style counts: the page came whole with one block

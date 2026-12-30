@@ -45,7 +45,7 @@ export default function PublishExtension({ initial, close }) {
       <p id={hint} className={tag && !validTag ? "settingDesc aiKeysError" : "reportModalHint"}>
         {t("Enter a version tag such as 1.2.3 or v1.2.3, without leading zeros.")}
       </p>
-      <p className="reportModalHint">{t("The next page is a GitHub form. A check reads the repository without running it, then a maintainer reviews it.")} <Link href={PUBLISHING}>{t("Publishing guide")}</Link></p>
+      <p className="reportModalHint">{t("The next page is a GitHub form. Gamma checks the files without running the code. New listings and community updates need maintainer approval.")} <Link href={PUBLISHING}>{t("Publishing guide")}</Link></p>
       <DialogButtons>
         <button className="uiBtn" type="button" onClick={close}>{t("Cancel")}</button>
         <button className="uiBtn primary" type="submit" disabled={!ready}>{t("Continue on GitHub")}</button>

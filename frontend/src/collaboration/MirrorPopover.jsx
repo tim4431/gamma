@@ -44,7 +44,7 @@ import { Row, Segmented, Toggle } from "../settings/SettingsKit";
 import { ConflictCard, Marked, useConflicts, wordDiff } from "./MergeResolver";
 import {
   LINK_ACTIONS, ZOTERO_CADENCE_HINT, ZOTERO_CADENCE_TITLE, ZOTERO_LIVE_S, ZOTERO_LOG_ACTIONS, ZOTERO_MANUAL, ZOTERO_UPLOAD_HINT,
-  ZOTERO_UPLOAD_TITLE, followSync, linkKind, linkPath, linkPollMs, onChangeHint, pullByKey, unsentEdits, zoteroBytesText, zoteroCadence,
+  ZOTERO_UPLOAD_TITLE, followSync, linkKind, linkPath, linkPollMs, onChangeHint, pullByKey, roundAhead, unsentEdits, zoteroBytesText, zoteroCadence,
   zoteroError, zoteroFollowing, zoteroForceConfirm, zoteroHalted, zoteroLibraryLabel, zoteroLimits, zoteroQueued, zoteroRunText,
   zoteroWaitingNote, zoteroWaitingState,
 } from "./syncLinks.js";
@@ -59,6 +59,7 @@ import {
 import { Collapse } from "../shared/ui/MotionWidgets";
 import { Popover } from "../shared/ui/Surfaces";
 import { HelpButton } from "../help/HelpButton.jsx";
+import { TaskBar } from "../tasks/TasksTray";
 import "./zoteroLink.css";
 
 // The server's sync_log actions, in git's words.
@@ -189,13 +190,14 @@ export function mirrorState(info, { busy = false, pending = false, kind = linkKi
       title: T("Detached: nothing is pulled or pushed until you reattach. Nothing is lost.") };
   }
   const following = zotero && zoteroFollowing(s);
-  if (s.running || busy || following) {
+  if (roundAhead(info) || busy || following) {
     if (zotero) {
       return { state: "busy", tone: "busy", Icon: RefreshIcon, text: zoteroRunText(s), detail: p?.page || "",
         title: s.running || busy ? T("A round is running") : T("A round has just ended; the next one follows at once") };
     }
+    const cloning = !isPublication(info) && (p?.first ?? !s.last_sync);
     return { state: "busy", tone: "busy", Icon: RefreshIcon,
-      text: `${p?.first ? t("Cloning") : t("Syncing")}${p?.total ? ` ${p.done} / ${p.total}` : "…"}`,
+      text: `${cloning ? t("Cloning") : t("Syncing")}${p?.total ? ` ${p.done} / ${p.total}` : "…"}`,
       detail: p?.page || "", title: T("A round is running") };
   }
   const gap = versionGap(info);
@@ -304,29 +306,28 @@ export const ZOTERO_UNRECORDED = [
 // The progress bars of a running round: the pages, then the file in
 // flight; a Zotero link's fill adds its PDFs' bytes, all of it so far.
 export function Progress({ progress: p, kind = "mirror" }) {
-  if (!p) return null;
-  const f = p.file;
+  const f = p?.file;
   const zotero = kind === "zotero";
   const bytes = zotero ? zoteroBytesText(p) : "";
   const way = f?.dir === "up" ? (zotero ? t("Sending to Zotero") : t("Pushing to the remote"))
     : zotero ? t("Downloading from Zotero") : t("Pulling from the remote");
   return (
     <>
-      {p.total ? <div className="mirrorBar"><span style={{ width: `${Math.round((100 * p.done) / p.total)}%` }} /></div> : null}
+      {p?.total || (!f && !bytes) ? <TaskBar task={{ progress: p }} label={t("Sync")} /> : null}
       {f ? (
-        <div className="mirrorFile" title={way}>
+        <span className="mirrorFile" title={way}>
           {f.dir === "up" ? <ArrowUpIcon size={14} /> : <ArrowDownIcon size={14} />}
           <span className="mirrorEllipsis">{f.name}</span>
           <span className="mirrorFileBytes">{fmtBytes(f.done)}{f.total ? ` / ${fmtBytes(f.total)}` : ""}</span>
-          {f.total ? <div className="mirrorBar thin"><span style={{ width: `${Math.round((100 * f.done) / f.total)}%` }} /></div> : null}
-        </div>
+          <TaskBar task={{ progress: f }} label={`${way} · ${f.name}`} />
+        </span>
       ) : null}
       {bytes ? (
-        <div className="mirrorFile" title={t("The PDFs this sync moves, those still queued included")}>
+        <span className="mirrorFile" title={t("The PDFs this sync moves, those still queued included")}>
           <FileIcon size={14} />
           <span className="mirrorFileBytes">{bytes}</span>
-          <div className="mirrorBar thin"><span style={{ width: `${Math.min(100, Math.round((100 * p.bytes.done) / p.bytes.total))}%` }} /></div>
-        </div>
+          <TaskBar task={{ progress: p.bytes }} label={bytes} />
+        </span>
       ) : null}
     </>
   );
@@ -360,7 +361,7 @@ function StateBlock({ info, kind, busy, pending, onConflicts, onReconnect }) {
             </button>
           ) : null}
         </div>
-        {st.tone === "busy" ? <Progress progress={p} kind={kind} /> : null}
+        {roundAhead(info) || busy ? <Progress progress={p} kind={kind} /> : null}
         {st.state === "outdated" || st.state === "waiting" || st.state === "queued" ? <div className="popoverHint">{st.title}</div> : null}
       </div>
     </div>
@@ -639,10 +640,15 @@ export function MirrorPopover({ wsId, kind = "mirror", mirrorOf: listedAs, publi
   // id) moves — not on every round.
   const seenRef = React.useRef("");
   const loadedAtRef = React.useRef(0);
+  const reads = React.useRef({ sent: 0, shown: 0 });
   const load = React.useCallback(async () => {
+    const id = ++reads.current.sent;
     loadedAtRef.current = Date.now();
     try {
-      const next = await apiJson(`${API}${linkPath(kind, wsId)}`);
+      const next = await apiJson(`${API}${linkPath(kind, wsId)}`, { signal: AbortSignal.timeout?.(30_000) });
+      // Opening the popover or a visibility change can overtake a poll.
+      if (id < reads.current.shown) return;
+      reads.current.shown = id;
       setInfo(next);
       if (!unsentEdits(next) && !next.status?.running) {
         setEditAt((at) => (at && Date.now() - at >= PENDING_GRACE_MS ? 0 : at));
@@ -656,9 +662,8 @@ export function MirrorPopover({ wsId, kind = "mirror", mirrorOf: listedAs, publi
     try { setLog((await apiJson(`${API}${linkPath(kind, wsId, "/log?limit=20")}`)).changes || []); } catch { setLog([]); }
   }, [wsId, kind]);
   // (between two bounded rounds of a Zotero link's fill the next follows at once)
-  const running = Boolean(info?.status?.running) || busy || (zotero && zoteroFollowing(info?.status));
-  // a round under way, not one only expected: Sync waits for that alone
-  const roundNow = Boolean(info?.status?.running) || busy;
+  const roundNow = roundAhead(info) || busy;
+  const running = roundNow || (zotero && zoteroFollowing(info?.status));
   const pending = Boolean(editAt) || unsentEdits(info);
   const publication = zotero ? false : info ? isPublication(info) : listedAsPublication;
   // A clone syncs the whole workspace, so its pill is on every page; a
@@ -759,6 +764,9 @@ export function MirrorPopover({ wsId, kind = "mirror", mirrorOf: listedAs, publi
       >
         <st.Icon size={16} />
         <span className="barLabel">{t("Sync")}</span>
+        {roundNow && !zotero && !publication && (!s.last_sync || s.progress?.file) ? (
+          <TaskBar task={{ progress: s.progress?.file || s.progress }} label={t(st.text)} />
+        ) : null}
         {st.badge ? <span className={`mirrorPillBadge ${st.tone}`}>{st.badge}</span>
           : st.dot ? <span className={`mirrorPillDot ${st.tone}`} /> : null}
       </button>

@@ -70,9 +70,9 @@ one, and the new address shows in the places below. (One the person opened
 to the local network keeps its saved port: "Open to the local network".)
 
 The address of a running local server shows beside its name in the bar
-menu (`127.0.0.1:<port>`) and on its launcher card. The card has a *Copy
-address* button (`shell:copy-address`; under the test harness the copy is
-only recorded) and the credentials dialog names it too. In the browser the
+menu (`127.0.0.1:<port>`) and on its launcher row. The row's **…** menu
+offers *Copy address* (`shell:copy-address`, recorded under the test harness).
+The credentials dialog shows it too. In the browser the
 Connector signs in with those credentials, since the window's session lives
 in Electron's cookie jar, not the browser's.
 
@@ -272,6 +272,10 @@ starts the first local server (creating one if needed), signs in and checks
 `GET /api/mirrors`. An existing clone opens immediately. Otherwise the
 shell mints a write token on the remote for the selected workspace and
 account, then creates the mirror locally with `POST /api/mirrors`.
+The bar keeps the chip in place across status refreshes so a press
+survives until release. It shows progress immediately and ignores repeat
+presses until the host answers. Each request has 30 s to answer, with
+90 s for creation to allow for the local server's check with the remote.
 
 After a failed POST, the shell reads the list again and opens a matching
 clone. Only a definite refusal (4xx or the local API's 502 during remote
@@ -821,6 +825,12 @@ another app rather than at the next 30 s tick.
 
 ### The sync panel
 
+During a clone the sync button shows a progress bar even with the panel
+closed. It follows the file in flight, otherwise the pages. The clone's
+row in the panel shows both counts and bars. A queued round or a file
+of unknown size gets an indeterminate bar. Progress updates keep the
+row's action buttons in place so a press still reaches them.
+
 The **sync button** at the bar's right end sums up everything this
 computer keeps of Gamma: the clones, the Zotero links and the synced
 vaults of every running local server, whichever server the window shows.
@@ -1002,8 +1012,10 @@ a time), so two processes never race for its port and data directory
 
 `refreshKeeping` reads every running local server's `GET /api/mirrors`,
 `GET /api/zotero/links` (none from a server that has no such list),
-`GET /api/folder-links` and `GET /api/local-agents` (5 s at most; none
-from a server that runs no agents, which answers 404) every 15 s, every 2 s while something syncs, when
+`GET /api/folder-links` and `GET /api/local-agents` (none from a server
+that runs no agents, which answers 404). Each request has a 5 s deadline.
+The panel reads every 15 s, every 2 s while a clone is queued or any row
+is busy (even if the button reports a problem elsewhere), when
 the panel opens and after each action. A call while a reading runs gets the
 reading that starts once that one ends, and the running reading's result is
 dropped: an action calls it right after changing something on a server,
@@ -1096,15 +1108,24 @@ and for its link only (`shellSecurity.fromTrackOverlay`). What became of
 the link is then read on the host (`trackedSaid`). While the dialog is up,
 the content's page asks wait.
 
-The **content view** shows the launcher or the server. The launcher lists
-servers as cards (kind, running / reachable dot, size on disk, a running
-local server's address, data dir / URL, *last opened* badge) with open /
-rename / copy address / credentials / data folder / server log / remove
-actions, then Settings: the *reopen last server at
-launch* switch, the *Local server storage* row, the *Updates* row (status
-line + check / download / restart button), and, in a dev run only, the
-server overrides (*Advanced: run local servers from a source checkout*); a
-packaged build runs its bundled server and nothing else.
+The **content view** shows the launcher or the server. Each launcher row
+shows the server's name, address and status in words beside a dot. A local
+server also shows its size on disk and, while stopped, its data folder in
+place of the address. *Open* stays visible on every row. The last server
+opened gets a badge and the accented button.
+
+The **…** button and a right-click on the row open the same menu. It
+offers editing and removal where available. A local server also has
+credentials, a data folder, a log and, while running, *Copy address*.
+Arrow keys move through the actions and Escape returns to the button.
+The launcher updates rows by server ID so background reachability checks
+leave the menu open. The buttons below the list add a local server, a
+remote server or a synced folder where supported.
+
+Desktop Settings follow the list. They include launch and background
+preferences, local storage, updates and, in development builds, overrides
+for running local servers from a source checkout.
+
 When a server will not open, the launcher shows a **failure panel** instead
 of a raw message: one sentence naming the cause, with the underlying line
 (the server's log line, or Chromium's `ERR_…`) underneath. Below it sits the

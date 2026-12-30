@@ -20,7 +20,29 @@ globalThis.window = globalThis;
 globalThis.location = new URL("http://gamma.test/");
 globalThis.dispatchEvent = (e) => { heard.push([e.type, e.detail]); return true; };
 globalThis.fetch = async () => answer;
-await import("../src/shared/lib/utils.js");
+const { apiError } = await import("../src/shared/lib/utils.js");
+
+test("gateway pages never become the error message, with or without an HTML content type", async () => {
+  for (const status of [502, 503, 504]) {
+    const err = await apiError(new Response("<!DOCTYPE html><title>Bad gateway</title>", { status }));
+    assert.equal(err.status, status);
+    assert.equal(err.message, `The server is temporarily unavailable (HTTP ${status}). Try again later.`);
+  }
+  const page = await apiError(new Response("Gateway page", { status: 403, headers: { "Content-Type": "text/html; charset=utf-8" } }));
+  assert.equal(page.message, "The server returned an unexpected response (HTTP 403).");
+  const bare = await apiError(new Response("  <html>Not found</html>", { status: 404 }));
+  assert.equal(bare.message, "The server returned an unexpected response (HTTP 404).");
+  const large = await apiError(new Response("<html>Too large</html>", { status: 413 }));
+  assert.match(large.message, /proxy.*413/);
+});
+
+test("Gamma's own details, conflict data and short text errors survive", async () => {
+  const data = { detail: "Unable to reach GitHub.", code: "upstream" };
+  const err = await apiError(Response.json(data, { status: 502 }));
+  assert.equal(err.message, data.detail);
+  assert.deepEqual(err.data, data);
+  assert.equal((await apiError(new Response("Missing file", { status: 404 }))).message, "Missing file");
+});
 
 const refused = (status, headers = {}) => new Response(JSON.stringify({ detail: "You set this page to Reading.", error: "page_reading" }),
   { status, headers: { "Content-Type": "application/json", ...headers } });

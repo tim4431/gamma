@@ -816,7 +816,8 @@ rounds to a pool of threads of its own (`workers`). What the person does
 
 **Sync now answers at once** (`sync_engine.ask_round`), so no request
 waits out a round a proxy would cut (a first fill of a big library takes
-minutes). It marks the status `asked_at` (`sync_clock.LinkTable.ask`) and
+minutes). Creating or relinking a clone asks for its first round the
+same way. Each request marks the status `asked_at` (`sync_clock.LinkTable.ask`) and
 starts the round in the background; the next round to start takes the
 mark off in the same write that sets `running` (`drop=(ASKED,)`), and a
 round already running when it was asked leaves it on for the round after
@@ -859,8 +860,10 @@ another server"; a round that ends without one drops them, and so does a
 re-link), and while a round runs `running`
 with `progress` (`done`, `total`, `page` — the title being worked —,
 `first` for the first fill, `at`, and `file` `{name, done, total, dir}`
-while a file travels, updated a few times a second from the streaming
-transport), saved before every page so "21 of 79 pages" and "↓ paper.pdf
+while a file travels, in bytes from the first read, then at most every
+300 ms and on completion). A missing Content-Length gives `total: 0`,
+so the bar shows activity and the byte count grows. The server saves
+progress before every page so "21 of 79 pages" and "↓ paper.pdf
 3.2 / 14 MB" move. What a round did, page by page, is the copy's `sync_log`
 (`pulled`, `pushed`, `created here` / `there`, `deleted here` / `there`,
 `restored here` / `there`, `replaced here` / `there`; the newest 500 rows,
@@ -894,6 +897,8 @@ Shown while a clone is open, in the desktop app and in a browser alike.
   red on a problem; an unlink glyph when detached; a cloud while the first
   fill has not run. With *Sync after an edit* on, the icon spins instead of
   showing the accent dot, until the round is confirmed done.
+- A thin bar under the icon follows the initial clone and any later file
+  transfer. It shows the file's bytes when available and pages otherwise.
 - No words on it: the state's sentence and the last sync time are the
   tooltip. `data-state` (`busy`, `outdated`, `conflicts`, `error`,
   `pending`, `ok`, `detached`, `new`) is what the browser test reads.
@@ -904,7 +909,7 @@ Shown while a clone is open, in the desktop app and in a browser alike.
 - `mirrorState(info, {busy, pending})` is the one reading of the status
   (state, icon, tone, line, tooltip, badge or dot) that the pill, the
   popover and the Settings row share.
-- Polls the mirror every 20 s, every 2 s while a round runs or an edit is
+- Polls the mirror every 20 s, every 2 s while a round is queued or runs or an edit is
   pending (the log too while open), only while the pill is shown and the tab
   is visible; a tab coming back reads at once. A publication's pill off its
   pages does not poll, and edits there are not pending for it; it reloads on
@@ -1004,8 +1009,10 @@ Settings jump to the block (`gamma:jump`).
   *receive only* where it only receives) and one short status line
   (progress and the file in flight while a round runs; *up to date 14:37 ·
   2 pages pulled* after; *local edits not sent yet* while `pending_local`).
-  The list is read again every 2 s while any row's round is asked for or
-  runs (`useMirrors`), so the progress moves.
+  A new clone appears from the create response, clearing any filter that
+  could hide it. The row shows page and file progress bars. While a
+  round is queued or running, `useMirrors` checks the list every 2 s and
+  lets a slower request finish before starting another.
 - Actions: Open, *Sync* (*Reattach* when detached; it follows the round
   to its end, the row moving meanwhile, and the dialog's status line then
   says how it went), *Conflicts (n)* while some wait (a page in the list's

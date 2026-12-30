@@ -113,6 +113,34 @@ class KeepingTest {
     }
 
     @Test
+    fun makingACloneAndFindingAQueuedRoundBothCutShortAnIdleWait() = runTest {
+        var answer = Keeping.Rows.NONE
+        var reads = 0
+        val keeping = Keeping(prefs, local, { reads += 1; answer }, scope)
+        local.state = LocalState.Running(address)
+        keeping.localChanged()
+        assertEquals(1, reads)
+
+        val queued = Keeping.Rows(listOf(mirror("c1", "w1", mapOf("status" to mapOf("asked_at" to "now")))), emptyList())
+        answer = queued
+        keeping.hosting(Keeping.clonesOf(queued.mirrors).single())
+        assertEquals("read the new clone immediately", queued, keeping.rows)
+        answer = Keeping.Rows(listOf(mirror("c1", "w1")), emptyList())
+        scope.testScheduler.advanceTimeBy(Keeping.BUSY_MS + 1)
+        assertEquals("the queued round prompted another reading", 3, reads)
+        assertEquals(answer, keeping.rows)
+
+        answer = queued
+        keeping.readNow()
+        scope.testScheduler.advanceTimeBy(Keeping.BUSY_MS + 1)
+        assertEquals("the panel found work during the idle wait", 5, reads)
+        local.state = LocalState.Stopped
+        keeping.localChanged()
+        scope.testScheduler.advanceTimeBy(Keeping.IDLE_MS + 1)
+        assertEquals("the old waits did not survive stopping", 5, reads)
+    }
+
+    @Test
     fun aZoteroLinksRoundRunningMakesTheNextReadingSooner() {
         assertTrue(Keeping.busy(Keeping.Rows(emptyList(), listOf(mapOf("status" to mapOf("running" to true))))))
         assertEquals("rows of another shape are none", Keeping.Rows.NONE, Keeping.rowsOf("x", listOf(1, "y")))

@@ -4,7 +4,7 @@
 //    marked in the download section
 //  - a plain button if the Microsoft Store badge cannot load
 //  - the front page's headline word, typed, rendered and handwritten in turn
-//  - the front page's clips: a still until one comes near, then the animation
+//  - the front page's enlarged previews and visible demos
 //  - copy buttons on code blocks
 //  - filter the extension directory, open a listing on a chosen server, and
 //    fill in the GitHub form that lists an extension
@@ -16,11 +16,15 @@
 //    "On this page" list
 (() => {
   const REPO = 'tim4431/Gamma';
-  const STORE = 'https://apps.microsoft.com/detail/9N8WGWR2J2MV';
-  const TESTFLIGHT = 'https://testflight.apple.com/join/nTmSHDx6';
+  const ua = navigator.userAgent;
+  const platform = (navigator.userAgentData?.platform || navigator.platform || '').toLowerCase();
+  const mac = /mac/.test(platform) || /Mac OS X/.test(ua);
 
   const search = document.querySelector('[data-extension-search]');
   if (search) {
+    document.querySelector('.nav a[href="/extensions/"]')?.setAttribute('aria-current', 'page');
+    const shortcut = search.closest('label').querySelector('kbd');
+    if (mac && shortcut) shortcut.textContent = '⌘ K';
     const clear = document.querySelector('[data-clear-search]');
     const rows = [...document.querySelectorAll('[data-listing]')];
     const sections = [...document.querySelectorAll('[data-listings]')];
@@ -42,6 +46,13 @@
       search.focus();
     };
     clear?.addEventListener('click', reset);
+    addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.isComposing && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        search.focus();
+        search.select();
+      }
+    });
     search.addEventListener('keydown', e => {
       if (e.key === 'Escape' && !e.isComposing && search.value) reset();
     });
@@ -135,15 +146,12 @@
   // OS detection — the "platform" hints first, the user agent as a fallback.
   // An iPhone has no build: it keeps the plain "Download" that goes to the
   // download section, and is ruled out first because it says "like Mac OS X".
-  // An iPad's Safari says it is a Mac; its touch points give it away. Android
+  // iPad Safari may report a Mac with touch points or a Mobile token. Android
   // says it is Linux ("Linux; Android", platform "Linux aarch64"), so it is
   // asked about before those.
-  const ua = navigator.userAgent;
-  const platform = (navigator.userAgentData?.platform || navigator.platform || '').toLowerCase();
-  const mac = /mac/.test(platform) || /Mac OS X/.test(ua);
   const os = /iPhone|iPod/.test(ua) ? null
-    : /iPad/.test(ua) || (mac && navigator.maxTouchPoints > 1) ? 'ipad'
     : /android/.test(platform) || /Android/.test(ua) ? 'android'
+    : /iPad/.test(ua) || (mac && (navigator.maxTouchPoints > 1 || /Mobile\//.test(ua))) ? 'ipad'
     : /win/.test(platform) || /Windows/.test(ua) ? 'windows'
     : mac ? 'macos'
     : /linux/.test(platform) || /Linux/.test(ua) ? 'linux'
@@ -151,15 +159,14 @@
   // 64-bit ARM Linux, for the arm64 .deb: navigator.platform says
   // "Linux aarch64" there, Firefox's user agent too.
   const arm = /aarch64|arm64/i.test(navigator.platform || '') || /aarch64/.test(ua);
-  const label = { windows: 'Download for Windows', macos: 'Download for macOS', linux: 'Download for Linux', ipad: 'Get the iPad beta', android: 'Download for Android' };
-  const name = () => document.querySelectorAll('[data-download-label]').forEach(el => { el.textContent = label[os]; });
-  // Android is named only once a release carries its APK (below): until
-  // then the buttons stay the plain "Download" that goes to the section.
-  if (os && os !== 'android') name();
-  if (os) {
-    const fixed = { windows: STORE, ipad: TESTFLIGHT }[os];
-    if (fixed) document.querySelectorAll('[data-download]').forEach(a => { a.href = fixed; });
-    document.querySelector(`.dl__card[data-os="${os}"]`)?.classList.add('dl__card--mine');
+  // The card owns the destination. Mac and iPad share an Apple ID but need
+  // distinct platform links. Never replace a store link with a release asset.
+  const card = os && document.querySelector(`.dl__card[data-os="${os}"]`);
+  const primary = document.querySelector('[data-download]');
+  if (card && primary) {
+    card.classList.add('dl__card--mine');
+    primary.querySelector('[data-download-label]').textContent = `Download for ${card.querySelector('h3').textContent}`;
+    primary.href = card.querySelector('.store:not([data-asset])')?.href || `#${card.id}`;
   }
 
   // The Store badge is the one external image; fall back to a plain button
@@ -350,17 +357,77 @@
     });
   }
 
-  // Clips: the still until one comes near, so a visit that stops at the top
-  // never fetches them. Under reduced motion the <source> keeps the still,
-  // and a clip that fails to load goes back to it.
-  const clips = new IntersectionObserver(entries => entries.forEach(({ isIntersecting, target }) => {
-    if (!isIntersecting) return;
-    clips.unobserve(target);
-    const still = target.src;
-    target.addEventListener('error', () => { target.src = still; }, { once: true });
-    target.src = target.dataset.clip;
-  }), { rootMargin: '200px' });
-  document.querySelectorAll('img[data-clip]').forEach(img => clips.observe(img));
+  // A link opens the full image even without script. Keep one source of
+  // playback state for the inline and enlarged views of each demo.
+  const viewer = document.querySelector('.viewer');
+  const frame = viewer?.querySelector('.viewer__image');
+  const zoom = viewer?.querySelector('[data-zoom]');
+  zoom?.addEventListener('click', () => {
+    const on = frame.classList.toggle('zoomed');
+    zoom.setAttribute('aria-pressed', String(on));
+    frame.scrollLeft = (frame.scrollWidth - frame.clientWidth) / 2;
+    frame.scrollTop = (frame.scrollHeight - frame.clientHeight) / 2;
+    frame.focus();
+  });
+  viewer?.addEventListener('click', e => { if (e.target === viewer) viewer.close(); });
+  document.querySelectorAll('a.preview').forEach(link => {
+    const img = link.querySelector('img');
+    const still = img.src;
+    let large, toggle, visible = false, enabled = !reduced.matches;
+    const update = () => {
+      const playing = enabled && !document.hidden && (visible || !!large);
+      const src = playing ? link.href : still;
+      if (img.src !== src) img.src = src;
+      if (large && large.src !== src) large.src = src;
+      toggle.textContent = playing ? 'Stop demo' : 'Play demo';
+      toggle.classList.toggle('playing', playing);
+    };
+    if (img.hasAttribute('data-clip')) {
+      toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'playback';
+      link.closest('.feature').querySelector('.feature__actions').prepend(toggle);
+      toggle.addEventListener('click', () => {
+        enabled = img.src === still;
+        if (enabled && !visible && !large) img.scrollIntoView({ block: 'center' });
+        update();
+      });
+      img.addEventListener('error', () => {
+        if (img.src === still) return;
+        enabled = false;
+        update();
+      });
+      reduced.addEventListener('change', () => { enabled = !reduced.matches; update(); });
+      document.addEventListener('visibilitychange', update);
+      new IntersectionObserver(([entry]) => {
+        visible = entry.isIntersecting;
+        update();
+      }).observe(img);
+      update();
+    }
+    if (!viewer?.showModal) return;
+    link.setAttribute('aria-haspopup', 'dialog');
+    link.addEventListener('click', e => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      e.preventDefault();
+      large = img.cloneNode();
+      large.loading = 'eager';
+      frame.append(large);
+      const actions = toggle?.parentElement;
+      if (toggle) {
+        viewer.querySelector('form').prepend(toggle);
+        update();
+      }
+      viewer.addEventListener('close', () => {
+        frame.classList.remove('zoomed');
+        zoom.setAttribute('aria-pressed', 'false');
+        large.remove();
+        large = null;
+        if (toggle) { actions.prepend(toggle); update(); }
+      }, { once: true });
+      viewer.showModal();
+    });
+  });
 
   // Copy buttons
   document.querySelectorAll('[data-copy]').forEach(btn => {
@@ -398,23 +465,27 @@
           for (const [kind, url] of Object.entries(links)) {
             if (url) document.querySelectorAll(`[data-asset="${kind}"]`).forEach(a => { a.href = url; });
           }
-          // A link to a file only some releases carry shows once this one does.
-          document.querySelectorAll('[data-asset-shown]').forEach(el => { el.hidden = !links[el.dataset.assetShown]; });
-          const mine = { macos: links.dmg, linux: (arm && links.debArm) || links.deb }[os];
-          if (mine) document.querySelectorAll('[data-download]').forEach(a => { a.href = mine; });
+          const deb = arm ? links.debArm : links.deb;
+          if (os === 'linux' && primary && deb) primary.href = deb;
         }
         // The Connector zip rides on the desktop release; older ones had their own extension-v* release.
         const zip = published.map(r => assetFor(r, n => /^gamma-connector-.*\.zip$/i.test(n))).find(Boolean);
         if (zip) document.querySelectorAll('[data-asset="extension"]').forEach(a => { a.href = zip; });
         // The Android APK rides on the release too, when that release's build
         // was signed; the newest release that carries one.
-        const apk = published.map(r => assetFor(r, n => /\.apk$/i.test(n))).find(Boolean);
+        const android = published.find(r => assetFor(r, n => /\.apk$/i.test(n)));
+        const apk = assetFor(android, n => /\.apk$/i.test(n));
         if (apk) {
           document.querySelectorAll('[data-asset="apk"]').forEach(a => { a.href = apk; });
-          if (os === 'android') {
-            name();
-            document.querySelectorAll('[data-download]').forEach(a => { a.href = apk; });
+          // desktop.yml only publishes the badge once PLAY_URL is set.
+          // Use the link we own, never arbitrary HTML or URLs from a release.
+          const play = document.querySelector('[data-play]');
+          const listed = play && android.body?.includes(`href="${play.href}"`);
+          if (listed) {
+            play.hidden = false;
+            document.querySelector('[data-play-status]').hidden = true;
           }
+          if (os === 'android' && primary) primary.href = listed ? play.href : apk;
         }
       })
       .catch(() => {});

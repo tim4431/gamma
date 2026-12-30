@@ -378,6 +378,24 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
     } finally { await ctx.close(); }
   });
 
+  if (browser.browserType().name() === "chromium") await step("touch: a long press on the Chat grip opens its layout menu without dragging", async () => {
+    const ctx = await alice.context(browser, TABLET);
+    try {
+      const page = await openPage(ctx, paperUrl);
+      await waitForPdf(page);
+      const cdp = await ctx.newCDPSession(page);
+      const at = await centre(chatGrip(page));
+      await hold(cdp, at.x, at.y);
+      const menu = page.getByRole("menu", { name: "Arrange windows" });
+      await menu.getByRole("menuitem", { name: "Close Chat" }).waitFor();
+      assertEq(await page.locator(".dockDragLayer").count(), 0, "holding did not start a drag");
+      await menu.getByRole("menuitem", { name: "Notes", exact: true }).tap();
+      await page.locator(".dockStrip.grouped").waitFor();
+      assertEq(await page.locator(".dockTab .uiClose").count(), 2);
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
   // The Notes/Chat splitter sits right above Chat's header and takes a press
   // 6 px past itself: a finger on the grip's upper part must still move the
   // window, not the split.

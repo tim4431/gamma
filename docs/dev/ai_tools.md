@@ -172,7 +172,7 @@ back with `ai_revert.revert_change` ([mcp.md](mcp.md) "Undoing a change").
 | `add_text_box` | Draw on pages | folder + page | A text box on a PDF page or a page of paper, in the empty space beside a quote (`near`) or at a corner (`at`) |
 | `place_picture` | Draw on pages | folder + page | A stored picture placed on a PDF page or a page of paper, fitted in a box with its shape kept, or beside a quote |
 | `add_sheet` | Draw on pages | folder + page | A page of paper (size, pattern, colour, title) after another or at the end of a page |
-| `show_page` | Show pages | folder + page | Show the user a page in the app, at a PDF page and passage, a note or a text file's line: at once on the page the chat is beside, else when the reply ends. Only a live chat in the app has it |
+| `show_page` | Show pages | folder + page | Open a PDF page, point out a passage or figure, or go to a note or text line. A live chat shows the current document at once and opens another when the reply ends. |
 | `create_page` | Create pages | folder | Make a page of notes in a folder (made when missing) or inside a page; the user can revert it |
 | `export` | Read pages | folder + page | Start the Export dialog's job for a page or a folder (Markdown, the annotated PDF, the notes as a PDF, BibTeX, Obsidian, Zotero RDF, Notion, Logseq); the app downloads the file. Only a live chat in the app has it |
 | `backlinks` | Read pages | folder + page | The notes that link to a page or a note (`[[id]]`) among the pages the chat reaches, newest first |
@@ -2287,9 +2287,9 @@ back (`_placed_after`, [mcp.md](mcp.md) "Undoing a change").
 
 ### show_page (both scopes)
 
-The one tool that acts in the app. `show_page(page_id, pdf_page?, quote?,
+The one tool that acts in the app. `show_page(page_id, pdf_page?, quote?, box?,
 block_id?, line?)` checks the page is in reach (a reading tool's scope) and
-answers an action of kind `show` with `show: {page_id, pdf_page?, quote?,
+answers an action of kind `show` with `show: {page_id, pdf_page?, quote?, box?,
 block_id?, line?}`; nothing is stored. It is offered only where an app acts
 on it (`needs: "app"`, `available`): a streamed request of a person's
 session whose client says so (`shows_pages`, sent by ChatDock), never a
@@ -2303,6 +2303,15 @@ happens only while the dock still shows the conversation that asked. It
 lands as the reply's links do (`openPageLink` with a citation or line
 target, `openBlockLink`). Its permission is **Show pages** (`show`,
 reading, Allow by default).
+
+For a figure, the model calls `view_pdf_page` and waits for its image.
+A later round can pass `pdf_page` and `box` in the same top-left page
+fractions as an area note. The server checks the Gamma page, physical
+page and file hash against images from this reply. A view requested in
+the same batch cannot supply coordinates. The tool returns a
+[region citation](pdf_citations.md#ai-citation-links) for the answer.
+Showing it creates no note, change or ink. An explicit request to keep a
+drawing still uses the separate Draw on pages permission.
 
 ### create_page (folder only)
 

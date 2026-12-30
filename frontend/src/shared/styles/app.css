@@ -188,7 +188,7 @@
    not reach it; style the label itself. A Settings section's label (an
    h3; the search results' pane names are sections too) and the rail's
    group captions are ones too. */
-:where(.dockGrip, .homeListLabel, .carouselLabel, .popoverLabel, .popoverSection,
+:where(.homeListLabel, .carouselLabel, .popoverLabel, .popoverSection,
   .searchSection, .ctxMenuLabel, .slashMenuTitle, .refPopupHead, .quickOpenSection, .inkOptCaption, .tlHead,
   .setSectionLabel, .settingsNavGroup) {
   font-size: var(--fs-xs);
@@ -415,6 +415,8 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
    the list, so the scrollbar sits at the pane's edge, as in PDFs, and a row
    scrolls on to the bar above and below. */
 .sidebar {
+  flex: 1 1 auto;
+  min-height: 0;
   min-width: 0;
   display: flex !important;
   flex-direction: column !important;
@@ -679,6 +681,10 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   caret-color: var(--text-primary);
 }
 .blockEditorCm .cm-line { padding: 0; }
+/* A space after the last word that fits hangs off a rendered line. Keep
+   typed spaces, but let them hang here too. Raw fences, text boxes and
+   the other fields keep CodeMirror's break-spaces. */
+.blockEditor .cm-lineWrapping > .cm-line:not(.cmCodeLine) { white-space: pre-wrap; }
 .blockEditorCm .cm-placeholder { color: var(--text-hint); }
 
 /* In-place rendered math in the editor; clicking it expands the LaTeX. A
@@ -690,6 +696,8 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   border-radius: var(--radius-xs);
   cursor: pointer;
 }
+/* An inline formula takes exactly the width of its KaTeX in the note. */
+.blockEditor .cmMathWidget { padding: 0; }
 .cmMathWidget:hover { background: var(--accent-bg-light); box-shadow: 0 0 0 1px var(--border-subtle); }
 .cmMathWidget.cmMathSelected, .cmMathWidget.cmMathSelected:hover { background: var(--selection); }
 .cmMathWidget.cmMathDisplay {
@@ -727,12 +735,15 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 .cmLive .cm-line.cmH1, .blockRendered h1 { font-size: 1.3em; line-height: 1.3; }
 .cmLive .cm-line.cmH2, .blockRendered h2 { font-size: 1.15em; line-height: 1.3; }
 .cmLive .cm-line.cmH3, .blockRendered h3 { font-size: 1.05em; }
-.cmLive .cm-line.cmQuoteLine {
+.cmLive .cm-line.cmQuoteLine,
+.blockRendered blockquote {
+  --quote-inset: calc(var(--space-4) + var(--space-1));
   border-left: 3px solid var(--border);
-  padding-left: 10px;
+  padding-inline: var(--quote-inset);
   color: var(--text-secondary);
 }
-.cmLive .cmStrong { font-weight: 700; }
+.cmLive .cmStrong,
+.blockRendered strong { font-weight: 700; }
 .cmLive .cmEm { font-style: italic; }
 .cmLive .cmStrike { text-decoration: line-through; }
 /* <u>underline</u>: the same line live in the editor and rendered. */
@@ -753,9 +764,10 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
    tinted box per line (after .cmQuoteLine so these rules win). */
 .cmLive .cm-line.cmCalloutLine {
   --co-color: var(--callout-note);
+  --quote-inset: var(--space-5);
   border-left: 3px solid var(--co-color);
   background: color-mix(in srgb, var(--co-color) 8%, transparent);
-  padding: 0 12px;
+  padding: 0 var(--quote-inset);
   color: var(--text-primary);
 }
 .cmLive .cm-line.cmCallout-tip { --co-color: var(--callout-tip); }
@@ -777,6 +789,20 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 .cmLive .cm-line.cmTaskDone { color: var(--text-muted); }
 .cmLive .cmBulletDot { color: var(--text-muted); cursor: text; }
 .cmLive .cmListNum { font-variant-numeric: tabular-nums; }
+/* Use the rendered list's hanging indent. The marker includes its space
+   so the first word and the wrapped lines start at the same column. */
+.blockEditor, .blockRendered { --list-inset: calc(var(--space-6) + var(--space-1)); }
+.blockEditor .cm-line:has(> .cmBulletDot, > .cmListNum, > .mdTaskCheckbox) {
+  padding-inline-start: calc(var(--quote-inset, 0px) + var(--list-inset));
+}
+.blockEditor .cm-line:has(> .mdTaskCheckbox) { --list-inset: calc(var(--space-6) + var(--space-2)); }
+.blockEditor .cm-line > :is(.cmBulletDot, .cmListNum, .mdTaskCheckbox) { margin-inline-start: calc(-1 * var(--list-inset)); }
+.blockEditor .cm-line > :is(.cmBulletDot, .cmListNum) {
+  display: inline-block;
+  /* Let a long editable number grow into the line, clear of the controls. */
+  min-width: var(--list-inset);
+  white-space: break-spaces;
+}
 /* In-place image in the editor (ImageWidget): the rendered view's picture
    and caption; clicking it expands the ![alt](url) source. */
 .blockEditorCm .cmImgWidget {
@@ -1039,6 +1065,10 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 .blockRendered p {
   margin: 0 0 6px 0;
 }
+/* Preserve repeated spaces in a paragraph and in inline code. A hard
+   break already has both a <br> and a newline from remark-breaks. */
+.blockRendered > p:not(:has(br)),
+.blockRendered code { white-space: pre-wrap; }
 
 /* The rendered view keeps the editor's height (no jump when a block opens):
    its outer margins stop at the block's edges (the hover line and peer
@@ -1052,7 +1082,7 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 
 .blockRendered ul,
 .blockRendered ol {
-  margin: 0 0 6px 18px;
+  margin: 0 0 var(--space-3) var(--list-inset);
   padding: 0;
 }
 .blockRendered li > :is(ul, ol) { margin-bottom: 0; }
@@ -1078,12 +1108,7 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 .blockEditorCm .cm-line.cmHeadLine:not(:last-child) { padding-bottom: var(--space-2); }
 .blockEditorCm .cm-line.cmHeadLine + .cmHeadLine { padding-top: var(--space-4); }
 .blockRendered :is(h4, h5, h6) { font-size: 1em; }
-.blockRendered blockquote {
-  margin: 6px 0;
-  padding: 0 10px;
-  border-left: 3px solid var(--border);
-  color: var(--text-secondary);
-}
+.blockRendered blockquote { margin: var(--space-3) 0; }
 /* Callouts (callouts.js): "> [!note] Title" blockquotes. Each type sets
    --co-color; tint and border derive from it so both themes work. A foldable
    one ("[!note]-" / "+") is a native <details> whose title is the <summary>,
@@ -1547,7 +1572,7 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   border-bottom: 1px solid var(--border);
 }
 .linkChip:hover { background: var(--bg-hover); }
-.linkChipIcon { width: 13px; height: 13px; border-radius: var(--radius-xs); flex: none; }
+.linkChipIcon { width: 14px; height: 14px; border-radius: var(--radius-xs); flex: none; }
 .linkChip svg { flex: none; color: var(--text-muted); }
 .linkChipText {
   align-self: baseline; /* the chip's baseline, whatever its icon's size */
@@ -2655,7 +2680,6 @@ button.pdfOutlineTitle { cursor: pointer; }
 
 /* With no viewer showing, the notes take the center. */
 .main.pdfHidden .sidebar {
-  flex: 1 1 auto;
   width: 100%;
   height: 100%;
 }
@@ -3263,9 +3287,8 @@ button.pdfOutlineTitle { cursor: pointer; }
 .mirrorStateLine { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .mirrorStateLine .popoverHint { padding: 0; flex: 1; }
 .mirrorStateBody > .popoverHint { padding: 0; }
-.mirrorBar { height: 5px; border-radius: var(--radius-xs); background: var(--bg-hover); overflow: hidden; }
-.mirrorBar.thin { height: 3px; flex-basis: 100%; }
-.mirrorBar span { display: block; height: 100%; background: var(--accent); transition: width var(--dur-slow) var(--ease-out); }
+.mirrorPill > .taskBar { position: absolute; bottom: 1px; left: 4px; right: 4px; }
+.mirrorFile > .taskBar { flex-basis: 100%; }
 .mirrorFile { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: var(--fs-2xs); color: var(--text-muted); min-width: 0; }
 .mirrorFile > svg { flex-shrink: 0; }
 .mirrorFile .mirrorEllipsis { flex: 1; min-width: 0; }
@@ -3391,10 +3414,12 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
   background: var(--bg-block);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  padding: 8px 44px 8px 10px;
+  /* The button and its inset zoom with Interface size. Leave the same gap on both sides. */
+  padding-block: var(--space-4);
+  padding-inline: calc(var(--space-4) + var(--space-1)) calc((var(--ctl-btn-sm) + 2 * var(--space-3)) * var(--ui-scale, 1));
 }
 .copyBoxBody { min-width: 0; }
-.copyBoxBtn { position: absolute; top: 6px; right: 6px; }
+.copyBoxBtn { position: absolute; top: var(--space-3); inset-inline-end: var(--space-3); }
 /* The account menu grows with the interface size, like the rows in it
    (controls zoom, docs/dev/ui-design.md); it never gets narrower than at
    100 %, where the unscaled avatar would wrap the card's line. */
@@ -3782,73 +3807,7 @@ mark.searchMark {
 .sash[data-resize-handle-state="hover"],
 .sash[data-resize-handle-state="drag"] { background: var(--accent-fill); transition: none; }
 
-/* uniform window chrome */
-.dockWindow {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-  background: var(--bg-surface);
-  border-left: 1px solid var(--border-subtle);
-}
-.dockWindowHeader {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 3px 8px 3px 0;
-  border-bottom: 1px solid var(--border-subtle);
-  flex-shrink: 0;
-  min-width: 0;
-}
-/* An open window's header is the container its controls ask how wide it
-   is (a folded window's bar takes its width from its header, so it is
-   none). Narrow, a Segmented there shows each choice's icon alone, the
-   word kept as the button's name and tooltip (SettingsKit). In rem, so it
-   turns on at the same place for every interface size. */
-.dockWindow:not(.collapsed) > .dockWindowHeader { container: dockHeader / inline-size; }
-@container dockHeader (max-width: 34rem) {
-  .dockWindowHeader > .segGroup > .uiBtn > .segLabel { display: none; }
-  .dockWindowHeader > .segGroup > .uiBtn:has(> .segLabel) { padding-inline: 8px; }
-}
-/* The grip spans the header's full height (through its padding) and is
-   padded past its text: a target for a finger as for a mouse. The close
-   button keeps a clear gap from it. Its title is the first thing in the
-   header to give way: it ellipsizes, down to about a word's start, before
-   an action folds (DockHeader in Widgets.jsx). */
-.dockGrip {
-  align-self: stretch;
-  display: flex;
-  align-items: center;
-  margin: -3px var(--space-3) -3px 0;
-  padding: 0 var(--space-4);
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-  font-size: var(--fs-sm);
-  white-space: nowrap;
-  min-width: 4em;
-}
-.dockGripTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.dockGrip:hover { color: var(--text-primary); }
-/* The header's actions, and the popovers they open: those drop from the
-   header's right edge and stay inside the window, whether the action's
-   button shows or is folded into the "⋯". */
-.dockHeaderActions { flex-shrink: 0; }
-.dockHeaderPop { display: contents; }
-.dockHeaderPop > .popover { right: 8px; max-width: calc(100% - 16px); max-height: var(--dock-pop-room, calc(100dvh - 100px)); overflow-y: auto; overscroll-behavior: contain; }
-/* Folded, the whole header opens it. */
-.dockWindow.collapsed .dockWindowHeader { cursor: pointer; }
-.dockHeaderSpacer { flex: 1; min-width: 0; }
-/* What the window's body puts in its header (InWindowHeader in
-   Widgets.jsx: the notes' page buttons) stands in the header's own row; a
-   window too narrow for it and the title on one row takes it onto a second,
-   at the right, as the title row did (it has its own ⋯, so it never folds
-   into the header's). */
-.dockHeaderSlot { display: contents; }
-.dockWindowHeader:has(> .dockHeaderSlot > *) { flex-wrap: wrap; row-gap: 2px; }
-.dockWindow.collapsed { flex: 0 0 auto; background: var(--bg-page); }
+/* Shared window titles and actions live in workspace/dock.css. */
 /* slot layout: collapsed windows are fixed header bars above/beside the
    resizable group of expanded windows */
 .slotStack { display: flex; flex: 1; min-width: 0; min-height: 0; }
@@ -3856,7 +3815,7 @@ mark.searchMark {
 .slotStack-horizontal { flex-direction: row; }
 .collapsedBar { flex: 0 0 auto; display: flex; min-width: 0; }
 /* in vertical columns a collapsed bar spans the full column width */
-.slotStack-vertical .collapsedBar .dockWindow { flex: 1 1 auto; min-width: 0; }
+.collapsedBar .dockWindow { flex: 1 1 auto; min-width: 0; }
 .slotStack-horizontal .collapsedBar .dockWindow { border-right: 1px solid var(--border-subtle); }
 .slotStackGroup { flex: 1; min-width: 0; min-height: 0; display: flex; }
 .slotStackGroup > [data-panel-group] { flex: 1; }
@@ -3868,7 +3827,7 @@ mark.searchMark {
    overflow are inline styles of react-resizable-panels, hence the
    importance. */
 .dockPanelFolded { flex: 0 0 0px !important; overflow: clip !important; }
-.dockWindowFolded .dockWindowBody { overflow: clip; }
+.dockPanelFolded .dockWindowBody { overflow: clip; }
 .sashFolded { display: none; }
 .dockWindowBody {
   flex: 1;
@@ -3878,14 +3837,6 @@ mark.searchMark {
   flex-direction: column;
   overflow: hidden;
 }
-/* The Notes and Chat windows fill their body, as narrow as their slot is. */
-.dockWindowBody .sidebar,
-.dockWindowBody .chatPanel {
-  flex: 1 1 auto;
-  min-width: 0 !important;
-  min-height: 0;
-}
-.chatPanel.chatWindow { padding: 0 6px 6px; display: flex; flex-direction: column; overflow: hidden; }
 
 /* --- compact layout (phones, and tablets held upright — PHONE_MQ in
    app/useIsPhone.js): dock slots collapse, windows become full-screen overlays over
@@ -4299,20 +4250,15 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 .citeWarnHint { color: var(--danger); padding: 0 0 6px; }
 .sourcePopover { min-width: 300px; right: 0; }
 
-.dockPreview {
-  position: fixed;
-  z-index: var(--z-refpopup);
-  background: color-mix(in srgb, var(--accent-fill) 25%, transparent);
-  border: 2px solid var(--accent-fill);
-  border-radius: var(--radius-md);
-  pointer-events: none;
-  transition: left var(--dur-fast) var(--ease-out), top var(--dur-fast) var(--ease-out), width var(--dur-fast) var(--ease-out), height var(--dur-fast) var(--ease-out);
-}
 .chatPanel {
   display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
   flex-direction: column;
   overflow: hidden;
 }
+.chatPanel.chatWindow { padding: 0 6px 6px; }
 /* Chat settings popover (header ⚙): a title with All settings…, then one
    band each for the context per page, the tools and the tokens, split by
    hairlines. Like every dock header action's popover it hangs from the
