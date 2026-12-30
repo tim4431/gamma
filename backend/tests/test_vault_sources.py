@@ -131,7 +131,10 @@ def test_file_wake_covers_other_changes_before_advancing_the_cursor(owner, proje
 def test_exact_disk_bytes_then_online_edit_and_quiet_round(owner, project):
     key, page, path = project
     _agreed(owner, *project, BASE)
-    path.chmod(0o751)
+    # Windows exposes only the read-only flag. Keep its original mode there
+    # and exercise executable and group bits on POSIX.
+    mode = stat.S_IMODE(path.stat().st_mode) if os.name == "nt" else 0o751
+    path.chmod(mode)
     exact = b"\xef\xbb\xbfnew\r\nline\n"
     _put(path, exact)
     assert not _sync(owner, key)["last_error"]
@@ -139,7 +142,7 @@ def test_exact_disk_bytes_then_online_edit_and_quiet_round(owner, project):
     _write(owner, page, "second\r\nline\n")
     assert not _sync(owner, key)["last_error"]
     _agreed(owner, *project, exact.replace(b"new", b"second"))
-    assert stat.S_IMODE(path.stat().st_mode) == 0o751
+    assert stat.S_IMODE(path.stat().st_mode) == mode
     assert [h["data"] for h in store.history(key, NAME)] == [exact]
     assert not _open(owner, page)
     counts = _sync(owner, key)["counts"]

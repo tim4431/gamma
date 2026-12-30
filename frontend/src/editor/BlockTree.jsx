@@ -745,7 +745,7 @@ const _areaSnapCache = new Map();
 // A crop that came back empty is asked for again after these waits (ms): the
 // viewer may not hold its document yet (a picture still loading).
 const SNAP_RETRIES = [250, 500, 1000, 2000, 4000];
-function AreaSnapshot({ block, captureArea, docNonce, docKey }) {
+export function AreaSnapshot({ block, captureArea, docNonce, docKey }) {
   const r = blockPosition(block, placeKeyOf(block))?.boundingRect;
   const key = `${docKey || ""}|${block.id}:${blockPage(block)}:${r?.x1},${r?.y1},${r?.x2},${r?.y2}`;
   const [src, setSrc] = useState(() => _areaSnapCache.get(key) || null);
@@ -778,7 +778,7 @@ function AreaSnapshot({ block, captureArea, docNonce, docKey }) {
     <img className="blockAreaSnap" src={src} alt={t("Area selection")} draggable={false}
       style={{ borderLeftColor: blockColor(block) }} />
   ) : (
-    <div className="blockAreaSnap blockAreaSnapPending"
+    <span className="blockAreaSnap blockAreaSnapPending"
       style={{ aspectRatio: ratio || undefined, borderLeftColor: blockColor(block) }} />
   );
 }
@@ -956,8 +956,8 @@ const BlockRow = React.memo(function BlockRow({
   if (editing && !readOnly && !clickPosRef.current && takeClickPos) clickPosRef.current = takeClickPos(block.id) || null;
   const collapsed = isFolded(block, view);
   // The hover line in the gap between two of the rendered view's blocks
-  // (paragraphs, formulas, lists…): clicking it opens the editor on a line
-  // between them. {top (its middle, px in the rendered view), half (its
+  // (paragraphs, formulas, lists…) marks where the caret will go when
+  // editing starts. {top (its middle, px in the rendered view), half (its
   // reach up and down), below (the lower block)}.
   const [gapLine, setGapLine] = useState(null);
   // Other people on this block (collab presence): avatar chips on the row,
@@ -1815,8 +1815,8 @@ const BlockRow = React.memo(function BlockRow({
           if (onScrollbar(e)) return;
           // The second press of a double-click is notePress.js's: it opens
           // the note the first one recorded, wherever it lands.
-          const second = opensOnSecond(doubleClickEdits);
-          if (second && e.detail >= 2) return;
+          const requiresDoubleClick = opensOnSecond(doubleClickEdits);
+          if (requiresDoubleClick && e.detail >= 2) return;
           setFocusedId(block.id);
           // Clicking anywhere on a highlight's card jumps the PDF to it —
           // not just the little colored dot. Ctrl+click appends the quote to
@@ -1827,21 +1827,15 @@ const BlockRow = React.memo(function BlockRow({
           // and the selection must be allowed to start.
           else if ((e.ctrlKey || e.metaKey) && onAddToChat && !editing) return;
           if (!readOnly && !editing) {
+            // Capture the gap before its hover line disappears. Any new
+            // line is inserted only when the editor opens.
             const at = pressedAt(e);
             setGapLine(null);
             const open = () => {
               clickPosRef.current = at;
               onStartEdit(block.id, true, at);
             };
-            // Double-click: this press selects (rendered text, a drag
-            // across notes) and the second opens; the gap line between two
-            // rendered blocks is a control and opens on its click, whether
-            // it makes a new line there, lands on the blank one between
-            // paragraphs or, above a rule or a picture, where the press maps.
-            if (second && !e.target.closest?.(".mdGapLine")) {
-              recordFirst(e, open, e.currentTarget);
-              return;
-            }
+            if (requiresDoubleClick) return recordFirst(e, open, e.currentTarget);
             e.preventDefault();
             open();
           }

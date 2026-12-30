@@ -425,7 +425,12 @@ async function extensionMentions({ browser, step, openPage, assert, assertEq, as
       const ctx = await user.context(browser, opts);
       await ctx.addInitScript(() => localStorage.setItem("gamma-ai-login-check", "off"));
       const page = await openPage(ctx, `${server.base}/?${title ? `page=${notes.id}&` : ""}ws=${user.ws}`);
-      if (opts?.isMobile) await page.locator(".phoneTabBar .phoneTab", { hasText: "Chat" }).tap();
+      if (opts?.isMobile) {
+        // Opening the requested page resets the phone panel. Wait for its
+        // own tab before tapping Chat, which is also present on the library.
+        await page.locator(".phoneTabBar .phoneTab.active", { hasText: title ? "Notes" : "Library" }).waitFor();
+        await page.locator(".phoneTabBar .phoneTab", { hasText: "Chat" }).tap();
+      }
       const requests = [];
       page.on("request", (request) => { if (request.url().endsWith("/api/ai/chat")) requests.push(request.postDataJSON()); });
       const input = page.getByRole("combobox", { name: "Message AI" });

@@ -2136,7 +2136,10 @@ note [gemini-subscription.md](../research/gemini-subscription.md).
   `[main.tex](file:///home/me/paper/main.tex#L2)`. `runner._file_links`
   writes such a link of any agent's reply as code, the path below the
   folder and the line (`main.tex:2`), after the link's words where they do
-  not name the file, since a browser opens no such address.
+  not name the file, since a browser opens no such address. It accepts both
+  `file:///C:/paper/main.tex` and a native drive path after `file://` on
+  Windows. A destination outside the folder is redacted as a whole after
+  decoding, even if it contains spaces.
 - **A decline** ends agy's prompt at once, with nothing said. So the driver
   sends what was declined and why as the next prompt ("The owner declined
   `run_command` of "make": <note> Do not try it again: go on without it,

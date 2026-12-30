@@ -1,7 +1,10 @@
 """Publisher credentials stay private to an account and exact HTTPS host."""
 
 import json
+import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from urllib.request import Request
 
 import pytest
@@ -22,6 +25,23 @@ COOKIE = {"name": "access", "value": SECRET, "domain": ".aps.org",
 AI_SOURCE = "https://doi.org/10.1103/ai-session-test"
 AI_PDF = f"https://{HOST}/prl/pdf/10.1103/ai-session-test"
 AI_TEXT = "Subscriber-only research findings."
+
+
+def test_simultaneous_first_saves_on_android_use_one_key(data_dir, monkeypatch):
+    monkeypatch.delenv("GAMMA_PUBLISHER_SESSION_KEY", raising=False)
+    monkeypatch.setattr(sys, "getandroidapilevel", lambda: 36, raising=False)
+    generate = sessions.Fernet.generate_key
+    both = threading.Barrier(2, timeout=5)
+
+    def generate_together():
+        both.wait()  # both threads found no key yet
+        return generate()
+
+    monkeypatch.setattr(sessions.Fernet, "generate_key", generate_together)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        sealed = list(pool.map(sessions.seal, ["first", "second"]))
+    assert [sessions.unseal(value) for value in sealed] == ["first", "second"]
+    assert not list(data_dir.glob(".publisher-key-*"))
 
 
 @pytest.fixture

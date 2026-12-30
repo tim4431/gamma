@@ -4,7 +4,9 @@ import { API, apiJson, jsonInit } from "../shared/lib/utils";
 import { makeId } from "../shared/model/blockModel.js";
 import { t } from "../shared/i18n/i18n.js";
 import { pollMs } from "../tasks/taskModel.js";
-import { libraryPapers } from "./papers.js";
+import { libraryPages, libraryPapers } from "./papers.js";
+import { createInteractions } from "./interactions.js";
+import { viewsOf } from "./model.js";
 
 export const base = API + "/extensions";
 
@@ -34,6 +36,7 @@ export function createClient(item, host) {
   let snapshot = { state: null, pending: false, error: "", question: null };
   let latestRead;
   let modulePromise;
+  let attempts = 0;
   let disposed = false;
   function update(changes) {
     snapshot = { ...snapshot, ...changes };
@@ -41,6 +44,22 @@ export function createClient(item, host) {
   }
   function current() {
     if (disposed || scope !== host.context().scope) throw new Error(t("This extension is no longer active."));
+  }
+  const interactions = createInteractions(item, { ...host, instance }, current, trace);
+  const log = (phase, ...errors) => {
+    if (!disposed) host.diagnostics?.record(item, phase, !!errors.length, errors[0]);
+  };
+  async function trace(phase, run) {
+    if (!host.diagnostics) return run();
+    const timing = { start: performance.now(), caller: new Error().stack };
+    try {
+      const result = await run();
+      if (!disposed) host.diagnostics.record(item, phase, false, null, timing);
+      return result;
+    } catch (err) {
+      if (!disposed) host.diagnostics.record(item, phase, true, err, timing);
+      throw err;
+    }
   }
   async function request(path = "", init) {
     current();
@@ -61,7 +80,10 @@ export function createClient(item, host) {
       return state;
     }, (error) => {
       if (read !== latestRead) return latestRead;
-      if (!disposed) update({ error: error.message });
+      if (!disposed) {
+        log("read state", error);
+        update({ error: error.message });
+      }
       throw error;
     });
     latestRead = read;
@@ -91,11 +113,20 @@ export function createClient(item, host) {
   }
   const write = ({ set, delete: remove }, expected) => change((state) => {
     const { revision, storageVersion } = expected || state;
-    return request("/storage", jsonInit("PATCH", { revision, version: storageVersion, set, delete: remove }));
+    return trace("write storage", () => request("/storage", jsonInit("PATCH", {
+      revision, version: storageVersion, set, delete: remove,
+    })));
   });
   function module() {
     current();
-    if (!modulePromise) modulePromise = import(/* @vite-ignore */ asset("ui.js"));
+    if (!modulePromise) {
+      // A failed module is cached by the browser as well as by this client.
+      const url = asset("ui.js") + "&attempt=" + ++attempts;
+      modulePromise = trace("import ui.js", () => import(/* @vite-ignore */ url)).catch((error) => {
+        modulePromise = null;
+        throw error;
+      });
+    }
     return modulePromise;
   }
   const check = (list, id) => {
@@ -127,22 +158,29 @@ export function createClient(item, host) {
   }
   const importPdf = (url) => { current(); return host.importPdf(url); };
   const createPage = (title) => { current(); return host.createPage(title); };
+  const listing = (kind, select) => () => trace("workspace." + kind, async () => {
+    current();
+    const data = await apiJson(API + "/blocks/root/children");
+    current();
+    return select(data);
+  });
   const gamma = {
     id: item.id,
-    getState: async () => load(),
+    ui: interactions.ui,
+    getState: () => trace("getState", load),
     // Only what belongs to the package: a permission is the person's answer.
     configure: ({ settings, zone, schedules } = {}, expected) => change(async (state) => {
-      await host.save({ ...item, revision: (expected || state).revision }, { settings, zone, schedules, enabled: true });
+      await trace("configure", () => host.save({ ...item, revision: (expected || state).revision }, { settings, zone, schedules, enabled: true }));
     }),
-    permissions: { request: permit },
+    permissions: { request: (name) => trace("request permission", () => permit(name)) },
     storage: {
       async list() {
         current();
-        return (await request("/storage")).entries;
+        return (await trace("storage.list", () => request("/storage"))).entries;
       },
       async get(name) {
         current();
-        return (await request("/storage?name=" + encodeURIComponent(name))).value;
+        return (await trace("storage.get", () => request("/storage?name=" + encodeURIComponent(name)))).value;
       },
       set: (name, value, expected) => write({ set: { [name]: value } }, expected),
       delete: (name, expected) => write({ delete: [name] }, expected),
@@ -152,28 +190,38 @@ export function createClient(item, host) {
       // A background action answers its job, `queued` when it waits its turn.
       call: (name, args = {}) => change(async (state) => {
         const action = check(item.actions, name);
-        const answer = await request("/actions/" + name, jsonInit("POST", { revision: state.revision, args }));
+        const answer = await trace("action " + name, () => request("/actions/" + name, jsonInit("POST", { revision: state.revision, args })));
         if (action.background && answer.task && !disposed && scope === host.context().scope) host.adopt(answer.task);
         return action.background ? { job: answer.job, queued: answer.queued } : answer.result;
       }),
       // One of this package's own calls, waiting or running.
       stop: (id) => change(async () => {
-        await request("/jobs/" + encodeURIComponent(String(id)) + "/stop", jsonInit("POST", {}));
+        await trace("stop job", () => request("/jobs/" + encodeURIComponent(String(id)) + "/stop", jsonInit("POST", {})));
       }),
     },
     commands: {
       async execute(name, args = {}) {
         check(item.commands, name);
-        const js = await module();
-        current();
-        if (!Object.hasOwn(js.commands || {}, name) || typeof js.commands[name] !== "function") {
-          throw new Error(t("Unknown extension contribution."));
-        }
-        return js.commands[name](gamma, args);
+        return trace("command " + name, async () => {
+          const js = await module();
+          current();
+          if (!Object.hasOwn(js.commands || {}, name) || typeof js.commands[name] !== "function") {
+            throw new Error(t("Missing command in ui.js: {name}", { name }));
+          }
+          return js.commands[name](gamma, args);
+        });
       },
     },
     views: {
-      open(id, target) { current(); host.open(item.id, target, id); },
+      open(id, target) {
+        current();
+        if (id && !viewsOf(item).some((view) => view.id === id)) {
+          const error = new Error(t("Unknown extension view: {id}", { id: String(id) }));
+          log("unknown view", error);
+          throw error;
+        }
+        host.open(item.id, target, id);
+      },
     },
     layouts: {
       apply(id) { host.applyLayout(check(item.layouts, id).slots); },
@@ -191,12 +239,8 @@ export function createClient(item, host) {
       get id() { current(); return host.context().workspaceId; },
       get pageId() { current(); return host.context().pageId; },
       openPage(id) { current(); return host.openPage(id); },
-      async papers() {
-        current();
-        const listing = await apiJson(API + "/blocks/root/children");
-        current();
-        return libraryPapers(listing);
-      },
+      papers: listing("papers", libraryPapers),
+      pages: listing("pages", libraryPages),
       get importPdf() { current(); return host.context().canEdit ? importPdf : null; },
       get createPage() { current(); return host.context().canEdit ? createPage : null; },
     },
@@ -205,7 +249,16 @@ export function createClient(item, host) {
     showMessage(message) { current(); host.status(String(message)); },
   };
   return {
-    item, gamma, asset, module, reload,
+    get item() { return item; },
+    gamma, asset, module, reload, instance, log, drafts: host.drafts,
+    // Only a verified CSS-only update from the local preview can reuse
+    // this client. Future settings writes and asset requests need its build.
+    restyle(build, css) {
+      current();
+      item = { ...item, build, css };
+      update({});
+      log("reload CSS");
+    },
     // The answer to `question`, stored before the package hears it.
     // `known`: the one the catalog has. A second no changes nothing, so it
     // leaves a running action alone, unless a yes came from elsewhere meanwhile.
@@ -221,9 +274,17 @@ export function createClient(item, host) {
     emit(name, value) {
       for (const fn of [...(events.get(name) || [])]) {
         Promise.resolve().then(() => { if (!disposed && events.get(name)?.has(fn)) return fn(value); })
-          .catch((error) => host.status(error.message));
+          .catch((error) => { if (!disposed) { log("event " + name, error); host.status(String(error?.message ?? error)); } });
       }
     },
-    dispose() { disposed = true; snapshot.question?.settle(false); events.clear(); listeners.clear(); },
+    dispose() {
+      if (disposed) return;
+      log("dispose");
+      disposed = true;
+      interactions.dispose();
+      snapshot.question?.settle(false);
+      events.clear();
+      listeners.clear();
+    },
   };
 }

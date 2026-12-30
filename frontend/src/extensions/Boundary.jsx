@@ -5,5 +5,6 @@ import React from "react";
 export default class Boundary extends React.Component {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error) { this.props.onError?.(error); }
   render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }

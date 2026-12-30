@@ -98,7 +98,7 @@ def register(index=None):
     db = sqlite3.connect(":memory:")
     db.execute("PRAGMA foreign_keys = ON")
     for path in sorted((directory.ROOT / "sites/migrations").glob("*.sql")):
-        db.executescript(path.read_text())
+        db.executescript(path.read_text(encoding="utf-8"))
     db.executescript(directory.import_sql(index or {}, "the index"))
     return db
 
@@ -121,8 +121,7 @@ def publish(db):
 
 class DirectoryTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.tmp)
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.index = self.tmp / "index.json"
         self.given({}, official=listing("tim4431/daily", "daily-arxiv"))
         self.hub(Hub())
@@ -151,6 +150,7 @@ class DirectoryTest(unittest.TestCase):
         code, out, err = self.run_tool(*args)
         self.assertEqual((code, err), (0, ""))
         db = register(directory.load())
+        self.addCleanup(db.close)
         db.executescript(out)
         self.index.write_text(json.dumps({"schema": 1, **publish(db)}))
         self.assertEqual(self.run_tool("check")[0], 0)
@@ -170,12 +170,16 @@ class DirectoryTest(unittest.TestCase):
     def submit(self, event):
         code, _, err = self.run_tool("submission", self.file("event.json", event), "--out", self.tmp / "out")
         self.assertEqual((code, err), (0, ""))
-        return json.loads((self.tmp / "out/result.json").read_text()), (self.tmp / "out/comment.md").read_text()
+        return json.loads((self.tmp / "out/result.json").read_bytes()), (self.tmp / "out/comment.md").read_text(encoding="utf-8")
 
-    def approve(self, *comments, run=None):
+    def approve(self, *comments, run=None, event=None, live=None):
         """comments: (login, body), and a time when not before the label"""
-        return (run or self.run_tool)("approve", self.file("event.json", issue()), self.file("comments.json", [
-            {"user": {"login": login}, "body": body, "created_at": (at or ["2026-12-23T09:00:00Z"])[0]} for login, body, *at in comments]))
+        event = event or issue()
+        current = {**event["issue"], "state": "open", "labels": [{"name": "extension-approved"}], **(live or {})}
+        reports = [{"user": {"login": login}, "body": body, "created_at": (at or ["2026-12-23T09:00:00Z"])[0]}
+                   for login, body, *at in comments]
+        return (run or self.run_tool)("approve", self.file("event.json", event), self.file("comments.json", reports),
+                                     self.file("current.json", current))
 
     def test_an_approval_can_run_again(self):
         """Its run may have stopped after the database had the version."""
@@ -185,15 +189,16 @@ class DirectoryTest(unittest.TestCase):
             told.write_text("")
             with patch.dict("os.environ", {"GITHUB_OUTPUT": str(told)}):
                 self.approve(("github-actions[bot]", passed), run=self.change)
-            self.assertEqual(told.read_text(), f"id=acme.tools\ncommit={A}\n")
+            self.assertTrue(told.read_text().startswith("id=acme.tools\nexpected="))
+            self.assertEqual(self.run_tool("check", "--expect", told.read_text().split("expected=")[1])[0], 0)
             self.assertEqual([r["commit"] for r in self.listed()["acme.tools"]["releases"]], [A])
         self.assertFalse(self.submit(issue())[0]["ok"], "somebody who submits it again hears that it is listed")
         # So the same version can be made official as well.
-        self.change("add", REPO, "--ref", "v1.0.0", "--official")
+        self.change("add", REPO, "--commit", A, "--ref", "v1.0.0", "--official")
         self.assertEqual([r["commit"] for r in self.listed("official")["acme.tools"]["releases"]], [A])
         with patch.dict("os.environ", {"GITHUB_OUTPUT": str(told)}):
             self.change("withdraw", "acme.tools", "unsafe")
-        self.assertTrue(told.read_text().endswith("id=acme.tools\ncommit=\n"))
+        self.assertEqual(self.run_tool("check", "--expect", told.read_text().split("expected=")[-1])[0], 0)
         self.assertIn("is withdrawn", self.approve(("github-actions[bot]", passed))[2])
 
     def test_a_result_fits_into_a_comment(self):
@@ -221,7 +226,10 @@ class DirectoryTest(unittest.TestCase):
             ('permissions needs "apiVersion": "^2.1.0"', {}, {"meta": {"permissions": {"ai": "Writes a digest."}}}, {}),
             ("gamma.json says 1.0.1", {}, {"meta": {"version": "1.0.1"}}, {}),
             ("Add a README.md", {}, {"files": {"README.md": None, "docs/README.md": "x"}}, {}),
+            ("file is empty", {}, {"files": {"README.md": " \t\n"}}, {}),
+            ("within 256 KiB", {}, {"files": {"README.md": "a" * (directory.MAX_README + 1)}}, {}),
             ("Add a LICENSE", {}, {"files": {"LICENSE": None}}, {}),
+            ("Add a LICENSE", {}, {"files": {"LICENSE": "  "}}, {}),
             ("Add a description", {}, {"meta": {"description": " "}}, {}),
             ("within 16 KiB", {}, {"meta": {"description": "x" * (16 << 10)}}, {}),
             ("lib/helper.py line 2 is not valid Python", {}, {"files": {"lib/helper.py": "x = 1\nprint 'x'"}}, {}),
@@ -241,7 +249,7 @@ class DirectoryTest(unittest.TestCase):
                 hub = {k: v for k, v in change.items() if k == "private"}
                 self.hub(Hub(commits={A: package(change.get("files", ()), **change.get("meta", {}))}, **hub))
                 self.given(community)
-                code, _, err = self.run_tool("add", args.get("repository", REPO), "--ref", args.get("ref", "v1.0.0"))
+                code, _, err = self.run_tool("add", args.get("repository", REPO), "--commit", A, "--ref", args.get("ref", "v1.0.0"))
                 self.assertEqual(code, 1)
                 self.assertIn(problem, err)
                 self.assertEqual(self.listed(), community)
@@ -307,6 +315,19 @@ class DirectoryTest(unittest.TestCase):
         self.assertIn("--repository owner/repo", out)
         self.assertIn("no gamma.json", self.run_tool("try", self.tmp)[2])
 
+    def test_an_offline_check_loads_no_index_and_checks_the_git_snapshot(self):
+        folder = self.folder()
+        args = ("try", folder, "--offline", "--repository", REPO, "--ref", "1.0.0")
+        with patch.object(directory, "load", side_effect=AssertionError("offline")):
+            code, out, err = self.run_tool(*args)
+            self.assertEqual(code, 0, err)
+            self.assertIn("without --offline", out)
+            self.assertNotIn("issues/new", out)
+            self.assertIn("a dot: other.", self.run_tool(*args, "--repository", "other/tools")[2])
+            if shutil.which("node"):
+                (folder / "ui.js").write_text("export default (")
+                self.assertIn("ui.js:", self.run_tool(*args)[2])
+
     def test_a_listed_version_only_stops_its_own_tag(self):
         self.given(listing())
         folder = self.folder()
@@ -332,58 +353,105 @@ class DirectoryTest(unittest.TestCase):
         folder = self.tmp / "starter"
         shutil.copytree(directory.ROOT / "examples/gamma-extension", folder)
         meta = folder / "gamma.json"
-        meta.write_text(meta.read_text().replace("example.reading-count", "jane.reading-count"))
-        tag = "v" + json.loads(meta.read_text())["version"]
+        meta.write_text(meta.read_text(encoding="utf-8").replace("example.reading-count", "jane.reading-count"), encoding="utf-8")
+        tag = "v" + json.loads(meta.read_bytes())["version"]
         (folder / "LICENSE").write_text("MIT")
         code, out, err = self.run_tool("try", folder, "--repository", "Jane/reading-count", "--ref", tag)
-        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(code, 0, err)
+        # The site workflow runs before installing Gamma's frontend dependencies.
+        self.assertTrue(all(line.startswith("warning:") for line in err.splitlines()), err)
         self.assertIn("ref=" + tag, out)
 
     def test_an_official_extension_is_registered_like_any_other(self):
         hub = self.hub(Hub(commits={A: package(id="reading-tools")}))
         self.given({}, official={})
         # Only a maintainer starts such a listing. Its id is free to choose.
-        self.assertIn("a dot: acme.", self.run_tool("add", REPO, "--ref", "v1.0.0")[2])
+        self.assertIn("a dot: acme.", self.run_tool("add", REPO, "--commit", A, "--ref", "v1.0.0")[2])
         self.assertFalse(self.submit(issue())[0]["ok"])
-        self.change("add", REPO, "--ref", "v1.0.0", "--official")
+        self.change("add", REPO, "--commit", A, "--ref", "v1.0.0", "--official")
         # From then on its tags are found and approved as everybody's are.
         hub.repositories[REPO].update(tags={"v1.1.0": B, "v1.0.0": A}, commits={
             A: package(id="reading-tools"), B: package(id="reading-tools", version="1.1.0")})
         folder = self.look()[0] / "issues/reading-tools"
         self.assertEqual((folder / "title").read_text(), f"[Extension] {REPO} v1.1.0")
-        comment = (folder / "comment.md").read_text()
+        comment = (folder / "comment.md").read_text(encoding="utf-8")
         self.assertIn("Listed now: 1.0.0", comment)
-        self.approve(("github-actions[bot]", comment), run=self.change)
+        self.approve(("github-actions[bot]", comment), run=self.change, event=issue(body=(folder / "body.md").read_text()))
         self.assertEqual([r["commit"] for r in self.listed("official")["reading-tools"]["releases"]], [B, A])
         self.assertEqual(self.listed(), {})
         self.change("withdraw", "reading-tools", "Broken; don't use.")
         self.assertEqual(self.listed("official")["reading-tools"]["withdrawn"], "Broken; don't use.")
-        self.assertIn("is withdrawn", self.run_tool("add", REPO, "--ref", "v1.1.0")[2])
+        self.assertIn("is withdrawn", self.run_tool("add", REPO, "--commit", B, "--ref", "v1.1.0")[2])
         # Another repository gets neither the id nor the place.
         hub.repositories = {"mallory/x": {"private": False, "tags": {"v9.0.0": A}, "commits": {
             A: package(id="reading-tools", version="9.0.0")}}}
-        self.assertIn(f"belongs to https://github.com/{REPO}", self.run_tool("add", "mallory/x", "--ref", "v9.0.0")[2])
+        self.assertIn(f"belongs to https://github.com/{REPO}", self.run_tool("add", "mallory/x", "--commit", A, "--ref", "v9.0.0")[2])
 
     def test_an_official_id_leaves_the_websites_addresses_alone(self):
         for key, problem in {"index.json": "must not end in .json", "publish": "an address of the website"}.items():
             with self.subTest(key):
                 self.hub(Hub(commits={A: package(id=key)}))
-                self.assertIn(problem, self.run_tool("add", REPO, "--ref", "v1.0.0", "--official")[2])
+                self.assertIn(problem, self.run_tool("add", REPO, "--commit", A, "--ref", "v1.0.0", "--official")[2])
                 self.given({}, official=listing(key=key))
                 self.assertIn(problem, self.run_tool("check")[2])
                 self.given({}, official={})
 
     def test_a_community_extension_can_become_official(self):
         self.given(listing(releases=(("0.9.0", C),), withdrawn=""))
-        self.change("add", REPO, "--ref", "v1.0.0", "--official")
+        self.change("add", REPO, "--commit", A, "--ref", "v1.0.0", "--official")
         self.assertEqual(self.listed(), {})
         entry = self.listed("official")["acme.tools"]
         self.assertEqual(([r["commit"] for r in entry["releases"]], entry["withdrawn"]), ([A, C], ""))
 
+    def test_manual_listing_requires_the_reviewed_commit_and_only_promotes_the_latest(self):
+        for options in ([], ["--official"]):
+            for commit in ("", A[:8], B):
+                code, sql, err = self.run_tool("add", REPO, "--ref", "v1.0.0", "--commit", commit, *options)
+                self.assertEqual((code, sql), (1, ""))
+                self.assertIn("reviewed commit", err)
+        args = ("add", REPO, "--ref", "v1.0.0", "--commit", A, "--official")
+        self.given(listing())
+        code, sql, err = self.run_tool(*args)
+        self.assertEqual(code, 0, err)
+        self.given(listing(releases=(("1.1.0", B), ("1.0.0", A))))
+        self.assertIn("latest release", self.run_tool(*args)[2])
+        db = register(directory.load())
+        self.addCleanup(db.close)
+        db.executescript(sql)
+        self.assertIn("acme.tools", publish(db)["community"])
+
+    def test_read_back_rejects_a_stale_channel_release_or_withdrawal(self):
+        self.given(listing())
+        told = self.tmp / "output"
+
+        def expect(*args):
+            told.write_text("")
+            with patch.dict("os.environ", {"GITHUB_OUTPUT": str(told)}):
+                self.assertEqual(self.run_tool(*args)[0], 0)
+            return json.loads(told.read_text().split("expected=", 1)[1])
+
+        def verify(expected):
+            return self.run_tool("check", "--expect", json.dumps(expected))[0]
+
+        requested = expect("add", REPO, "--ref", "v1.0.0", "--commit", A, "--official")
+        self.assertEqual(verify(requested), 1)
+        self.assertEqual(verify({**requested, "channel": "community"}), 0)
+        for key, value in [("version", "1.1.0"), ("commit", B), ("apiVersion", 1)]:
+            self.assertEqual(verify({**requested, "channel": "community", "release": {**requested["release"], key: value}}), 1)
+        self.assertEqual(verify({**requested, "channel": "community", "repository": "https://github.com/acme/wrong"}), 1)
+        reason = "broken\nexpected=second line"
+        withdrawal = expect("withdraw", "acme.tools", reason)
+        self.assertEqual(verify(withdrawal), 1)
+        self.given(listing(withdrawn=reason))
+        self.assertEqual(verify(withdrawal), 0)
+        self.assertEqual(verify(expect("withdraw", "acme.tools", "")), 1)
+
     def test_a_submission_becomes_a_listing_of_the_checked_commit(self):
         hub = self.hub(Hub())
-        result, comment = self.submit(issue(repository="acme/gamma-tools"))
-        self.assertEqual(result, {"ok": True, "repository": REPO, "ref": "v1.0.0", "commit": A, "id": "acme.tools"})
+        event = issue(repository="acme/gamma-tools")
+        result, comment = self.submit(event)
+        self.assertEqual(result, {"ok": True, "repository": REPO, "ref": "v1.0.0", "commit": A, "id": "acme.tools",
+                                  "request": directory.request_id(event["issue"]["body"]), "base": ""})
         self.assertIn("**It runs code on the server.**", comment)
         self.assertIn("| Word count | Workspace tab |", comment)
         self.assertIn(f"https://github.com/{REPO}/tree/{A}", comment)
@@ -394,7 +462,8 @@ class DirectoryTest(unittest.TestCase):
         _, later = self.submit(issue())
         self.assertIn(B, later)
         bot = "github-actions[bot]"
-        self.approve((bot, comment), (bot, "Thanks"), (bot, later, "2026-12-23T10:00:20Z"), run=self.change)
+        self.assertEqual(self.approve((bot, comment), (bot, later, "2026-12-23T10:00:20Z"), event=event)[0], 1)
+        self.approve((bot, comment), (bot, "Thanks"), event=event, run=self.change)
         self.assertEqual(self.listed()["acme.tools"]["releases"], [{"version": "1.0.0", "apiVersion": 2, "commit": A}])
         self.assertEqual(self.listed()["acme.tools"]["repository"], "https://github.com/" + REPO)
 
@@ -410,6 +479,19 @@ class DirectoryTest(unittest.TestCase):
             self.assertIn(row, comment)
         self.assertEqual(directory.PERMISSIONS.keys(), set(directory.manifest.PERMISSIONS))
 
+    def test_review_highlights_changes_since_the_latest_release(self):
+        self.given(listing(releases=(("0.9.0", C),)))
+        self.hub(Hub(commits={A: package(apiVersion="^2.1.0", activate=True, permissions={"ai": "Summarize."}, actions=[
+            {"id": "send", "background": True, "schedule": True, "chat": {"description": "Send it."}}])}))
+        result, comment = self.submit(issue())
+        self.assertTrue(result["ok"], comment)
+        for text in (f"/compare/{C}..{A}", f"/blob/{A}/server.py", f"/blob/{A}/ui.js", f"/blob/{A}/gamma.json",
+                     "2 → ^2.1.0", "Added — Runs on enable", "Added — Permission `ai`", "Added — Schedule `send`",
+                     "Added — Assistant action `send` (can make changes)", "Removed — Server action `read`"):
+            self.assertIn(text, comment)
+        self.hub(Hub())
+        self.assertIn("Review the code diff", self.submit(issue())[1])
+
     def test_a_request_needs_no_package(self):
         """The workflow's Python has none, and only a request that is really
         made imports what it takes. -S hides the installed ones."""
@@ -417,7 +499,7 @@ class DirectoryTest(unittest.TestCase):
         done = subprocess.run([sys.executable, "-S", "-c", OFFLINE, directory.__file__, "--index", self.index, "submission",
                                self.file("event.json", issue()), "--out", out], capture_output=True, text=True)
         self.assertEqual((done.returncode, done.stderr), (0, ""))
-        self.assertIn("Unable to reach GitHub", html.unescape((out / "comment.md").read_text()))
+        self.assertIn("Unable to reach GitHub", html.unescape((out / "comment.md").read_text(encoding="utf-8")))
 
     def test_an_owner_that_starts_with_a_digit_has_a_prefix(self):
         for key, problem in {"3b1b-tools": "invalid extension id", "b-3b1b": "a dot: github.3b1b.", "github.3b1b.tools": ""}.items():
@@ -425,7 +507,7 @@ class DirectoryTest(unittest.TestCase):
                 hub = Hub(commits={A: package(id=key)})
                 hub.repositories = {"3b1b/tools": hub.repositories[REPO]}
                 self.hub(hub)
-                code, _, err = self.run_tool("add", "3b1b/tools", "--ref", "v1.0.0")
+                code, _, err = self.run_tool("add", "3b1b/tools", "--commit", A, "--ref", "v1.0.0")
                 self.assertEqual(code, 1 if problem else 0)
                 self.assertIn(problem, err)
         self.assertEqual(self.run_tool("check")[0], 0)
@@ -462,6 +544,20 @@ class DirectoryTest(unittest.TestCase):
                 self.assertIn("did not pass", err)
                 self.assertEqual(self.listed(), {})
 
+    def test_an_approval_needs_the_same_open_request_report_and_comparison(self):
+        _, passed = self.submit(issue())
+        report = (directory.BOT, passed)
+        for live in ({"state": "closed"}, {"labels": []}, {"number": 7}, {"body": "changed"},
+                     {"updated_at": "2026-12-23T10:02:00Z"}):
+            with self.subTest(live):
+                self.assertIn("approval changed", self.approve(report, live=live)[2])
+        for event in (issue(ref="v2.0.0"), issue(repository="other/repo"), issue(body=issue()["issue"]["body"] + "edited")):
+            self.assertIn("fresh check", self.approve(report, event=event)[2])
+        self.assertIn("fresh check", self.approve((*report, issue()["issue"]["updated_at"]))[2])
+        self.assertIn("fresh check", self.approve((directory.BOT, directory.comment({"commit": A}, "legacy")))[2])
+        self.given(listing(releases=(("0.9.0", C),)))
+        self.assertIn("new comparison", self.approve(report)[2])
+
     def look(self, *issues):
         """The daily check. issues: (repository, tag, state, who) of earlier
         ones, and the comments when they are not one."""
@@ -487,17 +583,18 @@ class DirectoryTest(unittest.TestCase):
         # A runner would take a line that starts with :: for a command, and one with ##[ in it.
         self.assertIn("::error", err)
         self.assertIn("## [set-env]", err)
-        self.assertNotIn("##[", err + self.run_tool("add", "acme/loud", "--ref", "v2.0.0")[2])
+        self.assertNotIn("##[", err + self.run_tool("add", "acme/loud", "--commit", B, "--ref", "v2.0.0")[2])
         self.assertEqual([line.split(":")[0] for line in err.splitlines()], ["acme.gone", "acme.loud"])
         self.assertEqual([path.name for path in (out / "issues").iterdir()], ["acme.tools"])
-        body, comment = ((out / "issues/acme.tools" / name).read_text() for name in ("body.md", "comment.md"))
+        body, comment = ((out / "issues/acme.tools" / name).read_text(encoding="utf-8") for name in ("body.md", "comment.md"))
         self.assertIn(f"/compare/{A}..{C})", comment)
         # The issue it opens reads like one an author opened.
         self.assertEqual(self.submit(issue(body=body))[1], comment)
         db = register(directory.load())
+        self.addCleanup(db.close)
         db.executescript((out / "popularity.sql").read_text())
         self.assertEqual(db.execute("SELECT stars, updated FROM extensions WHERE id = 'acme.tools'").fetchone(), (7, "2026-12-01T00:00:00Z"))
-        self.approve(("github-actions[bot]", comment), run=self.change)
+        self.approve(("github-actions[bot]", comment), run=self.change, event=issue(body=body))
         entry = self.listed()["acme.tools"]
         self.assertEqual([(r["version"], r["commit"]) for r in entry["releases"]], [("1.10.0", C), ("1.0.0", A)])
         self.assertEqual((entry["name"], entry["manifest"]["version"]), ("Acme tools 2", "1.10.0"))
@@ -538,6 +635,7 @@ class DirectoryTest(unittest.TestCase):
         self.given(listing(releases=(("1.1.0", B), ("1.0.0", A)), withdrawn="unsafe", stars=3, updated="2026-12-01T00:00:00Z"))
         index = directory.load()
         db = register(index)
+        self.addCleanup(db.close)
         self.assertEqual(publish(db), index, "an import keeps everything")
         self.assertEqual([json.loads(row[0])["version"] for row in db.execute(
             "SELECT manifest FROM releases WHERE extension = 'acme.tools' ORDER BY version")], ["1.0.0", "1.1.0"])
@@ -590,8 +688,9 @@ class DirectoryTest(unittest.TestCase):
         """The database may have some of the rows, and a listing approved
         before the import."""
         db = register()
+        self.addCleanup(db.close)
         db.executescript("UPDATE register SET filled = NULL")
-        db.executescript(self.run_tool("add", REPO, "--ref", "v1.0.0")[1])
+        db.executescript(self.run_tool("add", REPO, "--commit", A, "--ref", "v1.0.0")[1])
         self.given(listing("acme/other", "acme.other", releases=(("2.0.0", B), ("1.0.0", A)), withdrawn="unsafe"))
         published = self.run_tool("import")[1]
         db.executescript(published.partition("UPDATE extensions SET withdrawn")[0])
@@ -607,7 +706,7 @@ class DirectoryTest(unittest.TestCase):
     def test_a_listing_names_its_approval(self):
         _, passed = self.submit(issue())
         bot = "github-actions[bot]"
-        add = ("add", REPO, "--ref", "v1.0.0")
+        add = ("add", REPO, "--commit", A, "--ref", "v1.0.0")
         with patch.dict("os.environ", {"GITHUB_RUN_ID": "7", "GITHUB_REPOSITORY": "tim4431/Gamma"}):
             listings = {"issues/12": self.approve((bot, passed)), "actions/runs/7": self.run_tool(*add)}
         with patch.dict("os.environ"):
@@ -616,13 +715,14 @@ class DirectoryTest(unittest.TestCase):
         for source, (_, statements, _) in listings.items():
             with self.subTest(source):
                 db = register()
+                self.addCleanup(db.close)
                 db.executescript(statements)
                 self.assertEqual(db.execute("SELECT source FROM releases").fetchone()[0].removeprefix("https://github.com/tim4431/Gamma/"), source)
 
     def test_text_of_a_package_is_never_sql(self):
         text = "'); DELETE FROM releases; -- \"é\0\n; BEGIN"
         self.hub(Hub(commits={A: package(name="It's; fine", description=text)}))
-        statements = self.change("add", REPO, "--ref", "v1.0.0")
+        statements = self.change("add", REPO, "--commit", A, "--ref", "v1.0.0")
         self.assertEqual(statements.count(";"), 2)
         self.assertEqual(self.listed()["acme.tools"]["manifest"]["description"], text)
 

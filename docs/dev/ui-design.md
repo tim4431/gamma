@@ -1836,8 +1836,9 @@ popup's other tools) carry one.
 
 ### Dock windows
 
-`DockWindow` (`shared/ui/Widgets.jsx`) is the header the Notes, Chat,
-Comments and Files windows share: the grip ("⠿ Chat"), the close button,
+`DockWindow` (`shared/ui/Widgets.jsx`) supplies the shared header for
+built-in and extension windows. A single window has a grip ("⠿ Chat"),
+the close and **Arrange windows** buttons,
 then what the window's body puts in its header, then the window's own
 controls (`headerContent`: the chat's Read only or
 Not saved tag, the Comments' Open and Resolved) and its actions (`actions`: the chat's
@@ -1853,11 +1854,26 @@ beside the title where the notes are the center or a page in a group;
 there the review switch keeps its name down to a 26rem header, and a
 window too narrow for them and its title on one row takes them onto a
 second row of the header, at its right (they have their own ⋯, so they
-never fold into the header's). App keeps
-the four in one layout of three slots (left, right, bottom), each window's
-showing its own flag and its grip's guide anchor one table (`GRIP_GUIDE`);
-a window shown with no slot holding it takes its first one (Comments last
-on the right, Files first on the left, which is empty by default).
+never fold into the header's).
+
+`workspace/dockLayout.js` keeps the ordered ids in the three existing
+slots (left, right, bottom). The optional `groups` array records each
+multi-tab pane's members, panel id and selection. Older layouts keep their
+order. Missing tools take their initial placement from `DEFAULT_DOCK`.
+App's `dockTools` supplies availability, visibility, names and icons.
+The layout filters unavailable and closed tabs only when rendering.
+Closing the active tab selects the next visible neighbour, or the
+previous one at the end. A closed tab retains its position.
+
+`workspace/DockSlot.jsx` gives each pane one resizable panel. Its strip
+owns the titles, layout menu and active tab's close button. The selected
+tool keeps its actions under the strip. Inactive bodies stay mounted
+and inert with their headers suspended like folded windows. The menu
+can combine every open window in its pane or reset their positions.
+Compact views open the same tools as overlays and keep the desktop
+arrangement. The active viewer supplies the outline's destinations
+and the highlight list uses the same marks and actions as the viewer
+([Highlights and Notes](settings.md#highlights-and-notes)).
 
 - **The grip** spans the header's full height and is padded past its
   text, with a clear gap before the close button.
@@ -1894,10 +1910,10 @@ on the right, Files first on the left, which is empty by default).
   `DockHeader` measures that room into `--dock-pop-room`, its
   `max-height`, and it scrolls inside, so a window low in its column (the
   chat under the notes) keeps the popover's last rows in reach.
-- **Drag.** A press that travels 8 px drags the window (App's
-  `startWindowDock`); the drop preview re-renders only when the zone
-  changes. A `pointercancel` (the system took the touch) moves nothing,
-  and the drop's click is swallowed.
+- **Drag.** After 8 px, `dragDock` in `workspace/useDockLayout.js` previews
+  a tab insertion on a header or a split over a body. Dragging into the
+  workspace also reaches empty sides. Escape and pointer cancellation
+  leave the layout intact. A drop consumes its click.
 - **Fold.** A double press on the grip folds the window to its header
   (`onFold` through `doublePress`). Folded, the header is a bar in its
   slot beside the open windows (`DockBar`), and one press anywhere on it
@@ -2862,11 +2878,12 @@ character the first press mapped to, wherever that second press lands: the
 first press may close another note's editor, whose source is often taller
 than its rendered view, and move this note before the second press comes;
 the editor brings the recorded line back under the pointer. A highlight's
-note jumps the PDF on the first press only. The gap line between rendered
-blocks still opens on a click (it is a control), an embedded note's card
-opens on a double-click, and a finger's or a pen's tap opens on the first
-tap. In either mode a click that ends a selection of an embedded note's
-text opens nothing.
+note jumps the PDF on the first press only. The hover line between rendered
+blocks follows the same setting as the text. The first press records the
+gap before the line disappears. Only the second press opens the editor
+and inserts a blank line if needed. An embedded note's card also opens on
+a double-click. A finger's or a pen's tap opens on the first tap. In either
+mode a click that ends a selection of an embedded note's text opens nothing.
 
 A row draws what its block is. Plain text is a paragraph: no dot and no label,
 only the empty `.dotSlot`, which keeps paragraphs, headings and highlight text

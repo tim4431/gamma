@@ -63,13 +63,14 @@ Mark passages in a PDF and find them again from your notes.
 1. Drag across a sentence in the PDF to select it
 2. Move the mouse on: a bar of colours opens
 3. Pick a colour, and the passage is highlighted
-4. Its note lands in **Notes**, linked to the passage
+4. By default, the highlight appears in **Notes** with a link to the passage
 
 **Find it again**
 
 1. In **Notes**, click the coloured dot beside a highlight
 2. The PDF scrolls to its passage
 3. The passage flashes, so you can spot it
+4. Open **Highlights** from **View** to search your marks or keep them separate from Notes.
 
 **Highlight as you select**
 
@@ -568,7 +569,7 @@ Dock windows, put pages side by side and group your tabs.
 **Arrange windows**
 
 1. Drag a window by its title; a lit box shows where it will dock
-2. Drop it there: the window docks and the page makes room
+2. Drop on the lit box to dock, or on another title to group windows as tabs. Use **Arrange windows** to split or move the group.
 3. Double-click a title to fold the window to a bar; click the bar to open it
 4. Enable a tool in **Settings › Extensions** to see its windows and layouts in **View**
 

@@ -15,6 +15,7 @@ import importlib.util
 import io
 import json
 import os
+import socket
 import tempfile
 import threading
 import time
@@ -103,6 +104,36 @@ def test_run_takes_the_environment_as_json(entry, environ, seen):
     entry.run(json.dumps({"GAMMA_DATA_DIR": "/data", "GAMMA_VERSION": "0.4.0"}))
     assert seen[0]["GAMMA_DATA_DIR"] == "/data"
     assert seen[0]["GAMMA_VERSION"] == "0.4.0"
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_android_reports_only_the_port_it_holds(entry, environ, monkeypatch, tmp_path, conflict):
+    # The port Kotlin found free can be taken while Chaquopy starts.
+    loopback = "127.0.0.1"
+    with socket.create_server((loopback, 0)) as other:
+        preferred = other.getsockname()[1]
+        if not conflict:
+            other.close()
+        reported = []
+
+        class BoundPort:
+            def set(self, port):
+                reported.append(port)
+
+        def main(listener):
+            address = listener.getsockname()
+            assert address == (loopback, int(environ["GAMMA_PORT"]))
+            assert reported == [address[1]]
+            assert (address[1] != preferred) == conflict
+            with socket.create_connection(address, timeout=2) as client:
+                listener.settimeout(2)
+                conn, _ = listener.accept()
+                with conn:
+                    assert conn.getpeername() == client.getsockname()
+
+        monkeypatch.setattr(entry, "main", main)
+        entry.run(json.dumps({"GAMMA_DATA_DIR": str(tmp_path), "GAMMA_PORT": str(preferred)}), BoundPort())
+        assert len(reported) == 1
 
 
 def test_without_an_environment_the_process_one_is_used(entry, environ, seen):

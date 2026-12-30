@@ -150,6 +150,8 @@ export const APP_COMMANDS = [
   cmd("app.toggleChat", t("Show or hide the chat"), GROUP_VIEW, null, (c) => { c.toggleChat(); }, { when: (c) => !c.shareMode }),
   cmd("app.toggleComments", t("Show or hide the comments"), GROUP_VIEW, null, (c) => { c.toggleComments(); }, { when: (c) => c.hasPage && c.commentsOn }),
   cmd("app.togglePdf", t("Show or hide the PDF"), GROUP_VIEW, null, (c) => { c.togglePdf(); }, { when: (c) => c.hasPdf }),
+  cmd("app.toggleOutline", t("Show or hide the table of contents"), GROUP_VIEW, null, (c) => { c.toggleOutline(); }, { when: (c) => c.canShowOutline }),
+  cmd("app.toggleHighlights", t("Show or hide highlights"), GROUP_VIEW, null, (c) => { c.toggleHighlights(); }, { when: (c) => c.canShowHighlights }),
   cmd("app.toggleNotes", t("Show or hide the notes"), GROUP_VIEW, null, (c) => { c.toggleNotes(); }, { when: (c) => c.hasPdf }),
   cmd("app.toggleFiles", t("Show or hide the Files window"), GROUP_VIEW, null, (c) => { c.toggleFiles(); }, { when: (c) => !c.shareMode }),
   // Panes (docs/dev/tab_groups.md): the page's place splits once, the open

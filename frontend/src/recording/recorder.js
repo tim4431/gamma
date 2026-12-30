@@ -18,7 +18,8 @@
 //   onLevel(level)                        the input level, 0..1, a few times a second
 //   onState(state)                        "recording" | "paused" | "stopped"
 // `context` is an AudioContext made in the user's gesture (gestureContext:
-// iOS runs one only then), which the recorder closes when it stops;
+// iOS runs one only then). A voice session keeps it across turns with
+// keepContext and closes it itself. Otherwise the recorder closes it.
 // `segmentMs` 0 never rolls over (dictation's one file).
 import { touchScreen } from "../shared/lib/pointer.js";
 import { SEGMENT_MS, extensionFor } from "./recording.js";
@@ -55,8 +56,12 @@ export function gestureContext() {
 // mono, posted in batches of 2048 frames (43 ms at 48 kHz), so the samples
 // queue up on the page rather than being lost while it is busy.
 const WORKLET = `registerProcessor("gamma-capture", class extends AudioWorkletProcessor {
-  constructor() { super(); this.batch = new Float32Array(2048); this.n = 0; }
+  constructor() {
+    super(); this.batch = new Float32Array(2048); this.n = 0;
+    this.port.onmessage = () => { this.stopped = true; };
+  }
   process(inputs) {
+    if (this.stopped) return false;
     const channels = inputs[0];
     if (channels && channels.length) {
       for (let i = 0; i < channels[0].length; i++) {
@@ -73,6 +78,17 @@ const WORKLET = `registerProcessor("gamma-capture", class extends AudioWorkletPr
     return true;
   }
 });`;
+
+// WebKit registers a processor name only once per AudioContext. A voice
+// conversation creates a new capture node on that context for each turn.
+const worklets = new WeakMap();
+function loadCapture(context) {
+  if (!worklets.has(context)) {
+    const url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
+    worklets.set(context, context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url)));
+  }
+  return worklets.get(context);
+}
 
 // Samples in, WAV segments out: the PCM capture's half that needs no audio
 // graph. `push(samples, sampleRate)` takes the next Float32 batch at the
@@ -141,7 +157,7 @@ export function createPcmSegmenter({ segmentMs = SEGMENT_MS, onChunk, onSegment,
   };
 }
 
-export function createRecorder(stream, { context = null, onChunk, onSegment, onLevel, onState, segmentMs = SEGMENT_MS } = {}) {
+export function createRecorder(stream, { context = null, keepContext = false, onChunk, onSegment, onLevel, onState, segmentMs = SEGMENT_MS } = {}) {
   let state = "stopped";
   let source = null;  // the stream in the audio graph: the meter's, and the PCM capture's
   let analyser = null, levelTimer = 0;
@@ -253,14 +269,13 @@ export function createRecorder(stream, { context = null, onChunk, onSegment, onL
         }
       };
       if (!context.audioWorklet || typeof AudioWorkletNode === "undefined") { viaProcessor(); return; }
-      const url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
-      context.audioWorklet.addModule(url).then(() => {
+      loadCapture(context).then(() => {
         if (state === "stopped") return;
         node = new AudioWorkletNode(context, "gamma-capture");
         node.port.onmessage = (e) => take(e.data);
         source.connect(node);
         node.connect(sink);
-      }).catch(viaProcessor).finally(() => URL.revokeObjectURL(url));
+      }).catch(viaProcessor);
     }
 
     return {
@@ -268,7 +283,12 @@ export function createRecorder(stream, { context = null, onChunk, onSegment, onL
       begin() { if (!sink) connect(); },
       end() { segmenter.cut(); return Promise.resolve(); },
       close() {
-        try { node?.port?.close(); node?.disconnect(); sink?.disconnect(); } catch { /* the context closes anyway */ }
+        try {
+          node?.port?.postMessage("stop");
+          node?.port?.close();
+          node?.disconnect();
+          sink?.disconnect();
+        } catch { /* still release the stream if the graph is already gone */ }
       },
       elapsed: () => segmenter.recordedMs(),
     };
@@ -319,7 +339,8 @@ export function createRecorder(stream, { context = null, onChunk, onSegment, onL
     const last = engine.end();
     clearInterval(levelTimer);
     engine.close();
-    context?.close().catch(() => {});
+    if (keepContext) source?.disconnect();
+    else context?.close().catch(() => {});
     stream.getTracks().forEach((track) => track.stop());
     setState("stopped");
     return last;

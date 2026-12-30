@@ -59,6 +59,9 @@ class LocalServer(
         /** Whether this process started the interpreter already. */
         val started: Boolean
 
+        /** The port the interpreter actually bound, or null while it starts. */
+        val boundPort: Int?
+
         /**
          * Starts the interpreter and the server's entry with [environment],
          * appending to [log] what fails before the server's own output does.
@@ -178,11 +181,10 @@ class LocalServer(
             port = port,
             seed = if (fresh) login else null,
         )
-        return Prepared.Ready(port, login, environment)
+        return Prepared.Ready(login, environment)
     }
 
     private suspend fun launchServer(ready: Prepared.Ready) {
-        prefs.putInt(PORT_KEY, ready.port)
         login = ready.login
         val started = runtime.start(ready.environment, logFile) { reason ->
             scope.launch { state = LocalState.Failed(reason) }
@@ -191,9 +193,7 @@ class LocalServer(
             state = LocalState.Failed(ALREADY_RAN)
             return
         }
-        val address = "http://127.0.0.1:${ready.port}"
-        url = address
-        waitUntilUp(address)
+        waitUntilUp()
     }
 
     /**
@@ -205,10 +205,18 @@ class LocalServer(
      * the server stopped before it answered ([ServerState]: a port it could
      * not listen on, say), or on the runtime's own exit.
      */
-    private suspend fun waitUntilUp(address: String) {
+    private suspend fun waitUntilUp() {
         val slowAfter = clock() + SLOW_AFTER_MS
         while (state == LocalState.Starting) {
-            if (withContext(io) { probe(address, START_PROBE_MS) }) {
+            // A different listener may have claimed the provisional port
+            // during Python startup. Only probe the socket Gamma owns.
+            val port = runtime.boundPort
+            if (port != null && url == null) {
+                prefs.putInt(PORT_KEY, port)
+                url = "http://127.0.0.1:$port"
+            }
+            val address = url
+            if (address != null && withContext(io) { probe(address, START_PROBE_MS) }) {
                 if (state == LocalState.Starting) {
                     slowStart = false
                     state = LocalState.Running(address)
@@ -264,8 +272,7 @@ class LocalServer(
      */
     override fun restart() {
         if (state == LocalState.Starting) return
-        val address = url
-        if (address == null) {
+        if (url == null && !runtime.started) {
             state = LocalState.Stopped
             start()
             return
@@ -279,7 +286,7 @@ class LocalServer(
                 if (state == LocalState.Starting) state = LocalState.Failed(NOT_RUNNING)
                 return@launch
             }
-            waitUntilUp(address)
+            waitUntilUp()
         }
     }
 
@@ -296,7 +303,7 @@ class LocalServer(
     }
 
     private sealed interface Prepared {
-        data class Ready(val port: Int, val login: Credentials?, val environment: Map<String, String>) : Prepared
+        data class Ready(val login: Credentials?, val environment: Map<String, String>) : Prepared
         data class Failed(val message: String) : Prepared
     }
 

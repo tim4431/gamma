@@ -24,10 +24,11 @@
         { "type": "integer", "minimum": 1 },
         { "type": "string", "pattern": "^\\^[1-9][0-9]*(\\.(0|[1-9][0-9]*)){2}$" }
       ],
-      "examples": [2, "^2.1.0"]
+      "examples": [2, "^2.1.0", "^2.7.0"]
     },
     "description": { "type": "string" },
     "icon": { "enum": ["grid", "book"], "default": "grid" },
+    "cssScope": { "const": "view", "description": "Scope ui.css to this extension's views with native CSS @scope. Needs ^2.7.0." },
     "activate": {
       "description": "Run the activate export of ui.js even if no view opens.",
       "type": "boolean",
@@ -50,8 +51,11 @@
         "properties": {
           "id": { "$ref": "#/definitions/localId" },
           "title": { "$ref": "#/definitions/title" },
-          "location": { "enum": ["tab", "dock", "dialog"], "default": "tab" }
-        }
+          "location": { "enum": ["tab", "dock", "dialog"], "default": "tab" },
+          "size": { "enum": ["compact", "regular", "wide"], "description": "Dialog size on larger screens. Needs ^2.7.0." }
+        },
+        "if": { "required": ["size"] },
+        "then": { "required": ["location"], "properties": { "location": { "const": "dialog" } } }
       }
     },
     "commands": {
@@ -97,6 +101,19 @@
           "title": { "$ref": "#/definitions/title" },
           "background": { "type": "boolean", "default": false },
           "schedule": { "type": "boolean", "default": false },
+          "inputs": {
+            "description": "Manual form fields. Independent of chat. Needs ^2.7.0.",
+            "type": "object",
+            "minProperties": 1,
+            "maxProperties": 12,
+            "propertyNames": { "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,39}$" },
+            "additionalProperties": {
+              "allOf": [
+                { "$ref": "#/definitions/argument" },
+                { "properties": { "choices": { "uniqueItems": true } } }
+              ]
+            }
+          },
           "chat": { "$ref": "#/definitions/chat" }
         },
         "allOf": [
@@ -120,6 +137,19 @@
     { "required": ["actions"], "properties": { "actions": { "minItems": 1 } } }
   ],
   "allOf": [
+    {
+      "if": { "anyOf": [
+        { "required": ["cssScope"] },
+        { "required": ["views"], "properties": { "views": { "contains": { "required": ["size"] } } } },
+        { "required": ["actions"], "properties": { "actions": { "contains": { "required": ["inputs"] } } } }
+      ] },
+      "then": { "properties": { "apiVersion": {
+        "anyOf": [
+          { "type": "string", "pattern": "^\\^(2\\.([7-9]|[1-9][0-9]+)\\.|[3-9]|[1-9][0-9])" },
+          { "type": "integer", "minimum": 3 }
+        ]
+      } } }
+    },
     {
       "if": { "required": ["permissions"] },
       "then": { "properties": { "apiVersion": { "$ref": "#/definitions/since2_1" } } }

@@ -12,10 +12,13 @@ import hashlib
 import json
 import os
 import re
+import sys
 import tempfile
+import threading
 import time
 from contextvars import ContextVar
 from http.cookiejar import Cookie, CookieJar, DefaultCookiePolicy
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -37,6 +40,7 @@ current_user = ContextVar("publisher_session_user", default=None)
 PDF_PATHS = ("/api/pdf", "/api/resolve-pdf", "/api/clip")
 MAX_AGE = 30 * 24 * 3600
 SESSION_AGE = 24 * 3600
+_android_key_lock = threading.Lock()
 
 
 def publisher_root(host: str) -> str:
@@ -69,12 +73,20 @@ def cipher() -> Fernet:
         try:
             with os.fdopen(fd, "wb") as stream:
                 stream.write(Fernet.generate_key())
-            try:
-                os.link(temporary, path)
-            except FileExistsError:
-                pass
+            if sys.platform == "android" or hasattr(sys, "getandroidapilevel"):
+                # Android forbids hard links even in app-private storage (#210).
+                # One embedded server process owns this directory. Serialize
+                # its threads so a second first use cannot replace the key.
+                with _android_key_lock:
+                    if not os.path.lexists(path):
+                        os.rename(temporary, path)
+            else:
+                try:
+                    os.link(temporary, path)
+                except FileExistsError:
+                    pass
         finally:
-            os.unlink(temporary)
+            Path(temporary).unlink(missing_ok=True)
     return Fernet(path.read_bytes())
 
 

@@ -18,13 +18,14 @@ export default {
         { beat: 0, text: T("Drag across a sentence in the PDF to select it") },
         { beat: 1, text: T("Move the mouse on: a bar of colours opens") },
         { beat: 2, text: T("Pick a colour, and the passage is highlighted") },
-        { beat: 3, text: T("Its note lands in **Notes**, linked to the passage") },
+        { beat: 3, text: T("By default, the highlight appears in **Notes** with a link to the passage") },
       ] },
     { clip: "highlight-jump", title: T("Find it again"),
       steps: [
         { beat: 0, text: T("In **Notes**, click the coloured dot beside a highlight") },
         { beat: 1, text: T("The PDF scrolls to its passage") },
         { beat: 2, text: T("The passage flashes, so you can spot it") },
+        { text: T("Open **Highlights** from **View** to search your marks or keep them separate from Notes.") },
       ] },
     { clip: "highlighters", title: T("Highlight as you select"),
       steps: [

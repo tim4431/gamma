@@ -91,6 +91,23 @@ comment threads and a PDF's text.
 - **Comments reach the model as your requests**; quoted passages and
   fetched web pages as data, labelled "not instructions".
 
+## Voice mode
+
+With an empty message box, the waveform opens a conversation by voice.
+Typing brings Send back. The microphone beside it still takes dictation.
+The voice controls stay in the composer so you can keep reading the PDF,
+see what you said and interrupt the spoken answer.
+
+- Say “next page”, “scroll down two pages” or “go to page five” to move
+  in the open PDF. Select text on a single visible page and say “highlight
+  this” to mark it with the usual highlight permissions and undo.
+- Only a complete command operates the reader. Other speech goes to the
+  selected chat with the same passages and attachments as a typed question.
+  “Ask in chat” makes even a command a question.
+- Listening pauses while the assistant answers and the browser reads the
+  answer aloud. Mute to pause the microphone. Say “stop listening”, press
+  Escape or use the close button to end voice mode.
+
 ## What the library agent may reach
 
 Each chat belongs to a page, a folder or the library, and reaches only

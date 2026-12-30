@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useState, useSyncExternalStore } from "react";
+import { LogBox } from "../settings/LogBox";
 import { Empty, FormNotice, Row, Section, Toggle } from "../settings/SettingsKit";
 import { PaneHead } from "../settings/SettingsPaneKit";
 import { FilterField, ScrollBox } from "../settings/ScrollBox";
@@ -13,6 +14,7 @@ import { answerable, unanswered } from "./permissions";
 import { useMarket } from "./useMarket";
 
 const FILTER_AT = 8;
+const WidgetPlayground = React.lazy(() => import("./WidgetPlayground"));
 
 function Tool({ icon: Icon, label, "aria-label": name, className = "", ...rest }) {
   return <button type="button" className={"uiBtn sm iconSq " + className} aria-label={name} title={label} {...rest}><Icon size={16} /></button>;
@@ -50,6 +52,37 @@ function Installed({ item, host, manage, busy, toggle, go, edit }) {
     onChange={(enabled) => toggle(item, enabled)}>{tools}</Toggle>;
 }
 
+function ClientRow({ client, host }) {
+  const { item } = client;
+  const { state, pending } = useSyncExternalStore(client.subscribe, client.snapshot);
+  const status = !state ? t("Idle") : pending || state.running ? t("Running…") : t("Ready.");
+  const details = state && t("Storage {version} · {count} queued", {
+    version: state.storageVersion, count: state.waiting?.length || 0,
+  });
+  return <Row label={item.id} hint={[item.build, status, details].filter(Boolean).join(" · ")}>
+    <button type="button" className="uiBtn sm" disabled={pending} onClick={() => host.restart(item.id)}>
+      {t("Reload extension")}
+    </button>
+  </Row>;
+}
+
+function Diagnostics({ host }) {
+  const entries = useSyncExternalStore(host.diagnostics.subscribe, host.diagnostics.snapshot);
+  const [preview, show] = useState(false);
+  return <LogBox title={t("Extension diagnostics")} entries={entries} setStatus={host.status}
+    copyStatus={t("Copied. You can paste it now.")}
+    description={t("Last 200 events in this workspace. See the browser console for error details.")}>
+    <Row label={t("Widget playground")} hint={t("Try controls with sample data and copy the code.")}>
+      <button type="button" className="uiBtn sm" onClick={() => show(true)}>{t("Open playground")}</button>
+    </Row>
+    {host.previewError && <FormNotice>{host.previewError}</FormNotice>}
+    {preview && <React.Suspense fallback={<Empty loading />}>
+      <WidgetPlayground close={() => show(false)} status={host.status} />
+    </React.Suspense>}
+    {host.installed.map((client) => <ClientRow key={client.instance} client={client} host={host} />)}
+  </LogBox>;
+}
+
 export default function ExtensionSettings({ host, leave }) {
   const market = useMarket(host);
   const [busy, setBusy] = useState(false);
@@ -80,6 +113,7 @@ export default function ExtensionSettings({ host, leave }) {
       {t("An extension runs with your full access to Gamma. Enable only those you trust. Your choices apply to your account.")}
     </PaneHead>
     {host.off ? <Empty>{t("Extensions are off for this tab.")}</Empty> : <>
+      {host.diagnostics && <Diagnostics host={host} />}
       {error ? <FormNotice>{error} <button type="button" className="uiBtn sm" onClick={market.retry}>{t("Reload")}</button></FormNotice> : null}
       <InstallSwitch market={market} edit={setSheet} />
       {canAdd && <DirectoryNote market={market} />}

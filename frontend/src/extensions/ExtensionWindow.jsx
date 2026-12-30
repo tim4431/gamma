@@ -1,24 +1,30 @@
 // Mount each open view once. A tab or dock moves the same portal between
 // slots. A modal is the only placement that traps focus or takes Escape.
-import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { composing } from "../shared/lib/hotkeys.js";
 import { localeTag, t } from "../shared/i18n/i18n.js";
-import { BookIcon, CalendarIcon, CheckIcon, ChevronDownIcon, ClockIcon, ExternalLinkIcon, PlusIcon,
+import { AlertCircleIcon, ArrowLeftIcon, ArrowRightIcon, BookIcon, CalendarIcon, CheckIcon, ChevronDownIcon, ClockIcon,
+  CopyIcon, DownloadIcon, ExternalLinkIcon, FileIcon, FolderIcon, GridIcon, InfoIcon, SettingsIcon, StarIcon, TrashIcon, UploadIcon, PlusIcon,
   RefreshIcon, SearchIcon, SlidersIcon, XIcon } from "../shared/ui/Icons";
 import { trapDialogTab } from "../shared/ui/listKeys.js";
 import { backdropPress } from "../shared/ui/press.js";
 import { DialogOverlay, useHeldFocus } from "../shared/ui/Surfaces";
-import { Field } from "../settings/DialogKit";
+import { StatusPill } from "../shared/ui/StatusPill";
+import { ui, DraftProvider } from "./viewControls";
+import { ExtensionQuestions } from "./ExtensionQuestion";
 import { useJobEnd } from "../tasks/useTasks";
 import Boundary from "./Boundary";
 import { statePollMs } from "./client";
 import { extensionIcon } from "./ExtensionButton";
 import PermissionSheet from "./PermissionSheet";
 
-const icons = { Book: BookIcon, Calendar: CalendarIcon, Check: CheckIcon, ChevronDown: ChevronDownIcon,
+const icons = Object.freeze({ Book: BookIcon, Calendar: CalendarIcon, Check: CheckIcon, ChevronDown: ChevronDownIcon,
+  AlertCircle: AlertCircleIcon, ArrowLeft: ArrowLeftIcon, ArrowRight: ArrowRightIcon, Copy: CopyIcon, Download: DownloadIcon,
+  File: FileIcon, Folder: FolderIcon, Grid: GridIcon, Info: InfoIcon, Settings: SettingsIcon, Star: StarIcon,
+  Trash: TrashIcon, Upload: UploadIcon, X: XIcon,
   Clock: ClockIcon, ExternalLink: ExternalLinkIcon, Plus: PlusIcon, Refresh: RefreshIcon,
-  Search: SearchIcon, Sliders: SlidersIcon };
+  Search: SearchIcon, Sliders: SlidersIcon });
 
 // A package with only actions, commands or layouts needs no custom UI.
 function Controls({ client, state, busy }) {
@@ -26,28 +32,16 @@ function Controls({ client, state, busy }) {
   const timers = item.actions.filter((action) => action.schedule);
   const [result, setResult] = useState();
   const [problem, setProblem] = useState("");
-  const [saved, setSaved] = useState(false);
-  async function save(event) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const entries = timers.map(({ id }) => [id, data.get("action." + id).trim()]);
-    const schedules = Object.fromEntries(entries.filter(([, value]) => value));
+  async function invoke(entry, run, args) {
     setProblem("");
-    setSaved(false);
+    setResult(undefined);
     try {
-      await gamma.configure({ zone: data.get("zone").trim(), schedules });
-      setSaved(true);
+      const value = await run(entry.id, args);
+      if (!entry.background) setResult(value);
     } catch (error) { setProblem(error.message); }
   }
   const button = (type, entry, run) => (
-    <button key={type + entry.id} className="uiBtn" disabled={busy} onClick={async () => {
-      setProblem("");
-      setResult(undefined);
-      try {
-        const value = await run(entry.id);
-        if (!entry.background) setResult(value);
-      } catch (error) { setProblem(error.message); }
-    }}>{entry.title}</button>
+    <button key={type + entry.id} className="uiBtn" disabled={busy} onClick={() => invoke(entry, run)}>{entry.title}</button>
   );
   return (
     <div className="extensionMessage">
@@ -55,65 +49,64 @@ function Controls({ client, state, busy }) {
       <div className="extensionActions">
         {item.commands.map((cmd) => button("cmd", cmd, gamma.commands.execute))}
         {item.layouts.map((preset) => button("layout", preset, gamma.layouts.apply))}
-        {item.actions.map((action) => button("action", action, gamma.backend.call))}
+        {item.actions.filter((action) => !action.inputs).map((action) => button("action", action, gamma.backend.call))}
         {state.running ? <span role="status">{t("Running…")}</span> : null}
       </div>
+      {item.actions.filter((action) => action.inputs).map((action) => (
+        <ui.ActionForm key={action.id} action={action} busy={busy} onSubmit={(args) => invoke(action, gamma.backend.call, args)} />
+      ))}
       {result !== undefined ? <pre>{JSON.stringify(result, null, 2)}</pre> : null}
-      {timers.length ? (
-        <form key={state.revision} className="settingsForm extensionTriggers" onSubmit={save} onChange={() => setSaved(false)}>
-          <h3>{t("Custom schedule (cron)")}</h3>
-          <p>{t("Leave a schedule empty to run that action manually.")}</p>
-          <Field label={t("Time zone")}>
-            <input className="aiKeyInput" name="zone" required defaultValue={state.zone} disabled={busy} />
-          </Field>
-          {timers.map(({ id, title }) => (
-            <Field key={id} label={title}>
-              <input className="aiKeyInput" name={"action." + id} placeholder="0 8 * * 1-5"
-                defaultValue={state.schedules[id] || ""} disabled={busy} />
-            </Field>
-          ))}
-          <div className="extensionActions">
-            <button className="uiBtn primary" type="submit" disabled={busy}>{t("Save")}</button>
-            {saved ? <span role="status">{t("Saved")}</span> : null}
-          </div>
-        </form>
-      ) : null}
+      {timers.length ? <ui.ScheduleForm actions={timers} state={state} gamma={gamma} busy={busy} /> : null}
       {problem ? <p role="alert">{problem}</p> : null}
     </div>
   );
 }
 
-function Contents({ client, host, view, visible, close }) {
+function Contents({ client, host, view, visible, close, confirmClose }) {
   const { item, gamma } = client;
   const [View, setView] = useState(null);
-  const [broken, setBroken] = useState(false);
+  const [broken, setBroken] = useState("");
+  const retry = () => host.restart(item.id);
   const { state, error, pending } = useSyncExternalStore(client.subscribe, client.snapshot);
   useEffect(() => {
     if (!item.views.length) return undefined;
     let mounted = true;
     client.module().then((module) => {
       if (!mounted) return;
-      if (typeof module.default !== "function") throw new Error(t("The extension has no view."));
+      if (typeof module.default !== "function") {
+        const reason = t("The default export of ui.js must be a view function.");
+        client.log("missing default export " + view.id, new Error(reason));
+        setBroken(reason);
+        return;
+      }
+      client.log("view " + view.id);
       setView(() => module.default);
-    }).catch(() => { if (mounted) setBroken(true); });
+    }).catch((cause) => {
+      if (!mounted) return;
+      setBroken(cause instanceof SyntaxError ? t("Check the JavaScript syntax in ui.js.") : t("Could not load ui.js."));
+    });
     return () => { mounted = false; };
-  }, [client, item]);
+  }, [client, item, view.id]);
 
   const busy = pending || !!state?.running;
-  const message = broken ? t("Could not load the extension. Reload Gamma and try again.") : error || state?.error;
+  const message = broken || error || state?.error;
   return (
     <>
       {item.css ? <link rel="stylesheet" href={client.asset("ui.css")} /> : null}
       {message ? (
         <div className="extensionAlert" role="alert">
           <span>{message}</span>
-          {error ? <button className="uiBtn sm" onClick={client.reload}>{t("Reload")}</button> : null}
+          {broken ? <button className="uiBtn sm" onClick={retry}>{t("Retry")}</button>
+            : error ? <button className="uiBtn sm" onClick={client.reload}>{t("Reload")}</button> : null}
         </div>
       ) : null}
       {state && (View || !item.views.length) ? (
-        <Boundary fallback={<div className="extensionMessage" role="alert">{t("This extension failed to render.")}</div>}>
-          {View ? <View React={React} icons={icons} locale={localeTag()} state={state} busy={busy} gamma={gamma}
-            viewId={view.id} visible={visible} close={close} navigation={host.navigation[view.key]} />
+        <Boundary onError={(cause) => client.log("render " + view.id, cause)} fallback={
+          <div className="extensionAlert" role="alert">{t("This extension failed to render.")}
+            <button className="uiBtn sm" onClick={retry}>{t("Retry")}</button>
+          </div>}>
+          {View ? <View React={React} ui={ui} actions={item.actions} icons={icons} locale={localeTag()} state={state} busy={busy} gamma={gamma}
+            viewId={view.id} visible={visible} close={close} confirmClose={confirmClose} navigation={host.navigation[view.key]} />
             : <Controls client={client} state={state} busy={busy} />}
         </Boundary>
       ) : !message ? <div role="status" className="extensionMessage">{t("Loading…")}</div> : null}
@@ -141,6 +134,7 @@ function Dialog({ view, close, children }) {
   return (
     <DialogOverlay {...backdropPress(close)}>
       <div className="reportModal extensionWindow" data-extension={item.id} role="dialog" aria-modal="true"
+        data-extension-view={view.id} data-extension-location="dialog" data-size={view.size}
         aria-label={view.title} ref={modal} tabIndex={-1} onKeyDown={(event) => {
           if (event.defaultPrevented || composing(event)) return;
           if (event.key === "Escape") { event.stopPropagation(); close(); }
@@ -161,11 +155,39 @@ function PlacedView({ client, host, view }) {
   const visible = useSyncExternalStore(slot.subscribe, slot.visible);
   const close = () => host.close(view.key);
   const dialog = view.location === "dialog";
-  const content = <Contents client={client} host={host} view={view} visible={dialog || visible} close={close} />;
-  if (dialog) return <Dialog view={view} close={close}>{content}</Dialog>;
+  // Only the host's close affordances consult this draft warning. A package
+  // can close directly after saving, and never gets to veto a user decision.
+  const warning = useRef(null);
+  const confirmClose = useCallback((options) => {
+    const entry = { options, asking: false };
+    warning.current = entry;
+    return () => { if (warning.current === entry) warning.current = null; };
+  }, []);
+  useLayoutEffect(() => () => { warning.current = null; }, []);
+  async function requestClose() {
+    const entry = warning.current;
+    if (!entry) return close();
+    if (entry.asking) return;
+    entry.asking = true;
+    try {
+      const confirmed = await client.gamma.ui.confirm(entry.options);
+      if (confirmed && warning.current === entry) close();
+    } catch (error) {
+      client.log("confirm close " + view.id, error);
+      if (warning.current === entry) {
+        warning.current = null;
+        host.status(String(error?.message ?? error));
+      }
+    } finally { entry.asking = false; }
+  }
+  const content = <DraftProvider drafts={client.drafts} id={view.id}>
+    <Contents client={client} host={host} view={view} visible={dialog || visible} close={close}
+      confirmClose={dialog ? confirmClose : undefined} />
+  </DraftProvider>;
+  if (dialog) return <Dialog view={view} close={requestClose}><StatusPill pill={host.dialogNotice} />{content}</Dialog>;
   const activate = view.location === "tab" && host.tab !== view.key ? () => host.activateTab(view.key) : undefined;
   return createPortal(
-    <div className="extensionView" data-extension={view.item.id} data-extension-view={view.id}
+    <div className="extensionView" data-extension={view.item.id} data-extension-view={view.id} data-extension-location={view.location}
       onPointerDownCapture={activate} onFocusCapture={activate}
       role="region" aria-label={view.title}>{content}</div>, slot.element);
 }
@@ -183,17 +205,22 @@ function Runtime({ client, host }) {
     let cleanup;
     client.module().then(async (module) => {
       if (!alive) return;
-      if (typeof module.activate !== "function") throw new Error(t("Unknown extension contribution."));
+      if (typeof module.activate !== "function") throw new Error(t("Missing activate function in ui.js."));
       const stop = await module.activate(gamma);
+      client.log("activate");
       if (typeof stop !== "function") return;
       if (alive) cleanup = stop;
       else stop();
-    }).catch((err) => { if (alive) host.status(err.message); });
+    }).catch((err) => {
+      if (!alive) return;
+      client.log("activate", err);
+      host.status(String(err?.message ?? err));
+    });
     return () => {
       alive = false;
       try { cleanup?.(); } catch (err) { host.status(err.message); }
     };
-  }, [client, gamma, item, host.status]);
+  }, [client, gamma, item.activate, host.status]);
 
   useEffect(() => {
     if (host.pageId) client.emit("page.opened", { id: host.pageId });
@@ -217,11 +244,16 @@ function Runtime({ client, host }) {
 }
 
 export default function ExtensionWindows({ host, tasks }) {
+  const question = useSyncExternalStore(host.questions.subscribe, host.questions.snapshot);
+  const asking = question && host.installed.find((client) => client.item.id === question.item.id);
   useJobEnd(tasks, ["extension"], (job) => {
     const client = host.installed.find(({ item }) => item.id === job.params.extension);
     if (client && !client.snapshot().pending) client.reload();
   });
-  return host.installed.map((client) => (
-    <Runtime key={host.scope + ":" + client.item.id + ":" + client.item.build} host={host} client={client} />
-  ));
+  return <>
+    {host.installed.map((client) => <Runtime key={client.instance} host={host} client={client} />)}
+    {asking?.item.css && question.kind === "dialog" && !host.openViews.some((view) => view.item.id === asking.item.id) &&
+      <link rel="stylesheet" href={asking.asset("ui.css")} />}
+    {asking && <ExtensionQuestions item={asking.item} ui={ui} gamma={asking.gamma} log={asking.log} question={question} />}
+  </>;
 }

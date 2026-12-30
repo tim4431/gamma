@@ -24,6 +24,7 @@
 // as its geometry, viewport or text changes.
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { syntaxTree } from "@codemirror/language";
 import { CommentMarginContext, CommentMarginSlot, MarginStackContext, createMarginStack } from "../../comments/marginSlot";
 import NoteBadge from "../../comments/NoteBadge.jsx";
 import { LINE_PX, innerScrolls } from "../../shared/lib/smoothWheel.js";
@@ -86,7 +87,13 @@ export default function TextOverlay({ view, updates, phone = false, regions = EM
     write(next) { if (next) setLayout((prev) => (sameLayout(prev, next) ? prev : next)); },
   });
   useEffect(() => {
-    const fn = (u) => { if (u.geometryChanged || u.viewportChanged || u.docChanged || u.heightChanged) measure.current(); };
+    const fn = (u) => {
+      // A grammar may finish after the first measure. Italic comments can
+      // change glyph widths without changing the line height or viewport.
+      if (u.geometryChanged || u.viewportChanged || (wanted.current.badged.length && syntaxTree(u.startState) !== syntaxTree(u.state))) {
+        measure.current();
+      }
+    };
     updates.add(fn);
     measure.current();
     return () => { updates.delete(fn); };

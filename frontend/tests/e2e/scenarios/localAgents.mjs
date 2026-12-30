@@ -784,18 +784,21 @@ export async function localAgentScenarios(env) {
         await dock.locator(".chatEmpty", { hasText: "Ask Codex about this file" }).waitFor();
         await selectOnPdf(page, 1, "The penalty");
         await dock.locator(".chatSelChips").getByText("PDF passage", { exact: true }).waitFor();
-        await dock.getByRole("combobox", { name: "Message Codex", exact: true }).fill("tighten this sentence");
+        const box = dock.getByRole("combobox", { name: "Message Codex", exact: true });
+        await box.fill("tighten this sentence");
         await dock.getByRole("button", { name: "Send", exact: true }).click();
         await dock.locator(".chatBubble.user", { hasText: "tighten this sentence" }).waitFor();
         assertEq(await dock.locator(".chatSelChips").count(), 0, "the passage went with the message");
         // working, Stop in place of Send, then the reply
-        await dock.getByRole("button", { name: "Stop Codex", exact: true }).waitFor({ timeout: 10000 });
+        const stop = dock.getByRole("button", { name: "Stop Codex", exact: true });
+        await stop.waitFor({ timeout: 10000 });
         await until(async () => (await dock.locator(".chatSteps").last().innerText().catch(() => "")).includes("Codex is working"),
           { timeout: 15000, what: "the turn's pill says Codex is working" });
         assertEq((await dock.locator(".computerStrip").innerText()).trim(), "Codex on this computer · paper",
           "the strip keeps its line: the pill says how the turn goes");
         await dock.locator(".chatBubble.ai", { hasText: CHAT_REPLY }).waitFor({ timeout: 40000 });
-        await dock.getByRole("button", { name: "Send", exact: true }).waitFor();
+        await stop.waitFor({ state: "hidden" });
+        assert(await box.isEditable() && (await box.inputValue()) === "", "the composer is ready for a follow-up");
         assertNoProblems(page);
       } finally { await ctx.close(); }
       const since = heard().slice(before);

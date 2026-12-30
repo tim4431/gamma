@@ -270,6 +270,12 @@ export const Trash2Icon = (p) => (
 export const MicIcon = (p) => (
   <Icon {...p}><path d="M12 19v3" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="12" rx="3" /></Icon>
 );
+export const MicOffIcon = (p) => (
+  <Icon {...p}><path d="m2 2 20 20M9 4a3 3 0 0 1 6 1v5M9 9v3a3 3 0 0 0 5 2M5 10v2a7 7 0 0 0 12 5m2-4v-3M12 19v3" /></Icon>
+);
+export const VoiceIcon = (p) => (
+  <Icon weight={2.2} {...p}><path d="M2.5 10v4M7.25 5v14M12 2.5v19M16.75 7v10M21.5 10v4" /></Icon>
+);
 export const PaperclipIcon = (p) => (
   <Icon {...p}><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" /></Icon>
 );

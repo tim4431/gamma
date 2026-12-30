@@ -109,6 +109,7 @@ suggestions its writes make moot in the same transaction
 (gamma/change_tracking.py).
 """
 
+import builtins
 import json
 import math
 import re
@@ -504,7 +505,7 @@ class _Batch:
     def __init__(self, conn, page_id: str, now: str, share_scoped: bool, cursor: dict | None = None,
                  merges: dict | None = None, client: str = "", person: Person | None = None, actor: str = "",
                  review_external: bool = False, credit: Credit | None = None,
-                 text_save: bool = False, conditional: bool = False, protected: set | None = None):
+                 text_save: bool = False, conditional: bool = False, protected: builtins.set | None = None):
         self.conn = conn
         self.actor = actor
         self._author: list = []  # the writer's name (``author``), once read
@@ -613,7 +614,7 @@ class _Batch:
         if old == base and text_version(old, new) and old.get("hash") and old["hash"] != new["hash"]:
             self.versions.add(stored_name(old["hash"], old["ext"]))
 
-    def refs_changed(self, old: set, new: set) -> None:
+    def refs_changed(self, old: builtins.set, new: builtins.set) -> None:
         self.dropped |= old - new
         self.added |= new - old
 

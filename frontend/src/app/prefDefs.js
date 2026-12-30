@@ -369,6 +369,8 @@ export const PREFS = {
   // rendered view; on a double-click, a press and a drag selecting the
   // rendered text instead (editor/notePress.js). A tap opens it either way.
   doubleClickEdits: flag("gamma-double-click-edits", ACCOUNT, false),
+  // Also offered in Highlights. The tree stays the same in either view.
+  separateHighlights: flag("gamma-separate-highlights", ACCOUNT, false),
   // The "Linked from N pages" section under a page's notes
   // (editor/BacklinksPanel.jsx): off by default — a page's own notes end
   // the page unless the links into it are asked for. `backlinksCollapsed`

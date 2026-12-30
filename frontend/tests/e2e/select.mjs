@@ -92,6 +92,7 @@ export const GROUPS = [
   { id: "trash", files: ["trash.mjs"], s: 14 },
   { id: "standby", files: ["standby.mjs"], s: 8 },
   { id: "i18n", files: ["i18n.mjs"], s: 7 },
+  { id: "dock-tabs", files: ["dockTabs.mjs"], s: 7 },
 ];
 
 // The groups of `ids` that shard k of n runs: each group, longest first,
@@ -111,9 +112,9 @@ export function shardOf(ids, k, n) {
 
 const ALL = "all";
 const GUIDES = ["guide", "contextual-guide", "triggered-guide"];
-const CHAT = ["chat-navigation", "mentions", "chat-skills", "contextual-guide", "triggered-guide", "notes-pdf-share", "touch"];
+const CHAT = ["chat-navigation", "mentions", "chat-skills", "contextual-guide", "triggered-guide", "notes-pdf-share", "touch", "dock-tabs"];
 // every group that opens a PDF in the viewer
-const PDF_VIEW = ["notes-pdf-share", "link-preview", "translation", "scan-layer", "pdf-load", "pdf-touch", "ink", "ink-editing", "ink-shapes", "ink-zoom", "pen", "textbox", "pictures", "collab", "comments", "files", "transfers", "touch", "zotero-link", "citations", ...GUIDES];
+const PDF_VIEW = ["notes-pdf-share", "dock-tabs", "link-preview", "translation", "scan-layer", "pdf-load", "pdf-touch", "ink", "ink-editing", "ink-shapes", "ink-zoom", "pen", "textbox", "pictures", "collab", "comments", "files", "transfers", "touch", "zotero-link", "citations", ...GUIDES];
 const EXPORTS = ["transfers", "files", "ink", "diagrams"];
 // what a change to the handwriting (src/ink/) can break: a text box's menu and a
 // picture's are placed and labelled by the ink layer's helpers; ipad, android: the host
@@ -125,7 +126,7 @@ const INK = ["ink", "ink-editing", "ink-shapes", "ink-zoom", "ink-ai", "pen", "p
 const MARKUP = ["ink", "ink-editing", "ink-shapes", "ink-zoom", "ink-ai", "pen", "pdf-touch", "triggered-guide", "notebooks", "textbox", "pictures", "touch", "comments"];
 // what the notes' editor (src/editor/) can break (text-search: a note's line link is a pill;
 // text-anchors: a text range's row, its dot and its title)
-const EDITOR = ["notes-pdf-share", "sub-pages", "diagrams", "files", "collab", "comments", "transfers", "mcp", "guide", "triggered-guide", "textbox", "pictures", "touch", "zotero-link", "block-properties", "text-search", "text-anchors"];
+const EDITOR = ["notes-pdf-share", "dock-tabs", "sub-pages", "diagrams", "files", "collab", "comments", "transfers", "mcp", "guide", "triggered-guide", "textbox", "pictures", "touch", "zotero-link", "block-properties", "text-search", "text-anchors"];
 
 // [glob, groups], first match wins. `**` spans folders, `*` stays in one.
 // ALL is for what every scenario goes through (the app shell, shared UI,
@@ -137,6 +138,7 @@ export const RULES = [
   ["frontend/tests/e2e/select.mjs", []],
   ["frontend/tests/e2e/latexEditor.mjs", []], // its own runner: npm run e2e:latex
   ["frontend/tests/e2e/harness.mjs", ALL],
+  ["frontend/tests/e2e/extensionUI.mjs", ["extensions"]],
   ["frontend/tests/e2e/webkit.mjs", ALL],
   ["frontend/tests/e2e/run.mjs", ALL],
   ["frontend/tests/e2e/packages/**", ["extensions", "mentions"]],

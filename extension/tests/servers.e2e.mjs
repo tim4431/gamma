@@ -150,8 +150,15 @@ try {
   await rename(b.origin, "NAS");
   await pick("NAS", b.origin).waitFor();
   assert.equal(await popup.locator("#foot").textContent(), "NAS · bob");
+  // Two servers with the same name still show distinct addresses. Renaming
+  // the other server leaves the current row selected and focused.
+  await rename(a.origin, "NAS");
+  await pick("NAS", a.origin).waitFor();
   assert.equal(await pick("NAS", b.origin).getAttribute("aria-pressed"), "true");
+  assert.equal(await popup.evaluate(() => document.activeElement.dataset.origin), b.origin);
   assert.equal((await getState()).result.hit.block_id, "bob-paper");
+  await rename(a.origin, "Local");
+  await pick("Local", a.origin).waitFor();
   await rename(b.origin, "Discard this", "Escape");
   assert.equal(await page.getByRole("button", { name: `NAS ${b.origin}`, exact: true }).isVisible(), true);
   await rename(b.origin, "   ");

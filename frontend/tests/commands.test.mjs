@@ -154,7 +154,7 @@ test("the translation commands apply where the translate button does, and wait f
 });
 
 test("the view toggles are unbound palette rows; the Files window is a member's, wherever the page is", () => {
-  const ids = ["app.toggleChat", "app.toggleComments", "app.togglePdf", "app.toggleNotes", "app.toggleFiles"];
+  const ids = ["app.toggleChat", "app.toggleComments", "app.togglePdf", "app.toggleNotes", "app.toggleFiles", "app.toggleOutline", "app.toggleHighlights"];
   for (const id of ids) {
     const cmd = commandById(id);
     assert.equal(cmd.keys, null, `${id} starts unbound`);

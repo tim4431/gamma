@@ -1,6 +1,6 @@
 // Help topic "Windows and tabs" (docs/dev/help.md "Topics"): docking and
-// folding a window by its title (window-dock; App.jsx startWindowDock,
-// renderSlotGroup), two pages side by side (split-panes; workspace/
+// folding a window by its title (window-dock, workspace/DockSlot.jsx),
+// two pages side by side (split-panes, workspace/
 // TabGroups.jsx, tabLayout.js) and Chrome's tab groups in the strip
 // (tab-groups; workspace/useStripGroups.jsx, stripGroups.js). Each step's
 // beat is an index into its clip's data-beats.
@@ -19,7 +19,7 @@ export default {
     { clip: "window-dock", title: T("Arrange windows"),
       steps: [
         { beat: 0, text: T("Drag a window by its title; a lit box shows where it will dock") },
-        { beat: 1, text: T("Drop it there: the window docks and the page makes room") },
+        { beat: 1, text: T("Drop on the lit box to dock, or on another title to group windows as tabs. Use **Arrange windows** to split or move the group.") },
         { beat: 2, text: T("Double-click a title to fold the window to a bar; click the bar to open it") },
         { text: T("Enable a tool in **Settings › Extensions** to see its windows and layouts in **View**") },
       ] },

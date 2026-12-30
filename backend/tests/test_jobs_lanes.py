@@ -19,6 +19,7 @@ account's limit, and the kinds of ``OWN_COUNT`` count only their own."""
 
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from conftest import account_of, login, make_user
@@ -365,9 +366,14 @@ def test_a_job_set_for_later_holds_up_nobody_and_says_when_it_starts(owners, mon
         assert quick.started.wait(10), "the wake-up starts it"
     quick.release()
     _ended(short["id"])
-    never = _start(alice, Gate(), kind="test", key="later", serial=True, after=threading.TIMEOUT_MAX * 2)
-    assert never["params"]["after"] > "2500"
-    assert jobs.cancel(never["id"])["state"] == "cancelled"
+    # Only the timer is capped. The deadline keeps the full delay, even
+    # on Windows where TIMEOUT_MAX is about 50 days.
+    delay = timedelta(seconds=threading.TIMEOUT_MAX * 2)
+    before = datetime.now(timezone.utc)
+    distant = _start(alice, Gate(), kind="test", key="later", serial=True, after=delay.total_seconds())
+    stopped = jobs.cancel(distant["id"])
+    assert stopped["state"] == "cancelled"
+    assert before + delay <= datetime.fromisoformat(distant["params"]["after"]) <= datetime.now(timezone.utc) + delay
 
 
 def test_a_stop_can_say_why_and_the_row_keeps_it(owners):

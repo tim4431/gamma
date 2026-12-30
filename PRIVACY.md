@@ -45,9 +45,9 @@ system's keystore (the Keychain on the iPad, the Android Keystore). A
 file you open with the app or share to it is copied into the app's
 temporary storage until it has been added to your library, and a file you
 download from the app is saved to the device's Downloads folder. The
-microphone is used only while you record audio with your notes or dictate
-into the chat, after the system has asked for your permission; the audio
-is stored on the Gamma server with the page.
+microphone is used with your permission when you record audio with
+your notes, dictate into chat or use voice mode. Note recordings are
+stored on the Gamma server with the page.
 
 If you connect the app to a remote Gamma server (for example one you run
 on a home NAS), your data is stored on that server and governed by whoever
@@ -78,6 +78,12 @@ needs them. What is sent is limited to what the feature requires:
   model's limits the server also downloads a public model list from
   models.dev; the request carries nothing about you, and an admin
   turns it off in Settings → Server → Online services (AI model catalog).
+- **Voice mode** uses your browser's speech services, which may process
+  audio and spoken replies online. If you choose transcription through
+  your configured speech-to-text provider, the audio for each phrase goes
+  to that service. Gamma does not save voice mode audio with your notes.
+  PDF commands run in the reader. Other speech becomes a message in
+  the current chat, with its usual attachments and history settings.
 - **Online search by the assistant**: when you ask the AI assistant to
   look for papers or read one from the web, your search words go to
   Crossref, arXiv and OpenAlex, and a general web search goes to your AI

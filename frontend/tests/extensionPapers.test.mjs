@@ -25,6 +25,9 @@ test("papers are the pages with a record or a PDF of their own, in one plain sha
   const { gamma } = createClient({ id: "sample", actions: [] }, { context: () => ({ scope }) });
   const fetch = t.mock.method(globalThis, "fetch", async () => Response.json(listing));
   const papers = await gamma.workspace.papers();
+  const pages = await gamma.workspace.pages();
+  assert.deepEqual(pages.map((p) => p.id), ["known", "inside", "bare", "linked", "note", "opened"]);
+  assert.deepEqual(pages[1].folders, ["Reading / Cooling"]);
   assert.deepEqual(papers.map(({ id }) => id), ["known", "inside", "bare", "linked"]);
   assert.deepEqual(papers[0], { id: "known", title: "Cold atoms", authors: ["Ada Li", "7", "Rui Pereira Campos", "Martin Luther King, Jr.", "Martin Luther King, Jr."], year: "2024", doi: "10.1/x", arxivId: "2401.00001",
     url: "", folders: ["Reading / Cooling"], added: "2026-01-02T03:04:05Z" });
@@ -34,4 +37,5 @@ test("papers are the pages with a record or a PDF of their own, in one plain sha
   // Another workspace opened while the list was on its way.
   fetch.mock.mockImplementation(async () => { scope = "other"; return Response.json(listing); });
   await assert.rejects(gamma.workspace.papers(), /no longer active/);
+  await assert.rejects(gamma.workspace.pages(), /no longer active/);
 });

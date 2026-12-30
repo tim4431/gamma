@@ -1316,13 +1316,17 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     }
   });
 
-  await step("notes: Open a note with Double-click — a click selects, a click on a formula then a copy gives its $…$, a drag over formulas copies them whole, Ctrl+A takes the clicked note, the gap line opens on a click, a double-click opens at the double-clicked character, below an open $$ editor too", async () => {
+  await step("notes: Open a note with Double-click — a click selects, a click on a formula then a copy gives its $…$, a drag over formulas copies them whole, Ctrl+A takes the clicked note, gap lines also require a double-click, a double-click opens at the double-clicked character, below an open $$ editor too", async () => {
     const { value: profile } = await alice.api("/api/prefs/profile");
     await alice.api("/api/prefs/profile", { method: "PUT", body: { value: { ...(profile || {}), doubleClickEdits: true } } });
     const ctxD = await alice2.context(browser);
     try {
       await ctxD.addInitScript(() => { try { localStorage.setItem("gamma-double-click-edits", "1"); } catch {} });
-      const pg = await seedNotes("Double-click", [["dA", PROSE_NOTE], ["dB", DRIFT_NOTE], ["dC", "依据链式法则 the note below the formulas."], ["dG", "Para one.\n\nPara two."], ["dH", "Text above a rule\n\n---\n\nText below the rule"]]);
+      const pg = await seedNotes("Double-click", [
+        ["dA", PROSE_NOTE], ["dB", DRIFT_NOTE], ["dC", "依据链式法则 the note below the formulas."],
+        ["dG", "Para one.\n\nPara two."], ["dH", "Text above a rule\n\n---\n\nText below the rule"],
+        ["dI", "$$x+1$$\n$$y+2$$"],
+      ]);
       const p2 = await openPage(ctxD, `${server.base}/?ws=${second.id}&page=${pg.id}`);
       await p2.waitForSelector('.blockRowWrap[data-block-id="dB"] .katex-display', { timeout: 15000 });
       await p2.evaluate(() => document.fonts.ready);
@@ -1376,33 +1380,34 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       await p2.mouse.click(pt.x, pt.y);
       await p2.keyboard.press("ControlOrMeta+a");
       assertEq(await copy(), PROSE_NOTE, "Ctrl+A after a click copies that note");
-      // The gap line between two paragraphs opens on a click, though a
-      // blank line is there already: the caret on it.
-      const gapRow = p2.locator('.blockRowWrap[data-block-id="dG"] > .blockRow');
-      await gapRow.scrollIntoViewIfNeeded();
-      const gapY = await gapRow.evaluate((r) => {
-        const [a, b] = [...r.querySelectorAll(".blockRendered > *")].map((el) => el.getBoundingClientRect());
-        return (a.bottom + b.top) / 2;
-      });
-      const gb = await gapRow.locator(".blockRendered").boundingBox();
-      await p2.mouse.move(gb.x + gb.width / 2, gapY);
-      await gapRow.locator(".mdGapLine").waitFor({ timeout: 3000 });
-      await p2.mouse.click(gb.x + gb.width / 2, gapY);
-      await p2.waitForSelector(".blockEditorCm .cm-content", { timeout: 5000 });
-      assertEq(JSON.stringify(await editorCaret()), JSON.stringify({ row: "dG", head: "Para one.\n".length }), "a click on the gap line opens on the blank line");
+      // Split the double-click to check the first press while the note is
+      // still rendered. The hover line can disappear before the second press.
+      const doubleClickGap = async (id) => {
+        const note = rendered(id);
+        await note.scrollIntoViewIfNeeded();
+        const { x, y } = await note.evaluate((el) => {
+          const [a, b] = [...el.children].map((child) => child.getBoundingClientRect());
+          return { x: a.left + a.width / 2, y: (a.bottom + b.top) / 2 };
+        });
+        await p2.mouse.move(x, y);
+        await note.locator(".mdGapLine").waitFor({ timeout: 3000 });
+        await p2.mouse.click(x, y);
+        await frames(p2);
+        assertEq(await p2.locator(".blockEditorCm").count(), 0, "a single click on the gap in " + id + " opens nothing");
+        await p2.mouse.down({ clickCount: 2 });
+        await p2.mouse.up({ clickCount: 2 });
+        await p2.waitForSelector(".blockEditorCm .cm-content", { timeout: 5000 });
+        assertEq((await editorCaret()).row, id, "the second press opens the note with the gap");
+      };
+      await doubleClickGap("dG");
+      assertEq((await editorCaret()).head, "Para one.\n".length, "the caret lands on the existing blank line");
       await closeEditor(p2);
-      // and the one above a rule, which has no text of its own to map to
-      const ruleRow = p2.locator('.blockRowWrap[data-block-id="dH"] > .blockRow');
-      await ruleRow.scrollIntoViewIfNeeded();
-      const ruleY = await ruleRow.evaluate((r) => {
-        const [a, b] = [...r.querySelectorAll(".blockRendered > *")].map((el) => el.getBoundingClientRect());
-        return (a.bottom + b.top) / 2;
-      });
-      const rb = await ruleRow.locator(".blockRendered").boundingBox();
-      await p2.mouse.move(rb.x + rb.width / 2, ruleY);
-      await ruleRow.locator(".mdGapLine").waitFor({ timeout: 3000 });
-      await p2.mouse.click(rb.x + rb.width / 2, ruleY);
-      await p2.waitForSelector('.blockRowWrap[data-block-id="dH"] .blockEditorCm', { timeout: 5000 });
+      await doubleClickGap("dH"); // the rule below has no text to map to
+      await closeEditor(p2);
+      await doubleClickGap("dI");
+      assertEq((await editorCaret()).head, "$$x+1$$\n".length, "the caret lands between the formulas");
+      assertEq(await p2.locator(".blockEditorCm .cm-content").evaluate((el) => el.cmTile.root.view.state.doc.toString()),
+        "$$x+1$$\n\n$$y+2$$", "the second press inserts exactly one blank line");
       await closeEditor(p2);
       // A double-click opens the editor at the double-clicked character.
       pt = await charAt("dA", "空");
@@ -2193,6 +2198,7 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     const labelFetch = new RegExp(`/api/block-search\\?ids=.*${target.id}`);
     const held = [];
     const hold = (route) => { held.push(route); };
+    ctx ??= await alice2.context(browser);
     await ctx.route(labelFetch, hold);
     const p2 = await openPage(ctx, `${server.base}/?ws=${second.id}&page=${src.id}`);
     try {

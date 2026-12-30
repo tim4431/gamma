@@ -7,6 +7,7 @@ import java.io.File
 import java.io.IOException
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import com.gammapdf.gamma.json.Json
 
 /**
@@ -14,7 +15,7 @@ import com.gammapdf.gamma.json.Json
  * life (docs/dev/android.md "The local server"), as
  * ipad/GammaIPad/Server/PythonRuntime.swift runs the iPad's. One
  * interpreter, started once on a thread of its own and never finalized:
- * `gamma_mobile.run(env)` (backend/gamma_mobile.py) runs uvicorn under a
+ * `gamma_mobile.run(env, port)` (backend/gamma_mobile.py) runs uvicorn under a
  * supervisor and never returns. An interpreter cannot be started a second
  * time in one process, but the server inside it can: [restart] asks the
  * supervisor to run it again (after a failed start, or a server that
@@ -27,6 +28,7 @@ class PythonRuntime(context: Context) : LocalServer.Runtime {
     private val context: Context = context.applicationContext
 
     override val started: Boolean get() = Companion.started
+    override val boundPort: Int? get() = listeningPort.get().takeIf { it > 0 }
 
     override fun start(environment: Map<String, String>, log: File, onExit: (String) -> Unit): Boolean =
         Companion.start(context, environment, log, onExit)
@@ -42,6 +44,7 @@ class PythonRuntime(context: Context) : LocalServer.Runtime {
         const val STACK_SIZE = 16L shl 20
 
         private val begun = AtomicBoolean(false)
+        private val listeningPort = AtomicInteger()
 
         /** Whether the interpreter is up and the entry still runs: what [restart] needs to know. */
         @Volatile private var interpreterUp = false
@@ -100,7 +103,7 @@ class PythonRuntime(context: Context) : LocalServer.Runtime {
             // entry itself fails; gamma_mobile writes the traceback of that to
             // the log, and the note below adds what Java saw.
             return try {
-                Python.getInstance().getModule("gamma_mobile").callAttr("run", environment)
+                Python.getInstance().getModule("gamma_mobile").callAttr("run", environment, listeningPort)
                 "The server stopped."
             } catch (error: Throwable) {
                 note(log, "the server's entry ended", error)

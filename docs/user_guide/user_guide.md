@@ -55,9 +55,17 @@ A new account starts with a **Welcome** page to practise on, and a **Sketchbook*
 
 ## Highlight and annotate
 
+Open **View → Highlights** to search your marks in reading order. Click a
+passage or area to jump to it. To mark passages without opening a note each
+time, turn on **Separate highlights from Notes** in that panel or in
+**Settings → Reading & editing → Notes**. Choose **Add note** on a mark
+when you want to write about it. The note stays linked to the passage.
+**Show in Notes** takes you back to it. Turning the switch off restores
+the usual view of all your highlights in Notes.
+
 <img alt="A sentence highlighted in yellow on the PDF becomes a linked note in Notes" src="clips/highlight-note.svg" width="640">
 
-- **Highlight**: select text, and pick one of four colors in the bar that opens beside the pointer as you move the mouse on. The highlight becomes a note block, ready for your note. On a touch screen its note waits for a tap on its row, so the keyboard does not come up with every highlight. The tools after the colors comment on the passage, link it to a paper and translate it. To link a passage to another highlight (a figure the text refers to, on this paper or another), right-click that highlight, **Copy as reference point**, then pick it under *Copied reference point* in the link dialog, or paste the copied link there: pressing the passage then scrolls to the highlight.
+- **Highlight**: select text, and pick one of four colors in the bar that opens beside the pointer as you move the mouse on. By default, the highlight opens a block in Notes, ready for you to write. On a touch screen its note waits for a tap on its row, so the keyboard does not come up with every highlight. The tools after the colors comment on the passage, link it to a paper and translate it. To link a passage to another highlight (a figure the text refers to, on this paper or another), right-click that highlight, **Copy as reference point**, then pick it under *Copied reference point* in the link dialog, or paste the copied link there: pressing the passage then scrolls to the highlight.
 - **Underline, wavy line, strikethrough**: besides the wash, a passage can be marked with a line in its color: an underline, a wavy underline or a strikethrough. Use them to tell definitions, open questions and statements you dispute apart. The arrow after the colors opens **Mark as**, whose style the colors then draw and make, for that one passage. A line is drawn in a deeper shade of the color, so the light highlight colors stay readable as a thin line. In the notes, such a highlight shows its style in place of the colored dot. To change a highlight's style later, right-click it: its style buttons restyle it in place, keeping its notes, comments and place, and the menu stays open for a color.
 
 <img alt="With a text highlighter turned on, each passage you select is marked in its colour at once" src="clips/highlighters.svg" width="640">
@@ -224,13 +232,21 @@ Choose **Editing**, **Reviewing** or **Reading** in the page header for your not
 
 ## Windows and tabs
 
-On a desktop the Notes, Chat, Comments and Files windows sit beside the page, docked left, right or along the bottom.
+On a desktop you can put tools in tabs along either side of the page or
+along the bottom. For a single reading sidebar, open **Highlights** and
+**Table of contents** from **View**. In that left pane, choose
+**Arrange windows → Group all windows here**. This brings the other open
+tools, including Notes and Chat, into the same strip. The contents button
+at the top left of a PDF with bookmarks also opens its outline.
 
 <img alt="Chat dragged by its title to dock under Notes, then folded to a bar by a double-click" src="clips/window-dock.svg" width="640">
 
-- **Move a window**: drag it by its title (the ⠿ grip). While you drag, a lit box shows where it will land: the left or right column, or the bottom row; dropped over a window already there, it shares the place, above or below it (left or right of it along the bottom). The page in the middle makes room.
+- **Group two windows** by dragging a title or tab onto the other window's title. The insertion line marks the new tab's position. You can also choose the other window from **Arrange windows**.
+- **Switch tools** by selecting a tab. With the strip focused, use the arrow keys, Home or End. In a narrow pane, the layout menu lists each tab by name.
+- **Split a tab out** by dropping it over the upper or lower half of a window's contents, or the left or right half along the bottom. A shaded box shows the destination. Press Escape to cancel.
+- **Arrange windows** also lets you split out the active tab, move the whole group or restore the default layout.
 - **Fold a window**: double-click its title, and it shrinks to its title bar in its place; the windows beside it take the room. Click the bar to open it again. A folded window keeps everything in it as it was.
-- **Close a window** with the × beside its title; the View menu brings it back.
+- **Close the active tab** with × and reopen it from **View**.
 - **Resize** by dragging the bar between two windows, or between a window and the page.
 - The arrangement is this browser's. On a phone each window opens full screen instead.
 
@@ -253,7 +269,7 @@ Read a paper on one side while you write up your notes on the other, each in a p
 <img alt="Split right puts a tab's page in a pane beside this one; tabs move between the panes" src="clips/split-panes.svg" width="640">
 
 - **Split**: right-click a tab → **Split right**, or right-click an empty part of the top bar → **Split right**, and the page gets a pane of its own on the right, with its own tab strip. Or drag a tab onto the left or right side of the page: the half that lights up is where it lands. The screen splits once, into two panes: once split, right-click a tab → **Move to the other pane**, or drag it onto the other pane's page or strip. **Split right** and **Join panes** are in the command palette too.
-- **Only the pages split.** The Notes, Chat, Comments and Files windows stay where you docked them, beside the panes, at their own size.
+- **Only the pages split.** Docked windows stay beside the panes at their own size. Highlights and the table of contents follow the active document.
 - **One pane is live**, the one with the coloured line along its top: the page you are working on, with its tools. The other pane shows its page as it is, with its highlights, handwriting and notes (or its file's code view or picture), where you left it and at its zoom. Click into it, or its tab, to work on it there: nothing moves, a click on a note opens that note with the cursor where you clicked, and a click in a code view opens the file at the same line; a drag that selects text in it leaves the pane as it is. Opening a page from the library, a link or Ctrl+P puts it in the live pane, and a page already open in the other pane brings that pane forward.
 - **Each pane has its own buttons**: Search, Share and the View menu sit at the right end of each pane's tabs and act on that pane's page. Pressing one in the other pane makes that pane live and opens it there in one go. Right-click a button → **Show on the top bar** or **Show in each pane** to choose where it goes; Add, Background tasks and the Inbox can move into the panes the same way, and the sync status, the Extensions button and the extensions' own buttons always stay on the top bar.
 - **The Notes window** shows the notes of the paper on screen. While you write in a page of notes beside a paper, it keeps showing that paper's notes and highlights.
@@ -287,6 +303,7 @@ Read a paper on one side while you write up your notes on the other, each in a p
 
 Open the chat from the **View menu (≡) → AI Chat**. Gamma has no AI of its own: connect a service in Settings → AI → Models and the chat uses your account with it. Keys stay on the server and are never sent back to the browser; a server administrator can also add connections everyone on the server shares.
 
+- **Voice mode**. With the box empty, press the waveform and choose **Start listening**. Try “scroll down two pages”, select some text on that page and say “highlight this”, then ask “Can you derive this independently?” The answer stays in chat and is read aloud where supported. Use the microphone in voice mode to mute, or say “stop listening” to finish. The microphone beside the waveform still takes dictation. Voice mode needs browser speech recognition or a configured speech-to-text service.
 - The chat reads the open paper by itself. The **PDF** button sends the file with every message while it is on, so the model sees figures and tables. The file stays at the start of the conversation, so after the first message the provider can serve it from its prompt cache.
 - **A text file** ([files of any kind](#files-of-any-kind): a LaTeX source, code, a log) is read the same way, its lines numbered: the whole file, or for a long one its first part and an outline of the rest (sections, functions, keys), which the chat reads on by line when its tools are on. A file attached to a note, as its chip, is read with the note, its first lines at most. The open comment threads of the page, a paper's or a file's, go with it.
 - **What is sent**: the text of a file in the chat goes to the AI service, as a paper's does. A secrets file (`.env`, `.npmrc`, `id_rsa`, a `.pem` or `.key` file) never does: its code view shows it, but its text is never sent to the chat, searched or read by an [assistant](#assistants).
@@ -1216,7 +1233,7 @@ Exports, imports, workspace exports and snapshots, restores, metadata lookups fo
 - **The Gamma iPad app** (beta) keeps a copy of one workspace on the iPad for handwriting with no connection. Install Apple's TestFlight app, then open [the TestFlight invitation](https://testflight.apple.com/join/nTmSHDx6) on the iPad. The chevron at the right end of its server bar hides the bar (⌘⇧B with a keyboard), and **View → Server bar** brings it back (**More** when the iPad is upright).
 - **The Gamma Android app** does the same on an Android phone or tablet (Android 10 or later, 64-bit ARM), with a stylus (S Pen, USI, Wacom) captured natively. Download `Gamma-<version>-android-arm64.apk` from the [releases](https://github.com/tim4431/Gamma/releases/latest) on the device, open it, and allow your browser to install apps when Android asks; install the next release's APK over it to update. It will also be on Google Play once listed there. A click of the pen's button with the tip off the screen switches to the eraser and back, and holding the button down while the tip touches the screen erases; **Settings → Handwriting → Stylus** says what the buttons do. The chevron at the right end of its server bar hides the bar (Ctrl+Shift+B with a keyboard), and **View → Server bar** brings it back.
 
-On a phone everything becomes full-screen views behind one bottom bar: Library, PDF, Notes, Chat, Add, Search, Share and More. On a desktop the Notes, Chat, Comments and Files windows dock left, right or bottom by dragging their title ([Windows and tabs](#windows-and-tabs)), tabs sync to your account, and tabs split into [groups side by side](#pages-side-by-side).
+On a phone everything becomes full-screen views behind one bottom bar: Library, PDF, Notes, Chat, Add, Search, Share and More. On a desktop you can [group tool windows as tabs](#windows-and-tabs) on either side or along the bottom. Page tabs sync to your account and can split into [groups side by side](#pages-side-by-side).
 
 ## Help
 

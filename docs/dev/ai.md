@@ -1667,6 +1667,32 @@ a press keeps an on-screen keyboard up.
 - The draft and App's last ask survive the dock remounting
   ([chat_history.md](chat_history.md)).
 
+### Voice mode
+
+`chat/VoiceMode.jsx` takes the composer's place during a voice session.
+It uses the spoken language from dictation, with the browser language for
+Auto-detect on engines that require a single language. The first use in a
+tab explains where speech goes. `chat/voiceSpeech.js` listens for one
+utterance through the browser. Interim words are captions only. Where
+recognition is unavailable, a user with dictation can opt into
+`chat/voiceRecording.js`. It stops the recorder after a pause and uses the
+same `/api/ai/transcribe` request as dictation. Silence and timed-out
+recordings are discarded. The microphone closes between phrases. The
+session keeps the tap's AudioContext for the next phrase so iOS can
+record again without another tap.
+
+`chat/voiceCommands.js` matches whole English and Chinese commands.
+`PdfViewer` handles them through `readerRef.current.voice`, sharing the
+page widget's jump and the selection popup's highlight path. A highlight
+requires a live selection in view on one page. The chat keeps its passage
+chip for a follow-up. Other utterances go through `sendChatMessage` to
+the current agent. Only the finished answer is read aloud. The mic waits
+until playback ends or the user interrupts it.
+
+Closing or folding the dock, hiding the tab, switching conversations or
+one minute of silence ends listening. A cancelled session discards late
+speech events. A turn already sent has the ordinary chat's Stop button.
+
 ### Queue and Steer
 
 Gamma AI and computer agents use the same follow-up controls

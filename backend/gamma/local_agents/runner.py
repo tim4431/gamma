@@ -1114,7 +1114,10 @@ _BASE_END = r"""(?:(?P<sep>[\\/])|(?=["'`\s)\]}>]|$))"""
 
 # A Markdown link to a file of this computer by its address, a line of it or a
 # range after (Antigravity's ``[a.tex](file:///home/me/a.tex#L2-L5)``).
-_FILE_LINK = re.compile(r"\[(?P<label>[^\[\]\n]*)\]\(<?file://(?P<path>/(?:[^()<>\s#]|\([^()\s]*\))*)"
+# Some agents put a native drive path immediately after file://. Require
+# an absolute path so file://host/share is never taken for a local name.
+_FILE_LINK = re.compile(r"\[(?P<label>[^\[\]\n]*)\]\(<?file://"
+                        r"(?P<path>(?:/|[A-Za-z]:[\\/])(?:[^()<>\s#]|\([^()\s]*\))*)"
                         r"(?:#L(?P<line>\d+)[^()<>\s]*)?>?\)")
 
 
@@ -1124,9 +1127,15 @@ def _file_links(text: str, root: Path | str) -> str:
     name the file: a browser opens no such address."""
     def by_path(m) -> str:
         path = unquote(m["path"])
-        if re.match(r"/[A-Za-z]:", path):   # a drive's: file:///C:/…
+        if re.match(r"/[A-Za-z]:[\\/]", path):   # a drive's: file:///C:/…
             path = path[1:]
-        at = events.rel_path(path, str(root)) + (f":{m['line']}" if m["line"] else "")
+        at = events.rel_path(path, str(root))
+        # A decoded path can have spaces. Redact it whole before it
+        # becomes part of the surrounding prose.
+        if not _inside(at):
+            at = "a file outside the folder"
+        elif m["line"]:
+            at += f":{m['line']}"
         return f"`{at}`" if re.split(r"[\\/]", path)[-1] in m["label"] else f"{m['label']} (`{at}`)"
     return _FILE_LINK.sub(by_path, text)
 

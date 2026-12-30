@@ -16,7 +16,7 @@ export function buildExtensions({ write, template }) {
         <li>It is public, with <code>gamma.json</code>, a <code>README.md</code> and a license file at the top.</li>
         <li>The id in <code>gamma.json</code> starts with the GitHub name of its owner and a dot, such as <code>your-name.reading-tools</code>. A name that starts with a digit gets <code>github.</code> in front.</li>
         <li><code>gamma.json</code> has a description and is at most 16 KiB.</li>
-        <li>A tag marks the version and matches it: <code>v1.0.0</code> for version <code>1.0.0</code>.</li>
+        <li>The tag matches the version in <code>gamma.json</code>. For version <code>1.0.0</code>, use <code>1.0.0</code> or <code>v1.0.0</code>.</li>
         <li>You installed that tag on a test server with <b>Add from GitHub</b> and tried it.</li>
       </ul>
       <a href="${publishing}">Publishing guide ↗</a>
@@ -45,7 +45,7 @@ export function buildExtensions({ write, template }) {
       </ol>
     </section>
     <section><h2>Later versions</h2>
-      <p>Push a new version tag. A daily check finds it and opens the issue for you. Submitting the new tag yourself is faster.</p>
+      <p>A daily check looks at the newest version tag of each listed extension. If it is newer than the listed version and passes the checks, Gamma opens a review issue. To get feedback sooner, submit the tag yourself.</p>
       <p>To take an extension out of the directory, <a href="${REPO}/issues">open an issue</a> with the reason.</p>
     </section>` }));
 }

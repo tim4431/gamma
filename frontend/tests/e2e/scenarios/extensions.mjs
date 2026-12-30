@@ -4,6 +4,7 @@ import { buildExtensions } from "../../../../sites/extensions.mjs";
 import worker from "../../../../sites/src/index.js";
 import { openD1 } from "../../../../sites/test/d1.mjs";
 import { Account, ROOT, Server, makePdf, settingsPane, wanted } from "../harness.mjs";
+import { extensionUiScenarios, installUiFixtures } from "../extensionUI.mjs";
 
 // Search must work with the first listing, even before the catalog grows.
 // Keep the browser on an intercepted origin until it visits the test server.
@@ -141,6 +142,7 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
     fs.cpSync(path.join(ROOT, "examples/gamma-extension"), path.join(root, "counter"), { recursive: true });
     installVisits(root);
     installCounter(root);
+    installUiFixtures(root);
     const future = path.join(root, "future");
     fs.mkdirSync(future);
     fs.writeFileSync(path.join(future, "gamma.json"), JSON.stringify({
@@ -188,6 +190,11 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await page.getByText("Its <b>account</b> was taken over.").waitFor();
         assertEq(await page.getByRole("button", { name: "Open in your Gamma" }).count(), 0);
         await page.goto("https://directory.test/extensions/publish/");
+        await page.getByLabel("Repository").fill("https://github.com/sample/tools/releases/tag/1.2.0");
+        assertEq(await page.getByLabel("Version tag").inputValue(), "1.2.0");
+        await page.getByLabel("Version tag").fill("v1.02.0");
+        await page.getByRole("button", { name: "Continue on GitHub" }).click();
+        await page.locator("#publish-error").filter({ hasText: "without leading zeros" }).waitFor();
         await page.getByLabel("Repository").fill("https://github.com/sample/tools/releases/tag/v1.2.0");
         assertEq(await page.getByLabel("Version tag").inputValue(), "v1.2.0");
         await page.goto("https://directory.test/extensions/");
@@ -282,7 +289,12 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await go.click();
         const repository = page.getByLabel("Repository");
         await repository.fill("sample/timer");
-        await admin.api("/api/admin/settings", { method: "PUT", body: { options: { extension_install: false } } });
+        // Revoke while the check is in flight. A catalog refresh from
+        // turning installs on can otherwise replace the form before the click.
+        await page.route("**/api/extensions/market/preview", async (route) => {
+          await admin.api("/api/admin/settings", { method: "PUT", body: { options: { extension_install: false } } });
+          await route.continue();
+        }, { times: 1 });
         await button("Check extension").click();
         await allow.getByRole("button", { name: "Cancel" }).click();
         await until(async () => !await toggle.isChecked(), { what: "the switch follows" });
@@ -435,14 +447,17 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         const publish = page.getByRole("dialog", { name: "Publish an extension" });
         await publish.getByLabel("Repository").fill("https://github.com/sample/field-notes");
         assert(await publish.getByRole("button", { name: "Continue on GitHub" }).isDisabled(), "a version tag is required");
-        await publish.getByLabel("Repository").fill("https://github.com/sample/field-notes/releases/tag/v1.0.0");
-        assertEq(await publish.getByLabel("Version tag").inputValue(), "v1.0.0");
+        await publish.getByLabel("Version tag").fill("v01.0.0");
+        assert(await publish.getByRole("button", { name: "Continue on GitHub" }).isDisabled(), "the manifest rejects leading zeros");
+        await publish.getByLabel("Repository").fill("https://github.com/sample/field-notes/releases/tag/1.0.0");
+        assertEq(await publish.getByLabel("Version tag").inputValue(), "1.0.0");
         await ctx.route("https://github.com/**", (route) => route.fulfill({ body: "form" }));
         const form = ctx.waitForEvent("page");
         await publish.getByRole("button", { name: "Continue on GitHub" }).click();
         const address = new URL((await form).url());
         assertEq(address.searchParams.get("template"), "extension_submission.yml");
         assertEq(address.searchParams.get("repository"), "https://github.com/sample/field-notes");
+        assertEq(address.searchParams.get("ref"), "1.0.0");
         await (await ctx.pages().at(-1)).close();
         await button("Cancel").click();
         await button("Close extensions").click();
@@ -861,6 +876,69 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         assertEq(await launch.count(), 0, "safe start skips loaded packages");
         assertEq((await user.api(endpoint + "/storage?name=count")).value, 2);
         assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+    await extensionUiScenarios({ server, browser, openPage, step, assertEq, assert, assertNoProblems, until, launcherRow });
+    await step("extensions: UI retries one failed import and a palette command accepts a title without an open view", async () => {
+      await server.manage("create-user", "ext-debug", "reader-password");
+      const user = await new Account(server, "ext-debug", "reader-password").login();
+      const ctx = await user.context(browser);
+      const endpoint = "/api/extensions/example.reading-count";
+      try {
+        await user.api(endpoint, { method: "PUT", body: { enabled: true, revision: "" } });
+        const urls = [];
+        await ctx.route("**/example.reading-count/assets/ui.js*", (route) => {
+          urls.push(route.request().url());
+          return urls.length === 1 ? route.fulfill({ status: 503, body: "Temporarily offline" }) : route.continue();
+        });
+        const page = await openPage(ctx, server.base + "/?extensions=debug");
+        await (await launcherRow(page, "Reading count")).click();
+        const dock = page.getByRole("region", { name: "Reading count" });
+        await dock.getByText("Could not load ui.js.").waitFor();
+        await dock.getByRole("button", { name: "Retry" }).click();
+        await dock.getByText("0 pages read").waitFor();
+        assertEq(new Set(urls).size, 2, "retry bypasses the failed ES module");
+        await page.reload();
+        await page.locator('[data-guide="header.extensions"]').waitFor();
+        await runCommand(page, "Count with a title");
+        const title = page.getByRole("textbox", { name: "Page title" });
+        await title.fill("Sensitive test title");
+        await title.press("Enter");
+        await page.locator('.statusPill[data-level="success"]').getByRole("button", { name: "Show summary" }).click();
+        const summary = page.getByRole("dialog", { name: "Reading summary" });
+        await summary.getByText("1 page read").waitFor();
+        await page.keyboard.press("Escape");
+        await summary.waitFor({ state: "hidden" });
+        assertEq((await user.api(endpoint + "/storage?name=pages")).value[0].title, "Sensitive test title");
+        await page.locator('[data-guide="header.extensions"]').click();
+        await page.getByRole("menuitem", { name: "Extension settings…" }).click();
+        const log = page.locator(".sysLogBox");
+        await log.getByText(/command record · ok/).first().waitFor();
+        assert(/command record · ok.*\d+ ms/.test(await log.innerText()), "the trace includes duration");
+        assert(!(await log.innerText()).includes("Sensitive test title"), "developer log omits argument values");
+        await page.getByRole("button", { name: "Open playground" }).click();
+        const lab = page.getByRole("dialog", { name: "Widget playground" });
+        const preview = lab.locator(".extPlayFrame");
+        await preview.getByRole("textbox", { name: "Page title" }).waitFor();
+        await lab.getByRole("textbox", { name: "JSON" }).fill('{"label":"Test input","value":"Hello"}');
+        assertEq(await preview.getByRole("textbox", { name: "Test input" }).inputValue(), "Hello");
+        assert((await lab.locator("pre").innerText()).includes('"Test input"'));
+        await lab.getByRole("button", { name: "Phone", exact: true }).click();
+        await lab.getByRole("button", { name: "Dark", exact: true }).click();
+        assertEq(await preview.getAttribute("data-theme"), "dark");
+        assertEq(await preview.getAttribute("data-phone"), "true");
+        await lab.getByRole("textbox", { name: "Preview CSS declarations" }).fill("--test-sample: demo;");
+        assertEq(await preview.locator(":scope > div").first().evaluate((el) => getComputedStyle(el).getPropertyValue("--test-sample").trim()), "demo");
+        await lab.getByRole("button", { name: "Widget", exact: true }).click();
+        await page.getByRole("option", { name: "Table", exact: true }).click();
+        await preview.getByText("Fieldwork").waitFor();
+        await lab.getByRole("button", { name: "Simulate", exact: true }).click();
+        await page.getByRole("option", { name: "Network error", exact: true }).click();
+        await preview.getByRole("button", { name: "Retry" }).click();
+        await preview.getByText("Fieldwork").waitFor();
+        await lab.getByRole("button", { name: "Close Widget playground" }).click();
+        await lab.waitFor({ state: "hidden" });
+        assertNoProblems(page, [/example\.reading-count\/assets\/ui\.js.*503/]);
       } finally { await ctx.close(); }
     });
     await step("extensions: an activated package calls two named actions and releases its event listener on disable", async () => {

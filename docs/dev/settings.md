@@ -738,7 +738,9 @@ Preferences:
   [hotkeys.md](hotkeys.md)), **Open a note with** (`doubleClickEdits`,
   Click / Double-click, off by default: what opens a note's editor with a
   mouse, a tap opening it either way, [ui-design.md](ui-design.md) "Block
-  editor interactions") and **Linked from** (`backlinksVisible`, off
+  editor interactions"), **Separate highlights from Notes**
+  (`separateHighlights`, off by default, also in the Highlights window)
+  and **Linked from** (`backlinksVisible`, off
   by default), which shows or hides a page's "Linked from" section
   ([ui-design.md](ui-design.md); off, App fetches no backlinks at all).
   **Text files**: **Suggestions in text files** (`fileDiffLayout`, key
@@ -3020,6 +3022,24 @@ row for when it is hidden; the menu, the Settings tile and the search entry
 follow from the registry. `tests/topbarItems.test.mjs`,
 `tests/viewerToolItems.test.mjs` and `tests/pageHeaderItems.test.mjs` hold
 the registries to the model.
+
+## Highlights and Notes
+
+**Highlights** lists the current document's marked passages and areas,
+picture regions or text ranges in reading order. Press an entry to jump
+to it. The menu uses the same actions and permissions as the mark in the
+viewer. **Add note** opens that block's editor in Notes. **Show in Notes**
+reveals an existing note.
+
+The account preference `separateHighlights` hides empty standalone marks
+from Notes and skips opening their editor on creation. Both Notes views
+use `editor/noteRows.js`. A mark stays in Notes while being edited, when
+it carries text or children, when nested, when linked or when the
+current viewer cannot show it. Commands that depend on adjacent rows
+use the same projection and restore skipped roots before committing edits.
+The viewer, comments, sync, undo and exports keep the full block tree.
+Toggling the preference edits no document, and older clients show all
+the rows.
 
 ## Text highlighters
 

@@ -88,6 +88,7 @@ const entries = [
   e("reading", t("Highlight matching"), t("Opening & replacing PDFs"), t("How alike changed text must read for a highlight to move"),
     "replace new version highlights relocate move rough fuzzy exact exactly strict loose loosely match threshold slider percent similarity alike short passage characters dashed"),
   e("reading", t("Enter makes"), t("Notes"), t("A new note or a new line; Shift+Enter makes the other"), "enter key new note line break notes shift return keyboard"),
+  e("reading", t("Separate highlights from Notes"), t("Notes"), t("Show highlights in Notes only after you add a note"), "highlights annotations separate hide empty notes"),
   e("reading", t("Linked from"), t("Notes"), t("List the pages whose notes link to this one"), "backlinks linked mentions references links notes"),
   e("reading", t("Suggestions in text files"), t("Text files"), t("Marked in the text, or line by line as git shows them"),
     "suggestions review diff git github unified inline track changes overleaf word line by line code view text file work folder"),
