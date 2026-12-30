@@ -24,7 +24,9 @@ The first nine appear in the [README](../../../README.md) in this order
 and total 14.06 MiB. Each demo is below 5 MiB. The website uses shorter
 1440 × 900 cuts of native-agentic, ink-import and notes, rendered with
 their stills from the original recordings by
-[site-cuts.py](../../../tools/readme-media/site-cuts.py). Library, metadata
+[site-cuts.py](../../../tools/readme-media/site-cuts.py). The README also embeds the
+[Daily arXiv recording](../../../sites/site/media/demo-daily-arxiv-feed.webp)
+directly from the website's media directory. Library, metadata
 and reference-links are kept for reuse.
 
 The 1600 × 900 demos are retina captures. Both collaboration demos record

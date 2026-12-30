@@ -142,7 +142,7 @@ For browser editing on a server, turn on **Choose files… → Edits made online
 
 Extensions add tabs, commands and scheduled tasks to Gamma. The official **[Daily arXiv](https://gammapdf.com/extensions/daily-arxiv/)** extension opens a feed of new papers in a Gamma tab. The feed explains each recommendation and learns from what you like and save.
 
-<a href="./docs/user_guide/user_guide.md#in-app-extensions"><img alt="Daily arXiv recommends a paper because it matches a followed author and the keyword optical tweezers. Its figure, AI summary and Add to library button appear together in the feed." src="./docs/assets/screenshots/daily-arxiv.webp" width="100%"></a>
+<a href="./docs/user_guide/user_guide.md#in-app-extensions"><img alt="A reader filters the Daily arXiv feed by optical tweezers, previews the figure and summary, then adds the PDF to the Gamma library." src="./sites/site/media/demo-daily-arxiv-feed.webp" width="100%"></a>
 
 1. Open **Extensions…** from your account menu and select **Daily arXiv**. On a self-hosted server or the standalone desktop app, an admin [installs it once](./docs/dev/extensions.md#install-from-the-marketplace). Each reader chooses **Enable and open**.
 2. Pick a category like `quant-ph`, follow an author or a keyword like `optical tweezers`, then choose **Find papers**. Turn on **Daily Inbox reminder** to hear about new matches.

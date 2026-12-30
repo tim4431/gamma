@@ -4,7 +4,7 @@ The product website: the front page, the pricing page, the extension directory a
 repository's documents rendered as pages (the user guide and Help, the privacy policy,
 the Gamma Cloud terms, the design pages), served by a Cloudflare Worker with static assets.
 Nothing here is part of the app. The front page and `/pricing` are written by
-hand. The front page shows three demos, a featured extension, six tiles and
+hand. The front page shows four demos including Daily arXiv, six tiles and
 the download and self-hosting sections. The README and the user guide keep the
 full feature list. The hero's headline writes its word the ways a note takes
 it (`site.js`): *papers* typed, *books* typed as `$\text{books}$` and
@@ -53,7 +53,7 @@ sites/
    is the page's `og:image` (`docs/assets/branding/`), the Mac App Store,
    iPad App Store, Android and Chrome Web Store badges (`docs/assets/badges/`),
    the hero still (`docs/assets/screenshots/hero-app.webp`, shot by
-   `tools/readme-media/shoot-hero.mjs`), the Daily arXiv screenshot
+   `tools/readme-media/shoot-hero.mjs`), the extension directory's Daily arXiv screenshot
    (`docs/assets/screenshots/daily-arxiv.webp`, from the
    [extension's feed screenshot](https://github.com/tim4431/gamma-daily-arxiv/blob/main/docs/feed.webp)),
    the app's Latin subset of Inter
@@ -70,8 +70,9 @@ sites/
    use that one URL.
 
    The homepage WebPs in `site/media/` have their own
-   [rendering instructions](../tools/readme-media/README.md). The three
-   animations and their stills fill an 8∶5 frame. Each preview links to its
+   [rendering instructions](../tools/readme-media/README.md#website). The four
+   animations and their stills fill an 8∶5 frame. The build adds a content
+   hash to each demo URL so a new recording bypasses cached frames. Each preview links to its
    full-size image. For a demo, `site.js` uses the link's URL to animate the
    image in view. Leaving the viewport, hiding the tab or pressing **Stop demo**
    restores the still. With reduced motion, **Play demo** opts in. Without
