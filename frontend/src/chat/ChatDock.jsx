@@ -13,7 +13,8 @@ import { DEFAULT_PICTURE_BUDGET, addPictures, historyPictures, isPictureFile, pi
 import { pictureSrc } from "./pictureSrc.js";
 import { postFile } from "../transfers/FileChip";
 import { stepList } from "../shared/ui/listKeys.js";
-import { DockWindow, GammaNavContext, useCopied, useTextScale } from "../shared/ui/Widgets";
+import { InWindowHeader } from "../workspace/DockActions.jsx";
+import { GammaNavContext, useCopied, useTextScale } from "../shared/ui/Widgets";
 import { IconSwap } from "../shared/ui/MotionWidgets";
 import ChatComposerInput from "./ChatComposerInput";
 import ChatTranscript, { UsageLine, knobsLabel } from "./ChatTranscript";
@@ -354,7 +355,7 @@ export default function ChatDock({
   // turn on). A computer's agent picked, the chat talks to it
   // through chat/computer/.
   agents = null, localAgents = null,
-  onGrip, onFold, collapsed, onClose, active,
+  active,
 }) {
   const [loadedMessages, setChatMessages] = useState(NO_MESSAGES);
   const [shownFor, setShownFor] = useState(null); // the bucket loadedMessages are of
@@ -2228,18 +2229,10 @@ export default function ChatDock({
     if (await copyText(text || "")) flashCopiedMsg(idx);
   }
 
-  // Header: one icon strip (the PDF zoom column's buttons, laid flat), the
-  // window's actions (DockWindow), which fold into its "⋯" when it is too
-  // narrow for them — Export (the conversation or its context), the context
-  // ring (opens the settings popover, whose Tokens section spells it out),
-  // ⚙ chat settings (context size, the Tools switch and the tools'
-  // permissions, tokens — the same prefs Settings / AI edits, in a popover;
-  // the model and effort are the composer's model chip), Find, History, New
-  // chat. Find, History and New chat fold last, New chat the very last
-  // (`keep`).
+  // The common header keeps the trailing actions visible longest.
   const settingsOpen = openPopover === "chatsettings";
   const findAction = {
-    id: "find", icon: SearchIcon, label: t("Find in this conversation"), on: chatFindOpen, keep: 1,
+    id: "find", icon: SearchIcon, label: t("Find in this conversation"), on: chatFindOpen,
     onClick: () => { setChatFindOpen((v) => !v); setChatFind(""); },
   };
   // No AI connected: the setup card, alone in Gamma AI's empty transcript
@@ -2323,7 +2316,7 @@ export default function ChatDock({
       : openingSession ? t("Opening the session…") : ""),
   } : null;
   const historyAction = canSave && {
-    id: "history", icon: HistoryIcon, label: t("Chat history"), guide: "chat.history", keep: 2, open: historyOpen,
+    id: "history", icon: HistoryIcon, label: t("Chat history"), guide: "chat.history", open: historyOpen,
     title: t("Chat history — earlier conversations of {scope}", { scope: folderChat ? t("this folder") : t("this page") }),
     onClick: () => setOpenPopover((p) => (p === "chathistory" ? null : "chathistory")),
     popover: { name: "chathistory", content: historyOpen ? (
@@ -2476,7 +2469,7 @@ export default function ChatDock({
     settingsAction,
     findAction,
     historyAction,
-    { id: "new", icon: PlusIcon, label: t("New chat"), keep: 3,
+    { id: "new", icon: PlusIcon, label: t("New chat"),
       disabled: !!side.shown || side.working || side.chat.busy || !side.chat.conversation,
       onClick: async () => { setVoice(false); if (await side.chat.newChat()) clearSentDraft(); },
       title: shownWhy || (side.working ? t("Stop {agent} or wait for it to finish to start a new chat", { agent: side.label })
@@ -2498,7 +2491,7 @@ export default function ChatDock({
     findAction,
     historyAction,
     {
-      id: "new", icon: discardArmed ? TrashIcon : PlusIcon, label: discardArmed ? t("Discard chat") : t("New chat"), keep: 3,
+      id: "new", icon: discardArmed ? TrashIcon : PlusIcon, label: discardArmed ? t("Discard chat") : t("New chat"),
       glyph: <IconSwap swap={discardArmed} from={<PlusIcon size={16} />} to={<TrashIcon size={16} />} />,
       danger: discardArmed, disabled: busyHere, props: newChatAltProps, onClick: (e) => newChat(e.altKey),
       title: discardArmed ? t("Discard chat — it isn't kept in history")
@@ -2556,8 +2549,8 @@ export default function ChatDock({
   </>;
 
   return (
-    <DockWindow title={t("Chat")} guide="chat.grip" onGrip={onGrip} onFold={onFold}
-      collapsed={collapsed} onClose={onClose} headerContent={headerContent} actions={actions}>
+    <>
+    <InWindowHeader actions={actions}>{headerContent}</InWindowHeader>
     <div className="chatPanel chatWindow">
       {onComputer ? <ComputerStrip side={side} bucket={chatKey} page={!!focusedBlockId} /> : <>
         {!readOnly && aiHealth && !aiHealth.ok ? (
@@ -3108,6 +3101,6 @@ export default function ChatDock({
         </DialogOverlay>
       ) : null}
     </div>
-    </DockWindow>
+    </>
   );
 }

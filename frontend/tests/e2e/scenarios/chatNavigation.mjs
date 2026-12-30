@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import http from "node:http";
-import { Account, FAKE_AI_MODELS, aiModelsAnswer, arrived, fakeAiModels, guideProgress, live, wanted } from "../harness.mjs";
+import { Account, FAKE_AI_MODELS, aiModelsAnswer, arrived, clickDockAction, fakeAiModels, guideProgress, live, wanted } from "../harness.mjs";
 import { TOURS } from "../../../src/guide/tours/index.js";
 import { dragSelectPdfText, waitForPdf } from "./pdf.mjs";
 import { appleTouchMedia } from "./recording.mjs";
@@ -161,7 +161,7 @@ export async function chatNavigationScenarios(env) {
       await until(async () => (await page.locator(".chatPanel").innerText()).includes("It is about chat navigation."));
       await input.fill("A draft question");
       const downloadEvent = page.waitForEvent("download");
-      await page.getByRole("button", { name: "Export chat", exact: true }).click();
+      await clickDockAction(page, "chat", "Export chat");
       await page.getByRole("menuitem", { name: "Export context", exact: true }).click();
       const download = await downloadEvent;
       assert(download.suggestedFilename().endsWith(" - context.md"), download.suggestedFilename());
@@ -2087,13 +2087,13 @@ export async function chatNavigationScenarios(env) {
       assert(inside, "the send button stays inside a narrow composer");
 
       // 2. The conversation's grant rides along; a read set to ask is declined.
-      await page.locator('[title^="Chat settings"]').click();
+      await clickDockAction(page, "chat", "Chat settings");
       const popover = page.locator(".chatSettingsPop");
       await popover.locator(".chatGrantList", { hasText: "Edit note blocks" }).waitFor();
       await popover.getByRole("button", { name: /^Each tool/ }).click();
       await popover.getByRole("button", { name: "Fetch documents", exact: true }).click();
       await page.locator(".uiSelectMenu").getByRole("menuitemradio", { name: "Ask", exact: true }).click();
-      await page.locator('[title^="Chat settings"]').click();
+      await clickDockAction(page, "chat", "Chat settings");
       const second = await send("Fetch the paper it cites", 2);
       assertEq(JSON.stringify(second.granted), JSON.stringify(["block_edit"]));
       assertEq(second.permissions.web_read, "ask");
@@ -3539,12 +3539,13 @@ export async function chatNavigationScenarios(env) {
       await until(() => answered, { what: "the conversation is read" });
       await page.waitForTimeout(300); // what is absent is looked for once the read has landed
       assertEq(await page.locator(".chatEmpty").count(), 0, "no empty-state text yet");
-      assertEq(await page.getByRole("button", { name: "Find in this conversation" }).count(), 0, "no header tools yet");
+      assertEq(await page.locator(".dockWindow:has(.chatPanel) .dockHeaderActions").count(), 0, "no header tools yet");
       const composer = page.getByRole("combobox", { name: "Message AI" });
       assertEq(await composer.getAttribute("placeholder"), "", "the field names nothing yet");
       release();
       await page.locator(".chatEmpty", { hasText: /^Ask AI (to|a question)/ }).waitFor();
-      await page.getByRole("button", { name: "Find in this conversation" }).waitFor();
+      await clickDockAction(page, "chat", "Find in this conversation");
+      await page.locator(".chatFindRow").waitFor();
       assert(/^Ask/.test(await composer.getAttribute("placeholder")), "then it asks");
       assertNoProblems(page);
     } finally { await ctx.close(); }
@@ -3559,7 +3560,8 @@ export async function chatNavigationScenarios(env) {
     try {
       await page.locator(".chatEmpty", { hasText: /^Ask AI (to|a question)/ }).waitFor();
       await page.getByRole("button", { name: "Chat history", exact: true }).waitFor();
-      await page.getByRole("button", { name: "Find in this conversation" }).waitFor();
+      await clickDockAction(page, "chat", "Find in this conversation");
+      await page.locator(".chatFindRow").waitFor();
       assertEq(await page.locator(".chatSetup").count(), 0, "no setup card: the chat does not know there is no AI");
       assert(await page.getByRole("combobox", { name: "Message AI" }).isEnabled(), "the message box takes a question");
       assertNoProblems(page, [/\/api\/ai\/models -> 500/]);
@@ -3762,7 +3764,7 @@ export async function chatNavigationScenarios(env) {
       await page.evaluate(() => getSelection().removeAllRanges());
       await until(async () => !(await drawn(1)), { what: "the answer selected before let go" });
       // Find reaches a question far up: drawn, with its outline, in the view.
-      await page.getByRole("button", { name: "Find in this conversation" }).click();
+      await clickDockAction(page, "chat", "Find in this conversation");
       const find = page.getByPlaceholder("Find in chat…");
       await find.fill("Question 7");
       await find.press("Enter");

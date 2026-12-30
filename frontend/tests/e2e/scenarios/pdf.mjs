@@ -4,7 +4,7 @@
 // PDF text on another page.
 import { execFileSync } from "node:child_process";
 import { blockSearchQuery, closeEditor, tree, same, partialBlockSearch } from "./notes.mjs";
-import { PYTHON, arrived, assert, assertEq, atRest, fakeAiModels, settingsPane, until } from "../harness.mjs";
+import { PYTHON, arrived, assert, assertEq, atRest, clickDockAction, fakeAiModels, settingsPane, until } from "../harness.mjs";
 import { DEFAULT_PALETTE, darkPageColor, darkPageLine } from "../../../src/shared/model/palette.js";
 
 // Select `needle` inside one text-layer span of `pageNo` and release the
@@ -1416,7 +1416,7 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
       // Exporting the conversation packs both pictures beside the transcript.
       await page.getByText("A picture.").waitFor();
       const downloadEvent = page.waitForEvent("download");
-      await page.getByRole("button", { name: "Export chat", exact: true }).click();
+      await clickDockAction(page, "chat", "Export chat");
       await page.getByRole("menuitem", { name: "Export conversation", exact: true }).click();
       const download = await downloadEvent;
       assert(download.suggestedFilename().endsWith(".zip"), download.suggestedFilename());

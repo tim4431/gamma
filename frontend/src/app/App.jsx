@@ -46,9 +46,7 @@ import { API, apiJson, jsonInit, assetUrl, getShareToken, setShareView, withShar
 import {
   AutoGrowTextarea,
   BlockDropIndicator,
-  DockWindow,
   GammaNavContext,
-  InWindowHeader,
   PopoverAnchor,
   useCopied,
   useTextScale,
@@ -241,9 +239,12 @@ import { useInkRuler } from "../ink/useInkRuler.js";
 import { useInkZoom } from "../ink/useInkZoom.js";
 import { useStripKeys } from "../ink/useStripKeys.js";
 import { usePencil } from "../ink/usePencil.js";
-import DockSlot from "../workspace/DockSlot.jsx";
+import DockSlot, { DockOverlay } from "../workspace/DockSlot.jsx";
+import { InWindowHeader } from "../workspace/DockActions.jsx";
+import { DockPreview } from "../workspace/DockPreview.jsx";
 import { dockPanes } from "../workspace/dockLayout.js";
-import { dragDock, previewRect, useDockLayout } from "../workspace/useDockLayout.js";
+import { previewRect } from "../workspace/dockDrag.js";
+import { useDockLayout } from "../workspace/useDockLayout.js";
 import { PdfOutline } from "../pdf/PdfOutline.jsx";
 import { useIsPhone } from "./useIsPhone.js";
 import { PhoneTab } from "./PhoneTab";
@@ -456,7 +457,7 @@ const DEFAULT_DOCK = {
   left: ["files", "outline", "highlights"], right: ["notes", "chat", "comments"], bottom: [],
   groups: [{ tabs: ["outline", "highlights"], active: "outline" }],
 };
-const GRIP_GUIDE = { notes: "notes.grip", chat: "chat.grip", comments: "comments.grip", files: "files.grip" };
+
 // Why a native app's opened files went to another workspace, kept across
 // the reload the switch is (takeOpenedFiles).
 const OPENED_NOTE = "gamma-opened-note";
@@ -4608,22 +4609,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     };
   }, []);
 
-
-
   const [notesVisible, setNotesVisible] = useState(true);
   const { pdfOutline, setPdfOutline, outlineShown, setOutlineShown, marksKey,
     activeHighlight, setActiveHighlight, highlightsShown, setHighlightsShown } = useDocumentTools(doc, pdfUrl);
-  // A closed window forgets its fold: shown again, from wherever, it comes
-  // back whole rather than as a bare header bar.
-  useEffect(() => {
-    const hidden = { chat: chatHidden, notes: !notesVisible, comments: commentsHidden, files: files.hidden, outline: !outlineShown, highlights: !highlightsShown };
-    setCollapsedWins((prev) => {
-      const forget = Object.keys(hidden).filter((id) => hidden[id] && prev[id]);
-      return forget.length ? { ...prev, ...Object.fromEntries(forget.map((id) => [id, false])) } : prev;
-    });
-  }, [chatHidden, notesVisible, commentsHidden, files.hidden, outlineShown, highlightsShown]);
-  // Phone layout: which overlay panel covers the center ('notes' | 'chat' |
-  // null = the main view). Reset on navigation so a new page opens on its content.
+  // A compact overlay has its own selection. Navigating back to the
+  // main view never changes the desktop's open tools or their groups.
   const isPhone = useIsPhone();
   const [phonePanel, setPhonePanel] = useState(null);
   // Chrome's tab groups in the strips (workspace/useStripGroups.jsx): a phone's one
@@ -11577,7 +11567,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // whether or not the Notes dock is on. While the page this load opens is
   // on its way it is an empty pane.
   const centerNotes = docView.center || homeMode || !!firstPage || !!extensions.tab;
-  const notesWindow = firstPage ? <div className="sidebar" aria-busy="true" ref={liveSidebarRef} /> : notesVisible || centerNotes ? (
+  const notesWindow = firstPage ? <div className="sidebar" aria-busy="true" ref={liveSidebarRef} /> : notesVisible || isPhone || centerNotes ? (
     <div className={`sidebar${readOnly ? " readOnly" : ""}`} data-guide="dock.notes" ref={liveSidebarRef}>
           {!homeMode && <div className="pageTitleRow">
             <div className="pageTitleMain">
@@ -12440,117 +12430,23 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // Availability belongs to the tool. Layout, selection and fold operate on
   // window ids only, including dock views supplied by extensions.
   const dockTools = {
-    notes: { title: t("Notes"), icon: FileTextIcon, available: !centerNotes || !!notesPaper,
-      open: notesVisible, show: setNotesVisible },
-    chat: { title: t("Chat"), icon: SparklesIcon, available: !shareMode || !!focusedBlockId,
-      open: !chatHidden, show: (v) => setChatHidden(!v) },
-    comments: { title: t("Comments"), icon: MessageSquareIcon, available: !!focusedBlockId && !homeMode && commentsOn,
-      open: !commentsHidden, show: (v) => setCommentsHidden(!v) },
-    files: { title: t("Files"), icon: FolderIcon, available: filesOn,
-      open: !files.hidden, show: (v) => files.setHidden(!v) },
-    highlights: { title: t("Highlights"), icon: HighlightIcon, available: canShowHighlights,
-      open: highlightsShown, show: setHighlightsShown, body: highlightsPanel },
-    outline: { title: t("Table of contents"), shortTitle: t("Outline"), icon: ListIcon,
-      available: canShowOutline,
-      open: outlineShown, show: setOutlineShown,
-      body: <PdfOutline outline={pdfOutline} onNavigate={isPhone ? () => setPhonePanel(null) : undefined} /> },
-    ...Object.fromEntries(extensions.docks.map((id) => [id, {
-      title: extensions.byKey.get(id).title, icon: PanelTopIcon, available: true, open: true,
-      show: (v) => { if (!v) extensions.close(id); },
-    }])),
-  };
-  const panes = isPhone ? [] : dockPanes(layout, Object.fromEntries(Object.entries(dockTools)
-    .map(([id, tool]) => [id, !!tool.available && tool.open])));
-  const isDockActive = (id) => isPhone ? phonePanel === id : panes.some((p) => p.active === id) && !collapsedWins[id];
-  function revealDock(id) {
-    if (isPhone) {
-      if (id === "notes") setNotesVisible(true);
-      setPhonePanel(id === "notes" && centerNotes ? null : id);
-      return;
-    }
-    dockTools[id].show(true);
-    dock.activate(id);
-  }
-  function toggleDock(id) {
-    const active = isDockActive(id);
-    if (isPhone) setOpenPopover(null);
-    if (active) {
-      if (isPhone) setPhonePanel(null);
-      else dockTools[id].show(false);
-    } else {
-      if (!isPhone && !dockTools[id].open) guideEvents.emit("window.shown", { id });
-      revealDock(id);
-    }
-  }
-  function arrangeDock(id, zone) {
-    dock.move(id, zone);
-    guideEvents.emit("window.moved", { id, side: zone.side });
-  }
-  // A window's frame: its title, the grip's drag and fold, and its close.
-  // The window and its folded bar share it.
-  function windowFrame(id) {
-    // Phone: windows are full-screen overlays — no dock dragging or collapsing,
-    // and closing just returns to the main view.
-    const pane = panes.find((p) => p.tabs.includes(id));
-    const common = {
-      onGrip: isPhone ? undefined : (e) => dragDock(e, id, panes, dock.setPreview, arrangeDock),
-      onFold: isPhone ? undefined : () => {
-        const collapsed = !collapsedWins[pane.active];
-        // Folded, the window keeps the size it has now for what it holds
-        // (--fold-w, --fold-h; app.css), so nothing in it lays out again
-        // while it waits, unseen, in its panel at no size. The focus leaves
-        // it, as a press elsewhere takes it: a finger's taps on the grip
-        // leave it in a note's editor, which then closes.
-        const panel = collapsed ? document.querySelector(`[data-panel-id="${CSS.escape(pane.id)}"]`) : null;
-        const box = panel?.getBoundingClientRect();
-        if (box?.width && box.height) {
-          panel.style.setProperty("--fold-w", `${box.width}px`);
-          panel.style.setProperty("--fold-h", `${box.height}px`);
-        }
-        if (panel?.contains(document.activeElement)) document.activeElement.blur();
-        dock.fold(pane.tabs, collapsed);
-        guideEvents.emit("window.collapsed", { id, collapsed });
-      },
-      collapsed: !!pane && !!collapsedWins[pane.active],
-    };
-    // A window closed with its × (desktop): the guide's window-closed hint
-    // says where it waits (the View menu).
-    const onClose = () => {
-      if (isPhone && !extensions.byKey.has(id)) { setPhonePanel(null); return; }
-      dockTools[id].show(false);
-      guideEvents.emit("window.closed", { id });
-    };
-    return { ...dockTools[id], guide: GRIP_GUIDE[id], common, onClose };
-  }
-  function renderWindow(id) {
-    const { title, common, onClose, body } = windowFrame(id);
-    if (body) return <DockWindow title={title} {...common} onClose={onClose}>{body}</DockWindow>;
-    if (extensions.byKey.has(id)) return <DockWindow title={title} {...common} onClose={onClose}>{extensionSlot(id)}</DockWindow>;
-    if (id === "notes") {
-      return (
-        <DockWindow title={title} guide="notes.grip" {...common} onClose={onClose}>
-          {notesPaper ? (
-            <PagePane key={notesPaper} dock {...paneProps(notesPaper)}
-              onActivate={(target) => { const g = groupOf(tabLayoutRef.current, notesPaper); if (g) activateTabGroup(g.id, notesPaper, target); }} />
-          ) : notesWindow}
-        </DockWindow>
-      );
-    }
-    if (id === "chat") {
-      return (
-        // Until the chat's module is in, its window frame with an empty body.
-        <LazyBoundary fallback={(
-          <DockWindow title={title} guide="chat.grip" {...common} onClose={onClose}>
-            <div className="chatPanel chatWindow" />
-          </DockWindow>
-        )}>
+    notes: {
+      title: t("Notes"), icon: FileTextIcon, guide: "notes.grip", available: !centerNotes || !!notesPaper,
+      open: notesVisible, show: setNotesVisible,
+      render: () => notesPaper ? (
+        <PagePane key={notesPaper} dock {...paneProps(notesPaper)}
+          onActivate={(target) => { const g = groupOf(tabLayoutRef.current, notesPaper); if (g) activateTabGroup(g.id, notesPaper, target); }} />
+      ) : notesWindow,
+    },
+    chat: {
+      title: t("Chat"), icon: SparklesIcon, guide: "chat.grip", available: !shareMode || !!focusedBlockId,
+      open: !chatHidden, show: (v) => setChatHidden(!v),
+      render: (active) => (
         <ChatDock
-          {...common}
-          active={isDockActive(id)}
+          active={active}
           session={chatSession}
           readOnly={shareMode}
           canSave={canWriteWorkspace}
-          onClose={onClose}
           doc={doc} focusedBlockId={focusedBlockId} homeBlocks={knownBlocks} pickerPages={pickerPages} libraryTree={libTree} pageTitle={pageTitle}
           openTabs={documentTabs} recentViews={recentViews}
           onOpenPage={openPageLink}
@@ -12598,58 +12494,84 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             loadBlocksForBlock(focusedBlockId);
           }}
         />
-        </LazyBoundary>
-      );
+      ),
+    },
+    comments: {
+      title: t("Comments"), icon: MessageSquareIcon, guide: "comments.grip", available: !!focusedBlockId && !homeMode && commentsOn,
+      open: !commentsHidden, show: (v) => setCommentsHidden(!v),
+      render: () => (
+        <CommentsPanel
+          threads={comments.threads}
+          pageId={focusedBlockId}
+          notify={canFollow && commentsOn}
+          onStatus={setStatus}
+          // what a thread is on: a highlight's quote, else the note's text, else the handwriting's page
+          anchorText={(id) => anchorWords(treeById.get(id))}
+          labelOf={(id) => { const rb = treeById.get(id) || refCache[id]; return rb ? refLabelOf(rb) : null; }}
+          onOpen={(thread) => {
+            if (isPhone) revealDock("notes");
+            showThread(thread);
+          }}
+        />
+      ),
+    },
+    files: {
+      title: t("Files"), icon: FolderIcon, guide: "files.grip", available: filesOn,
+      open: !files.hidden, show: (v) => files.setHidden(!v),
+      render: () => (
+        <FilesWindow files={files} tree={filesTree} libTree={libTree} workTree={workTree}
+          folderMeta={folderMeta} libraryPages={libraryPages} lib={lib} pageMenu={openSubPageMenu} folderMenu={openTreeFolderMenu}
+          menuPress={menuPress} onOpen={(pageId, row) => { files.remember(row); openPage(pageId); }}
+          onDragStart={startTreeDrag} onDrop={dropOnFolder} dragOver={folderDragOver} setDragOver={setFolderDragOver}
+          keeperOf={work.keeperOf} />
+      ),
+    },
+    highlights: { title: t("Highlights"), icon: HighlightIcon, available: canShowHighlights,
+      open: highlightsShown, show: setHighlightsShown, render: () => highlightsPanel },
+    outline: { title: t("Table of contents"), shortTitle: t("Outline"), icon: ListIcon, available: canShowOutline,
+      open: outlineShown, show: setOutlineShown,
+      render: () => <PdfOutline outline={pdfOutline} onNavigate={isPhone ? () => setPhonePanel(null) : undefined} /> },
+    ...Object.fromEntries(extensions.docks.map((id) => [id, {
+      title: extensions.byKey.get(id).title, icon: PanelTopIcon, available: true, open: true,
+      // The extension host keeps its portal alive and uses placement to
+      // report whether the reader can currently see the view.
+      onClose: () => extensions.close(id), render: (active) => active && extensionSlot(id),
+    }])),
+  };
+  const panes = isPhone ? [] : dockPanes(layout, Object.fromEntries(Object.entries(dockTools)
+    .map(([id, tool]) => [id, !!tool.available && tool.open])));
+  const isDockActive = (id) => isPhone ? phonePanel === id : panes.some((p) => p.active === id) && !collapsedWins[id];
+  function revealDock(id) {
+    if (isPhone) return setPhonePanel(dockTools[id].available ? id : null);
+    dockTools[id].show?.(true);
+    dock.activate(id);
+  }
+  function toggleDock(id) {
+    if (isPhone) setOpenPopover(null);
+    if (isDockActive(id)) return closeDock(id);
+    if (!isPhone && !dockTools[id].open) guideEvents.emit("window.shown", { id });
+    revealDock(id);
+  }
+  function arrangeDock(id, zone) {
+    dock.move(id, zone);
+    guideEvents.emit("window.moved", { id, side: zone.side });
+  }
+  function closeDock(id) {
+    const tool = dockTools[id];
+    if (isPhone) setPhonePanel(null);
+    else {
+      if (collapsedWins[id]) dock.fold([id], false);
+      tool.show?.(false);
+      guideEvents.emit("window.closed", { id });
     }
-    if (id === "comments") {
-      return (
-        // Until its module is in, the window's frame with an empty body.
-        <LazyBoundary fallback={(
-          <DockWindow title={title} guide="comments.grip" {...common} onClose={onClose}>
-            <div className="commentsPanel" />
-          </DockWindow>
-        )}>
-          <CommentsPanel
-            {...common}
-            onClose={onClose}
-            threads={comments.threads}
-            pageId={focusedBlockId}
-            notify={canFollow && commentsOn}
-            onStatus={setStatus}
-            // what a thread is on: a highlight's quote, else the note's text, else the handwriting's page
-            anchorText={(id) => anchorWords(treeById.get(id))}
-            labelOf={(id) => { const rb = treeById.get(id) || refCache[id]; return rb ? refLabelOf(rb) : null; }}
-            onOpen={(thread) => {
-              if (isPhone) { setNotesVisible(true); setPhonePanel("notes"); }
-              showThread(thread);
-            }}
-          />
-        </LazyBoundary>
-      );
-    }
-    if (id === "files") {
-      return (
-        // Until its module is in, the window's frame with an empty body.
-        <LazyBoundary fallback={(
-          <DockWindow title={title} guide="files.grip" {...common} onClose={onClose}>
-            <div className="filesPanel" />
-          </DockWindow>
-        )}>
-          <FilesWindow {...common} onClose={onClose} files={files} tree={filesTree} libTree={libTree} workTree={workTree}
-            folderMeta={folderMeta} libraryPages={libraryPages} lib={lib} pageMenu={openSubPageMenu} folderMenu={openTreeFolderMenu}
-            menuPress={menuPress} onOpen={(pageId, row) => { files.remember(row); openPage(pageId); }}
-            onDragStart={startTreeDrag} onDrop={dropOnFolder} dragOver={folderDragOver} setDragOver={setFolderDragOver}
-            keeperOf={work.keeperOf} />
-        </LazyBoundary>
-      );
-    }
-    return null;
+    tool.onClose?.();
   }
   const hasSlot = (side) => panes.some((p) => p.side === side);
+  const dockGuideAnchor = guide.live.anchor || guide.step?.anchor || guide.offer?.anchor;
   const renderSlotGroup = (side, direction) => (
-    <DockSlot side={side} direction={direction} panes={panes} frame={windowFrame} renderWindow={renderWindow}
-      select={dock.activate} move={arrangeDock} group={dock.group} reset={dock.reset} collapsed={collapsedWins}
-      refs={panelGroupRefs} margins={SASH_MARGINS} />
+    <DockSlot side={side} direction={direction} panes={panes} tools={dockTools} dock={dock} guideAnchor={dockGuideAnchor}
+      move={arrangeDock} close={closeDock} refs={panelGroupRefs} margins={SASH_MARGINS}
+      onFold={(id, collapsed) => guideEvents.emit("window.collapsed", { id, collapsed })} />
   );
 
   // The "≡" View menu's rows (shared/ui/Menus.jsx), shared by the editing
@@ -14144,11 +14066,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         </>
       ) : null}
       </PanelGroup>
-      {isPhone && extensions.docks.includes(phonePanel) ? <div className="phonePanel">{renderWindow(phonePanel)}</div> : null}
       {isPhone && Object.entries(dockTools).map(([id, tool]) =>
-        !extensions.byKey.has(id) && tool.available && (phonePanel === id || phoneSeen.current[id]) ? (
+        tool.available && phoneSeen.current[id] ? (
           <div key={id} className={`phonePanel ${phonePanel === id ? "" : "phonePanelHidden"}`} inert={phonePanel !== id}>
-            {renderWindow(id)}
+            <DockOverlay id={id} tools={dockTools} active={phonePanel === id} close={closeDock} guideAnchor={dockGuideAnchor} />
           </div>
         ) : null)}
       </div>
@@ -14174,21 +14095,19 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               <PhoneTab active={phoneMainActive} icon={PhoneMainIcon} label={phoneMainTitle} onClick={() => setPhonePanel(null)} />
             ) : null}
             {!centerNotes && !hasSheets ? (
-              <PhoneTab active={phonePanel === "notes"} icon={FileTextIcon} label={t("Notes")}
-                onClick={() => { setNotesVisible(true); setPhonePanel((p) => (p === "notes" ? null : "notes")); }} />
+              <PhoneTab active={isDockActive("notes")} icon={dockTools.notes.icon} label={dockTools.notes.title}
+                onClick={() => toggleDock("notes")} />
             ) : null}
-            {(!shareMode || focusedBlockId) ? (
-              <PhoneTab active={phonePanel === "chat"} icon={SparklesIcon} label={t("Chat")} title={t("AI chat")}
-                onClick={() => setPhonePanel((p) => (p === "chat" ? null : "chat"))} />
+            {dockTools.chat.available ? (
+              <PhoneTab active={isDockActive("chat")} icon={dockTools.chat.icon} label={dockTools.chat.title} title={t("AI chat")}
+                onClick={() => toggleDock("chat")} />
             ) : null}
           </div>
           {/* keeps the .topbar class so every ".topbar X" style still applies */}
           {!shareMode ? <div className="topbar phoneActions" {...barPress("topbar", openBarMenu, topbarSpace)}>{topbarActions}</div> : null}
         </div>
       ) : null}
-      {dockPreview ? (
-        <div className="dockPreview" style={dockPreview} />
-      ) : null}
+      {dockPreview && <DockPreview preview={dockPreview} tools={dockTools} />}
       {importOpen ? (
         <LazyBoundary>
         <ImportDialog

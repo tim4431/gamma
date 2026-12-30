@@ -241,12 +241,13 @@ at the top left of a PDF with bookmarks also opens its outline.
 
 <img alt="Chat dragged by its title to dock under Notes, then folded to a bar by a double-click" src="clips/window-dock.svg" width="640">
 
-- **Group two windows** by dragging a title or tab onto the other window's title. The insertion line marks the new tab's position. You can also choose the other window from **Arrange windows**.
-- **Switch tools** by selecting a tab. With the strip focused, use the arrow keys, Home or End. In a narrow pane, the layout menu lists each tab by name.
-- **Split a tab out** by dropping it over the upper or lower half of a window's contents, or the left or right half along the bottom. A shaded box shows the destination. Press Escape to cancel.
-- **Arrange windows** also lets you split out the active tab, move the whole group or restore the default layout.
-- **Fold a window**: double-click its title, and it shrinks to its title bar in its place; the windows beside it take the room. Click the bar to open it again. A folded window keeps everything in it as it was.
-- **Close the active tab** with × and reopen it from **View**.
+- **Group two windows** by dragging a title onto another title or into the middle of another window. The line shows where the tab will go. Drag along the tabs to reorder them.
+- **Split a tab out** by dragging it near the top or bottom of a window. In the bottom row, use the left or right edge. The shaded area and its label show where it will open.
+- **Move a window** by dragging its title to the left, right or bottom edge of the document. Drag the **Arrange windows** button to move all the tabs together. Press Escape or release over the centre of the document to cancel.
+- **Right-click a title** or hold it on a touchscreen to arrange or close that tab. You can also press Shift+F10 on the tab. **Arrange windows** opens the same menu for the selected tab and lets you restore the default layout.
+- **Switch tools** by clicking a tab or using the arrow keys, Home or End. If the tabs run out of room, click the count at the end of the row to see them all. Hold a dragged tab at either end to scroll. **More** holds the tool buttons that no longer fit.
+- **Fold a window** by double-clicking its title. Click a tab in the folded bar to open it again with its contents in place.
+- **Close any tab** with its own ×, or press Delete on the focused tab. Open it again from **View** to bring it back to its group.
 - **Resize** by dragging the bar between two windows, or between a window and the page.
 - The arrangement is this browser's. On a phone each window opens full screen instead.
 
@@ -313,7 +314,7 @@ Open the chat from the **View menu (≡) → AI Chat**. Gamma has no AI of its o
 
 - **Citations are clickable**: point at one to preview the quote it names (hold a finger on it on a touch screen); `p. 12` jumps the PDF to the passage and marks the quoted lines, and `method.tex:12` opens the file at line 12 and marks it. When the file has changed since, the line is found again by its text, and the code view says it moved.
 - The **model chip** by the send button opens one panel. Drag or press its slider to set the reasoning effort, over the levels that model takes; the bolt turns on **Fast**, the provider's quicker, dearer route, where the model has one; the arrow on the right goes back to the model's own settings. Press the model's name in the middle to pick another: the list is your chat models, which Settings → AI → Models keeps under **Chat** (**Choose models…** adds or removes them, **Make default** picks the one new chats start with), and **All models…** searches every connection's, its star adding a model to your chat models or taking it off. The model you pick becomes your default on every device and joins your chat models. Each reply says what wrote it and what it cost in tokens, and, on a connection paid per token, its estimated cost (*· $0.021*).
-- **Chat settings** (⚙ in the chat's header) holds how much of a paper each message carries, the **Assistant tools** switch with what the assistant may do (read only, also search the web, ask before changes, or allow everything; **Each tool** sets them one by one), and this conversation's tokens. **All settings…** opens Settings → AI → Chat.
+- **Chat settings** (⚙ in the chat's header or under **More** when space is tight) holds how much of a paper each message carries, the **Assistant tools** switch with what the assistant may do (read only, also search the web, ask before changes, or allow everything; **Each tool** sets them one by one), and this conversation's tokens. **All settings…** opens Settings → AI → Chat.
 - Select part of a note and ask for a change: the assistant rewrites only that selection.
 - **Select text in the chat itself** to talk about it: the bar under the selection has a button for each action, and a right-click on the selection offers the same as a menu. **Ask about this** quotes it into your next message, ahead of your question; **Copy** copies it as Markdown, formulas included; **Create note** (the menu's **As it is**) puts the passage at the end of the open page's notes (in a folder's or the library's chat it becomes a page of its own), and **Structured note** (the menu's **Structured by AI**) has the chat's model rewrite it into headings and bullet points first, adding nothing, without a turn in the conversation.
 - **While a reply runs**, choose **Steer** to add a correction to the current reply or **Queue** to send a separate message when it finishes. If only Queue is available, the box explains why. **Stop** leaves what you’re typing in the box.
@@ -1335,7 +1336,7 @@ A Gamma Cloud account links to your account on any Gamma server whose administra
 | Ctrl+Shift+O | On a PDF: show the original or the translation (with nothing translated, translate the page) |
 | Ctrl+click a highlight | Quote it into the chat |
 | Ctrl+drag across note text | Attach that passage to the chat (across several notes, a passage for each note) |
-| Double-click | Open a library card; collapse a window (on its grip) |
+| Double-click | Open a library card; collapse a window (on its title) |
 | Right-click a tab | Pin it, pin its page to the library, split it into a group of its own, join the groups, or see the page's properties |
 | Ctrl+Shift+S | In the browser extension: save this page to Gamma |
 | Esc | Close popups, clear selections, cancel modes |

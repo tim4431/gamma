@@ -1641,7 +1641,7 @@ never learns which gesture it was.
   - `menuPress`: the library's rows, cards and chips, tabs, the Back
     button, highlights, their note badges and PDF links, the translate
     button, the note object frame, file chips, chat history rows.
-  - `doublePress`: the dock grip's fold, a diagram's source, a picture's
+  - `doublePress`: the dock title's fold, a diagram's source, a picture's
     zoom, a resize grip's natural size.
   - `triggerPress`: the buttons `useMenuTrigger` drives (the recording
     player's mode and speed, the tool strip's More, Tool and Style, the
@@ -1836,92 +1836,77 @@ popup's other tools) carry one.
 
 ### Dock windows
 
-`DockWindow` (`shared/ui/Widgets.jsx`) supplies the shared header for
-built-in and extension windows. A single window has a grip ("⠿ Chat"),
-the close and **Arrange windows** buttons,
-then what the window's body puts in its header, then the window's own
-controls (`headerContent`: the chat's Read only or
-Not saved tag, the Comments' Open and Resolved) and its actions (`actions`: the chat's
-icon strip, the Comments' Notify me, the Files window's
-Collapse all). The body's part is `InWindowHeader`: its children are drawn
-in the open window's header (a portal into `.dockHeaderSlot`, which is
-`display: contents`), nowhere while the window is folded, and in place
-outside a dock window. The notes put the page's buttons there (the editing
-mode, the state chips, the page header's buttons and its ⋯, `.pageActionCol`),
-the live page's and a pane's stand-ins alike, so in the Notes window they
-sit in its title bar as the chat's controls sit in the Chat window's, and
-beside the title where the notes are the center or a page in a group;
-there the review switch keeps its name down to a 26rem header, and a
-window too narrow for them and its title on one row takes them onto a
-second row of the header, at its right (they have their own ⋯, so they
-never fold into the header's).
+Every tool, including an extension view, has an entry in App's `dockTools`.
+It supplies a name, icon, availability, visibility and a body. The body
+receives whether the tool is active. `show` changes desktop visibility.
+`onClose` releases a view managed by its own host on desktop or phone.
+An optional short title and guide anchor belong there too. A tool never
+builds a frame, chooses a drag target, or handles a layout command.
 
-`workspace/dockLayout.js` keeps the ordered ids in the three existing
-slots (left, right, bottom). The optional `groups` array records each
-multi-tab pane's members, panel id and selection. Older layouts keep their
-order. Missing tools take their initial placement from `DEFAULT_DOCK`.
-App's `dockTools` supplies availability, visibility, names and icons.
-The layout filters unavailable and closed tabs only when rendering.
-Closing the active tab selects the next visible neighbour, or the
-previous one at the end. A closed tab retains its position.
+`workspace/dockLayout.js` keeps the ordered ids in three slots (left,
+right, bottom). The optional `groups` array stores each multi-tab pane's
+members, panel id and selection. Older layouts keep their order. Missing
+tools take their initial placement from `DEFAULT_DOCK`. Filtering out
+closed or unavailable tools only happens for display. Closing the
+selected tab activates its next visible neighbour, or the previous one
+at the end. Reopening a closed tab restores its position.
 
-`workspace/DockSlot.jsx` gives each pane one resizable panel. Its strip
-owns the titles, layout menu and active tab's close button. The selected
-tool keeps its actions under the strip. Inactive bodies stay mounted
-and inert with their headers suspended like folded windows. The menu
-can combine every open window in its pane or reset their positions.
-Compact views open the same tools as overlays and keep the desktop
-arrangement. The active viewer supplies the outline's destinations
-and the highlight list uses the same marks and actions as the viewer
+`workspace/DockSlot.jsx` gives each pane one resizable panel. The
+`DockHeader` in `workspace/DockHeader.jsx` draws the same tabs for a
+single tool, several tools or a folded bar. Each tab has a title button
+and a separate, labelled close button inside the same visual tab.
+A line marks the selected tool. In a narrow strip the other labels
+give way to icons first, with tooltips and accessible names retained.
+If the icons and close buttons alone exceed the strip, it fits a whole
+number of tabs, scrolls the selection into view and shows the overflow
+count on **Arrange windows**. This button lists every tab. Holding a
+drag near an end of the strip scrolls it. Inactive bodies stay mounted and
+inert, with their header controls suspended. The active viewer supplies
+the outline and the highlight list uses the viewer's marks and actions
 ([Highlights and Notes](settings.md#highlights-and-notes)).
 
-- **The grip** spans the header's full height and is padded past its
-  text, with a clear gap before the close button.
-- **Nothing leaves the window.** A header too narrow for what it holds
-  gives way in this order. The grip's title ellipsizes, down to its
-  `min-width` (4em, about "⠿ C…"). A `Segmented` whose options have icons
-  shows the icons alone, each word kept as its button's name and tooltip:
-  an open window's header is a size container (`dockHeader`), and the
-  compact form turns on at 34rem, so at the same place for every
-  interface size. Then the actions that still do not fit fold into a "⋯"
-  at the header's end, from the last one, those with a `keep` rank after
-  the others, the higher later (the chat's Find, History, then New chat,
-  the last to go). As one shown beside the "⋯" takes the room it would,
-  the fold takes two or more at once. `useHeaderFold`
-  measures the room once per resize (a `ResizeObserver` on the header,
-  its grip and its spacer) and after each render: the header's width less
-  everything else at its narrowest, the same however many are folded, so a
-  fold never undoes itself. Every action is a `ctlBtn` of one size, so
-  the room counts in buttons. An action is `{id, icon, label, title,
-  onClick}`, plus `on` for a toggle (`aria-pressed`: the chat's Find; a
-  preference is a switch in the window's settings popover, as the chat's
-  Tools, never a header toggle beside ⚙), `disabled` with its reason as
-  the title (the chat's New chat while a thread's conversation is shown,
-  whose way back is the line in the composer's place), `popover` and
-  `open` for one that opens a popover, `items` for one that opens a menu
-  (the chat's Export) and `choice` for a choice of one (the Comments'
-  Notify me); its menu opens on the press (`useMenuTrigger`, one at a time
-  with the "⋯"'s). In the "⋯" menu a toggle is a `menuitemcheckbox`, a
-  menu or a choice a `SubMenuItem` (the choice's rows `menuitemradio`).
-  A popover hangs from the header's right edge, 8 px in and never wider
-  than the window less 16 px (`.dockHeaderPop`), whether its button shows
-  or is folded. It is never taller than the room from the header to the
-  window's foot either: as one opens, and as the window resizes,
-  `DockHeader` measures that room into `--dock-pop-room`, its
-  `max-height`, and it scrolls inside, so a window low in its column (the
-  chat under the notes) keeps the popover's last rows in reach.
-- **Drag.** After 8 px, `dragDock` in `workspace/useDockLayout.js` previews
-  a tab insertion on a header or a split over a body. Dragging into the
-  workspace also reaches empty sides. Escape and pointer cancellation
-  leave the layout intact. A drop consumes its click.
-- **Fold.** A double press on the grip folds the window to its header
-  (`onFold` through `doublePress`). Folded, the header is a bar in its
-  slot beside the open windows (`DockBar`), and one press anywhere on it
-  but a button opens the window. When that press was the first of a
-  double-click, the second, landing on the opened grip within 800 ms,
-  does not fold it again. A finger's double tap folds on its second
-  release, and that tap's click, landing on the bar where the grip was
-  (Notes, first in their column), does not open it again.
+- **Controls.** A tool can render `InWindowHeader` from
+  `workspace/DockActions.jsx`. Its children are inline outside a dock
+  and portal into the active header inside a dock. For example, the
+  page's configurable controls keep their own toolbar preferences,
+  menu and popover anchors in both places. A single tool's controls
+  share the title row where they fit. In a group the controls sit
+  under the tabs. A `Segmented` with icons shows those alone at 34rem
+  or less, with each word kept in its name and tooltip.
+- **Overflow.** Pass an ordered `actions` array. As the header narrows,
+  leading buttons move into **More** in their original order. The
+  trailing shortcuts stay within reach longest. `useActionCount`
+  observes the header and the space left after the title and custom
+  controls. The row requests only one button's width, independent of
+  its contents. `visibleActionCount` uses the measured button and gap,
+  limits shortcuts to about a third of the header and reserves one
+  cell for **More** when needed. A guide can bring its target into
+  view for the duration of a step.
+- **Action types.** An action has `id`, `icon`, `label` and `onClick`.
+  It may also provide a tooltip, a disabled state, `on` for a toggle,
+  `popover` and `open`, `items` for a menu or `choice` for a single
+  selection. The same definitions supply buttons and menu entries.
+  In **More**, toggles keep their checked state and menus and choices
+  become submenus. A popover anchors to the header even when its
+  trigger is in **More**. It scrolls within the available height.
+- **Arrange.** Right-click or long-press a title, press Shift+F10 on a
+  focused tab, or click **Arrange windows**. Tab commands act on the
+  indicated tab without requiring it to be selected first. The menu
+  also moves a whole pane, groups all open tools here, switches tabs
+  by name and restores the default layout. Left and Right cycle tabs,
+  Home and End select the ends, and Delete closes the focused tab.
+- **Drag.** Drag a title for one tool or the layout button for the group.
+  After `HOLD_SLOP`, `workspace/dockDrag.js` resolves a destination.
+  A title accepts an insertion. The middle of a different pane groups
+  tabs, and the outer quarters split above or below (left or right in
+  a bottom row). The body of the source group can split out a tab.
+  The document's left, right and bottom edges accept a dock. Its centre
+  stays clear. `DockPreview` shows the area, a labelled action and an
+  insertion marker for tab drops. Escape, loss of focus or pointer
+  cancellation leave the layout intact. A drop consumes its click.
+- **Fold.** A double-click or double tap on a title folds the pane.
+  Selecting a folded tab opens that tool. The bar and header guard
+  against a second click or tap undoing the change.
 - **A fold keeps the window.** The folded window stays mounted in its
   panel, which takes no room (`.dockPanelFolded`): its body is inert and
   out of sight, at the size it had as it folded, so nothing in it lays out
@@ -1953,8 +1938,9 @@ and the highlight list uses the same marks and actions as the viewer
   has its own 12 px margins. The notes follow the pane's width even
   in a narrow tab group. Page actions wrap below the title when the two
   no longer fit together, and row tools can wrap below the text.
-- **The compact shell** neither drags nor folds a window: without
-  `onGrip` the title is a plain label, with no "⠿".
+- **Compact layout.** Each tool opens as a full-screen overlay with the
+  same title, actions and close button. The desktop layout is preserved
+  while drag, fold and grouping controls are hidden.
 - **Tab groups.** Pages stand side by side in the dock's middle, two
   panes left and right, each with a strip over it, split by a tab's menu,
   the topbar's right-click or a tab dragged onto a side of the page
@@ -3348,7 +3334,7 @@ whole paste back as they were" drives it.
 | `explorer/workFolders.js`, `explorer/knownPages.js`, `explorer/useFolderTree.js`, `explorer/useSummaries.js`, `explorer/FolderTree.jsx`, `explorer/TrackDialog.jsx`, `explorer/trackSelection.js`, `explorer/DetachDialog.jsx`, `explorer/detach.js` | work folders ([work_folders.md](work_folders.md)): the rules a file and a work folder's folders follow (twin of `gamma/work_folders/filing.py`), the page rows the listing does not carry merged into App's (`mergeKnown`), the folder view's sort, open directories and reads and the summaries of files open in tabs or recents, the folder view ([Trees](#trees)), the tracking dialog ([Dialogs](#dialogs)) with its pure choice, and Stop syncing (the API's detach, [Dialogs](#dialogs)) with its words |
 | `explorer/TreeRow.jsx`, `explorer/useTree.js`, `explorer/tree.css` | a tree's row and its keys and focus, the Files window's and the folder view's ([Trees](#trees)) |
 | `shared/ui/FileIcon.jsx`, `shared/ui/fileIcons.js` | a synced folder's file and directory icons: the kinds their names give, each kind's mark and tint (drawn by `Icons.jsx` `FileGlyph` and `FolderKindIcon`, and into the design page's catalog by `tools/designSheets.mjs`); a synced folder's own root drawn as `SyncedFolderIcon` ([File icons](#file-icons)) |
-| `explorer/FilesWindow.jsx`, `explorer/FileTree.jsx`, `explorer/fileTree.js`, `explorer/filesWindow.css` | the Files window ([work_folders.md](work_folders.md) "The Files window"), a lazy chunk: a `DockWindow` titled Files with *Collapse all* (`CollapseIcon`) in its header over `.filesPanel`, a `role="tree"` ([Trees](#trees)) of `TreeRow`s, 28 px tall (44 px under `.phoneUI`), a library folder's with its muted count, a synced folder's root with its glyph and its keeper's `StateTag`; `fileTree.js` the rows of both trees and their keys |
+| `explorer/FilesWindow.jsx`, `explorer/FileTree.jsx`, `explorer/fileTree.js`, `explorer/filesWindow.css` | the Files window ([work_folders.md](work_folders.md) "The Files window"), a lazy chunk: a `DockPane` titled Files with *Collapse all* (`CollapseIcon`) in its header over `.filesPanel`, a `role="tree"` ([Trees](#trees)) of `TreeRow`s, 28 px tall (44 px under `.phoneUI`), a library folder's with its muted count, a synced folder's root with its glyph and its keeper's `StateTag`; `fileTree.js` the rows of both trees and their keys |
 | `library/libraryUtils.js` | the library's folder and label helpers over the folder and label trees ([home_library.md](home_library.md) "Folders and labels"), where a page sits among pages (`pageAncestors`, `topPageOf`, `pagePathLabel`, `pageDescendants`, [home_library.md](home_library.md#sub-pages)), and the library's page rows (`pageBlocksOf`, each with its document, `_doc`) |
 | `shared/ui/Widgets.jsx`, `shared/ui/Menus.jsx`, `shared/ui/Icons.jsx`, `workspace/OpenTabs.jsx` | shared components; `OpenTabs` is the topbar's tab strip and each group's (a kind icon per tab, pinned tabs first, full width with a pin in place of the close button, the active tab kept in view clear of the right-edge fade, tabs that come, go and move through `ListMotion`, and on overflow a "⌄ n" popover listing every tab with a filter; one Tab stop for the keyboard, [hotkeys.md](hotkeys.md#widget-keys-the-markup-strip-and-a-text-box)); `useMenuTrigger` in Menus is the menus a toolbar's buttons open on the press ([Menus and submenus](#menus-and-submenus)) |
 | `shared/styles/motion.css`, `shared/ui/motion.js` | how things move ([Motion](#motion)): the recipes, keyed by the surfaces' classes and the widgets' markup, on the motion tokens; and the pure side (`reducedMotion`, `textSplit`, `longestMs`, `arriving`, `listGlides`, `sameKeys`; `tests/motion.test.mjs`) |

@@ -1,65 +1,215 @@
-/* A window stays mounted behind the selected tab, with the same scrolling
-   viewport and no focus targets, just as it does when folded. */
-.dockPane, .dockBody {
+/* Single windows, groups and folded bars share the same strip. */
+.dockWindow {
   display: flex;
   flex-direction: column;
   flex: 1;
-  min-width: 0;
   min-height: 0;
+  min-width: 0;
+  background: var(--bg-surface);
+  border-left: 1px solid var(--border-subtle);
 }
 .dockPane { position: relative; }
-.dockBody.inactive { position: absolute; inset: 0; visibility: hidden; overflow: clip; }
+.dockWindowBody.inactive { position: absolute; inset: 0; visibility: hidden; overflow: clip; }
 .dockPanelFolded > .dockPane { flex: none; width: var(--fold-w, 100%); height: var(--fold-h, 100%); visibility: hidden; }
-.dockArrange { flex: none; color: var(--text-secondary); }
-.dockStrip {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding-right: var(--space-2);
+.dockWindow.collapsed { flex: 0 0 auto; background: var(--bg-page); }
+.dockWindow.collapsed .dockWindowHeader { cursor: pointer; }
+.slotStack-horizontal .collapsedBar { max-width: 40%; }
+
+.dockWindowHeader {
+  flex: none;
+  position: relative;
+  min-width: 0;
   background: var(--bg-page);
   border-bottom: 1px solid var(--border-subtle);
-  flex: none;
 }
-.dockTabs { display: flex; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.dockTabs > button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 1 1 7rem;
-  min-width: var(--ctl-icon-btn);
-  max-width: 11rem;
+.dockWindow:not(.collapsed) > .dockWindowHeader { container: dockHeader / inline-size; }
+.dockStrip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
   min-height: var(--ctl-btn);
-  border: 0;
-  padding: 0;
-  background: transparent;
+}
+.dockBand { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; }
+.dockStrip.grouped .dockBand, .dockHeaderSlot { display: contents; }
+.dockStrip .dockArrange {
+  grid-area: 1 / 2;
+  align-self: center;
+  margin: 0 var(--space-2);
   color: var(--text-secondary);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  container: dockTab / inline-size;
   cursor: grab;
   touch-action: none;
-  user-select: none;
 }
-.dockTabs > button:hover { background: var(--bg-subtle); color: var(--text-primary); }
-.dockTabs > button[aria-selected="true"] {
-  /* Once neighbours show just their icons, give the current tool enough
-     room for its name before truncating it. */
-  flex: 1 0.2 7.5rem;
+.dockStrip:not(.grouped) .dockArrange { align-self: start; margin-top: calc((var(--ctl-btn) - var(--ctl-icon-btn)) / 2); }
+.dockTabs {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-inline: contain;
+}
+.dockTab {
+  display: flex;
+  align-items: center;
+  min-width: calc(var(--ctl-close) + var(--ctl-icon-btn));
+  max-width: 12rem;
+  padding-right: var(--space-1);
+  color: var(--text-secondary);
+  transition: background-color var(--dur-fast), color var(--dur-fast);
+}
+.dockStrip.grouped .dockTab {
+  container: dockTab / inline-size;
+  /* Prefer the selected name. Once the other tabs reach their minimum,
+     the selected one must still absorb all the remaining shrink. */
+  flex: 1 10 8rem;
+}
+.dockTab:not([data-current]):has(+ .dockTab:not([data-current])) { box-shadow: inset -1px 0 var(--border-subtle); }
+.dockTab:hover { background: var(--bg-subtle); color: var(--text-primary); }
+.dockWindow:not(.collapsed) .dockTab[data-current] {
   background: var(--bg-surface);
   box-shadow: inset 0 2px var(--accent-fill);
   color: var(--text-primary);
+}
+.dockStrip.grouped .dockTab[data-current] { flex-shrink: 1; }
+.dockStrip.grouped .dockTabs[data-overflow] { scroll-snap-type: x mandatory; }
+.dockStrip.grouped .dockTabs[data-overflow] .dockTab {
+  flex: 0 0 calc(100% / var(--dock-capacity));
+  scroll-snap-align: start;
+}
+.dockOverflow { font-size: var(--fs-xs); font-weight: 600; }
+.dockGrip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--ctl-btn);
+  padding: 0 var(--space-2) 0 var(--space-5);
+  background: transparent;
+  border: none;
+  color: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.dockGrip[aria-selected="true"] { font-weight: 600; }
+.dockGrip:active, .dockStrip .dockArrange:active { cursor: grabbing; }
+.dockGrip:focus-visible, .dockTab .uiClose:focus-visible { outline-offset: -3px; }
+.dockGrip svg, .dockHeaderActions > button { flex: none; }
+.dockGripTitle { overflow: hidden; text-overflow: ellipsis; }
+.dockTab .uiClose:hover { background: var(--bg-active); color: var(--text-primary); }
+@container dockTab (max-width: 8rem) {
+  .dockGrip { padding-inline: var(--space-2); }
+}
+@container dockTab (max-width: 6rem) {
+  .dockGrip[aria-selected="false"] .dockGripTitle { display: none; }
+}
+@container dockTab (max-width: 5rem) {
+  .dockGripTitle { display: none; }
+}
+
+/* The actions row grows into the free space. Its preferred width is a
+   single button regardless of how many are visible. The same controls
+   sit below the tabs of a group. A custom control can wrap as a unit. */
+.dockHeaderTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+}
+.dockHeaderTools:empty { display: none; }
+.dockStrip.grouped .dockHeaderTools {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-subtle);
+}
+.dockHeaderActions {
+  flex: 1 0 var(--ctl-icon-btn);
+  width: var(--ctl-icon-btn);
+  min-width: var(--ctl-icon-btn);
+  justify-content: flex-end;
+}
+@container dockHeader (max-width: 34rem) {
+  .dockHeaderTools > .segGroup > .uiBtn > .segLabel { display: none; }
+  .dockHeaderTools > .segGroup > .uiBtn:has(> .segLabel) { padding-inline: var(--space-4); }
+}
+.dockHeaderPop { display: contents; }
+.dockHeaderPop > .popover {
+  right: var(--space-4);
+  max-width: calc(100% - 16px);
+  max-height: var(--dock-pop-room, calc(100dvh - 100px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Feedback is present only while dragging. No overlay intercepts a drop. */
+.dockDragLayer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-drop);
+  pointer-events: none;
+  animation: dockReveal var(--dur-fast) var(--ease-out);
+}
+.dockEdge, .dockPreview {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-3);
+}
+.dockEdge { opacity: 0.92; }
+.dockEdge[data-over] { opacity: 0; }
+.dockDropLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-2);
+  padding: var(--space-3) var(--space-4);
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  font-size: var(--fs-sm);
   font-weight: 600;
+  max-width: 100%;
+  white-space: nowrap;
 }
-.dockTabs > button:focus-visible { outline-offset: -3px; }
-.dockTabs > button > span { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: 0 var(--space-2); }
-.dockTabs svg { flex: none; }
-.dockTabs span span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-@container dockTab (max-width: 4.5rem) {
-  .dockTabs [aria-selected="false"] span span { display: none; }
+.dockDropLabel svg { color: var(--accent-text); flex: none; }
+.dockDropLabel span { overflow: hidden; text-overflow: ellipsis; }
+.dockPreview {
+  background: color-mix(in srgb, var(--accent-fill) 13%, transparent);
+  border: 2px solid var(--accent-fill);
+  border-radius: var(--radius-md);
+  transition: left var(--dur-fast) var(--ease-out), top var(--dur-fast) var(--ease-out),
+    width var(--dur-fast) var(--ease-out), height var(--dur-fast) var(--ease-out);
 }
-@container dockTab (max-width: 3.5rem) {
-  .dockTabs span span { display: none; }
+.dockPreview[data-drop="tab"] { border-style: dashed; }
+.dockPreview .dockDropLabel { border-color: var(--accent-fill); animation: dockReveal var(--dur-base) var(--ease-out); }
+.dockInsertion {
+  position: absolute;
+  width: 3px;
+  background: var(--accent-fill);
+  border-radius: var(--radius-xs);
+  transition: left var(--dur-fast) var(--ease-out);
 }
-/* When the strip takes over title and close, keep the tool's own actions
-   below it. A tool with none starts right under the strip. */
-.dockBody[role="tabpanel"] .dockWindowHeader:not(:has(.dockHeaderSlot > *, > :not(.dockHeaderSlot, .dockHeaderSpacer))) { display: none; }
+.dockInsertion::before, .dockInsertion::after {
+  content: "";
+  position: absolute;
+  left: -2px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  background: var(--accent-fill);
+}
+.dockInsertion::after { bottom: 0; }
+@keyframes dockReveal { from { opacity: 0; } }

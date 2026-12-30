@@ -37,7 +37,7 @@ does not show comes in chunks of its own, through `lazySurface` and
 | Surface | Mounts | Shown while it loads |
 |---|---|---|
 | Settings dialog and its panes | on first opening, then stays mounted (`useLatch`) | nothing |
-| Chat dock | with its dock window | the window's frame (`DockWindow`), body empty |
+| Chat dock | with its dock window | the window's frame (`DockPane`), body empty |
 | Guide overlay (`guide.css`) | when a tour, offer or finish card first shows, then stays | nothing |
 | Ctrl+P / Ctrl+Shift+P palette | on first opening, then stays | nothing |
 | Import, Export, import review, Recently deleted, Report a problem | while open | nothing |
@@ -45,8 +45,8 @@ does not show comes in chunks of its own, through `lazySurface` and
 | Thread popover (comments) | while open | nothing |
 | Properties popover (`editor/BlockProperties.jsx`, `blockProperties.css`) | while open | nothing |
 | Margin cards (comments) | beside a PDF's page, a picture or a text file's code view with room and an open thread | nothing |
-| Comments window | with its dock window | the window's frame (`DockWindow`), body empty |
-| Files window (`explorer/FilesWindow.jsx` with `FileTree.jsx`, `fileTree.js` and `filesWindow.css`; App imports nothing of them, and its owners `useFilesWindow.js`, `useFilesTree.js`, `useDirectoryRows.js`, `directoryRows.js` and `workPaths.js` are small and in the App chunk) | with its dock window or its phone overlay; fetched at startup when it is open on a desktop, else on the View menu's hover | the window's frame (`DockWindow`), body empty |
+| Comments window | with its dock window | the window's frame (`DockPane`), body empty |
+| Files window (`explorer/FilesWindow.jsx` with `FileTree.jsx`, `fileTree.js` and `filesWindow.css`; App imports nothing of them, and its owners `useFilesWindow.js`, `useFilesTree.js`, `useDirectoryRows.js`, `directoryRows.js` and `workPaths.js` are small and in the App chunk) | with its dock window or its phone overlay; fetched at startup when it is open on a desktop, else on the View menu's hover | the window's frame (`DockPane`), body empty |
 | Inbox panel | while open | nothing |
 | Background tasks panel (`tasks/TasksPanel.jsx`; its button and badge are `TasksTray.jsx`'s, in the `App` chunk) | while open | nothing |
 | Paper metadata popover (`citations/MetadataPopover.jsx`, with its drafts, text check and requests; App keeps the record) | while open | nothing |
@@ -341,7 +341,7 @@ and the tab groups of the `workspace/` row.
 | `editor/` | Block editing, caret/focus, undo, and notes rendering | Existing editor files, `editTail`, notes-window markup and editor actions |
 | `library/` | Listing derivation, selection, page/folder/label operations, and library UI | `pageBlocks` through `homeItems`, click handlers, filing, rename/move/delete, carousels |
 | `explorer/` (built: `workFolders.js`, `workFolderActions.js`, `knownPages.js`, `trackSelection.js`, `useFolderTree.js`, `useSummaries.js`, `useWorkFolderActions.jsx`, `FolderTree.jsx`, `TrackDialog.jsx`, the trees' `TreeRow.jsx`, `useTree.js` and `fileTree.js`, the Files window's `useFilesWindow.js`, `useFilesTree.js`, `useDirectoryRows.js`, `directoryRows.js`, `FilesWindow.jsx`, `FileTree.jsx`, the path twin `workPaths.js`, quick open's `useFileSearch.js` and `fileSearch.js`, [work_folders.md](work_folders.md)) | Work folders: the rules a file and the folders of one follow, what the menus, drops and open page ask of them, Add to library, Remove from library and Save a copy, a directory's folder view as a tree read a page of rows at a time, the pages the listing does not carry, the tracking dialog; the Files window, a file's crumbs and path, quick open's files | Extracted: the rules (node-tested twins of the server's), what App asks of them (`workFolderActions.js`, node-tested), the commands and the menus' library rows (`useWorkFolderActions.jsx`), the trees' rows, keys and reads, the Files window's state; App merges the rows into `knownBlocks`, hands the folder view and the window's tree the library's row actions, mounts the window in its dock and gates its own menus and drops on the answers |
-| `workspace/` (built: the tab groups, `tabLayout.js`, `TabGroups.jsx`, `PagePane.jsx`, [tab_groups.md](tab_groups.md); the dock arrangement itself is still App's) | Dock arrangement, visibility, panel sizes, drag geometry, and phone presentation; the open tabs' groups side by side | `moveWindow`, `startWindowDock`, `renderSlotGroup`, per-page layout snapshots |
+| `workspace/` | Document tab groups ([tab_groups.md](tab_groups.md)) and dock windows ([ui-design.md](ui-design.md#dock-windows)) | `tabLayout.js`, `TabGroups.jsx`, `PagePane.jsx`, `dockLayout.js`, `useDockLayout.js`, `dockDrag.js`, `DockSlot.jsx`, `DockHeader.jsx`, `DockActions.jsx`, `DockPreview.jsx` |
 | `documents/` (built: `pageDocument.js`, `documentView.js`, `viewers.js`, `editorProfiles.js`, `DocumentPane.jsx`, `viewerSurface.js`, `viewers/`, `formats.js`, [documents.md](documents.md)) | What a page carries and which viewer it shows: one rule for the live page and a tab group's (`documentView`), the registry of panes and what each brings to the frame (`viewers.js`), the pane that mounts the viewer it names, the viewers of its own (the code view, the picture, the player, the file pane) and the surface they take | Extracted: the viewer decision (App reads it as `docView` and its gates from `spec`, never a pane's id), the viewer switch, and the surface's memo and the viewer's report ref (`useViewerSurface`, stable closures over App's handlers); App keeps the PDF's and the notebook's render functions and their props |
 | `pdf/` | Viewer controls, PDF/notes jumps, scroll restoration, translation, and snapshots | Existing viewer/translation files, `restorePdfScroll`, zoom and capture logic |
 | `ink/` (built: `buildFence.js`, `useInkStrip.js`, `useInkLive.js`, `useInkSave.js` over `inkSaver.js`, `useInkSurfaces.js`, `useInkDocument.js`, `useInkStrokes.js`, `useInkSelection.js`, `useInkRuler.js`, `useInkZoom.js`, `useStripKeys.js`, `usePencil.js`) | The strip's tools, a page's ink edits and history, saving, the lasso and clipboard, ruler, zoom window, strip keys, Pencil | Extracted: the build fence; `inkUi` with its presets and commands; live co-drawing; `flushInk` and `scheduleInk` (the save as a node-tested factory); the ink by surface and `pasteTarget`; `applyInk`, the stroke history and the erasers; `handleInkStroke` and `handleInkStrokes`; the lasso selection, its actions and the clipboard; the ruler; the zoom window; the strip's key handler; the Pencil's gestures and haptics; their pure parts, node-tested (`stripState.js`, `inkHistory.js`, `inkEdits.js`, `selectionEdits.js`, `inkSurfaces.js`, `inkCommands.js`). App keeps the composition, the page tools, navigation, the chat half of Transcribe ([handwriting.md](handwriting.md) "Client") |
@@ -400,31 +400,18 @@ writes. Keep unload saving best-effort and do not claim it guarantees delivery.
 
 ### 3. Dock arrangement
 
-Layout is currently split between `layout`, collapse/visibility flags,
-`pageLayoutsRef`, panel handles, `openBlock`, and drag/render functions.
-Create one layout state model with pure operations: move, collapse, toggle
-visibility, snapshot, and restore. Validate persisted data: known window IDs,
-valid slots, arrays, and no duplicates. Keep existing storage keys and migrate
-values on read where needed.
+`dockLayout.js` owns the ordered slots and tab groups. It normalizes
+stored layouts and keeps unknown tools in their saved positions so an
+extension can come back. `useDockLayout.js` stores the layout and tracks
+folds. `dockDrag.js` translates pointer movement into the same commands
+the menu uses. Preview and drop share a destination, and cancellation
+dismisses the preview. The same tool registry supplies docked panes
+and compact overlays. See [Dock windows](ui-design.md#dock-windows).
 
-Put pointer geometry in a small DOM adapter that emits layout commands.
-`pointercancel` should clear the drag preview without committing a move;
-currently it shares the drop handler. Preview and drop must use the same target
-calculation. Keep collapsed headers outside percentage-sized panels, preserve
-window order, and restore ratios only when the target panel structure exists.
-Make all retry timers cancellable on navigation and unmount.
-
-Done of this so far: a fourth window (Files) joined through tables rather
-than another branch per site (the grip anchors' `GRIP_GUIDE`, the
-fold-forget effect's table of hidden flags), and a page's saved layout keeps
-a window whose place is the browser's where it is (`layoutKeeping`, with its
-fold); `windowFrame` and `renderWindow` still branch on the id, and the
-rest of this section is open.
-
-Phone overlays should derive from the same visible-window model while retaining
-the desktop arrangement for the switch back to a wider viewport. Preserve
-notes in the center for pages without a document pane (`documentView`'s
-`center`) and layout inheritance for pages without a saved arrangement.
+App still owns the visibility preferences, page snapshots, panel handles
+and restoration of ratios. A page restore respects a browser-wide window's
+place (`layoutKeeping`). Preserve the centre notes view for pages without
+a document and layout inheritance for pages without a saved arrangement.
 
 ### 4. Preference synchronization
 
@@ -453,7 +440,7 @@ sign-in live in the settings feature (`useProviderEditor`,
 results and the login check.
 
 Split `shared/ui/Widgets.jsx` by ownership: generic controls stay shared;
-workspace docks (`DockWindow`) and chat/editor rendering
+workspace docks (`DockPane`) and chat/editor rendering
 (`ChatMarkdown`, `GammaLinkCard`, `BlockDropIndicator`) belong with their
 feature. The transfer dialogs already live in `transfers/`, and the tab
 strip (`OpenTabs`) in `workspace/`.

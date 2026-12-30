@@ -141,7 +141,7 @@ export function HelpButton({ topic, part = null, className = "" }) {
 }
 
 // A kit's `help` prop (SettingsKit's Section, SettingsPaneKit's PaneHead,
-// DialogKit's SubDialog, Widgets' DockWindow): the Help topic it opens, a
+// DialogKit's SubDialog, DockActions' InWindowHeader): the Help topic it opens, a
 // topic id or {topic, part}.
 export const helpOf = (help) => (!help ? null : typeof help === "string" ? { topic: help, part: null } : help);
 export function HelpFor({ help }) {

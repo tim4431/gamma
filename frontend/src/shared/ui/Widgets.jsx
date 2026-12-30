@@ -1,16 +1,13 @@
-// Shared presentational widgets: dockable windows, chat markdown and its
+// Shared presentational widgets: chat markdown and its
 // links, and the auto-growing textarea. The tab strip is workspace/OpenTabs.jsx.
-import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { textOf } from "../lib/textOf";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import { remarkGfmParse, remarkMathParse } from "../lib/markdown.js";
 import { FORMULA_TAG, rehypeFormulas } from "../lib/mathRender.js";
 import { MarkdownFormula } from "./Formula.js";
-import { CheckIcon, CopyIcon, ExternalLinkIcon, FileTextIcon, MoreIcon, XIcon } from "./Icons";
-import { ContextMenu, MenuItem, MenuLabel, SubMenuItem, useMenuTrigger } from "./Menus";
+import { CheckIcon, CopyIcon, ExternalLinkIcon, FileTextIcon } from "./Icons";
 import { LinkHover, describeLink } from "./LinkCard.jsx";
-import { doublePress } from "./press.js";
 import { API, assetUrl, copyText } from "../lib/utils";
 import { citesSeveralSources, isSourceLink, parseGammaLink } from "../model/gammaLinks.js";
 import { remarkPaperLinks } from "../lib/remarkPaperLinks.js";
@@ -20,263 +17,6 @@ import { DiagramFigure, diagramCodeProps } from "./DiagramFigure";
 import { highlightCode, useCodeHighlightReady } from "../../editor/codeHighlight.js";
 import { t } from "../../shared/i18n/i18n.js";
 import { IconSwap, MorphText } from "./MotionWidgets";
-import { HelpFor } from "../../help/HelpButton.jsx";
-
-// Shared chrome for every dockable window: one grip (drag to move or
-// reorder, double press to fold), the close button right beside it, then
-// what the window's body puts in its header (`InWindowHeader`: the notes'
-// page buttons), then the window's own controls (the chat's). Notes and
-// chat both use this so their behavior can't drift apart. Without `onGrip`
-// (the compact shell has no drag and no fold) the title is a plain label.
-//
-// Folded (`collapsed`), a window is its header alone: its slot shows the
-// header as a bar (`DockBar`), and one press on the bar anywhere but a
-// button opens it. The window itself keeps its body mounted, out of sight
-// and inert, where it stood: a fold changes no state inside it (the chat's
-// conversation and its place, the notes' scroll, a half-typed message).
-//
-// When the click that opened a folded window was the first of a double
-// click, the second lands on the opened grip: that one does not fold it.
-// A finger's double tap folds on its second release, and that tap's click
-// comes after, onto the bar where the grip was: it does not open it again.
-let unfoldedAt = -Infinity;
-let foldedAt = -Infinity;
-const UNFOLD_ECHO_MS = 800;
-const FOLD_ECHO_MS = 350;
-
-// The window's actions (`actions`), its icon buttons after its own controls
-// (`headerContent`): each {id, icon, label, title, onClick, disabled,
-// danger, guide, props (more of the button's props)}, with `glyph` for
-// something drawn in the header in place of the icon (the chat's context
-// ring). A toggle has `on`. One with `popover` ({name, content}) opens the
-// popover App's openPopover names, and is `open` while it is; `items`
-// ([{icon, label, title, onClick, disabled}]) make it a menu and `choice`
-// ({value, options: [[value, label]], onChange}) a choice of one, either
-// opened from the button. The header keeps them inside the window: the
-// grip's title gives way first, and the actions that still do not fit fold
-// from the end (one with a `keep` rank after those with a lower one) into
-// a "⋯" whose menu holds them, a toggle as a checkbox row, a menu or a
-// choice as a flyout. A popover drops from the header's right edge whether
-// its button shows or is folded.
-
-// How many of the header's `n` actions fold (useHeaderFold): all of them
-// fit, or as many as fit beside the "⋯". The room is the header's less
-// what else stands in it at its narrowest (the grip's min-width), so it is
-// the same however many are folded, and a fold never undoes itself.
-function useHeaderFold(n) {
-  const headerRef = useRef(null);
-  const rowRef = useRef(null);
-  const [folded, setFolded] = useState(0);
-  const fit = useCallback(() => {
-    const header = headerRef.current, row = rowRef.current;
-    const button = row?.firstElementChild;
-    if (!n || !header || !button) return;
-    const grip = header.querySelector(".dockGrip");
-    const spacer = header.querySelector(".dockHeaderSpacer");
-    const end = header.getBoundingClientRect().right - parseFloat(getComputedStyle(header).paddingRight);
-    const box = row.getBoundingClientRect();
-    const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
-    const room = box.width + spacer.getBoundingClientRect().width - Math.max(0, box.right - end)
-      + (grip ? Math.max(0, grip.getBoundingClientRect().width - parseFloat(getComputedStyle(grip).minWidth)) : 0);
-    const fits = Math.floor((room + gap + 0.5) / (button.getBoundingClientRect().width + gap));
-    setFolded(fits >= n ? 0 : n - Math.max(0, fits - 1));
-  }, [n]);
-  // Again after each render (what else the header holds may have changed)
-  // and whenever the header, its title or its free room changes size.
-  useLayoutEffect(fit);
-  useLayoutEffect(() => {
-    const header = headerRef.current;
-    if (!n || !header || typeof ResizeObserver === "undefined") return undefined;
-    const observer = new ResizeObserver(fit);
-    for (const el of [header, header.querySelector(".dockGrip"), header.querySelector(".dockHeaderSpacer")]) if (el) observer.observe(el);
-    return () => observer.disconnect();
-  }, [n, fit]);
-  return [n ? folded : 0, headerRef, rowRef];
-}
-
-// An action's name: a choice's says what is chosen ("All comments — Notify me").
-function actionName(a) {
-  if (!a.choice) return a.label;
-  const current = a.choice.options.find(([value]) => value === a.choice.value);
-  return current ? `${current[1]} — ${a.label}` : a.label;
-}
-
-// A choice's rows: one of a set, the chosen one checked.
-function choiceRows(choice, done) {
-  return choice.options.map(([value, label]) => (
-    <MenuItem key={value} role="menuitemradio" aria-checked={value === choice.value}
-      trailing={value === choice.value ? <CheckIcon size={14} className="ctxMenuCheck" /> : null}
-      onClick={() => { done(); choice.onChange(value); }}>{label}</MenuItem>
-  ));
-}
-
-function itemRows(items, done) {
-  return items.map((it) => (
-    <MenuItem key={it.label} icon={it.icon} title={it.title} disabled={it.disabled}
-      onClick={() => { done(); it.onClick(); }}>{it.label}</MenuItem>
-  ));
-}
-
-// A dock supplies a layout menu on single windows. In a tab group the
-// strip owns that menu, the titles and the active window's close button.
-const DockChrome = createContext(null);
-
-// `help`: the window's Help topic (HelpButton.jsx helpOf), its (?) before
-// the header's buttons (the Files window's: synced folders).
-function DockHeader({ title, guide, onGrip, onFold, onClose, headerContent, actions = [], collapsed, help, slotRef }) {
-  const chrome = useContext(DockChrome);
-  const shown = collapsed ? [] : actions;
-  const [folded, headerRef, rowRef] = useHeaderFold(shown.length);
-  const { kind, trigger, menu, close } = useMenuTrigger();
-  // The fold takes from the end, a higher `keep` later.
-  const order = [...shown].reverse().sort((a, b) => (a.keep || 0) - (b.keep || 0));
-  const away = new Set(order.slice(0, folded));
-  // A popover hangs under the header (.dockHeaderPop): a window low in its
-  // column leaves it only the room from there to the window's foot, which
-  // --dock-pop-room hands its max-height (app.css), measured before it
-  // paints and again as the window resizes, so its last rows stay in reach.
-  const popOpen = shown.some((a) => a.popover && a.open);
-  useLayoutEffect(() => {
-    const el = headerRef.current;
-    if (!popOpen || !el) return undefined;
-    const room = () => el.style.setProperty("--dock-pop-room", `${Math.max(160, window.innerHeight - el.getBoundingClientRect().bottom - 16)}px`);
-    room();
-    window.addEventListener("resize", room);
-    return () => window.removeEventListener("resize", room);
-  }, [popOpen, headerRef]);
-  const unfold = collapsed && onFold ? (e) => {
-    if (e.target.closest("button") || e.timeStamp - foldedAt < FOLD_ECHO_MS) return;
-    unfoldedAt = e.timeStamp;
-    onFold();
-  } : undefined;
-  const fold = onFold && ((e) => {
-    if (e.timeStamp - unfoldedAt <= UNFOLD_ECHO_MS) return;
-    foldedAt = e.timeStamp;
-    onFold();
-  });
-  const button = (a) => {
-    const name = actionName(a);
-    return (
-      <button key={a.id} type="button" className={`ctlBtn${a.on || a.open || kind === a.id ? " modeActive" : ""}${a.danger ? " danger" : ""}`}
-        data-guide={a.guide} data-popover={a.popover?.name} disabled={a.disabled} title={a.title || name} aria-label={name}
-        aria-pressed={a.on} aria-expanded={a.open} {...a.props}
-        {...(a.items || a.choice ? trigger(a.id) : { onClick: a.onClick })}>
-        {a.glyph || <a.icon size={16} />}
-      </button>
-    );
-  };
-  const foldRow = (a) => {
-    if (a.items || a.choice) {
-      return (
-        <SubMenuItem key={a.id} id={a.id} icon={a.icon} label={a.label} title={a.title} disabled={a.disabled}>
-          {a.items ? itemRows(a.items, close) : choiceRows(a.choice, close)}
-        </SubMenuItem>
-      );
-    }
-    const toggle = a.on === undefined ? {} : { role: "menuitemcheckbox", "aria-checked": a.on };
-    return (
-      <MenuItem key={a.id} icon={a.icon} title={a.title} danger={a.danger} disabled={a.disabled} {...toggle}
-        trailing={a.on ? <CheckIcon size={14} className="ctxMenuCheck" /> : undefined}
-        onClick={(e) => { close(); a.onClick(e); }}>{a.label}</MenuItem>
-    );
-  };
-  const open = shown.find((a) => a.id === kind);
-  return (
-    <div className="dockWindowHeader" ref={headerRef} onClick={unfold}>
-      {!chrome?.tabbed && (
-        <>
-          <span className="dockGrip" data-guide={guide} onPointerDown={onGrip} {...doublePress(fold)}
-            title={onGrip ? (collapsed ? t("Click to expand · drag to move this window") : t("Drag onto a title to group tabs · double-click to collapse")) : undefined}>
-            <span className="dockGripTitle">{onGrip ? (collapsed ? "▸ " : "⠿ ") : null}{title}</span>
-          </span>
-          {onClose && (
-            <button className="uiClose" onClick={onClose} title={t("Close window (reopen from the View menu)")} aria-label={t("Close {title}", { title })}><XIcon size={14} /></button>
-          )}
-          {chrome?.menu}
-        </>
-      )}
-      <span className="dockHeaderSpacer" />
-      {slotRef ? <span className="dockHeaderSlot" ref={slotRef} /> : null}
-      {collapsed ? null : headerContent}
-      {collapsed ? null : <HelpFor help={help} />}
-      {shown.length ? (
-        <div className="ctlBtnRow dockHeaderActions" ref={rowRef}>
-          {shown.filter((a) => !away.has(a)).map(button)}
-          {away.size ? (
-            <button type="button" className={`ctlBtn${kind === "fold" || order.some((a) => away.has(a) && a.open) ? " modeActive" : ""}`}
-              title={t("More")} aria-label={t("More")} {...trigger("fold")}>
-              <MoreIcon size={16} />
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-      {menu && kind === "fold" ? (
-        <ContextMenu {...menu}>{shown.filter((a) => away.has(a)).map(foldRow)}</ContextMenu>
-      ) : menu && open ? (
-        <ContextMenu {...menu}>
-          {open.items ? itemRows(open.items, close) : <>
-            <MenuLabel>{open.label}</MenuLabel>
-            {choiceRows(open.choice, close)}
-          </>}
-        </ContextMenu>
-      ) : null}
-      {shown.filter((a) => a.popover).map((a) => (
-        <span key={a.id} className="dockHeaderPop" data-popover={a.popover.name}>{a.popover.content}</span>
-      ))}
-    </div>
-  );
-}
-
-// Whether the dock window around is folded (`useDockFolded`). What it holds
-// stays mounted but can take neither the focus nor a press, so what would
-// (a note's editor, and its editing bar outside the window) waits for the
-// window to open, as it did when a fold unmounted it.
-const DockFolded = createContext(false);
-const useDockFolded = () => useContext(DockFolded);
-
-// Where the open window's header takes what its body puts there
-// (InWindowHeader): the header's slot, null while there is none (the
-// window folded, or its header not yet drawn), undefined outside a window.
-const DockHeaderSlot = createContext(undefined);
-
-// What a window's body draws in the window's header instead of in place:
-// the notes' page buttons go beside the window's title, as the chat's
-// controls do. Inside a dock window it is in the header while the window
-// is open and nowhere while it is folded (its header is its bar); outside
-// one (the notes in the center, a page in a group) it stands where it is.
-function InWindowHeader({ children }) {
-  const slot = useContext(DockHeaderSlot);
-  if (slot === undefined) return children;
-  return slot ? createPortal(children, slot) : null;
-}
-
-function DockWindow({ title, guide, onGrip, onFold, onClose, headerContent, actions, collapsed, help, children }) {
-  const chrome = useContext(DockChrome);
-  collapsed ||= chrome?.inactive;
-  const [slot, setSlot] = useState(null);
-  return (
-    <div className={`dockWindow${collapsed ? " dockWindowFolded" : ""}`} inert={!!collapsed}>
-      {collapsed ? null : (
-        <DockHeader title={title} guide={guide} onGrip={onGrip} onFold={onFold} onClose={onClose} headerContent={headerContent} actions={actions}
-          help={help} slotRef={setSlot} />
-      )}
-      <div className="dockWindowBody">
-        <DockFolded.Provider value={!!collapsed}>
-          <DockHeaderSlot.Provider value={collapsed ? null : slot}>{children}</DockHeaderSlot.Provider>
-        </DockFolded.Provider>
-      </div>
-    </div>
-  );
-}
-
-// A folded window's bar: its header, in its slot beside the open windows.
-function DockBar({ title, guide, onGrip, onFold, onClose }) {
-  return (
-    <div className="dockWindow collapsed">
-      <DockHeader title={title} guide={guide} onGrip={onGrip} onFold={onFold} onClose={onClose} collapsed />
-    </div>
-  );
-}
 
 // Copy the contents of a code/prompt block without its surrounding reply or
 // outer Markdown markers. Read the live DOM so streaming updates are included.
@@ -669,13 +409,8 @@ export {
   GammaNavContext,
   BlockDropIndicator,
   ChatMarkdown,
-  DockBar,
-  DockChrome,
-  DockWindow,
-  InWindowHeader,
   linePlace,
   PopoverAnchor,
   useCopied,
-  useDockFolded,
   useTextScale,
 };

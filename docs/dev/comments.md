@@ -985,14 +985,12 @@ highlight objects (`threadCount`), which the viewer's per-page memo
 compares beside `hasNote`. Where the page has room for a column beside it,
 the threads are cards in the margin and leave the badge (below).
 
-**The Comments window.** Dock window `comments` (`renderWindow`, a
-`LazyBoundary` whose fallback is the empty `DockWindow`), shown while
-`!commentsHidden && !!focusedBlockId && !homeMode && commentsOn`. It starts closed. The
-View menu's Comments row and `app.toggleComments` show it, and on its
-first showing it goes last in the right-hand column when no slot holds it
-(`moveWindow("comments", "right", 99)`). On a phone it is a panel over the
-page, from the More sheet's Comments row (no bottom tab of its own). Its
-grip is the guide anchor `comments.grip`. It lists the page's threads,
+**The Comments window.** App registers `comments` in `dockTools`. It
+starts closed at the end of the right column. The View menu's Comments
+row and `app.toggleComments` show it while a page is open and comments
+are enabled. The shared pane keeps its header while the body loads.
+On a phone, the More sheet opens it over the page. Its title is the
+guide anchor `comments.grip`. It lists the page's threads,
 Open or Resolved (a `Segmented` whose labels carry the counts), the latest
 activity first, each with what it is on: the highlight's quote, the
 note's words, or "This page". Its lines name a `[[link]]` by its label

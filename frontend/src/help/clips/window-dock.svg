@@ -1,21 +1,7 @@
 <svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="7" data-beats="1.25 2.55 4.2" aria-label="Chat dragged by its title to dock under Notes, then folded to a bar by a double-click">
-  <!-- Arrange the windows by their titles (App.jsx startWindowDock,
-       dockPreviewRect, renderSlotGroup; shared/ui/Widgets.jsx DockWindow,
-       DockBar; docs/dev/ui-design.md "Drag" and "Fold"). Chat is docked on
-       the left, the paper in the middle, Notes alone on the right. The
-       pointer presses Chat's title and drags: the window itself stays put
-       while the dock's drop preview (.dockPreview) shows where it would
-       land, first Chat's own place, then, once the pointer is in the right
-       half between a third and two thirds of the height, the lower half of
-       the right column (the slot halved for a window after Notes). On the
-       drop the layout reflows: Chat leaves the left, Notes' foot rises to
-       half the column, the paper glides left into the room, and Chat opens
-       from the seam under Notes. Then a double-click on Chat's title folds
-       it to its bar: a folded window after the open one keeps its side, so
-       the bar settles at the column's foot and Notes takes the room. The
-       pointer comes to rest in the paper's free margin. Beats: 1.25 the
-       press on the title, 2.55 the drop, 4.2 the double-click. The accent
-       is the drop preview. -->
+  <!-- workspace/DockHeader.jsx and dockDrag.js. Drag the Chat title to
+       the lower edge of Notes, drop into the preview, then double-click
+       Chat's title in its new position to fold it to a bar. -->
 
   <!-- the paper's place: the part beside Chat, the part Chat leaves -->
   <path class="m-well" d="M100 12H210a6 6 0 0 1 6 6V182a6 6 0 0 1-6 6H100" />
@@ -24,9 +10,10 @@
   <!-- Chat on the left, until the drop -->
   <g class="m-leave" style="--m-at: 2.6">
     <rect class="m-card" x="12" y="12" width="84" height="176" rx="6" />
-    <path class="m-glyph" d="M19 19h.01M22 19h.01M19 22h.01M22 22h.01M19 25h.01M22 25h.01" />
+    <path class="m-glyph-on" d="M18 12H76" />
+    <path class="m-glyph" d="M21 18l1 3 3 1-3 1-1 3-1-3-3-1 3-1Z" />
     <text class="m-label" x="28" y="26">Chat</text>
-    <path class="m-glyph" d="M82 19l5 5M87 19l-5 5" />
+    <path class="m-glyph" d="M64 19l5 5M69 19l-5 5M81 18h9v8h-9ZM81 23h9" />
     <path class="m-rule" d="M12 32H96" />
     <rect class="m-chip" x="50" y="40" width="40" height="14" rx="6" />
     <rect class="m-line" x="56" y="45" width="26" height="4" rx="2" />
@@ -66,9 +53,10 @@
     <path class="m-card" d="M220 90V182a6 6 0 0 0 6 6H302a6 6 0 0 0 6-6V90" />
   </g>
   <path class="m-card m-grow-y" style="--m-at: 4.5" d="M220 90V158a6 6 0 0 0 6 6H302a6 6 0 0 0 6-6V90" />
-  <path class="m-glyph" d="M227 19h.01M230 19h.01M227 22h.01M230 22h.01M227 25h.01M230 25h.01" />
+  <path class="m-glyph-on" d="M226 12H286" />
+  <path class="m-glyph" d="M226 17h4l3 3v7h-7ZM228 22h3M228 24h3" />
   <text class="m-label" x="236" y="26">Notes</text>
-  <path class="m-glyph" d="M294 19l5 5M299 19l-5 5" />
+  <path class="m-glyph" d="M276 19l5 5M281 19l-5 5M294 18h9v8h-9ZM294 23h9" />
   <path class="m-rule" d="M220 32H308" />
   <rect class="m-line-dim" x="232" y="42" width="64" height="4" rx="2" />
   <rect class="m-line-dim" x="232" y="50" width="48" height="4" rx="2" />
@@ -96,32 +84,34 @@
             <rect class="m-line-dim" x="234" y="239" width="24" height="4" rx="2" />
           </g>
         </g>
-        <path class="m-glyph" d="M227 175h.01M230 175h.01M227 178h.01M230 178h.01M227 181h.01M230 181h.01" />
+        <g class="m-leave" style="--m-at: 4.5">
+          <path class="m-glyph-on" d="M226 168H286" />
+          <path class="m-glyph" d="M229 174l1 3 3 1-3 1-1 3-1-3-3-1 3-1Z" />
+        </g>
+        <path class="m-glyph m-appear" style="--m-at: 4.5" d="M227 175l3 3-3 3" />
         <text class="m-label" x="236" y="182">Chat</text>
-        <path class="m-glyph" d="M294 175l5 5M299 175l-5 5" />
+        <path class="m-glyph" d="M276 175l5 5M281 175l-5 5M294 174h9v8h-9ZM294 179h9" />
       </g>
     </g>
   </g>
 
-  <!-- the drop preview: Chat's own place as the drag starts, then the
-       lower half of the right column -->
-  <g class="m-leave" style="--m-at: 1.9">
-    <rect class="m-zone m-light" style="--m-at: 1.47" x="12" y="12" width="84" height="176" rx="6" />
-  </g>
+  <!-- Split below Notes. -->
   <g class="m-leave" style="--m-at: 2.6">
     <rect class="m-zone m-light" style="--m-at: 1.9" x="220" y="100" width="88" height="88" rx="6" />
   </g>
 
   <!-- the hand: to Chat's title, the drag to the right column, the
        double-click on the title there, then aside into the paper's margin -->
-  <circle class="m-ripple m-press" style="--m-at: 1.25" cx="64" cy="24" r="7" />
-  <circle class="m-ripple m-press" style="--m-at: 4.2" cx="272" cy="114" r="7" />
-  <circle class="m-ripple m-press" style="--m-at: 4.42" cx="272" cy="114" r="7" />
-  <g class="m-move" style="--m-at: 5.2; --m-dx: 244; --m-dy: 4">
-    <g class="m-move" style="--m-at: 1.45; --m-dx: -208; --m-dy: -90">
-      <g class="m-move" style="--m-at: 0.25; --m-dx: 86; --m-dy: 152">
-        <g transform="translate(26.4 108.4) scale(0.8)">
-          <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+  <circle class="m-ripple m-press" style="--m-at: 1.25" cx="46" cy="24" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 4.2" cx="258" cy="114" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 4.42" cx="258" cy="114" r="7" />
+  <g class="m-move" style="--m-at: 5.2; --m-dx: 230; --m-dy: 4">
+    <g class="m-move" style="--m-at: 3.25; --m-dx: 0; --m-dy: 43">
+      <g class="m-move" style="--m-at: 1.45; --m-dx: -212; --m-dy: -133">
+        <g class="m-move" style="--m-at: 0.25; --m-dx: 86; --m-dy: 152">
+          <g transform="translate(26.4 108.4) scale(0.8)">
+            <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+          </g>
         </g>
       </g>
     </g>

@@ -183,13 +183,13 @@ test("every data-guide attribute in the source is registered", () => {
     // anchor (tests/help.test.mjs checks those).
     if (/[\\/]help[\\/]topics[\\/]/.test(file)) continue;
     // guide="id", every id in a conditional guide={… ? "id" : …}, or a dock
-    // header action's guide: "id" (DockWindow's `actions`).
+    // header action's guide: "id" (InWindowHeader's `actions`).
     for (const m of readFileSync(file, "utf8").matchAll(/\bguide(?:=|: )(?:"([^"]+)"|\{([^}]*)\})/g)) {
       if (m[1]) used.add(m[1]);
       else for (const id of m[2].matchAll(/"([a-z]+\.[A-Za-z]+)"/g)) used.add(id[1]);
     }
   }
-  for (const id of used) assert.ok(ANCHORS[id], `data-guide="${id}" is not in guide/anchors.js`); // DockWindow passes it as guide="…"
+  for (const id of used) assert.ok(ANCHORS[id], `data-guide="${id}" is not in guide/anchors.js`);
   for (const id of Object.keys(ANCHORS)) assert.ok(used.has(id), `anchor ${id} is registered but no element carries it`);
 });
 

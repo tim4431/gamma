@@ -55,7 +55,7 @@ import { documentView, viewerOf } from "../documents/documentView.js";
 import DocumentPane from "../documents/DocumentPane.jsx";
 import { API, apiJson, assetUrl } from "../shared/lib/utils";
 import { LabelIcon, MoreIcon, NotebookIcon } from "../shared/ui/Icons";
-import { InWindowHeader } from "../shared/ui/Widgets";
+import { InWindowHeader } from "./DockActions.jsx";
 import { PAGE_HEADER, pageHeaderPlaces } from "../app/pageHeaderItems.js";
 import { barIcon } from "../app/barIcons.js";
 import { BarItem, barPress } from "../app/barPress.js";

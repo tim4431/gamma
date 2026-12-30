@@ -226,7 +226,7 @@ export function Toggle({ checked, onChange, disabled, label, "aria-label": name,
 // `options` are [value, label, Icon, tooltip]. An option with an icon has
 // a compact form, the icon alone with its word kept as the button's name
 // (and tooltip, without one of its own): a narrow dock window's header
-// turns it on (app.css .dockWindowHeader). A fifth element is a count
+// turns it on (workspace/dock.css .dockWindowHeader). A fifth element is a count
 // after the label, muted and tabular (a filter's "Errors 3"; null: none).
 // It never wraps: on a line too short for it, it scrolls sideways
 // (useScrollEdges marks where more hides; settings.css .segGroup), the

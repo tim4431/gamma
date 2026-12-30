@@ -1,4 +1,4 @@
-import { Account, FAKE_AI_MODELS, PYTHON, ROOT, Server, aiModelsAnswer, arrived, fakeAiModels, keyLabel, keyParts, makePdf, wakeLater, wanted } from "../harness.mjs";
+import { Account, FAKE_AI_MODELS, PYTHON, ROOT, Server, aiModelsAnswer, arrived, clickDockAction, fakeAiModels, keyLabel, keyParts, makePdf, wakeLater, wanted } from "../harness.mjs";
 import { formatViolation, gridShot, probeGrid } from "../gridProbe.mjs";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -3571,13 +3571,13 @@ export async function settingsScenarios(env) {
       await page.getByRole("listbox", { name: "All models", exact: true }).getByRole("option", { name: /^test-model-a/ }).first().click();
       await until(async () => (await modelChip.innerText()).includes("test-model-a"), { what: "the chip on the pick" });
       await until(async () => (await user.api("/api/ai/models")).roles.chat.pick.endsWith(":test-model-a"), { what: "the account's chat model" });
-      await page.locator('[title^="Chat settings"]').click();
+      await clickDockAction(page, "chat", "Chat settings");
       const popover = page.locator(".chatSettingsPop");
       await popover.locator('input[type="number"]').fill("42000");
       await popover.locator('input[type="number"]').press("Tab");
       // The master switch is worded as Settings words it.
       await popover.getByRole("checkbox", { name: "Assistant tools", exact: true }).uncheck();
-      await page.locator('[title^="Chat settings"]').click();
+      await clickDockAction(page, "chat", "Chat settings");
       await openSettings(page);
       await nav(page, "Models").click();
       await until(async () => (await defaultModel()) === "Remove test-model-a from the chat models", { what: "the chip's pick, the default" });
@@ -3609,7 +3609,7 @@ export async function settingsScenarios(env) {
       await pick(page, "Rename pages — Folder chat", "Off");
       await pick(page, "Use journal sign-ins — Folder chat", "Off");
       await page.getByRole("button", { name: "Close settings", exact: true }).click();
-      await page.locator('[title^="Chat settings"]').click();
+      await clickDockAction(page, "chat", "Chat settings");
       const state = (name) => popover.getByRole("button", { name, exact: true }).innerText();
       assertEq(await popover.getByRole("checkbox", { name: "Assistant tools", exact: true }).isChecked(), true);
       assertEq(await state("Rename pages"), "Off");
@@ -3618,7 +3618,7 @@ export async function settingsScenarios(env) {
       assertEq(await state("Use journal sign-ins"), "Off");
       // And back: the popover's choice is the one Settings shows.
       await pick(popover, "Rename pages", "Allow");
-      await page.locator('[title^="Chat settings"]').click();
+      await clickDockAction(page, "chat", "Chat settings");
       await openSettings(page);
       await nav(page, "Tools & permissions").click();
       // A kind set tool by tool opens the pane with the table unfolded.
@@ -4010,7 +4010,7 @@ export async function settingsScenarios(env) {
       const input = page.getByRole("combobox", { name: "Message AI" });
       assert(await input.isDisabled(), "a send could only fail");
       assertEq(await input.getAttribute("placeholder"), "Connect an AI service to start chatting");
-      assertEq(await page.getByRole("button", { name: "Find in this conversation" }).count(), 0, "no header tools without AI");
+      assertEq(await page.locator(".dockWindow:has(.chatPanel) .dockHeaderActions").count(), 0, "no header tools without AI");
       assertEq(await page.getByRole("button", { name: "Start dictation" }).count(), 0, "no mic without AI");
       const anthropic = tiles.getByRole("button", { name: /^Anthropic/ });
       const settings = page.getByRole("dialog", { name: "Settings", exact: true });

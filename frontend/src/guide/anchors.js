@@ -16,7 +16,7 @@
 // "recent" the one inside the element the app marks data-guide-recent (the
 // table the user just made); the first one otherwise, and when nothing is
 // marked. An anchor inside inert content is none: a folded dock window keeps
-// its body mounted, out of sight and inert (DockWindow), and nothing there
+// its body mounted, out of sight and inert (DockPane), and nothing there
 // can be pointed at until it opens. settings: the Settings pane the anchor
 // is in; the engine opens Settings there before its `open` path (a setup
 // guide's steps, guide/triggers.js), and closes it again for a later step

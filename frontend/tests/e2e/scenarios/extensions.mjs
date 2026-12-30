@@ -865,6 +865,23 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await page.locator('[data-guide="header.view"]').click();
         await page.getByRole("menuitem", { name: "Restore previous layout" }).click();
         await page.locator('[data-panel-id="slot-right"] .readingCount').getByText("2 pages read").waitFor();
+        await page.keyboard.press("Escape");
+        // A package supplies a view, the workspace supplies its tab. It
+        // can join a built-in tool, hide, close and return to the group.
+        const countTab = page.getByRole("tab", { name: "Reading count", exact: true });
+        const chatTab = page.locator('[data-dock-tab="chat"]');
+        await countTab.dragTo(chatTab);
+        const group = page.locator(".dockStrip.grouped", { has: chatTab });
+        await group.getByRole("tab", { name: "Reading count" }).waitFor();
+        await chatTab.click();
+        await dock.waitFor({ state: "hidden" });
+        await countTab.click();
+        await dock.getByText("2 pages read").waitFor();
+        await group.getByRole("button", { name: "Close Reading count" }).click();
+        await countTab.waitFor({ state: "hidden" });
+        await (await launcherRow(page, "Reading count")).click();
+        await group.getByRole("tab", { name: "Reading count", selected: true }).waitFor();
+        await dock.getByText("2 pages read").waitFor();
         await page.reload();
         await (await launcherRow(page, "Reading count")).click();
         await dock.getByText("2 pages read").waitFor();

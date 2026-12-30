@@ -4,6 +4,17 @@
 export const DOCK_SIDES = ["left", "right", "bottom"];
 export const dockSide = (layout, id) => DOCK_SIDES.find((side) => layout[side].includes(id));
 
+// Keep the toolbar light at reading widths. Reserve about two thirds
+// of the window for the title and content controls. An overflow button
+// costs one cell and is only needed when some actions would not fit.
+export function visibleActionCount(count, room, width, button, gap) {
+  const cell = button + gap;
+  const fits = Math.floor((room + gap + 0.5) / cell);
+  const budget = Math.max(1, Math.floor(width / (cell * 3)));
+  const slots = Math.min(fits, budget);
+  return slots >= count ? count : Math.max(0, slots - 1);
+}
+
 function pane(side, tabs, active, id) {
   return { side, tabs, active: tabs.includes(active) ? active : tabs[0], id: tabs.includes(id) ? id : tabs[0] };
 }

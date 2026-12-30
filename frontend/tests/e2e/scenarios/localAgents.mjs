@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { POLL_MS } from "../../../src/chat/computer/computerChat.js";
 import { marginLeft } from "../../../src/comments/marginLayout.js";
-import { Account, PYTHON, ROOT, Server, guideProgress, wanted } from "../harness.mjs";
+import { Account, PYTHON, ROOT, Server, clickDockAction, guideProgress, wanted } from "../harness.mjs";
 import { dragSelectPdfText, waitForPdf } from "./pdf.mjs";
 import { dragSelectCodeText } from "./textAnchors.mjs";
 import { TOURS } from "../../../src/guide/tours/index.js";
@@ -1105,9 +1105,9 @@ export async function localAgentScenarios(env) {
       const ctx = await desktop();
       const page = await openPage(ctx, at(main.id));
       try {
-        const dock = await codexSide(page);
+        await codexSide(page);
         await recordShellAsks(page);
-        await dock.getByRole("button", { name: "Chat settings", exact: true }).click();
+        await clickDockAction(page, "chat", "Chat settings");
         const runs = page.locator(".chatSettingsPop").getByRole("button", { name: "What Codex may run" });
         await runs.click();
         await page.getByRole("menuitemradio", { name: "Ask first", exact: true }).click();
@@ -1370,8 +1370,7 @@ export async function localAgentScenarios(env) {
         await waitForPdf(page, 1);
         const dock = await openChat(page);
         await dock.locator(".computerStrip").waitFor();
-        const settings = dock.getByRole("button", { name: "Chat settings", exact: true });
-        await settings.click();
+        await clickDockAction(page, "chat", "Chat settings");
         const pop = page.locator(".chatSettingsPop");
         await pop.getByRole("button", { name: "Read library", exact: true }).click();
         await pop.getByRole("button", { name: "Read library", pressed: true }).waitFor();
@@ -1380,7 +1379,7 @@ export async function localAgentScenarios(env) {
         await pop.getByRole("button", { name: "Comments and highlights", exact: true }).click();
         await page.locator(".uiSelectMenu").getByRole("menuitemradio", { name: "Ask", exact: true }).click();
         await pop.getByRole("button", { name: "Ask before changes", pressed: true }).waitFor();
-        await settings.click();
+        await clickDockAction(page, "chat", "Chat settings");
         await dock.getByRole("combobox", { name: "Message Codex", exact: true }).fill(COMMENT_ASK);
         await dock.getByRole("button", { name: "Send", exact: true }).click();
         const approval = dock.getByRole("group", { name: "Approval needed", exact: true });
@@ -1390,12 +1389,12 @@ export async function localAgentScenarios(env) {
         await dock.locator(".chatBubble.ai", { hasText: "Commented:" }).waitFor({ timeout: 40000 });
         const grant = dock.getByRole("button", { name: "Allowed in this chat: Comments and highlights. Ask again" });
         await grant.waitFor();
-        await settings.click();
+        await clickDockAction(page, "chat", "Chat settings");
         await pop.getByRole("button", { name: "Ask again", exact: true }).click();
         await grant.waitFor({ state: "detached" });
         await pop.getByRole("button", { name: "Allow all", exact: true }).click();
         await pop.getByRole("button", { name: "Allow all", pressed: true }).waitFor();
-        await settings.click();
+        await clickDockAction(page, "chat", "Chat settings");
         const called = heard().slice(before).find((e) => e.gamma === "comment");
         assert(called && called.http === 200 && !called.error && called.text.includes(`ok — commented on page 1, “${NOON}”`),
           `the call commented: ${JSON.stringify(called)}`);
