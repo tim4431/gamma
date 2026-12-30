@@ -19,7 +19,8 @@
 }
 .chatVoiceIntro { flex-direction: column; }
 .chatVoiceIntro .chatComposerBar { gap: var(--space-4); }
-.chatVoiceIntro .uiBtn.primary { align-self: flex-end; border-radius: var(--radius-full); }
+.chatVoiceActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); }
+.chatVoiceActions .uiBtn { border-radius: var(--radius-full); }
 .chatVoiceIntro strong, .chatVoiceText strong {
   font-size: var(--fs-sm);
   font-weight: 600;

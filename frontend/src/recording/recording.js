@@ -4,7 +4,14 @@
 // began and its measured length) and, while a tab holds the microphone,
 // that tab's lease. The block's content is the title. The server's rules
 // are gamma/recording.py; tests/recording.test.mjs.
-import { fmtDate } from "../shared/i18n/i18n.js";
+import { fmtDate, getLocale } from "../shared/i18n/i18n.js";
+
+// Dictation, voice mode and recording jobs share this preference. Both
+// transcription endpoints accept an empty language for model detection.
+export function transcriptionLanguage(preference) {
+  if (preference === "display") return getLocale();
+  return preference === "auto" ? "" : preference || "";
+}
 
 // Capture rolls over to a new segment this often, so a crash loses at most
 // this much and each file stays small enough to upload in one request.

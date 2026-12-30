@@ -1,9 +1,9 @@
 // Settings → AI › Models: the connections that supply the models first
 // (a card each, ConnectionCard.jsx; before the first one, every way to
 // connect as tiles), then what each task uses (any connection's model: the
-// account's roles, ai/useAiModels.js) and, for admins, the connections
-// shared with everyone. The agents on the account's computers are the pane
-// before it, Local agents (SettingsAgents.jsx), where it has one to show.
+// account's roles, ai/useAiModels.js), the browser's Voice settings and,
+// for admins, the shared connections. The preceding pane, Local agents
+// (SettingsAgents.jsx), shows agents on the account's computers, if any.
 // The account's own list, its Test and plan results live in App.jsx (the
 // aiKeys* group), its connect dialog in useProviderEditor
 // (providerEditor.js) and ProviderForm.jsx — these components only render
@@ -34,8 +34,7 @@ import { TaskModelMenu } from "../ai/ModelMenu.jsx";
 import { ChatModels } from "./ChatModels.jsx";
 import { T, getLocale, t } from "../shared/i18n/i18n.js";
 
-// Spoken languages for dictation, by native name. The pick "" follows the
-// display language, "auto" leaves the language to the model.
+// Spoken languages for dictation, voice mode and recordings, by native name.
 const DICTATION_LANGS = [
   ["en", t("English")], ["zh", "中文"], ["ja", "日本語"], ["ko", "한국어"],
   ["de", t("Deutsch")], ["fr", t("Français")], ["es", t("Español")], ["pt", t("Português")],
@@ -179,8 +178,9 @@ export function SharedAiProviderSettings({ setStatus, confirm, health = null, on
 // Speech to text goes through a connection that transcribes (an OpenAI
 // key, gamma/ai_settings.transcriber_for), named when the server says which.
 function speechHint(info) {
-  if (info?.transcriber) return t("Dictation and recording transcripts, through {connection}", { connection: info.transcriber.provider_name });
-  return info?.transcribe ? t("Dictation and recording transcripts, through your OpenAI connection")
+  if (!info) return "";
+  if (info.transcriber) return t("Through {connection}", { connection: info.transcriber.provider_name });
+  return info.transcribe ? t("Through your OpenAI connection")
     : t("Needs an OpenAI connection: none transcribes");
 }
 
@@ -299,9 +299,7 @@ export function AiSettings({ value, admin = false, confirm, setStatus }) {
       {/* What each task uses: once a model is offered, a row per task, the
           chat's with its list of models under it (ChatModels.jsx); the
           translation's pick is Language & translation's, beside the
-          services, so its row says the pick and leads there. Speech to
-          text needs an OpenAI credential, not a picked model
-          (gamma/ai_settings.transcriber_of), so it shows either way. */}
+          services, so its row says the pick and leads there. */}
       {providers.length ? (
         <Section title={t("What each task uses")}>
           {!info ? <Empty icon={SparklesIcon} loading>{t("Loading…")}</Empty> : <>
@@ -336,34 +334,36 @@ export function AiSettings({ value, admin = false, confirm, setStatus }) {
                 <TaskModelMenu role="decision" ai={ai} label={t("Decisions")} />
               </Row>
             )}
-            <Row icon={MicIcon} label={t("Speech to text")} scope="browser" hint={speechHint(info)}
-              className={info.transcribe ? "" : "aiTaskMissing"}
-              title={t("The model behind the chat's mic and the transcripts written under recordings, on this browser. gpt-4o-transcribe is what ChatGPT dictation uses; it needs an OpenAI-protocol key.")}>
-              <MenuSelect
-                label={t("Speech to text")} value={value.dictationModel} onChange={value.setDictationModel}
-                options={[
-                  ["gpt-4o-transcribe", "gpt-4o-transcribe"],
-                  ["gpt-4o-mini-transcribe", "gpt-4o-mini-transcribe"],
-                  ["whisper-1", "whisper-1"],
-                ]}
-              />
-            </Row>
-            <div className="setSubRows">
-              <Row icon={GlobeIcon} label={t("Spoken language")} hint={t("Naming the language improves accuracy")}
-                title={t("Telling the model the spoken language improves accuracy; auto-detect handles mixed or unlisted languages. Kept on this browser.")}>
-                <MenuSelect
-                  label={t("Spoken language")} value={value.dictationLang} onChange={value.setDictationLang}
-                  options={[
-                    ["", `${t("Display language")} (${DICTATION_LANGS.find(([code]) => code === getLocale())?.[1] || getLocale()})`],
-                    ["auto", t("Auto-detect")],
-                    ...DICTATION_LANGS,
-                  ]}
-                />
-              </Row>
-            </div>
           </>}
         </Section>
       ) : null}
+
+      {/* Browser speech needs the language pick even before the first connection. */}
+      <Section title={t("Voice")} scope="browser">
+        <Row icon={MicIcon} label={t("Speech to text")} hint={speechHint(info)}
+          className={info && !info.transcribe ? "aiTaskMissing" : ""}
+          title={t("The transcription model needs an OpenAI-compatible API key. Browser speech recognition works without one.")}>
+          <MenuSelect
+            label={t("Speech to text")} value={value.dictationModel} onChange={value.setDictationModel}
+            options={[
+              ["gpt-4o-transcribe", "gpt-4o-transcribe"],
+              ["gpt-4o-mini-transcribe", "gpt-4o-mini-transcribe"],
+              ["whisper-1", "whisper-1"],
+            ]}
+          />
+        </Row>
+        <Row icon={GlobeIcon} label={t("Spoken language")} hint={t("Shared by dictation, voice mode and recordings")}
+          title={t("Auto-detect handles mixed languages with a transcription connection. Browser speech recognition uses one language at a time. Voice mode reads each reply in its own language.")}>
+          <MenuSelect
+            label={t("Spoken language")} value={value.dictationLang} onChange={value.setDictationLang}
+            options={[
+              ["auto", t("Auto-detect")],
+              ["display", `${t("Display language")} (${DICTATION_LANGS.find(([code]) => code === getLocale())?.[1] || getLocale()})`],
+              ...DICTATION_LANGS,
+            ]}
+          />
+        </Row>
+      </Section>
 
       {/* A shared change reads the account's list again too: an admin's
           holds the shared entries, which can end the first run. */}

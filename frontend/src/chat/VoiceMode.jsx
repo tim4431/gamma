@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { gestureContext } from "../recording/recorder.js";
-import { getLocale, t } from "../shared/i18n/i18n.js";
+import { transcriptionLanguage } from "../recording/recording.js";
+import { t } from "../shared/i18n/i18n.js";
 import { useStableActions } from "../shared/lib/stableActions.js";
 import { MicIcon, MicOffIcon, StopIcon, XIcon } from "../shared/ui/Icons";
 import { keepSelection } from "../shared/ui/press.js";
@@ -33,7 +34,10 @@ function Control({ label, onClick, children, className = "" }) {
 // The lifetime of the voice controls owns both the mic and playback. A
 // sent chat message belongs to the usual session and survives closing them.
 export default function VoiceMode({ settings, canTranscribe, onPdf, onAsk, onEnd, conversation, stop, busy, last, failed }) {
-  const [browser, setBrowser] = useState(() => !!speechRecognizer());
+  // Browser speech needs one language up front. A transcriber can listen
+  // without a language hint, including when the speaker switches languages.
+  const requested = transcriptionLanguage(settings.dictationLang);
+  const [browser, setBrowser] = useState(() => !!speechRecognizer() && (!!requested || !canTranscribe));
   const [phase, setPhase] = useState("intro");
   const [caption, setCaption] = useState("");
   const [error, setError] = useState("");
@@ -44,8 +48,7 @@ export default function VoiceMode({ settings, canTranscribe, onPdf, onAsk, onEnd
   const previous = useRef(null);
   const chat = useRef(conversation);
   const idle = useRef(null);
-  const lang = settings.dictationLang;
-  const code = lang === "auto" ? navigator.language : lang || getLocale();
+  const code = requested || navigator.language || "en-US";
   const language = code === "zh" ? "zh-CN" : code === "en" ? "en-US" : code;
 
   function clearIdle() {
@@ -206,8 +209,16 @@ export default function VoiceMode({ settings, canTranscribe, onPdf, onAsk, onEnd
       {phase === "intro" ? <>
         <div>{browser ? t("Your browser may process speech and replies online.")
           : t("Your speech-to-text provider will transcribe each phrase. Charges may apply.")}</div>
+        {browser && !requested ? <div>{t("Browser speech uses one language ({language}). Change it in Settings → Models.", { language })}</div> : null}
         <div>{t("PDF commands run immediately. Other speech is sent to this chat and replies are read aloud.")}</div>
-        <button type="button" className="uiBtn primary sm" onMouseDown={keepSelection} onClick={start}>{t("Start listening")}</button>
+        <div className="chatVoiceActions">
+          {!browser && !requested && !error && speechRecognizer() ? (
+            <button type="button" className="uiBtn sm" onMouseDown={keepSelection} onClick={() => setBrowser(true)}>
+              {t("Use browser speech ({language})", { language })}
+            </button>
+          ) : null}
+          <button type="button" className="uiBtn primary sm" onMouseDown={keepSelection} onClick={start}>{t("Start listening")}</button>
+        </div>
       </> : null}
     </div>
   );

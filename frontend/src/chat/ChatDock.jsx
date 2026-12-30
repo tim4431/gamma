@@ -700,7 +700,7 @@ export default function ChatDock({
   // next page, agent, or someone else's conversation.
   useLayoutEffect(() => {
     setVoice(false);
-  }, [session, chatKey, pdfFile, agent.id, active, readOnly, shownChat, closed]);
+  }, [session, chatKey, pdfFile, agent.id, active, readOnly, shownChat, closed, dictationLang, dictationModel]);
   const [recSecs, setRecSecs] = useState(0);
   const recRef = useRef(null); // {recorder, blob, canceled, autoSend, baseText, analyser, amps}
   const waveCanvasRef = useRef(null);

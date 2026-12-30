@@ -378,13 +378,20 @@ Any chat model on your own or a shared connection can serve these tasks. Under t
 - **Decisions** lets extensions and connected apps check a condition, choose from a list or score an input. **If you already use Chat, no extra setup is needed.** Decisions follows your Chat model by default. With only dedicated decision models available, it uses the first one.
   - **Via chat** asks the model for a structured answer and checks it. This works with ChatGPT sign-in. Scores and probabilities are estimates and can vary across models.
   - **Decisions API** uses a model that answers these questions directly. For OpenAI, connect an API key and select `gpt-6-luna`. For a compatible gateway, mark dedicated models under **Edit… → Models → Decisions only** to keep them out of Chat.
-- **Speech to text**: the chat's mic and the transcripts written under recordings, with the **Spoken language** under it. It names the connection it goes through and needs an OpenAI key.
 
 **Check connections when Gamma opens**, the last row of Connections, checks the connections your tasks use each time Gamma opens: for free by default, with a tiny test request, or not at all.
 
 A task left alone says **Follows Chat** and uses whatever model Chat has. Its menu searches every connection's models, grouped by connection, your favorites first, with each model's context size, whether it reads pictures and, on a connection paid per token, its price.
 
 Your picks belong to your account on this server, so every device, and the server's own work such as the metadata of a clipped paper, use them. **If a model goes away** (you remove its connection or untick the model), Decisions waits for a replacement if you picked that model explicitly. Other tasks keep working on the chat model and say so: the task's row turns red with *…is no longer available. Using … instead* and a **Choose…** button, the account menu shows a notice with **Choose model**, and a translation or metadata lookup that used the chat model instead says so in Background tasks. Your pick comes back if the model does. **Removing a connection** first says which tasks lose their model and what each will use instead; with no connection left, AI features stop until you add one.
+
+### Voice
+
+In **Settings → AI → Models → Voice**, choose **Speech to text** and **Spoken language** once for dictation, voice mode and recording transcripts. These choices stay in this browser.
+
+**Auto-detect** lets the transcription model recognize speech without a language hint, including when you switch between Chinese and English. Voice mode asks before sending audio to a transcription service, which may charge for each phrase. Browser speech recognition uses one language at a time. With Auto-detect it uses your browser language. Pick a specific language or choose **Display language** to follow Gamma’s interface.
+
+When reading replies aloud, Gamma switches between Chinese and English by sentence using the voices on your device.
 
 ### Usage
 

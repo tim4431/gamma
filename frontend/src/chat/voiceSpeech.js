@@ -1,6 +1,6 @@
 import { t } from "../shared/i18n/i18n.js";
-import { codeFences } from "../shared/lib/mdCode.js";
-import { chipSegments } from "./chipText.js";
+import { blockSpans } from "../editor/mdScan.js";
+import { plainSnippet } from "../search/snippets.js";
 
 export const speechRecognizer = () => window.SpeechRecognition || window.webkitSpeechRecognition;
 
@@ -42,19 +42,53 @@ export function recognizePhrase({ signal, language, onStart, onCaption }) {
   });
 }
 
-// Speak only the prose of the completed reply. Short utterances also let
-// speech engines that cut off long paragraphs finish the whole answer.
+// Count Latin words rather than letters so a term like "transformer"
+// doesn't outweigh the Chinese around it. Keep the user's regional voice
+// and their choice for ambiguous text (numbers, other Latin languages).
+function sentenceLanguage(text, fallback) {
+  const base = fallback.split("-")[0].toLowerCase();
+  if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)) return base === "ja" ? fallback : "ja-JP";
+  if (/\p{Script=Hangul}/u.test(text)) return base === "ko" ? fallback : "ko-KR";
+  const han = text.match(/\p{Script=Han}/gu)?.length || 0;
+  const words = text.match(/\p{Script=Latin}+/gu)?.length || 0;
+  if (han && (han >= words || /[，。！？]/u.test(text))) return base === "zh" ? fallback : "zh-CN";
+  if (words && ["zh", "ja", "ko", "hi", "ru", "ar"].includes(base)
+    && !/[\p{Script=Cyrillic}\p{Script=Devanagari}\p{Script=Arabic}]/u.test(text)) return "en-US";
+  return fallback;
+}
+
+// Strip fences and formulas before splitting lines so a multiline formula
+// never becomes speech. Keep the label of a Markdown link, as the chat does.
+export function replyUtterances(text, fallback) {
+  let source = "", start = 0;
+  for (const span of blockSpans(text).sort((a, b) => a.from - b.from)) {
+    source += text.slice(start, span.from) + " ";
+    start = Math.max(start, span.to);
+  }
+  const chunks = [];
+  const segmenter = Intl.Segmenter && new Intl.Segmenter(undefined, { granularity: "sentence" });
+  for (const row of (source + text.slice(start)).split("\n")) {
+    const prose = plainSnippet(row, { mathApart: true }).trim();
+    if (!prose) continue;
+    const sentences = segmenter ? Array.from(segmenter.segment(prose), (s) => s.segment)
+      : prose.split(/(?<=[。！？!?])\s*|(?<=\.)\s+/u);
+    for (const sentence of sentences) {
+      if (!/[\p{L}\p{N}]/u.test(sentence)) continue;
+      const lang = sentenceLanguage(sentence, fallback);
+      // Some engines cut off long utterances. Keep a sentence's language
+      // even when its last few words are a number or an acronym.
+      for (const part of sentence.match(/.{1,160}(?:\s+|(?<=[，、；：])|$)|.{1,160}/gu)) {
+        chunks.push({ text: part.trim(), lang });
+      }
+    }
+  }
+  return chunks;
+}
+
 export function speakReply(text, language, signal) {
   const synth = window.speechSynthesis;
   if (!synth || !window.SpeechSynthesisUtterance) return Promise.resolve();
-  let source = "", start = 0;
-  for (const fence of codeFences(text)) {
-    source += text.slice(start, fence.from) + " ";
-    start = fence.end;
-  }
-  const prose = chipSegments(source + text.slice(start))
-    .map((s) => s.text || " ").join("").trim();
-  const chunks = prose.match(/.{1,160}(?:[。！？.!?]\s*|\s+|$)|.{1,160}/gu) || [];
+  const chunks = replyUtterances(text, language);
   return new Promise((resolve) => {
     let index = 0;
     function done() {
@@ -68,8 +102,9 @@ export function speakReply(text, language, signal) {
     function next() {
       if (signal.aborted || index === chunks.length) return done();
       try {
-        const line = new SpeechSynthesisUtterance(chunks[index++]);
-        line.lang = language;
+        const chunk = chunks[index++];
+        const line = new SpeechSynthesisUtterance(chunk.text);
+        line.lang = chunk.lang;
         line.onend = next;
         line.onerror = done;
         synth.speak(line);

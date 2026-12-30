@@ -207,9 +207,9 @@ sync never copies it, and only the two writes below change it:
   `translate` (PDF translation: a model, or a set-up service as
   `engine:<id>`), `ink` (Redraw as shapes and Convert to text) and
   `decision` (typed questions from integrations and extensions).
-  Speech to text (dictation and recording transcripts) is no task: it
-  keeps its own transcription pref, and
-  `/api/ai/models`' `transcriber` names the connection it goes through
+  Speech to text keeps the model and spoken language for dictation,
+  voice mode and recording transcripts in this browser. The
+  `transcriber` field in `/api/ai/models` names its connection
   (`transcriber_of`, the chat model's connection first).
 - **A pick** is a registry id, or `""` to follow the chat model. The chat's
   own `""` is the first model offered, the account's own before the
@@ -1670,12 +1670,18 @@ a press keeps an on-screen keyboard up.
 ### Voice mode
 
 `chat/VoiceMode.jsx` takes the composer's place during a voice session.
-It uses the spoken language from dictation, with the browser language for
-Auto-detect on engines that require a single language. The first use in a
-tab explains where speech goes. `chat/voiceSpeech.js` listens for one
-utterance through the browser. Interim words are captions only. Where
-recognition is unavailable, a user with dictation can opt into
-`chat/voiceRecording.js`. It stops the recorder after a pause and uses the
+Settings → AI → Models → Voice controls dictation, voice mode and recording
+transcripts together. `transcriptionLanguage` resolves Display language
+to the current interface language and Auto-detect to an empty hint.
+Auto-detect defaults to the configured transcriber when available, so the
+speaker can switch languages. Users can choose browser speech instead.
+With a fixed language or Display language, voice mode tries browser speech
+first. A browser recognizer needs one language and uses `navigator.language`
+for Auto-detect. Interim words are captions only.
+
+Voice mode explains each audio destination before first use in a tab.
+If browser recognition fails, switching to the transcriber requires a tap.
+`chat/voiceRecording.js` stops recording after a pause and sends the
 same `/api/ai/transcribe` request as dictation. Silence and timed-out
 recordings are discarded. The microphone closes between phrases. The
 session keeps the tap's AudioContext for the next phrase so iOS can
@@ -1686,8 +1692,10 @@ record again without another tap.
 page widget's jump and the selection popup's highlight path. A highlight
 requires a live selection in view on one page. The chat keeps its passage
 chip for a follow-up. Other utterances go through `sendChatMessage` to
-the current agent. Only the finished answer is read aloud. The mic waits
-until playback ends or the user interrupts it.
+the current agent. For a finished answer, `chat/voiceSpeech.js` chooses a
+voice language per sentence from the text, skipping fenced code and math.
+It keeps the selected language for ambiguous text. The mic waits until
+playback ends or the user interrupts it.
 
 Closing or folding the dock, hiding the tab, switching conversations or
 one minute of silence ends listening. A cancelled session discards late
