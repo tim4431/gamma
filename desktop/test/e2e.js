@@ -291,6 +291,11 @@ async function findPage(app, pred, timeout = 30_000) {
 const isBar = (u) => u.endsWith('/ui/bar.html');
 const isLauncher = (u) => u.includes('/ui/launcher.html');
 
+async function serverAction(card, title) {
+  await card.locator('.more').click();
+  await card.locator(`button[title="${title}"]`).click();
+}
+
 // The inspector runs an evaluate as soon as it arrives, in the middle of whatever
 // the main process is running (a V8 interrupt): a registry write there lands
 // between a reconcileMirrors' load and save, and that save takes it back. So the
@@ -476,6 +481,16 @@ async function main() {
       return version.trim();
     });
 
+    await step('a bad remote address keeps the form open with its error', async () => {
+      await content.click('#btnAddRemote');
+      await content.fill('#remoteUrl', 'http://bad url');
+      await content.press('#remoteUrl', 'Enter');
+      await content.waitForSelector('#remoteErr');
+      assert.match(await content.textContent('#remoteErr'), /Invalid URL/);
+      assert.equal(await content.inputValue('#remoteUrl'), 'http://bad url');
+      await content.keyboard.press('Escape');
+    });
+
     await step('create a local server from the launcher', async () => {
       await content.click('#btnAddLocal');
       await content.fill('#localName', 'Alpha');
@@ -489,7 +504,14 @@ async function main() {
     });
 
     await step('open it: sidecar starts, Gamma loads, auto-login lands', async () => {
-      await content.locator('.card', { hasText: 'Alpha' }).locator('button', { hasText: 'Open' }).click();
+      const card = content.locator('.card', { hasText: 'Alpha' });
+      const more = card.locator('.more');
+      await more.press('Enter');
+      assert.equal(await more.getAttribute('aria-expanded'), 'true');
+      await content.keyboard.press('Escape');
+      assert.equal(await more.getAttribute('aria-expanded'), 'false');
+      assert(await more.evaluate((el) => el === document.activeElement), 'Escape returns focus to the server menu button');
+      await card.locator('button', { hasText: /^Open$/ }).click();
       await waitLoggedIn(content);
       urls.alpha = new URL(content.url()).origin;
       const cur = await hook(app, (s) => s.current());
@@ -683,7 +705,7 @@ async function main() {
       await hook(app, (s) => s.loadLauncher());
       const card = content.locator('.card', { hasText: 'Beta' });
       const edit = async (on) => {
-        await card.locator('button[title="Edit server"]').click();
+        await serverAction(card, 'Edit server');
         await content.click('#swLan');
         assert.equal(await content.isVisible('#lanPort'), on, 'the port is asked while it is open');
         if (on) assert.equal(await content.inputValue('#lanPort'), String(port), 'its own port to begin with');
@@ -1026,7 +1048,7 @@ async function main() {
         await hook(app, (s) => s.loadLauncher());
         const card = content.locator('.card', { hasText: 'Self-signed' });
         await card.waitFor({ timeout: 15_000 });
-        await card.locator('button', { hasText: 'Open' }).click();
+        await card.locator('button', { hasText: /^Open$/ }).click();
       };
       nas = await serve(pairs[0]);
       const id = await hook(app, (s, url) => s.registry.addRemote('Self-signed', url).id, origin);
@@ -1725,20 +1747,20 @@ async function main() {
       assert(/\d+(\.\d+)? (KB|MB|GB) on disk/.test(detail), detail);
       assert(detail.includes(urls.alpha), 'the running server\'s address: ' + detail);
       assert.equal(await content.getAttribute('html', 'data-theme'), 'light');
-      const badges = await content.locator('.badge.last').count();
+      const badges = await content.locator('.badge.last:visible').count();
       assert.equal(badges, 1, 'one last-opened badge');
       // The address to give the Gamma Connector: copied, and in the credentials.
-      await alpha.locator('button[title="Copy address"]').click();
+      await serverAction(alpha, 'Copy address');
       await waitFor(async () => (await content.textContent('#status')).includes(`Copied ${urls.alpha}`), 'the copy reported', 5_000);
       assert.equal(await hook(app, (s) => s.copied()), urls.alpha, 'the address copied');
       // The card's folder and log buttons go to the file manager, recorded only.
       const where = await hook(app, (s, id) => ({ data: s.registry.get(id).dataDir, log: s.logPath(id) }), ids.alpha);
       const seen = await hook(app, (s) => s.externalOpens.length);
-      await alpha.locator('button[title="Open data folder"]').click();
-      await alpha.locator('button[title="Show server log"]').click();
+      await serverAction(alpha, 'Open data folder');
+      await serverAction(alpha, 'Show server log');
       await waitFor(async () => (await hook(app, (s) => s.externalOpens.slice())).slice(seen).length === 2, 'both recorded', 5_000);
       assert.deepEqual((await hook(app, (s) => s.externalOpens.slice())).slice(seen), [where.data, where.log], 'the data folder, then the log');
-      await alpha.locator('button[title="Show credentials"]').click();
+      await serverAction(alpha, 'Show credentials');
       assert((await content.textContent('#credsText')).includes(`server:   ${urls.alpha}`), 'the credentials name the address');
       await content.click('#dlgCreds .uiBtn.primary');
       return detail;
@@ -1746,12 +1768,12 @@ async function main() {
 
     await step('rename + remove from the launcher', async () => {
       const beta = content.locator('.card', { hasText: 'Beta' }).first();
-      await beta.locator('button[title="Edit server"]').click();
+      await serverAction(beta, 'Edit server');
       await content.fill('#renameName', 'Beta renamed');
       await content.click('#btnRename');
       await content.locator('.card', { hasText: 'Beta renamed' }).waitFor();
       const dead = content.locator('.card', { hasText: 'Alpha by URL' }).first();
-      await dead.locator('button[title="Remove server"]').click();
+      await serverAction(dead, 'Remove server');
       await content.click('#btnRemoveWipe');
       await waitFor(async () => (await content.locator('.card', { hasText: 'Alpha by URL' }).count()) === 0, 'card gone');
       const names = await hook(app, (s) => s.registry.load().servers.map((w) => w.name));

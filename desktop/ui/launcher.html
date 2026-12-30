@@ -1,5 +1,5 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
@@ -11,86 +11,157 @@
   body { overflow-y: auto; }
   /* Until the first list arrives: the page's colour only, no empty list. */
   html[data-loading] .wrap { visibility: hidden; }
-  .wrap { max-width: 680px; margin: 0 auto; padding: 40px 28px 64px; }
-  .head { display: flex; align-items: center; gap: 14px; margin-bottom: var(--space-3); }
-  .head svg { width: 40px; height: 40px; flex-shrink: 0; }
-  h1 { font-size: var(--fs-xl); font-weight: 600; line-height: var(--lh-tight); margin: 0; }
-  .sub { color: var(--text-muted); margin: 0 0 26px; }
-  /* A section label: Gamma's (sentence case, the text keeps its own case). */
-  .sectionTitle { display: flex; align-items: center; gap: var(--space-4); color: var(--text-secondary); font-size: var(--fs-xs); font-weight: 600; margin: 22px 0 var(--space-4); }
-  .cards { display: flex; flex-direction: column; gap: var(--space-4); }
-  .card {
-    background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg);
-    padding: var(--space-5) 14px; display: flex; align-items: center; gap: var(--space-5);
+  .wrap {
+    max-width: 752px; margin: 0 auto; padding: calc(2 * var(--space-7)) var(--space-7);
+    padding-bottom: max(var(--space-8), env(safe-area-inset-bottom)); overflow-wrap: anywhere;
   }
-  .card:hover { border-color: var(--border-light); }
-  .card .kind { width: 34px; height: 34px; border-radius: var(--radius-md); background: var(--bg-elevated); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; color: var(--text-muted); flex-shrink: 0; }
-  .card .kind svg { width: 20px; height: 20px; stroke-width: 1.92; }
-  .card .info { flex: 1; min-width: 0; }
-  .card .name { font-weight: 600; font-size: var(--fs-md); display: flex; align-items: center; gap: var(--space-4); }
-  .card .name .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .badge { font-size: var(--fs-2xs); font-weight: 500; color: var(--text-muted); border: 1px solid var(--border); border-radius: var(--radius-full); padding: 1px 7px; flex-shrink: 0; }
-  .badge.last { color: var(--accent); border-color: var(--accent-bg); background: var(--accent-bg-light); }
-  .card .detail { color: var(--text-muted); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: var(--space-1); }
-  .card .detail.lan { white-space: normal; }
-  .card .detail .sep { margin: 0 var(--space-3); color: var(--text-dim); }
-  .card .detail .addr { font-family: var(--font-mono); color: var(--text-secondary); -webkit-user-select: text; user-select: text; }
-  .card .actions { display: flex; align-items: center; gap: var(--space-1); flex-shrink: 0; }
-  .card .actions .uiBtn { margin-right: var(--space-3); }
-  .adders { display: flex; gap: var(--space-4); margin-top: var(--space-5); }
-  .status { margin-top: var(--space-6); color: var(--text-muted); min-height: 20px; font-size: var(--fs-xs); }
+  .head { display: flex; align-items: center; gap: var(--space-6); margin-bottom: var(--space-7); }
+  .head svg { width: 44px; height: 44px; flex-shrink: 0; }
+  h1, h2 { font-weight: 600; line-height: var(--lh-tight); margin: 0; }
+  h1 { font-size: var(--fs-2xl); }
+  h2 { font-size: var(--fs-lg); margin: var(--space-8) 0 var(--space-5); }
+  .sub { color: var(--text-hint); margin: var(--space-1) 0 0; }
+  .servers, .settings {
+    background: var(--bg-card); border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg); box-shadow: var(--shadow-1);
+  }
+  .card {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) 96px auto;
+    align-items: center; gap: var(--layout-gutter); padding: var(--layout-inset);
+  }
+  .card + .card, .adders { border-top: 1px solid var(--border-subtle); }
+  .kind {
+    display: grid; place-items: center; width: 38px; height: 38px;
+    border-radius: var(--radius-lg); background: var(--bg-raised); color: var(--text-secondary);
+  }
+  .kind.local { background: var(--accent-bg); color: var(--accent-text); }
+  .kind svg { width: 20px; height: 20px; stroke-width: 1.92; }
+  .name { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+  .name .text { font-size: var(--fs-body); font-weight: 600; line-height: var(--lh-label); }
+  .badge {
+    font-size: var(--fs-2xs); font-weight: 500; color: var(--text-hint);
+    border-radius: var(--radius-full); background: var(--bg-block); padding: 1px var(--space-4);
+  }
+  .badge.last { color: var(--accent-text); background: var(--accent-bg); }
+  .detail, .lan { color: var(--text-hint); font-size: var(--fs-xs); margin-top: var(--space-2); }
+  .addr { -webkit-user-select: text; user-select: text; }
+  .network { margin-top: var(--space-3); }
+  .network .badge { display: inline-block; }
+  .health { display: flex; align-items: center; gap: var(--space-3); font-size: var(--fs-xs); color: var(--text-hint); }
+  .actions { display: flex; align-items: center; gap: var(--space-4); }
+  .actions .more { width: var(--ctl-btn-sm); height: var(--ctl-btn-sm); }
+  .more[aria-expanded="true"] { background: var(--bg-active); color: var(--text-primary); }
+  .more svg { width: 20px; height: 20px; }
+  .serverMenu {
+    position: fixed; z-index: var(--z-dropdown); width: min(200px, 90vw); overflow-y: auto;
+    padding: var(--space-2); background: var(--bg-elevated); border: 1px solid var(--border);
+    border-radius: var(--radius-md); box-shadow: var(--shadow-2);
+  }
+  .serverMenu button {
+    display: flex; align-items: center; gap: var(--space-4); width: 100%; min-height: var(--ctl-btn-sm);
+    font: inherit; padding: var(--space-3) var(--space-4); border: 0; border-radius: var(--radius-sm);
+    color: var(--text-primary); background: transparent; cursor: pointer; text-align: left; outline-offset: -2px;
+  }
+  .serverMenu button:hover { background: var(--bg-hover); }
+  .serverMenu svg { width: var(--glyph-md); height: var(--glyph-md); stroke-width: 2.4; color: var(--text-muted); }
+  .serverMenu .danger, .serverMenu .danger svg { color: var(--danger); }
+  .serverMenu .danger:hover { background: var(--danger-bg); }
+  .serverMenu hr { border: 0; border-top: 1px solid var(--border-subtle); margin: var(--space-2); }
+  .adders {
+    display: flex; align-items: center; justify-content: space-evenly;
+    gap: var(--space-2); padding: var(--space-4); background: var(--bg-block);
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+  }
+  .adders .uiBtn { padding-inline: var(--space-4); gap: var(--space-4); }
+  .adders svg { color: var(--accent-text); }
+  body[data-touch] :is(.serverMenu button, .uiBtn) { min-height: var(--layout-row-compact); }
+  .status { margin-top: var(--space-5); color: var(--text-hint); font-size: var(--fs-sm); }
+  .status:empty { margin: 0; }
   .status.err { color: var(--danger); white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
+  #retryList { margin-top: var(--space-4); }
 
   /* A server that would not open: what happened, in its own words underneath,
      and the one thing that would fix it. Raw output stays folded away. */
-  .fail { margin-top: var(--space-6); border: 1px solid var(--border); border-left: 3px solid var(--danger); border-radius: var(--radius-lg); background: var(--bg-card); padding: var(--space-5) 14px; }
+  .fail { margin-top: var(--space-6); border: 1px solid var(--border); border-left: 3px solid var(--danger); border-radius: var(--radius-lg); background: var(--bg-card); padding: var(--space-5) var(--space-6); }
   .fail .fHead { display: flex; align-items: flex-start; gap: var(--space-4); }
   .fail .fHead > svg { width: 16px; height: 16px; stroke-width: 2.4; color: var(--danger); flex-shrink: 0; margin-top: 1px; }
   .fail .fTitle { font-size: var(--fs-sm); font-weight: 600; flex: 1; }
   .fail .fHint { color: var(--text-muted); font-size: var(--fs-xs); margin-top: var(--space-3); }
   .fail .fDetail, .fail details pre { font-family: var(--font-mono); line-height: 1.5; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-md); -webkit-user-select: text; user-select: text; }
   .fail .fDetail { font-size: var(--fs-xs); color: var(--text-secondary); padding: var(--space-3) var(--space-4); margin-top: var(--space-4); white-space: pre-wrap; }
-  .fail .fActs { display: flex; gap: var(--space-3); margin-top: 10px; flex-wrap: wrap; }
+  .fail .fActs { display: flex; gap: var(--space-3); margin-top: var(--space-5); flex-wrap: wrap; }
   /* A certificate the card offers to trust: what it says of itself, the fingerprint to compare. */
-  .fail .fCert { margin-top: var(--space-4); font-size: var(--fs-xs); color: var(--text-secondary); display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; }
+  .fail .fCert { margin-top: var(--space-4); font-size: var(--fs-xs); color: var(--text-secondary); display: grid; grid-template-columns: max-content 1fr; gap: var(--space-2) var(--space-5); }
   .fail .fCert .k { color: var(--text-muted); }
   .fail .fCert .v { overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
   .fail .fCert .v.mono { font-family: var(--font-mono); }
   .fail .fNote { color: var(--danger); font-size: var(--fs-xs); margin-top: var(--space-3); }
-  dialog .formActs { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: 10px; }
-  .fail details { margin: 10px 0 0; }
-  .fail details pre { margin: var(--space-3) 0 0; max-height: 220px; overflow: auto; font-size: var(--fs-2xs); color: var(--text-muted); padding: var(--space-4) 10px; }
-  .empty { color: var(--text-muted); text-align: center; padding: 30px var(--space-6); border: 1px dashed var(--border-light); border-radius: var(--radius-lg); }
-  .empty b { color: var(--text-secondary); }
+  dialog .formActs { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-5); }
+  .fail details { margin: var(--space-5) 0 0; }
+  .fail details pre { margin: var(--space-3) 0 0; max-height: 220px; overflow: auto; font-size: var(--fs-2xs); color: var(--text-muted); padding: var(--space-4) var(--space-5); }
+  .empty { color: var(--text-hint); text-align: center; padding: var(--space-8) var(--space-6); }
+  .empty strong { display: block; margin-bottom: var(--space-2); font-size: var(--fs-md); font-weight: 600; color: var(--text-primary); }
+  .fail .uiBtn, dialog .uiBtn { white-space: normal; }
 
   dialog {
     background: var(--bg-elevated); color: var(--text-primary); border: 1px solid var(--border);
-    border-radius: var(--radius-lg); box-shadow: var(--shadow-3); padding: 20px; width: 440px; max-width: 90vw;
+    border-radius: var(--radius-lg); box-shadow: var(--shadow-3); padding: var(--space-7); width: 440px; max-width: 92vw; overflow-wrap: anywhere;
   }
   dialog::backdrop { background: rgba(0, 0, 0, 0.4); }
   dialog h3 { margin: 0 0 var(--space-5); font-size: var(--fs-md); font-weight: 600; }
   dialog p { margin: 0 0 var(--space-4); color: var(--text-muted); font-size: var(--fs-xs); }
-  dialog label { display: block; color: var(--text-muted); font-size: var(--fs-xs); margin: 10px 0 var(--space-2); }
-  dialog .row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-4); margin-top: 18px; }
-  .creds { font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1.7; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-4) 10px; -webkit-user-select: text; user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; }
+  dialog label:not(.switch) { display: block; color: var(--text-hint); font-size: var(--fs-xs); margin: var(--space-5) 0 var(--space-2); }
+  dialog .row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-4); margin-top: var(--space-6); }
+  .creds { font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1.7; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-4) var(--space-5); -webkit-user-select: text; user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-  .settings { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-5) 14px; }
-  .setRow { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); padding: var(--space-3) 0; }
-  .setRow .l { font-size: var(--fs-sm); }
-  .setRow .d { color: var(--text-muted); font-size: var(--fs-xs); margin-top: 1px; }
-  .setRow .d.path { font-family: var(--font-mono); word-break: break-all; -webkit-user-select: text; user-select: text; }
-  .setRow .btns { display: flex; gap: var(--space-3); flex-shrink: 0; }
+  .settings { padding-inline: var(--layout-inset); }
+  .setRow { display: flex; align-items: center; gap: var(--layout-gutter); min-height: var(--layout-row); padding: var(--space-4) 0; }
+  .setRow + .setRow { border-top: 1px solid var(--border-subtle); }
+  .setRow > svg { width: var(--glyph-md); height: var(--glyph-md); color: var(--text-muted); flex-shrink: 0; }
+  .setRow > div:first-of-type { flex: 1; min-width: 0; }
+  .setRow .l { font-weight: 500; line-height: var(--lh-label); }
+  .setRow label.l { cursor: pointer; }
+  .setRow .d { color: var(--text-hint); font-size: var(--fs-xs); margin-top: var(--space-1); }
+  .setRow .d.path { font-family: var(--font-mono); -webkit-user-select: text; user-select: text; }
+  .setRow .btns { display: flex; gap: var(--space-3); flex-wrap: wrap; }
+  #dataRootGoes { color: var(--warn-text); margin-top: var(--space-2); }
   .moveProgress { margin-top: var(--space-3); }
   .moveProgress progress { display: block; width: 100%; max-width: 360px; height: 4px; appearance: none; border: none; border-radius: 2px; overflow: hidden; background: var(--border); }
   .moveProgress progress::-webkit-progress-bar { background: var(--border); }
-  .moveProgress progress::-webkit-progress-value { background: var(--accent); transition: width 0.15s; }
-  details { margin-top: 14px; color: var(--text-muted); }
+  .moveProgress progress::-webkit-progress-value { background: var(--accent); transition: width var(--dur-base); }
+  details { margin-top: var(--space-6); color: var(--text-muted); }
   details summary { cursor: pointer; font-size: var(--fs-xs); }
-  details .settings { margin-top: var(--space-4); }
-  details label { display: block; font-size: var(--fs-xs); margin: var(--space-4) 0 3px; }
-  details .row { margin-top: var(--space-5); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  details .settings { margin-top: var(--space-4); padding-block: var(--space-5); }
+  details label { display: block; font-size: var(--fs-xs); margin: var(--space-4) 0 var(--space-2); }
+  details .row { margin-top: var(--space-5); display: flex; justify-content: space-between; align-items: center; gap: var(--space-5); }
   .detected { font-size: var(--fs-2xs); }
-  .foot { margin-top: 26px; color: var(--text-dim); font-size: var(--fs-2xs); display: flex; justify-content: space-between; }
+  .foot { margin-top: var(--space-6); color: var(--text-muted); font-size: var(--fs-2xs); display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); justify-content: space-between; }
+
+  @media (max-width: 620px) {
+    .wrap { padding-inline: var(--space-6); padding-top: var(--space-7); }
+    .head { gap: var(--space-5); }
+    h1 { font-size: var(--fs-xl); }
+    .card { grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-2) var(--space-4); padding: var(--space-5); }
+    .kind { width: var(--layout-media); height: var(--layout-media); }
+    .health { grid-column: 2; }
+    .actions { grid-column: 3; grid-row: 1 / 3; gap: var(--space-1); }
+    .adders { flex-direction: column; align-items: stretch; }
+    .adders .uiBtn { justify-content: start; }
+    .setRow.withButton { flex-wrap: wrap; }
+    .withButton > div:first-of-type { flex-basis: calc(100% - var(--glyph-md) - var(--layout-gutter)); }
+    .withButton > :last-child { margin-inline-start: calc(var(--glyph-md) + var(--layout-gutter)); }
+    .fail .fCert { grid-template-columns: 1fr; }
+    dialog { padding: var(--space-6); }
+  }
+  @media (max-width: 440px) {
+    .card { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: var(--space-4); }
+    .info { grid-column: 2 / -1; }
+    .health { grid-column: 1 / 3; }
+    .actions { grid-row: 2; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::after { transition: none !important; }
+  }
 </style>
 <script>
   // Gamma's theme on the chrome: tokens.css derives each theme's colours
@@ -109,9 +180,9 @@
 </script>
 </head>
 <body>
-<div class="wrap">
-  <div class="head">
-    <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+<main class="wrap">
+  <header class="head">
+    <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <rect width="32" height="32" rx="7" fill="#1e1e1c"/>
       <path d="M 6 16 C 9 10.5 13 10.5 16 16 C 19 21.5 23 21.5 26 16" stroke="#e8a020" stroke-width="1.2" fill="none" opacity="0.6" stroke-linecap="round"/>
       <path d="M 6 16 C 9 21.5 13 21.5 16 16 C 19 10.5 23 10.5 26 16" stroke="#e8a020" stroke-width="1.2" fill="none" opacity="0.6" stroke-linecap="round"/>
@@ -122,20 +193,27 @@
     </svg>
     <div>
       <h1>Servers</h1>
+      <p class="sub">Open your libraries on <span id="thisDevice">this computer</span> or a remote server.</p>
     </div>
-  </div>
-  <p class="sub">A server keeps your libraries: one run on <span id="thisDevice">this computer</span>, or a Gamma you host elsewhere. Inside a server, workspaces (your own and shared ones) are switched from the toolbar, together with the servers.</p>
+  </header>
 
-  <div class="cards" id="cards"></div>
-  <div class="adders">
-    <button class="uiBtn primary" hidden id="btnAddLocal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>New local server</button>
-    <button class="uiBtn" id="btnAddRemote"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"/></svg>Add remote server…</button>
-    <!-- A directory on this computer becomes a folder of Gamma kept in step with it (lib/vaults.js addSyncedFolder); its tracking dialog opens in the server's window. -->
-    <button class="uiBtn" hidden id="btnAddVault" title="A directory on this computer becomes a folder of Gamma, its files kept in step with it"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10v6"/><path d="M9 13h6"/></svg>Add a synced folder…</button>
-  </div>
-  <div class="status" id="status"></div>
+  <section class="servers" aria-label="Servers">
+    <div class="empty" id="empty" hidden>
+      <strong>No servers yet</strong>
+      <span id="emptyPrompt"></span>
+    </div>
+    <div class="cards" id="cards"></div>
+    <div class="adders">
+      <button class="uiBtn ghost" hidden id="btnAddLocal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>New local server</button>
+      <button class="uiBtn ghost" id="btnAddRemote"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"/></svg>Add remote server</button>
+      <!-- A directory on this computer becomes a folder of Gamma kept in step with it (lib/vaults.js addSyncedFolder); its tracking dialog opens in the server's window. -->
+      <button class="uiBtn ghost" hidden id="btnAddVault" title="Keep a folder on this computer in sync with Gamma"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10v6"/><path d="M9 13h6"/></svg>Add synced folder</button>
+    </div>
+  </section>
+  <div class="status" id="status" role="status"></div>
+  <button class="uiBtn sm" id="retryList" hidden>Try again</button>
 
-  <div class="fail" id="fail" hidden>
+  <div class="fail" id="fail" role="alert" hidden>
     <div class="fHead">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
       <div class="fTitle" id="failTitle"></div>
@@ -152,49 +230,54 @@
     </details>
   </div>
 
-  <div id="settingsBlock" hidden>
-    <div class="sectionTitle">Settings</div>
+  <section id="settingsBlock" hidden>
+    <h2>Settings</h2>
     <div class="settings">
       <div class="setRow">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>
         <div>
-          <div class="l">Reopen the last server at launch</div>
-          <div class="d">Off: start on this page every time.</div>
+          <label class="l" for="swOpenLast">Reopen the last server at launch</label>
         </div>
         <label class="switch"><input type="checkbox" role="switch" id="swOpenLast" aria-label="Reopen the last server at launch"><span class="switchTrack"></span></label>
       </div>
       <div class="setRow">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5"/></svg>
         <div>
-          <div class="l">Keep running in the background</div>
-          <div class="d">Closing the window leaves Gamma in the tray; clones, synced folders and files keep syncing.</div>
+          <label class="l" for="swBackground">Keep running in the background</label>
+          <div class="d">Gamma stays in the tray and keeps syncing when you close the window.</div>
         </div>
         <label class="switch"><input type="checkbox" role="switch" id="swBackground" aria-label="Keep running in the background"><span class="switchTrack"></span></label>
       </div>
       <div class="setRow" id="rowLogin">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10M6 5a9 9 0 1 0 12 0"/></svg>
         <div>
-          <div class="l">Start at login</div>
-          <div class="d">Starts hidden in the tray when you sign in to this computer (the installed app only).</div>
+          <label class="l" for="swLogin">Start at login</label>
+          <div class="d">Launch the installed app in the tray when you sign in.</div>
         </div>
         <label class="switch"><input type="checkbox" role="switch" id="swLogin" aria-label="Start at login"><span class="switchTrack"></span></label>
       </div>
       <div class="setRow" id="rowOpenWithFiles" hidden>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5"/></svg>
         <div>
-          <div class="l">Gamma in Open with</div>
+          <label class="l" for="swOpenWithFiles">Gamma in Open with</label>
           <div class="d" id="openWithFilesText"></div>
         </div>
         <label class="switch"><input type="checkbox" role="switch" id="swOpenWithFiles" aria-label="Gamma in Open with"><span class="switchTrack"></span></label>
       </div>
       <div class="setRow" id="rowOpenWithFolders" hidden>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
         <div>
-          <div class="l" id="openWithFoldersLabel"></div>
+          <label class="l" for="swOpenWithFolders" id="openWithFoldersLabel"></label>
           <div class="d" id="openWithFoldersText"></div>
         </div>
         <label class="switch"><input type="checkbox" role="switch" id="swOpenWithFolders"><span class="switchTrack"></span></label>
       </div>
-      <div class="setRow">
+      <div class="setRow withButton">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13 6 4h12l3 9M6 17h.1M10 17h.1"/><rect x="2" y="13" width="20" height="8" rx="2"/></svg>
         <div>
           <div class="l">Local server storage</div>
           <div class="d path" id="dataRootText"></div>
-          <div class="d" id="dataRootGoes" hidden>Uninstalling the Microsoft Store version deletes this folder and the libraries in it. To keep them past an uninstall, move them to a folder of your own with Change…</div>
+          <div class="d" id="dataRootGoes" hidden>Uninstalling the Microsoft Store app deletes this folder. Move your libraries first to keep them.</div>
           <div class="moveProgress" id="dataMove" hidden>
             <progress id="dataMoveBar" max="1" value="0"></progress>
             <div class="d" id="dataMoveText"></div>
@@ -205,7 +288,8 @@
           <button class="uiBtn sm" id="btnDataRoot">Change…</button>
         </div>
       </div>
-      <div class="setRow">
+      <div class="setRow withButton">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M3 16v3a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3"/></svg>
         <div>
           <div class="l">Updates</div>
           <div class="d" id="updText"></div>
@@ -215,28 +299,50 @@
     </div>
 
     <details id="advanced">
-      <summary>Advanced: run local servers from a source checkout</summary>
+      <summary>Run local servers from a source checkout</summary>
       <div class="settings">
-        <label>Python executable (blank = auto-detect)</label>
+        <label for="setPython">Python executable (blank = auto-detect)</label>
         <input class="uiInput mono" id="setPython" spellcheck="false" />
-        <label>Backend directory</label>
+        <label for="setBackend">Backend directory</label>
         <input class="uiInput mono" id="setBackend" spellcheck="false" />
-        <label>Frontend dist directory</label>
+        <label for="setStatic">Frontend dist directory</label>
         <input class="uiInput mono" id="setStatic" spellcheck="false" />
         <div class="row">
-          <span class="detected">Dev mode: repo auto-detected.</span>
+          <span class="detected">Development checkout detected.</span>
           <button class="uiBtn sm" id="btnSaveSettings">Save</button>
         </div>
       </div>
     </details>
-  </div>
+  </section>
 
-  <div class="foot"><span id="version"></span><span id="userData" style="-webkit-user-select:text;user-select:text"></span></div>
-</div>
+  <footer class="foot"><span id="version"></span><span id="userData" style="-webkit-user-select:text;user-select:text"></span></footer>
+</main>
+
+<template id="serverRow">
+  <div class="card" role="group">
+    <div class="kind" role="img"></div>
+    <div class="info">
+      <div class="name"><span class="text"></span><span class="badge last" hidden>Last opened</span></div>
+      <div class="detail"><span class="addr"></span><span class="size"></span></div>
+      <div class="network" hidden>
+        <span class="badge"></span>
+        <div class="lan"></div>
+      </div>
+    </div>
+    <div class="health"><span class="dot"></span><span class="label"></span></div>
+    <div class="actions">
+      <button class="uiBtn open">Open</button>
+      <button class="ctlBtn more" title="More actions" aria-haspopup="menu" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+      </button>
+      <div class="serverMenu" role="menu" hidden></div>
+    </div>
+  </div>
+</template>
 
 <dialog id="dlgDataRoot">
   <h3>Change storage folder</h3>
-  <p>New folder:</p>
+  <p>New folder</p>
   <div class="creds" id="dataRootNew"></div>
   <p id="dataRootMoveNote"></p>
   <div class="row">
@@ -246,33 +352,37 @@
   </div>
 </dialog>
 
-<dialog id="dlgLocal">
-  <h3>New local server</h3>
-  <p>A Gamma of its own, stored on this computer. The shell runs it for you and signs you in; create workspaces inside it from Gamma's account menu.</p>
-  <label>Name</label>
+<dialog id="dlgLocal" aria-labelledby="localTitle">
+  <h3 id="localTitle">New local server</h3>
+  <p>Your libraries stay on this computer. Gamma starts the server and signs you in automatically.</p>
+  <label for="localName">Name</label>
   <input class="uiInput" id="localName" placeholder="My library" />
+  <p class="status err" role="alert" id="localErr" hidden></p>
   <div class="row">
     <button class="uiBtn" onclick="dlgLocal.close()">Cancel</button>
     <button class="uiBtn primary" id="btnCreateLocal">Create</button>
   </div>
 </dialog>
 
-<dialog id="dlgRemote">
-  <h3>Add remote server</h3>
-  <p>A Gamma you host elsewhere (NAS, VPS). You sign in with that server's accounts.</p>
-  <label>Server URL</label>
-  <input class="uiInput mono" id="remoteUrl" placeholder="https://gamma.example.com  or  http://192.168.1.10:9001" spellcheck="false" autocapitalize="off" autocorrect="off" inputmode="url" />
-  <label>Name (optional)</label>
+<dialog id="dlgRemote" aria-labelledby="remoteTitle">
+  <h3 id="remoteTitle">Add remote server</h3>
+  <p>Enter the address of an existing Gamma server. Sign in with your account on that server.</p>
+  <label for="remoteUrl">Server URL</label>
+  <input class="uiInput mono" id="remoteUrl" placeholder="https://gamma.example.com" spellcheck="false" autocapitalize="off" autocorrect="off" inputmode="url" />
+  <label for="remoteName">Name (optional)</label>
   <input class="uiInput" id="remoteName" placeholder="Home server" />
+  <p class="status err" role="alert" id="remoteErr" hidden></p>
   <div class="row">
     <button class="uiBtn" onclick="dlgRemote.close()">Cancel</button>
     <button class="uiBtn primary" id="btnCreateRemote">Add</button>
   </div>
 </dialog>
 
-<dialog id="dlgRename">
+<dialog id="dlgRename" aria-labelledby="dlgRenameTitle">
   <h3 id="dlgRenameTitle">Rename server</h3>
+  <label for="renameName">Name</label>
   <input class="uiInput" id="renameName" aria-label="Name" />
+  <label for="renameUrl" id="renameUrlLabel" hidden>Server URL</label>
   <input class="uiInput mono" id="renameUrl" aria-label="Address" placeholder="http://192.168.1.10:9001" spellcheck="false" autocapitalize="off" autocorrect="off" inputmode="url" hidden />
   <!-- A remote's trust: the certificate trusted by its fingerprint, and the yes to plain http:// (lib/addresses.js forgetCert, beforeMint). -->
   <div class="formActs" id="renameTrust" hidden>
@@ -294,7 +404,7 @@
       <p>The devices you add it to need this port, and a Gamma Connector in your browser too: they do not follow a change.</p>
     </div>
   </div>
-  <p class="status err" id="renameErr" hidden></p>
+  <p class="status err" role="alert" id="renameErr" hidden></p>
   <div class="row">
     <button class="uiBtn" onclick="dlgRename.close()">Cancel</button>
     <button class="uiBtn primary" id="btnRename">Save</button>
@@ -310,7 +420,7 @@
   <div class="row"><button class="uiBtn primary" onclick="dlgCreds.close()">Close</button></div>
 </dialog>
 
-<dialog id="dlgRemove">
+<dialog id="dlgRemove" aria-labelledby="removeTitle">
   <h3 id="removeTitle">Remove server</h3>
   <p id="removeText"></p>
   <div class="row">
@@ -337,6 +447,8 @@
   $('thisDevice').textContent = device;
   $('btnAddLocal').hidden = typeof gammaShell.addLocal !== 'function';
   $('btnAddVault').hidden = typeof gammaShell.addVault !== 'function';
+  $('emptyPrompt').textContent = $('btnAddLocal').hidden ? 'Add a remote server to get started.'
+    : 'Create a local server or add a remote server to get started.';
   const statusEl = $('status');
   let busy = false;
   let state = null;
@@ -352,14 +464,68 @@
     while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
     return (i ? n.toFixed(n >= 10 ? 0 : 1) : n) + ' ' + u[i];
   }
-  function iconBtn(icon, title, onClick, cls) {
-    const b = document.createElement('button');
-    b.className = 'ctlBtn' + (cls ? ' ' + cls : '');
-    b.title = title;
-    b.innerHTML = ICONS[icon];
-    b.onclick = onClick;
-    return b;
+  // The menu stays in its row's tab order. Give it the side of the button
+  // with room, and its own scroll area if neither side fits.
+  let activeMenu = null;
+  function positionMenu() {
+    const { menu, more } = activeMenu;
+    const anchor = more.getBoundingClientRect();
+    const below = innerHeight - anchor.bottom - 12;
+    const above = anchor.top - 12;
+    const up = menu.scrollHeight > below && above > below;
+    menu.style.maxHeight = Math.max(0, up ? above : below) + 'px';
+    menu.style.top = (up ? anchor.top - menu.offsetHeight - 4 : anchor.bottom + 4) + 'px';
+    menu.style.left = Math.max(8, anchor.right - menu.offsetWidth) + 'px';
   }
+  function closeMenu(restore = false) {
+    if (!activeMenu) return;
+    const { menu, more } = activeMenu;
+    activeMenu = null;
+    menu.hidden = true;
+    more.setAttribute('aria-expanded', 'false');
+    if (restore) more.focus({ preventScroll: true });
+  }
+  function bindMenu(card) {
+    const more = card.querySelector('.more');
+    const menu = card.querySelector('.serverMenu');
+    const items = () => [...menu.querySelectorAll('button:not([hidden])')];
+    function show(last = false) {
+      closeMenu();
+      activeMenu = { more, menu };
+      more.setAttribute('aria-expanded', 'true');
+      menu.hidden = false;
+      positionMenu();
+      items().at(last ? -1 : 0).focus();
+    }
+    more.onclick = () => menu.hidden ? show() : closeMenu(true);
+    more.onkeydown = (e) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      show(e.key === 'ArrowUp');
+    };
+    card.oncontextmenu = (e) => {
+      if (e.target.closest('.addr, .serverMenu')) return;
+      e.preventDefault();
+      show();
+    };
+    menu.onkeydown = (e) => {
+      const list = items();
+      const i = list.indexOf(document.activeElement);
+      if (e.key === 'Tab') return closeMenu(true);
+      if (e.key === 'Escape') { e.preventDefault(); return closeMenu(true); }
+      const next = { ArrowDown: (i + 1) % list.length, ArrowUp: (i + list.length - 1) % list.length, Home: 0, End: list.length - 1 };
+      if (Object.hasOwn(next, e.key)) {
+        e.preventDefault();
+        list[next[e.key]].focus();
+      }
+    };
+  }
+  document.addEventListener('pointerdown', (e) => {
+    if (activeMenu && !activeMenu.menu.contains(e.target) && !activeMenu.more.contains(e.target)) closeMenu();
+  });
+  window.addEventListener('blur', () => closeMenu());
+  window.addEventListener('resize', () => closeMenu(true));
+  window.addEventListener('scroll', () => closeMenu(true));
 
   // A local server's account and address, and once it is open to the network
   // the addresses to type on another device.
@@ -373,159 +539,206 @@
     $('dlgCreds').showModal();
   }
 
+  function editServer(ws, canLan) {
+    $('renameName').value = ws.name;
+    // A remote's card edits its address too (a typo, http versus https), a
+    // local one's who may open it.
+    $('dlgRenameTitle').textContent = ws.type === 'remote' || canLan ? 'Edit server' : 'Rename server';
+    $('renameLan').hidden = !canLan;
+    $('swLan').checked = Boolean(ws.lan);
+    $('lanPort').value = ws.port || '';
+    $('lanPortRow').hidden = !ws.lan;
+    $('swLan').onchange = () => { $('lanPortRow').hidden = !$('swLan').checked; };
+    $('renameUrlLabel').hidden = $('renameUrl').hidden = ws.type !== 'remote';
+    $('renameUrl').value = ws.url || '';
+    $('btnRename').textContent = 'Save';
+    $('btnForgetCert').hidden = !ws.pinned;
+    $('btnForgetPlain').hidden = !ws.plainAccepted;
+    $('renameTrust').hidden = !ws.pinned && !ws.plainAccepted;
+    $('btnForgetCert').onclick = async () => {
+      await gammaShell.forgetCert(ws.id);
+      $('btnForgetCert').hidden = true;
+      setStatus(`Gamma no longer trusts the certificate it was told to trust for ${ws.name}.`);
+    };
+    $('btnForgetPlain').onclick = async () => {
+      await gammaShell.forgetPlain(ws.id);
+      $('btnForgetPlain').hidden = true;
+      setStatus(`Gamma asks again before it connects to ${ws.name} over http://.`);
+    };
+    // A new address moves the server's links with it (lib/addresses.js moveServer), asked
+    // first; a refusal keeps the dialog open on the server's words, to try again.
+    $('renameErr').hidden = true;
+    $('btnRename').onclick = async () => {
+      $('renameErr').hidden = true;
+      try {
+        await gammaShell.rename(ws.id, $('renameName').value);
+        const url = $('renameUrl').value.trim();
+        if (ws.type === 'remote' && url && url !== ws.url) {
+          setStatus(`Moving the links to ${url}…`);
+          if (!(await gammaShell.setUrl(ws.id, url))) {
+            setStatus('');
+            return;
+          }
+          setStatus('');
+        }
+        const opening = canLan && $('swLan').checked && !ws.lan;
+        if (canLan && !(await gammaShell.setLan(ws.id, { on: $('swLan').checked, port: $('lanPort').value }))) return;
+        $('dlgRename').close();
+        await refresh();
+        if (opening) showCreds(state.servers.find((s) => s.id === ws.id));
+      } catch (e) {
+        setStatus('');
+        $('renameErr').textContent = cleanErr(e); // in the dialog: the page behind it is dimmed
+        $('renameErr').hidden = false;
+        $('btnRename').textContent = 'Try again';
+      }
+    };
+    $('dlgRename').showModal();
+    $('renameName').select();
+  }
+
+  function confirmRemove(ws) {
+    $('removeTitle').textContent = `Remove "${ws.name}"?`;
+    if (ws.type === 'local') {
+      $('removeText').textContent = `"Delete everything" also erases its data folder (${fmtBytes(ws.sizeBytes)}: every workspace, note and PDF in it). "Keep files" only forgets the server; the folder stays on disk.`;
+      $('btnRemoveKeep').hidden = false;
+      $('btnRemoveWipe').textContent = 'Delete everything';
+    } else {
+      $('removeText').textContent = 'This removes the server from this list. Its libraries stay on the server.';
+      $('btnRemoveKeep').hidden = true;
+      $('btnRemoveWipe').textContent = 'Remove';
+    }
+    $('btnRemoveKeep').onclick = async () => { $('dlgRemove').close(); await gammaShell.remove(ws.id, {}); refresh(); };
+    $('btnRemoveWipe').onclick = async () => { $('dlgRemove').close(); await gammaShell.remove(ws.id, { deleteData: ws.type === 'local' }); refresh(); };
+    $('dlgRemove').showModal();
+  }
+
+  function createCard({ id, type }) {
+    const card = $('serverRow').content.firstElementChild.cloneNode(true);
+    card.dataset.id = id;
+    const local = type === 'local';
+    const kind = card.querySelector('.kind');
+    kind.classList.add(type);
+    kind.title = local ? 'Local server' : 'Remote server';
+    kind.setAttribute('aria-label', kind.title);
+    kind.innerHTML = ICONS[type];
+
+    // Keep the controls mounted during background probes. Read the current
+    // server when acting, including its latest address and credentials.
+    const server = () => state.servers.find((s) => s.id === id);
+    const open = card.querySelector('.open');
+    open.onclick = () => openWs(server(), open);
+    const menu = card.querySelector('.serverMenu');
+    function item(icon, title, action) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.title = title;
+      b.tabIndex = -1;
+      b.setAttribute('role', 'menuitem');
+      b.innerHTML = ICONS[icon];
+      b.append(title);
+      b.onclick = async () => {
+        closeMenu(true);
+        try { await action(server()); } catch (e) { setStatus(cleanErr(e), true); }
+      };
+      menu.append(b);
+      return b;
+    }
+    const canLan = local && typeof gammaShell.setLan === 'function';
+    item('pencil', !local || canLan ? 'Edit server' : 'Rename', (ws) => editServer(ws, canLan));
+    if (local) {
+      item('copy', 'Copy address', async (ws) => {
+        const url = await gammaShell.copyAddress(id);
+        setStatus(url ? `Copied ${url}` : `${ws.name} is not running.`);
+      }).className = 'copy';
+      item('key', 'Show credentials', showCreds);
+      item('folder', 'Open data folder', () => gammaShell.revealData(id));
+      item('log', 'Show server log', () => gammaShell.revealLog(id));
+    }
+    if (!local || gammaShell.canRemoveLocal) {
+      menu.append(document.createElement('hr'));
+      item('trash', 'Remove server', confirmRemove).className = 'danger';
+    }
+    bindMenu(card);
+    return card;
+  }
+
+  function renderCard(card, ws) {
+    const local = ws.type === 'local';
+    const last = state.lastOpened === ws.id;
+    const get = (selector) => card.querySelector(selector);
+    card.setAttribute('aria-label', `${ws.name}, ${ws.type} server`);
+    get('.text').textContent = ws.name;
+    get('.last').hidden = !last;
+    get('.open').classList.toggle('primary', last || state.servers.length === 1);
+    get('.open').setAttribute('aria-label', `Open ${ws.name}`);
+    get('.more').setAttribute('aria-label', `More actions for ${ws.name}`);
+    get('.serverMenu').setAttribute('aria-label', `Actions for ${ws.name}`);
+    const dot = get('.dot');
+    if (local) {
+      dot.className = 'dot' + (ws.running ? ' on' : '');
+      dot.title = ws.running ? 'server running' : 'stopped';
+      get('.label').textContent = ws.running ? 'Running' : 'Stopped';
+      const copy = get('.copy');
+      if (!ws.running && document.activeElement === copy) get('.serverMenu button').focus();
+      copy.hidden = !ws.running;
+    } else {
+      dot.className = 'dot' + (ws.reachable === true ? ' on' : ws.reachable === false ? ' off' : '');
+      dot.title = ws.reachable === true ? 'server reachable' : ws.reachable === false ? 'server unreachable' : 'checking…';
+      get('.label').textContent = ws.reachable === true ? 'Online' : ws.reachable === false ? 'Unreachable' : 'Checking…';
+    }
+    // Keep the running address selectable for the Gamma Connector. When a
+    // local server is stopped, its folder takes the place of the address.
+    get('.addr').textContent = ws.url || ws.dataDir;
+    get('.detail').title = local ? ws.dataDir : ws.url;
+    get('.size').textContent = local ? ` · ${fmtBytes(ws.sizeBytes)} on disk` : '';
+    const urls = ws.lanUrls || [];
+    get('.network').hidden = !ws.lan && !ws.lanBlocked && !urls.length;
+    get('.network .badge').textContent = !ws.lan ? '' : urls.length ? 'Open to your network' : ws.running ? 'Unavailable on your network' : 'Opens to your network';
+    if (!get('.network').hidden) {
+      const lan = get('.lan');
+      lan.textContent = ws.lanBlocked ? `Another program uses port ${ws.port}, so other devices cannot open this server now.`
+        : urls.length ? 'Other devices: ' : '';
+      urls.forEach((url, i) => {
+        if (i) lan.append(', ');
+        const a = document.createElement('span');
+        a.className = 'addr';
+        a.textContent = url;
+        lan.append(a);
+      });
+    }
+  }
+
   async function refresh() {
-    state = await gammaShell.list();
+    try {
+      state = await gammaShell.list();
+    } catch (e) {
+      setStatus(`Could not load servers. ${cleanErr(e)}`, true);
+      $('retryList').hidden = false;
+      return;
+    }
+    if (!$('retryList').hidden) {
+      $('retryList').hidden = true;
+      setStatus('');
+    }
     paintTheme(state.theme);
     const cards = $('cards');
-    cards.innerHTML = '';
-    if (!state.servers.length) {
-      cards.innerHTML = '<div class="empty"><b>No servers yet.</b><br>Create a local one to keep your libraries on this computer, or add the address of a Gamma you already run.</div>';
+    const focused = document.activeElement;
+    const rows = new Map([...cards.children].map((row) => [row.dataset.id, row]));
+    $('empty').hidden = !!state.servers.length;
+    for (const [i, ws] of state.servers.entries()) {
+      const card = rows.get(ws.id) || createCard(ws);
+      rows.delete(ws.id);
+      renderCard(card, ws);
+      if (cards.children[i] !== card) cards.insertBefore(card, cards.children[i] || null);
     }
-    for (const ws of state.servers) {
-      const card = document.createElement('div');
-      card.className = 'card';
-      card.dataset.id = ws.id;
-      const kind = document.createElement('div');
-      kind.className = 'kind';
-      kind.innerHTML = ICONS[ws.type];
-      card.appendChild(kind);
-
-      const info = document.createElement('div');
-      info.className = 'info';
-      const name = document.createElement('div');
-      name.className = 'name';
-      const d = document.createElement('span');
-      if (ws.type === 'local') { d.className = 'dot' + (ws.running ? ' on' : ''); d.title = ws.running ? 'server running' : 'stopped'; }
-      else { d.className = 'dot' + (ws.reachable === true ? ' on' : ws.reachable === false ? ' off' : ''); d.title = ws.reachable === true ? 'server reachable' : ws.reachable === false ? 'server unreachable' : 'checking…'; }
-      name.appendChild(d);
-      const t = document.createElement('span'); t.className = 'text'; t.textContent = ws.name; name.appendChild(t);
-      const badge = document.createElement('span'); badge.className = 'badge'; badge.textContent = ws.type === 'local' ? 'local' : 'remote'; name.appendChild(badge);
-      if (ws.lan) { const b = document.createElement('span'); const on = Boolean((ws.lanUrls || []).length); b.className = 'badge' + (on ? ' last' : ''); b.textContent = on ? 'open to your network' : ws.running ? 'not on your network now' : 'opens to your network'; name.appendChild(b); }
-      if (state.lastOpened === ws.id) { const l = document.createElement('span'); l.className = 'badge last'; l.textContent = 'last opened'; name.appendChild(l); }
-      info.appendChild(name);
-      const detail = document.createElement('div');
-      detail.className = 'detail';
-      if (ws.type === 'local') {
-        const sep = () => { const s = document.createElement('span'); s.className = 'sep'; s.textContent = '·'; detail.appendChild(s); };
-        detail.textContent = fmtBytes(ws.sizeBytes) + ' on disk';
-        // The address it runs at, the one to give the Gamma Connector.
-        if (ws.url) { sep(); const a = document.createElement('span'); a.className = 'addr'; a.textContent = ws.url; detail.appendChild(a); }
-        sep();
-        detail.appendChild(document.createTextNode(ws.dataDir));
-      } else {
-        detail.textContent = ws.url;
-      }
-      detail.title = ws.type === 'local' ? ws.dataDir : ws.url;
-      info.appendChild(detail);
-      // Where other devices reach it, or why they cannot.
-      if (ws.lanBlocked || (ws.lanUrls || []).length) {
-        const lan = document.createElement('div');
-        lan.className = 'detail lan';
-        if (ws.lanBlocked) lan.textContent = `Another program uses port ${ws.port}, so other devices cannot open this server now.`;
-        else {
-          lan.textContent = 'Other devices: ';
-          ws.lanUrls.forEach((url, i) => { if (i) lan.appendChild(document.createTextNode(', ')); const a = document.createElement('span'); a.className = 'addr'; a.textContent = url; lan.appendChild(a); });
-        }
-        info.appendChild(lan);
-      }
-      card.appendChild(info);
-
-      const actions = document.createElement('div');
-      actions.className = 'actions';
-      const openBtn = document.createElement('button');
-      openBtn.className = 'uiBtn primary sm';
-      openBtn.textContent = 'Open';
-      openBtn.onclick = () => openWs(ws, openBtn);
-      actions.appendChild(openBtn);
-      const canLan = ws.type === 'local' && typeof gammaShell.setLan === 'function';
-      actions.appendChild(iconBtn('pencil', canLan ? 'Edit server' : 'Rename', () => {
-        $('renameName').value = ws.name;
-        // A remote's card edits its address too (a typo, http versus https), a
-        // local one's who may open it.
-        $('dlgRenameTitle').textContent = ws.type === 'remote' || canLan ? 'Edit server' : 'Rename server';
-        $('renameLan').hidden = !canLan;
-        $('swLan').checked = Boolean(ws.lan);
-        $('lanPort').value = ws.port || '';
-        $('lanPortRow').hidden = !ws.lan;
-        $('swLan').onchange = () => { $('lanPortRow').hidden = !$('swLan').checked; };
-        $('renameUrl').hidden = ws.type !== 'remote';
-        $('renameUrl').value = ws.url || '';
-        $('btnRename').textContent = 'Save';
-        $('btnForgetCert').hidden = !ws.pinned;
-        $('btnForgetPlain').hidden = !ws.plainAccepted;
-        $('renameTrust').hidden = !ws.pinned && !ws.plainAccepted;
-        $('btnForgetCert').onclick = async () => {
-          await gammaShell.forgetCert(ws.id);
-          $('btnForgetCert').hidden = true;
-          setStatus(`Gamma no longer trusts the certificate it was told to trust for ${ws.name}.`);
-        };
-        $('btnForgetPlain').onclick = async () => {
-          await gammaShell.forgetPlain(ws.id);
-          $('btnForgetPlain').hidden = true;
-          setStatus(`Gamma asks again before it connects to ${ws.name} over http://.`);
-        };
-        // A new address moves the server's links with it (lib/addresses.js moveServer), asked
-        // first; a refusal keeps the dialog open on the server's words, to try again.
-        $('renameErr').hidden = true;
-        $('btnRename').onclick = async () => {
-          $('renameErr').hidden = true;
-          try {
-            await gammaShell.rename(ws.id, $('renameName').value);
-            const url = $('renameUrl').value.trim();
-            if (ws.type === 'remote' && url && url !== ws.url) {
-              setStatus(`Moving the links to ${url}…`);
-              if (!(await gammaShell.setUrl(ws.id, url))) {
-                setStatus('');
-                return;
-              }
-              setStatus('');
-            }
-            const opening = canLan && $('swLan').checked && !ws.lan;
-            if (canLan && !(await gammaShell.setLan(ws.id, { on: $('swLan').checked, port: $('lanPort').value }))) return;
-            $('dlgRename').close();
-            await refresh();
-            if (opening) showCreds(state.servers.find((s) => s.id === ws.id));
-          } catch (e) {
-            setStatus('');
-            $('renameErr').textContent = cleanErr(e); // in the dialog: the page behind it is dimmed
-            $('renameErr').hidden = false;
-            $('btnRename').textContent = 'Try again';
-          }
-        };
-        $('dlgRename').showModal();
-        $('renameName').select();
-      }));
-      if (ws.type === 'local') {
-        if (ws.running) {
-          actions.appendChild(iconBtn('copy', 'Copy address', async () => {
-            const url = await gammaShell.copyAddress(ws.id);
-            setStatus(url ? `Copied ${url}` : `${ws.name} is not running.`);
-          }));
-        }
-        actions.appendChild(iconBtn('key', 'Show credentials', () => showCreds(ws)));
-        actions.appendChild(iconBtn('folder', 'Open data folder', () => gammaShell.revealData(ws.id)));
-        actions.appendChild(iconBtn('log', 'Show server log', () => gammaShell.revealLog(ws.id)));
-      }
-      const remove = iconBtn('trash', 'Remove server', () => {
-        $('removeTitle').textContent = `Remove "${ws.name}"?`;
-        if (ws.type === 'local') {
-          $('removeText').textContent = `"Delete everything" also erases its data folder (${fmtBytes(ws.sizeBytes)}: every workspace, note and PDF in it). "Keep files" only forgets the server; the folder stays on disk.`;
-          $('btnRemoveKeep').hidden = false;
-          $('btnRemoveWipe').textContent = 'Delete everything';
-        } else {
-          $('removeText').textContent = 'The server itself is not touched; only the entry here is removed.';
-          $('btnRemoveKeep').hidden = true;
-          $('btnRemoveWipe').textContent = 'Remove';
-        }
-        $('btnRemoveKeep').onclick = async () => { $('dlgRemove').close(); await gammaShell.remove(ws.id, {}); refresh(); };
-        $('btnRemoveWipe').onclick = async () => { $('dlgRemove').close(); await gammaShell.remove(ws.id, { deleteData: ws.type === 'local' }); refresh(); };
-        $('dlgRemove').showModal();
-      }, 'danger');
-      remove.hidden = ws.type === 'local' && !gammaShell.canRemoveLocal;
-      actions.appendChild(remove);
-      card.appendChild(actions);
-      cards.appendChild(card);
+    for (const card of rows.values()) card.remove();
+    // Moving a row with insertBefore can blur its focused control.
+    if (focused.isConnected && cards.contains(focused) && document.activeElement === document.body) {
+      focused.focus({ preventScroll: true });
     }
+    if (activeMenu && !activeMenu.menu.isConnected) closeMenu();
+    if (activeMenu) positionMenu();
 
     $('settingsBlock').hidden = !state.settings;
     if (state.settings) renderSettings();
@@ -569,7 +782,7 @@
       $(`${name[0].toLowerCase()}${name.slice(1)}Text`).textContent = text + (part.editable ? '' : allUsers);
     };
     row('OpenWithFiles', ow && ow.files, ow ? `${ow.types} files list Gamma under Open with and in Default apps. Gamma becomes their default app only when you choose it.` : '');
-    row('OpenWithFolders', ow && ow.folders, ow ? `In a folder's right-click menu${ow.store ? '' : ' (on Windows 11, under Show more options)'}, and on an open folder's background.` : '');
+    row('OpenWithFolders', ow && ow.folders, ow ? `Right-click a folder or its background in File Explorer.${ow.store ? '' : ' On Windows 11, choose Show more options.'}` : '');
     if (ow) {
       $('openWithFoldersLabel').textContent = `${ow.verb} on folders`;
       $('swOpenWithFolders').setAttribute('aria-label', `${ow.verb} on folders`);
@@ -636,9 +849,9 @@
     switch (u.status) {
       case 'unsupported':
         text.textContent =
-          u.error === 'dev build' ? 'Development build: update from git.'
-          : u.error === 'store' ? 'Installed from the Microsoft Store: updates arrive through the Store.'
-          : u.error === 'mas' ? 'Installed from the Mac App Store: updates arrive through the App Store.'
+          u.error === 'dev build' ? 'Update this development build with Git.'
+          : u.error === 'store' ? 'Managed by the Microsoft Store.'
+          : u.error === 'mas' ? 'Managed by the Mac App Store.'
           : 'Not available in this build.';
         btn.hidden = true;
         break;
@@ -692,25 +905,37 @@
     }
   }
 
-  $('btnAddLocal').onclick = () => { $('localName').value = ''; $('dlgLocal').showModal(); $('localName').focus(); };
-  $('btnCreateLocal').onclick = async () => {
-    $('dlgLocal').close();
-    await gammaShell.addLocal($('localName').value.trim());
-    refresh();
-  };
-  $('localName').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnCreateLocal').click(); });
-  $('btnAddRemote').onclick = () => { $('remoteUrl').value = ''; $('remoteName').value = ''; $('dlgRemote').showModal(); $('remoteUrl').focus(); };
-  $('btnCreateRemote').onclick = async () => {
-    try {
-      await gammaShell.addRemote($('remoteName').value.trim(), $('remoteUrl').value.trim());
-      $('dlgRemote').close();
-      setStatus('');
-      refresh();
-    } catch (e) {
-      setStatus(cleanErr(e), true);
-    }
-  };
-  $('remoteUrl').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnCreateRemote').click(); });
+  function setupAddDialog(kind, inputs, create) {
+    const dialog = $('dlg' + kind);
+    const submit = $('btnCreate' + kind);
+    const error = dialog.querySelector('[role="alert"]');
+    $('btnAdd' + kind).onclick = () => {
+      for (const field of inputs) field.value = '';
+      error.hidden = true;
+      dialog.showModal();
+      inputs[0].focus();
+    };
+    submit.onclick = async () => {
+      submit.disabled = true;
+      error.hidden = true;
+      try {
+        await create(...inputs.map((field) => field.value.trim()));
+        dialog.close();
+        setStatus('');
+        refresh();
+      } catch (e) {
+        error.textContent = cleanErr(e);
+        error.hidden = false;
+      } finally {
+        submit.disabled = false;
+      }
+    };
+    for (const field of inputs) field.onkeydown = (e) => {
+      if (e.key === 'Enter' && !e.isComposing) submit.click();
+    };
+  }
+  setupAddDialog('Local', [$('localName')], (name) => gammaShell.addLocal(name));
+  setupAddDialog('Remote', [$('remoteUrl'), $('remoteName')], (url, name) => gammaShell.addRemote(name, url));
   // The shell says a failure in a dialog of its own; the status line keeps it after.
   $('btnAddVault').onclick = () => gammaShell.addVault().catch((e) => setStatus(cleanErr(e), true));
   $('renameName').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnRename').click(); });
@@ -844,10 +1069,16 @@
   function hideFailure() { $('fail').hidden = true; }
   $('failClose').onclick = hideFailure;
 
-  const err = new URLSearchParams(location.search).get('error');
-  if (err) showFailure(JSON.parse(err));
+  $('retryList').onclick = refresh;
   gammaShell.onState(() => refresh());
-  refresh().finally(() => document.documentElement.removeAttribute('data-loading'));
+  refresh().finally(() => {
+    document.documentElement.removeAttribute('data-loading');
+    // Some recovery actions need the server's current address.
+    const err = new URLSearchParams(location.search).get('error');
+    if (err) {
+      try { showFailure(JSON.parse(err)); } catch { setStatus(err, true); }
+    }
+  });
 </script>
 </body>
 </html>

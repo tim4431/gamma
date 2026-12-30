@@ -70,9 +70,9 @@ one, and the new address shows in the places below. (One the person opened
 to the local network keeps its saved port: "Open to the local network".)
 
 The address of a running local server shows beside its name in the bar
-menu (`127.0.0.1:<port>`) and on its launcher card. The card has a *Copy
-address* button (`shell:copy-address`; under the test harness the copy is
-only recorded) and the credentials dialog names it too. In the browser the
+menu (`127.0.0.1:<port>`) and on its launcher row. The row's **…** menu
+offers *Copy address* (`shell:copy-address`, recorded under the test harness).
+The credentials dialog shows it too. In the browser the
 Connector signs in with those credentials, since the window's session lives
 in Electron's cookie jar, not the browser's.
 
@@ -1096,15 +1096,24 @@ and for its link only (`shellSecurity.fromTrackOverlay`). What became of
 the link is then read on the host (`trackedSaid`). While the dialog is up,
 the content's page asks wait.
 
-The **content view** shows the launcher or the server. The launcher lists
-servers as cards (kind, running / reachable dot, size on disk, a running
-local server's address, data dir / URL, *last opened* badge) with open /
-rename / copy address / credentials / data folder / server log / remove
-actions, then Settings: the *reopen last server at
-launch* switch, the *Local server storage* row, the *Updates* row (status
-line + check / download / restart button), and, in a dev run only, the
-server overrides (*Advanced: run local servers from a source checkout*); a
-packaged build runs its bundled server and nothing else.
+The **content view** shows the launcher or the server. Each launcher row
+shows the server's name, address and status in words beside a dot. A local
+server also shows its size on disk and, while stopped, its data folder in
+place of the address. *Open* stays visible on every row. The last server
+opened gets a badge and the accented button.
+
+The **…** button and a right-click on the row open the same menu. It
+offers editing and removal where available. A local server also has
+credentials, a data folder, a log and, while running, *Copy address*.
+Arrow keys move through the actions and Escape returns to the button.
+The launcher updates rows by server ID so background reachability checks
+leave the menu open. The buttons below the list add a local server, a
+remote server or a synced folder where supported.
+
+Desktop Settings follow the list. They include launch and background
+preferences, local storage, updates and, in development builds, overrides
+for running local servers from a source checkout.
+
 When a server will not open, the launcher shows a **failure panel** instead
 of a raw message: one sentence naming the cause, with the underlying line
 (the server's log line, or Chromium's `ERR_…`) underneath. Below it sits the
