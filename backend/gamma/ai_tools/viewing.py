@@ -53,9 +53,12 @@ def _run_view_pdf_page(conn, ws: str, scope: dict, args: dict):
         result += (" To show the user this page in your reply, embed it as a markdown image: "
                    f"![PDF page {page_no} of {title[:60]}]({url}) (add &box=x0,y0,x1,y1 in page fractions "
                    "for a region of it).")
+    images = [image_part(image)]
+    if "pending_views" in scope:
+        scope["pending_views"].append((page_id, page_no, pdf_file_hash(view)))
     return result, {"kind": "view", "page_id": page_id, "pdf_page": page_no,
                     "summary": f"Looked at p. {page_no} of “{title[:60]}”",
-                    "picture": url, "images": [image_part(image)]}
+                    "picture": url, "images": images}
 
 
 def _run_view_ink(conn, ws: str, scope: dict, args: dict):

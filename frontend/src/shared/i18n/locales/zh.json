@@ -7493,7 +7493,7 @@
   "Voice input: {message}": "语音输入：{message}",
   "Voice message not sent. Check the chat and try again.": "语音消息未发送。请检查聊天状态后重试。",
   "Voice mode": "语音对话",
-  "Voice mode can move through your PDF and share requested passages with OpenAI. Say “ask in chat” for a cited answer.": "语音对话可操作 PDF，并将你请求的段落发送给 OpenAI。需要带引用的回答时，请说“在聊天里问”。",
+  "Voice mode can share requested passages with OpenAI. Document questions and edits use your chat model and its tool permissions.": "语音对话可将你请求的段落发送给 OpenAI。文档问答和编辑使用当前聊天模型，沿用聊天的工具权限。",
   "Voice mode needs WebRTC and microphone access over HTTPS or localhost.": "语音对话需要浏览器支持 WebRTC，并通过 HTTPS 或 localhost 访问麦克风。",
   "Volume": "卷",
   "Wait for **Saved** before highlighting or quoting lines in chat": "等到显示 **已保存** 再高亮或在聊天中引用代码行",

@@ -32,14 +32,14 @@ const reader = [
   tool("zoom_pdf", "Change magnification. Supply percent only for percent mode.", "show",
     { mode: choice("in", "out", "fit_width", "fit_page", "percent"), percent: range(20, 800) }, ["mode"],
     (c, { mode, percent }) => mode === "percent" && !percent ? { error: "invalid" } : c.pdf({ type: "zoom", mode, percent })),
-  tool("highlight_selection", "Highlight the live PDF text selection only at the user's express request. Requires confirmation.", "draw",
+  tool("highlight_selection", "Highlight only the live PDF text selection on explicit request. For other passages, regions or drawing, use ask_chat.", "comment",
     {}, [], (c) => c.pdf({ type: "highlight" })),
 ];
 const selection = tool("read_selection", "Read the passages currently selected in the reader or notes.", "read", {}, [],
   (c) => ({ text: c.selected }));
 const citations = tool("list_citations", "List numbered sources in the latest chat answer with citations.", "read", {}, [],
   (c) => ({ sources: c.links.slice(0, 40).map(({ page, line, to }, i) => ({ index: i + 1, page, line, to })) }));
-const open = tool("open_citation", "Open a citation in the last cited answer at the exact passage. Index starts at 1.", "show",
+const open = tool("open_citation", "Open a citation in the last cited answer at the quoted passage or figure. Index starts at 1.", "show",
   { index: positive }, ["index"], async (c, { index }) => {
     const link = c.links[index - 1];
     if (!link) return { error: "notFound" };
@@ -48,7 +48,7 @@ const open = tool("open_citation", "Open a citation in the last cited answer at 
   });
 const back = tool("go_back", "Return to the preceding reading location after following a link.", "show", {}, [],
   async (c) => { await c.back(); return { back: true }; });
-const chat = tool("ask_chat", "Hand the user's original request to Gamma Chat for a cited answer, library search, notes, files or other workspace tasks. Gamma handles permission prompts.", null, {}, [],
+const chat = tool("ask_chat", "Hand the original request to the configured Chat Agent. Use for document questions, pointing out figures, drawing, annotations, edits, citations, research, files and other workspace tasks. The agent checks available tools and permissions. Do not guess what is on the page or deny an action before asking.", null, {}, [],
   () => ({ handoff: true }));
 
 export function recentSources(messages) {
@@ -93,7 +93,7 @@ export async function runVoiceTool(context, call, signal) {
     || Object.entries(args).some(([k, value]) => !Object.hasOwn(properties, k) || !valid(value, properties[k]))) return { error: "invalid" };
 
   for (const permission of entry.permissions) {
-    if (permission !== "draw" && context.permission(permission) !== "ask") continue;
+    if (permission !== "comment" && context.permission(permission) !== "ask") continue;
     if (!await context.confirm(permission, signal) || signal.aborted) return { error: "denied" };
   }
   const result = await entry.run(context, args, signal);

@@ -1111,6 +1111,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const link = parseGammaLink(window.location.href, window.location.origin);
     return link?.kind === "citation" || link?.kind === "line" ? link : null;
   });
+  const onMarkDone = useCallback((done) => {
+    setPageTarget((target) => (done && target !== done ? target : null));
+  }, []);
   const [focusedBlockId, setFocusedBlockId] = useState("");
   // The open page's notes set to Reading by this account (editor/
   // pageReading.js: known in the batch that loads the page, so it flips
@@ -10842,7 +10845,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     placeOf: () => tabScrollRef.current[focusedBlockId] || null,
     onPlace: (p) => { if (focusedBlockId) tabScrollRef.current[focusedBlockId] = p; },
     // `done`: the mark a viewer that goes ended, never a newer link's
-    onMarkDone: (done) => setPageTarget((target) => (done && target !== done ? target : null)),
+    onMarkDone,
     onRegion: readOnly ? null : addRegion,
     onRegionJump: highlightPressed,
     onRegionContext: setHighlightMenu,
@@ -13955,6 +13958,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             <PdfViewer url={pdfUrl} highlights={highlights} anchors={anchors}
               onOutlineChange={setPdfOutline} onToggleOutline={() => toggleDock("outline")} outlineOpen={isDockActive("outline")}
               citation={pageTarget?.kind === "citation" && pageTarget.pageId === focusedBlockId ? pageTarget : null}
+              onMarkDone={onMarkDone}
               {...pdfReading}
               onPageInView={onPageInView}
               zoomHeight={appPrefs.inkZoomHeight} onZoomHeight={appPrefs.setInkZoomHeight} onZoomChange={changeInkZoom}

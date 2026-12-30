@@ -304,7 +304,7 @@ Read a paper on one side while you write up your notes on the other, each in a p
 
 Open the chat from the **View menu (≡) → AI Chat**. Gamma has no AI of its own: connect a service in Settings → AI → Models and the chat uses your account with it. Keys stay on the server and are never sent back to the browser; a server administrator can also add connections everyone on the server shares.
 
-- **[Voice mode](#voice)**. With the message box empty, press the waveform to talk with OpenAI Realtime. Try “scroll down two pages”, select some text and say “highlight this”, then ask “Can you derive this independently?” To ask about the paper without a selection, say “ask in chat” before your question. The microphone beside the waveform still takes dictation.
+- **[Voice mode](#voice)**. With the message box empty, press the waveform to talk with OpenAI Realtime. Try “scroll down two pages”, “point out the most important figure” or “Can you derive this independently?” The microphone beside the waveform still takes dictation.
 - The chat reads the open paper by itself. The **PDF** button sends the file with every message while it is on, so the model sees figures and tables. The file stays at the start of the conversation, so after the first message the provider can serve it from its prompt cache.
 - **A text file** ([files of any kind](#files-of-any-kind): a LaTeX source, code, a log) is read the same way, its lines numbered: the whole file, or for a long one its first part and an outline of the rest (sections, functions, keys), which the chat reads on by line when its tools are on. A file attached to a note, as its chip, is read with the note, its first lines at most. The open comment threads of the page, a paper's or a file's, go with it.
 - **What is sent**: the text of a file in the chat goes to the AI service, as a paper's does. A secrets file (`.env`, `.npmrc`, `id_rsa`, a `.pem` or `.key` file) never does: its code view shows it, but its text is never sent to the chat, searched or read by an [assistant](#assistants).
@@ -394,9 +394,15 @@ For ordinary conversation, Realtime answers you directly. Completed exchanges ap
 
 Try “read the second page and find the proof”, “zoom to 125 percent”, “explain the selected text” or “open the second citation”. Realtime can request text from your selection or the open PDF. Gamma sends the requested excerpts to OpenAI. **Tools & permissions** controls which tools can run. Gamma asks for confirmation if the model proposes a highlight. A direct command such as “highlight this” acts on the visible selection immediately.
 
-For a cited answer or a task in your library, start a question with “ask in chat”. Realtime can also pass your original question to Gamma Chat. Gamma uses the regular chat when you attach files or notes or choose an agent on your computer. The full answer appears in chat and goes to Realtime for a short spoken reply.
+With a PDF open, try “Which figure best supports that claim? Circle it.” Gamma Chat uses the page you were reading when you started speaking. A chat model that can see images and use tools can briefly frame the figure, leaving your notes and PDF unchanged. This uses **View pages and handwriting** and **Show pages**. The frame clears after ten seconds or when you click outside it. Click its citation in chat to see it again. You can type the same request.
 
-You can interrupt a reply, use the microphone in voice mode to mute, or say “stop listening” to finish. Switching to another browser tab ends the session.
+To keep a drawing, ask explicitly, for example “Draw a red ellipse around Figure 4 and save it as an annotation.” If **Draw on pages** is set to **Ask**, review the proposed change in chat first.
+
+Document questions, edits and attached files or notes use your usual chat model, instructions and tool permissions. You can also say “ask in chat” to send any question there explicitly. If you chose an agent on your computer, that agent handles the question. The written reply stays in chat with its formatting, formulas and links. Click a citation to see the quoted passage highlighted in the document. Gamma sends the opening prose to Realtime for a short spoken summary.
+
+You can ask a follow-up such as “remove the translation you just added”. Gamma Chat can use the earlier tool results in this conversation to identify the change. Check the proposed deletion in the approval card when prompted.
+
+To interrupt a reply, speak your next request or tap Stop. Gamma waits for recognized words before interrupting by voice, so an empty transcription leaves the reply playing. Tap the microphone to mute, or say “stop listening” to finish. Switching to another browser tab ends the session.
 
 Under **Settings → AI → Models → Voice** you can change three settings for this browser.
 
@@ -441,7 +447,7 @@ On the home page or in a folder, the chat can act on your library: list, read an
 | Read note blocks | `read_block` | Read individual notes and their outline |
 | View pages and handwriting | `view_pdf_page`, `view_ink`, `view_image` | Look at figures, tables, scanned pages, your handwriting and the pictures in your notes and on your pages |
 | Search library | `search_library` | Find text in your notes, PDFs and text files |
-| Show pages | `show_page` | Open a page for you at a PDF page, a passage or a note: at once on the page the chat is beside, else when the reply ends |
+| Show pages | `show_page` | Open a page for you, point out a passage or figure temporarily, or take you to a note |
 | Use skills on its own | `load_skill` | Load one of your [skills](#skills) when a request fits it (Allow or Off) |
 | **Web research** | | |
 | Search online | `search_papers`, `related_papers`, `search_web` | Find papers on Crossref, arXiv and OpenAlex and follow their citations; search the web for current facts, documentation and news, by date or on one site, through your AI connection, Brave Search, Tavily or SearXNG (Tools & permissions → Web) |

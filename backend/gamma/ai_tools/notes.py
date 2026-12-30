@@ -19,7 +19,7 @@ from ..paste_math import dollar_math, paste_math
 from ..picture import is_picture, normalize_picture
 from ..storage import exists as _upload_exists, upload_refs
 from ..text_box import is_text_box
-from .base import (_DELETE_REVERT_MAX, _TRUNCATED_MARK, _excerpt, _load_scoped_block, _load_scoped_page,
+from .base import (_BOX_ARG, _DELETE_REVERT_MAX, _TRUNCATED_MARK, _excerpt, _load_scoped_block, _load_scoped_page,
                    _sibling_gap, _sibling_position, host_free, note_pictures, notes_seen, text_diff)
 
 
@@ -846,8 +846,7 @@ TOOLS = [
                 "type": "object",
                 "properties": {"page_id": {"type": "string"},
                                "pdf_page": {"type": "integer"},
-                               "box": {"type": "array", "items": {"type": "number"},
-                                       "description": "[x0, y0, x1, y1] page fractions; whole page when left out"},
+                               "box": _BOX_ARG,
                                "ink": {"type": "boolean", "description": "draw the user's handwriting on the page"},
                                "block_id": {"type": "string", "description": "a handwriting block or page of paper"},
                                "area": {"type": "string", "enum": ["ink", "page"]}},

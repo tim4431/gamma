@@ -205,6 +205,18 @@ def agent_system(scope: dict, perms: dict | None = None, base: str = "") -> str:
             "are cheaper. Say when an answer was read from the picture. Its result names "
             "a URL you may embed in your reply as a markdown image to show the user what "
             "you looked at.")
+    if "show_page" in names:
+        text += (
+            "\nFor requests to point something out, use show_page for a temporary citation. Use a verbatim "
+            "quote for a passage. Treat 'circle the important figure' or '圈出这张图' as pointing by default. "
+            "Only save ink, highlights or notes when the user explicitly asks for a lasting annotation.")
+        if "view_pdf_page" in names:
+            text += (
+                " For a figure, table or diagram, call view_pdf_page first and wait for its picture. Then call "
+                "show_page with pdf_page and a tight box around the visual itself. Copy the returned citation "
+                "into the answer so the user can reopen that area.")
+        else:
+            text += " Without a page image, point to the caption or page. Never guess a box."
     if "view_image" in names:
         text += (
             "\nA note's own pictures appear in read_block as ![alt](/api/uploads/…) lines, and so "

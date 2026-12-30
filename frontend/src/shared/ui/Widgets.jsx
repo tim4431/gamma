@@ -167,9 +167,7 @@ function CitationPill({ link, multi, guide, edit, children }) {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !nav) return;
     e.preventDefault();
     e.stopPropagation();
-    nav.openPage?.(link.pageId, isLine
-      ? { kind: "line", pageId: link.pageId, line: link.line, to: link.to, quote: link.quote }
-      : { kind: "citation", pageId: link.pageId, page: link.page, quote: link.quote });
+    nav.openPage?.(link.pageId, link);
   };
   return (
     <LinkHover edit={edit}

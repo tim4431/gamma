@@ -679,3 +679,6 @@ def _one_line(value) -> str:
 
 
 _PAGE_ID_ARG = {"page_id": {"type": "string"}}
+# Area notes, saved highlights and temporary citations use the same page frame.
+_BOX_ARG = {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
+            "description": "an area of the PDF page: [x0, y0, x1, y1] as fractions of the page, top-left origin"}

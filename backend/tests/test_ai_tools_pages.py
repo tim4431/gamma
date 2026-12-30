@@ -1024,6 +1024,19 @@ def test_backlinks_list_the_notes_the_chat_reaches(org):
     assert sorted(b["content"].split("[[")[0] for b in found) == ["the ", "| "]
 
 
+def test_show_page_rejects_mixed_and_invalid_regions(org):
+    _, ids = org
+    scope = _writer_scope(ids, ids["readout"], app=True)
+    area = {"page_id": ids["a"], "pdf_page": 1, "box": [0.1, 0.1, 0.8, 0.6]}
+    for change in ({"quote": "cat qubits"}, {"line": 1}, {"block_id": "note"}, {"pdf_page": 0},
+                   {"box": [0, 0, 1]}, {"box": [0, 0, 0.00001, 1]}, {"box": [1, 0, 0, 1]},
+                   {"box": [-1, 0, 1, 1]}, {"box": [0, False, 1, 1]}, {"box": "0011"}):
+        text, action = run_agent_tool(ids["ws"], scope, "show_page", {**area, **change})
+        assert action["error"] and "show" not in action and "box" in text and "view_pdf_page" not in text, text
+    text, action = run_agent_tool(ids["ws"], scope, "show_page", area)
+    assert action["error"] and "view_pdf_page" in text
+
+
 def test_show_page_and_export_need_the_app(org):
     c, ids = org
     scope = _writer_scope(ids, ids["readout"], app=True)

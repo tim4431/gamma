@@ -1,5 +1,6 @@
 // Links into a Gamma library, written as ordinary markdown: the AI's
-// citations of a PDF passage (`/?page=<id>&pdf_page=3&quote=…`) and of a text
+// citations of a PDF passage (`/?page=<id>&pdf_page=3&quote=…`), a figure
+// (`&box=left,top,right,bottom` in page fractions) and a text
 // file's lines (`/?page=<id>&line=12-14&quote=…`), the ⋮⋮ menu's "copy link"
 // (`?block=<id>`) and a page link (`/?page=<id>`). One classifier for the
 // chat, the rendered notes and the "Paste as" chooser — they used to detect
@@ -22,7 +23,7 @@ const MAX_QUOTE = 2000;
 // href → { kind: "block" | "page" | "citation" | "line", … } | null.
 //   block:    { kind, blockId }
 //   page:     { kind, pageId }
-//   citation: { kind, pageId, page, quote }      — quote "" means "just open page N"
+//   citation: { kind, pageId, page, quote, box? } — no quote or box opens page N
 //   line:     { kind, pageId, line, to, quote }  — `line=N` (to null) or `line=N-M`;
 //             quote the first line's verbatim text, "" for the number alone
 // `foreign` marks a link written against a different host than this tab's.
@@ -33,7 +34,9 @@ export function parseGammaLink(href, origin = "http://localhost") {
   if (url.pathname !== "/" && url.pathname !== "") return null;
   const foreign = /^https?:\/\//i.test(href) && url.origin !== origin;
 
+  const rawBox = url.searchParams.get("box");
   const blockId = url.searchParams.get("block");
+  if (rawBox != null && (blockId || !url.searchParams.has("pdf_page"))) return null;
   if (blockId) return ID_RE.test(blockId) ? { kind: "block", blockId, foreign } : null;
 
   const pageId = url.searchParams.get("page");
@@ -58,6 +61,14 @@ export function parseGammaLink(href, origin = "http://localhost") {
   if (rawPage == null) return { kind: "page", pageId, foreign };
   const page = Number(rawPage);
   if (!Number.isSafeInteger(page) || page < 1 || page > 5000) return null;
+  if (rawBox != null) {
+    const parts = rawBox.split(",");
+    if (quote || parts.length !== 4 || !parts.every((v) => /^(?:\d*\.)?\d+$/.test(v))) return null;
+    const box = parts.map(Number);
+    const [left, top, right, bottom] = box;
+    if (!(left < right && right <= 1 && top < bottom && bottom <= 1)) return null;
+    return { kind: "citation", pageId, page, quote, box, foreign };
+  }
   // A quote is optional (open the page), but a present one must be usable:
   // too short to identify a passage, or too long to have been copied, is a
   // malformed link rather than a page pointer.

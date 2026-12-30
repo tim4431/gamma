@@ -87,10 +87,13 @@ def test_realtime_negotiation_uses_the_hinted_personal_key_and_shared_language(s
         assert parts["session"].get_content_type() == "application/json"
         session = json.loads(parts["session"].get_payload(decode=True))
         assert session["type"] == "realtime" and session["model"] == "gpt-realtime-2.1"
+        assert "ask_chat" in session["instructions"] and "figure" in session["instructions"]
+        assert ("ISO 639-1 code zh" in session["instructions"]) == (language == "zh")
         audio = session["audio"]
         assert audio["output"]["voice"] == "marin"
+        assert audio["input"]["noise_reduction"] == {"type": "near_field"}
         assert audio["input"]["turn_detection"] == {
-            "type": "semantic_vad", "create_response": False, "interrupt_response": True,
+            "type": "semantic_vad", "create_response": False, "interrupt_response": False,
         }
         transcribe = audio["input"]["transcription"]
         assert transcribe == {"model": "gpt-4o-mini-transcribe", **({"language": language} if language else {})}

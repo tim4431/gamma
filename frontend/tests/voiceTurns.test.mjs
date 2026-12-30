@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { voiceTurns } from "../src/chat/voiceTurns.js";
+import { spokenAnswer } from "../src/chat/spokenAnswer.js";
 
-function call(needsChat = false) {
+function call(needsChat = false, handlers = {}) {
   const sent = [], saved = [], asked = [], commands = [];
   let display;
   const turns = voiceTurns({
@@ -11,6 +12,7 @@ function call(needsChat = false) {
     needsChat: () => needsChat, ask: (question) => asked.push(question),
     pdf: (command) => commands.push(command), end: () => assert.fail("unexpected hangup"),
     fail: () => assert.fail("unexpected voice error"),
+    ...handlers,
   });
   const event = (type, data) => turns.event({ type, ...data });
   const start = (item_id) => event("input_audio_buffer.speech_started", { item_id });
@@ -38,6 +40,63 @@ test("muting drops the unfinished phrase, and only the current final caption ope
   c.final("second", "下滑两页");
   assert.deepEqual(c.commands, [{ type: "move", delta: 2 }]);
   assert.deepEqual(c.sent, [{ type: "input_audio_buffer.clear" }]);
+});
+
+test("noise cannot steal a question waiting for transcription, including out-of-order completions", () => {
+  for (const noiseFirst of [true, false]) {
+    const c = call();
+    c.start("question");
+    c.start("rustle");
+    if (noiseFirst) c.final("rustle", "");
+    c.final("question", "Explain this");
+    if (!noiseFirst) c.final("rustle", "…");
+    assert.deepEqual(c.display(), ["thinking", "Explain this"]);
+    c.created("answer");
+    c.done("answer", "Here it is.");
+    assert.deepEqual(c.saved, [["Explain this", "Here it is."]]);
+    assert.deepEqual(c.sent.map((e) => e.type), ["response.create"]);
+  }
+  const c = call();
+  c.start("old");
+  c.say("new", "Actually, tell me about this.");
+  c.final("old", "Next page");
+  assert.deepEqual(c.commands, []);
+});
+
+test("VAD, partial captions, failed transcription and sound labels never stop an answer", () => {
+  const c = call();
+  c.say("question", "First question");
+  c.created("reply");
+  c.event("response.output_audio_transcript.delta", { response_id: "reply", delta: "Here is" });
+  c.start("uncertain");
+  c.event("conversation.item.input_audio_transcription.delta", { item_id: "uncertain", delta: "下一页" });
+  assert.deepEqual(c.display(), ["speaking", "Here is"]);
+  c.event("conversation.item.input_audio_transcription.failed", { item_id: "uncertain", transcript: "下一页" });
+  for (const noise of ["", "。", "...", "（噪音）", "[background noise]", "嗯…"]) c.say("n" + noise, noise);
+  assert.deepEqual(c.display(), ["speaking", "Here is"]);
+  assert.deepEqual(c.commands, []);
+  assert.deepEqual(c.sent.map((e) => e.type), ["response.create"]);
+  c.done("reply", "Here is the answer.");
+  c.start("next");
+  c.event("output_audio_buffer.stopped", { response_id: "reply" });
+  c.final("next", "下页");
+  assert.deepEqual(c.saved, [["First question", "Here is the answer."]]);
+  assert.deepEqual(c.commands, [{ type: "move", delta: 1 }]);
+});
+
+test("a real spoken interruption cancels generation and audio only once, even for a short word", () => {
+  const c = call();
+  c.say("q", "Explain this.");
+  c.created("first");
+  c.event("output_audio_buffer.started", { response_id: "first" });
+  c.start("next");
+  assert.equal(c.display()[0], "speaking");
+  c.final("next", "不");
+  c.final("next", "不");
+  assert.deepEqual(c.sent.map((e) => e.type),
+    ["response.create", "response.cancel", "output_audio_buffer.clear", "response.create"]);
+  c.event("output_audio_buffer.cleared", { response_id: "first" });
+  assert.deepEqual(c.display(), ["thinking", "不"]);
 });
 
 test("an interrupted reply arriving late cannot claim the new question or replace its caption", () => {
@@ -70,6 +129,44 @@ test("stopping playback after generation saves one answer and does not cancel a 
   assert.deepEqual(c.sent.map((e) => e.type), ["response.create", "output_audio_buffer.clear"]);
   assert.deepEqual(c.saved, [["What is two plus two?", "Four."]]);
   assert.deepEqual(c.display(), ["listening", ""]);
+});
+
+test("both automatic and tool-driven chat handoffs keep the page where speech started", async () => {
+  for (const direct of [true, false]) {
+    const questions = [];
+    let page = 2;
+    const c = call(direct, {
+      currentPage: () => page,
+      ask: (text, pn) => questions.push([text, pn]),
+      tools: () => [{ type: "function", name: "ask_chat" }],
+      invoke: async () => ({ handoff: true }),
+    });
+    c.start("q");
+    page = 3;
+    c.final("q", "Circle the important figure");
+    if (!direct) {
+      c.created("r");
+      await c.event("response.done", { response: { id: "r", status: "completed", output: [
+        { type: "function_call", name: "ask_chat", status: "completed", call_id: "c", arguments: "{}" },
+      ] } });
+    }
+    assert.deepEqual(questions, [["Circle the important figure", 2]]);
+  }
+});
+
+test("the audio model receives prose without citation targets, source quotes, diagrams, code or math", () => {
+  const answer = "**图四** 是主要结果 [p. 2](/?page=doc&pdf_page=2&quote=secret%20passage)。\n"
+    + "用 $x^2$ 表示。\\[y_{n+1}\\] ![image](/hidden.png) [详情](https://example.org/details)\n\n"
+    + "```mermaid\nflowchart LR\nA --> B\n```\n\n`private()`";
+  const prose = spokenAnswer(answer);
+  assert.match(prose, /图四 是主要结果。/);
+  assert.match(prose, /详情/);
+  assert.doesNotMatch(prose, /secret|page=|p\. 2|example|hidden|private|mermaid|flowchart|\^2|y_|\*/);
+  const c = call(true);
+  c.say("a", "Show me a formula");
+  c.read("$$x^2$$");
+  assert.equal(c.sent[0].response.tool_choice, "none");
+  assert.doesNotMatch(c.sent[0].response.instructions, /x\^2/);
 });
 
 test("explicit and attached chat questions use the chat answer for playback without saving it again", () => {

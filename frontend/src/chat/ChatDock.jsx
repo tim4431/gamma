@@ -100,6 +100,7 @@ import { canRecord, createRecorder, gestureContext } from "../recording/recorder
 import VoiceMode from "./VoiceMode.jsx";
 import { recentSources } from "./voiceTools.js";
 import { transcribeSpeech } from "./voiceRecording.js";
+import { transcriptionLanguage } from "../recording/recording.js";
 import { HelpButton } from "../help/HelpButton.jsx";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
@@ -1526,7 +1527,7 @@ export default function ChatDock({
   // else what the composer holds, taken off it; `skills` the skills it runs
   // ([{id, name, args}], chat/skills.js skillsIn: the text keeps their
   // mentions), by default the queued one's.
-  async function sendChat(rawText, { baseMessages, referenceMessage, model, parts, skills = parts?.skills || [] } = {}) {
+  async function sendChat(rawText, { baseMessages, referenceMessage, model, parts, skills = parts?.skills || [], voice } = {}) {
     if (readOnly || aiOff) return;
     const text = (rawText || "").trim();
     if (!text || busyHere) return;
@@ -1648,6 +1649,7 @@ export default function ChatDock({
         signal: ctrl.signal,
         body: JSON.stringify({
           ...chatRequest(text, prevMessages, { parts: taken, selectedDocs, extensions, includeNotes, attach: sendingPdf, model, key: sendKey }),
+          ...(voice && { voice: true, voice_page: voice.page, voice_language: transcriptionLanguage(dictationLang) }),
           stream: true,
         }),
       });
@@ -1867,7 +1869,7 @@ export default function ChatDock({
   // anything goes with it, for the skills it runs ("/name" mentions,
   // chat/skills.js skillsIn), and goes whole; a queued message keeps
   // what was read.
-  async function sendChatMessage({ other = false, text = chatInput } = {}) {
+  async function sendChatMessage({ other = false, text = chatInput, voice } = {}) {
     const ran = skillsIn(text, skillCatalog);
     if (onComputer && !fitsLocalTurn(text, chatQuotes)) return;
     if (replying) {
@@ -1888,7 +1890,7 @@ export default function ChatDock({
     }
     if (!text.trim() || busyHere) return;
     setChatInput("");
-    return sendChat(text, { skills: ran });
+    return sendChat(text, { skills: ran, voice });
   }
   const dictationChat = onComputer ? side.chat.conversation?.id : conversationId(chatMessages);
   function voiceContext() {
@@ -1898,6 +1900,9 @@ export default function ChatDock({
       selected: [...pdfSelections, cursorChip?.sel]
         .filter((s) => s?.text && s.kind !== "ink").map((s) => s.text).join("\n"),
       chat: !onComputer && canTakeQueued,
+      document: !!focusedBlockId && !folderChat,
+      agentHistory: transcriptMessages.some((m) => m.role === "ai" && m.actions?.length && !m.error),
+      customPrompt: !!(chatSystem?.trim() || (toolsEnabled && agentSystem?.trim())),
       readLimit: agentReadChars,
       permission: (key) => !toolsEnabled ? "off" : grantedHere.includes(key) ? "allow" : permState(chatToolPerms, key),
       confirm: (key, signal) => new Promise((resolve) => {
@@ -1908,8 +1913,8 @@ export default function ChatDock({
         const done = (ok) => { signal.removeEventListener("abort", abort); resolve(ok); };
         const prompt = {
           title: t("Voice mode"),
-          keepSelection: key === "draw",
-          message: key === "draw" ? t("Highlight the selected text in this PDF?")
+          keepSelection: key === "comment",
+          message: key === "comment" ? t("Highlight the selected text in this PDF?")
             : key === "show" ? t("Allow voice mode to change your reading position or zoom?")
             : t("Allow voice mode to send the requested reading context to OpenAI?"),
           onConfirm: () => done(true), onCancel: () => done(false),
@@ -2886,14 +2891,14 @@ export default function ChatDock({
               || chatDocs.length || chatIncludeNotes || chatExtensions.length || chatNotes?.length)}
             conversation={dictationChat} last={transcriptMessages.at(-1)} busy={replying}
             failed={onComputer && lastTurn !== "done"} stop={stop} onEnd={() => setVoice(false)}
-            onAsk={(text) => {
+            onAsk={(text, page) => {
               // Never enqueue an utterance behind a different turn or
               // replace a draft put in the composer while listening.
               if (replying || chatInput.trim() || !(onComputer ? side.ready(text) : canTakeQueued)) {
                 setStatus(t("Voice message not sent. Check the chat and try again."));
                 return false;
               }
-              return sendChatMessage({ text });
+              return sendChatMessage({ text, voice: { page } });
             }} />
         ) : dictation === "rec" ? (
           <div className="chatComposerBar chatRecBar">

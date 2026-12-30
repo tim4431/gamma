@@ -4,6 +4,7 @@ import { useStableActions } from "../shared/lib/stableActions.js";
 import { MicIcon, MicOffIcon, StopIcon, XIcon } from "../shared/ui/Icons";
 import { keepSelection } from "../shared/ui/press.js";
 import { canCall, openRealtime } from "./realtimeVoice.js";
+import { askVoiceAgent } from "./voiceCommands.js";
 import { voiceTurns } from "./voiceTurns.js";
 import { runVoiceTool, voiceTools } from "./voiceTools.js";
 import VoiceOrb from "./VoiceOrb.jsx";
@@ -65,14 +66,15 @@ export default function VoiceMode({ settings, available, openSettings, onPdf, on
     },
     send: (event) => call.current?.send(event),
     pdf: (command) => pdfFeedback(onPdf?.(command)),
-    needsChat: () => needsChat,
+    currentPage: () => onPdf?.({ type: "status" })?.page,
+    needsChat: (text) => needsChat || askVoiceAgent(text, context()),
     tools: () => voiceTools(context()),
     invoke: (item, signal) => runVoiceTool(context(), item, signal),
     save(question, answer) {
       firstMessage.current = !conversation;
       onSave(question, answer);
     },
-    async ask(text) {
+    async ask(text, page) {
       // An agent owns its turn until the answer is complete. In particular
       // a second utterance cannot be queued behind an outstanding tool call.
       const request = { previous: last?.id };
@@ -80,7 +82,7 @@ export default function VoiceMode({ settings, available, openSettings, onPdf, on
       firstMessage.current = !conversation;
       call.current.enable(false);
       let sent;
-      try { sent = await onAsk(text); } catch {
+      try { sent = await onAsk(text, page); } catch {
         if (pending.current === request) actions.fail();
         return;
       }
@@ -166,7 +168,7 @@ export default function VoiceMode({ settings, available, openSettings, onPdf, on
         </div>
         {error ? <div role="alert">{error}</div> : null}
         <div>{issue || t("OpenAI Realtime receives live audio and chat answers for playback. API charges apply.")}</div>
-        {!issue && <div>{t("Voice mode can move through your PDF and share requested passages with OpenAI. Say “ask in chat” for a cited answer.")}</div>}
+        {!issue && <div>{t("Voice mode can share requested passages with OpenAI. Document questions and edits use your chat model and its tool permissions.")}</div>}
         <div className="chatVoiceActions">
           {!available && openSettings ? (
             <button type="button" className="uiBtn sm" onClick={() => { actions.end(); openSettings("ai"); }}>{t("Open settings")}</button>

@@ -7,7 +7,7 @@ import { guideEvents } from "../guide/events.js";
 // (citation.place, pdf/pdfCitation.js) as percentages of the page, so a zoom
 // carries them, and a notice when the match is not exact or there is none.
 export function PdfCitationOverlay({ citation, wrapRef }) {
-  const place = citation?.quote ? citation.place : null;
+  const place = citation?.place;
   const scrolled = useRef(null);
   useLayoutEffect(() => {
     const marks = citationMarks(place);
@@ -33,7 +33,9 @@ export function PdfCitationOverlay({ citation, wrapRef }) {
   const approximate = place.status === "matched" && place.match < 1;
   return <>
     {citationMarks(place).map((r, i) => <div key={i} className="pdfCitationMark" aria-hidden="true" data-guide={i === 0 ? "pdf.citation" : undefined}
-      style={{ left: `${r.left}%`, top: `${r.top}%`, width: `${r.width}%`, height: `${r.height}%` }} />)}
+      style={{ left: `${r.left}%`, top: `${r.top}%`, width: `${r.width}%`, height: `${r.height}%` }}>
+      {citation.box && <div className="pdfAreaMarquee" style={{ inset: 0, background: "none" }} />}
+    </div>)}
     {(place.status !== "matched" || approximate) && <div role="status" className="pdfCitationNotice">
       {approximate ? t("Highlighted an approximate text match ({n}% alike).", { n: Math.round(place.match * 100) })
         : place.status === "looking" ? t("Looking for the quote…")

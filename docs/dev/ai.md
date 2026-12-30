@@ -1693,19 +1693,23 @@ arrives on the `oai-events` data channel. Microphone audio, reply audio
 and session events travel over WebRTC between the browser and OpenAI.
 Starting a session does not send the existing chat history to Realtime.
 
-The server configures `semantic_vad` with `create_response: false` so
-the client can route each turn after the final input transcript arrives.
-Interim words are captions only.
+The server configures near-field noise reduction and `semantic_vad`
+with both `create_response` and `interrupt_response` off. The client
+tracks each possible utterance by item ID so a second sound cannot
+discard a question whose transcription is still pending. Only a final
+transcript with words can interrupt a reply, cancel reader work or start
+another turn. Interim words are captions only. An empty or failed
+transcription leaves playback and permission prompts alone. Tapping
+Stop still interrupts immediately.
 
 - `chat/voiceCommands.js` matches whole English and Chinese commands.
   `PdfViewer` handles them through `readerRef.current.voice`, sharing the
   page widget's jump and the selection popup's highlight path. Highlight
   requires a live selection in view on one page. The chat keeps its
   passage chip for a follow-up.
-- Files, pictures, attached notes, a computer agent or an explicit
-  “ask in chat” (在聊天里问) send the question through the usual chat flow. The
-  full answer stays in chat and Realtime receives the answer for a brief
-  spoken reply.
+- `askVoiceAgent` routes document questions, follow-ups and edits to the
+  regular chat. Quick reader controls stay in Realtime. Attachments, a
+  computer agent or “ask in chat” (在聊天里问) also use the chat path.
 - For ordinary conversation the client asks Realtime to answer the
   original audio. Completed turns are saved in the current chat.
 
@@ -1716,9 +1720,31 @@ selection, list or follow sources in a recent reply and return to the
 previous location. The model names a citation by index. The client
 resolves the actual link from the transcript. The `ask_chat` tool sends
 the original spoken request through the existing agent and approval flow.
-Gamma checks permissions and arguments again before acting. A model
-request to highlight always asks first. The reader checks annotation
-access for both direct commands and model requests.
+Gamma checks permissions and arguments again before acting. A Realtime
+request to highlight a live selection uses the comment permission and
+always asks first. The reader checks annotation access for both direct
+commands and model requests.
+
+Both handoff paths use the original transcript. A Gamma Chat request
+includes `voice`, `voice_language` and, when available, `voice_page` from
+the reader at speech start. The chat keeps its model, system prompt,
+context, citations, tool registry and approvals. The newest message
+gets the voice guidance and the physical page number when it matches
+the current PDF. Typed and spoken requests to point out a figure use
+[`show_page`](ai_tools.md#show_page-both-scopes) with a temporary area
+citation. Both a region and a spoken request to save a drawing at PDF
+coordinates need that page image from `view_pdf_page` in this turn.
+Quoted text can anchor a drawing directly. Follow-ups about prior actions
+return to the same conversation, including in a library chat. With tools
+enabled, Chat replays the earlier calls, results and undo status within
+its usual context budget. Realtime never has to reconstruct a block ID
+from the spoken summary.
+
+Chat saves the formatted answer once. `chat/spokenAnswer.js` extracts
+up to 2,000 characters of prose for playback, skipping citation links,
+math, code and pictures. Realtime summarizes that prose with tools
+disabled. The microphone pauses during the agent request and resumes
+for playback unless muted.
 
 `chat/voiceTurns.js` runs only completed function calls from a completed
 response belonging to the current turn. It returns results by call ID,

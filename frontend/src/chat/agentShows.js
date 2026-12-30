@@ -1,5 +1,5 @@
 // What the chat's show_page asks the app to show (gamma/ai_tools/pages.py
-// _run_show_page: {page_id, pdf_page?, quote?, block_id?, line?}), and when.
+// _run_show_page: {page_id, pdf_page?, quote?, box?, block_id?, line?}), and when.
 // The chat follows the open page (docs/dev/chat_history.md "Buckets"), so
 // opening another page while the reply streams would hide the reply. A show
 // of the page the chat is beside lands at once; one of another page waits
@@ -39,8 +39,8 @@ export function landing(show) {
   if (show.block_id) return { block: show.block_id, page: show.page_id };
   if (show.line) return { page: show.page_id, target: { kind: "line", pageId: show.page_id, line: show.line } };
   if (show.pdf_page) {
-    return { page: show.page_id,
-      target: { kind: "citation", pageId: show.page_id, page: show.pdf_page, quote: show.quote || "" } };
+    const { page_id: pageId, pdf_page: page, quote = "", box } = show;
+    return { page: pageId, target: { kind: "citation", pageId, page, quote, ...(box && { box }) } };
   }
   return { page: show.page_id, target: null };
 }

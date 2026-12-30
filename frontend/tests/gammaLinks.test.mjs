@@ -19,6 +19,19 @@ test("classifies block, page and citation links, relative or absolute", () => {
     { kind: "citation", pageId: "paper", page: 2, quote: "", foreign: false });
 });
 
+test("a figure citation has one usable rectangle on one PDF page", () => {
+  const href = "/?page=paper&pdf_page=3&box=0,0.2,.75,1";
+  const area = parseGammaLink(href);
+  assert.equal(isSourceLink(area), true);
+  assert.deepEqual(area, { kind: "citation", pageId: "paper", page: 3, quote: "", box: [0, 0.2, 0.75, 1], foreign: false });
+  assert.deepEqual(parseGammaLink(relativeGammaLink(ORIGIN + href + "&ws=w", ORIGIN)), area);
+  for (const bad of ["", "1,2", "0,0,1,1,1", "0,,1,1", "-1,0,1,1", "0,0,1,1.1", "0,0,NaN,1",
+    "0,0,0,1", "0,1,1,0.5", "0,0,1,1&quote=the%20result", "0,0,1,1&line=2"]) {
+    assert.equal(parseGammaLink("/?page=paper&pdf_page=3&box=" + bad), null, bad);
+  }
+  assert.equal(parseGammaLink("/?page=paper&box=0,0,1,1"), null);
+});
+
 test("a link written against another host stays a Gamma link, marked foreign", () => {
   // The server moved (sidecar → NAS), or this is somebody else's Gamma: the
   // caller decides by resolving the id, so the shape must still parse.

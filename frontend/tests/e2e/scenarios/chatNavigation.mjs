@@ -2165,7 +2165,7 @@ export async function chatNavigationScenarios(env) {
   // the server by a scripted stand-in model (scriptedModel), so the server's own rules decide what asks:
   // `say(text, calls, answer)` sends a message whose turn makes `calls` ([name, args], one after the other's
   // answer) and then answers `answer`; `answered(answer)` waits for that answer; `text(id)` reads a note.
-  async function reviewChat(pageId, ready, { suggestTours = false } = {}) {
+  async function reviewChat(pageId, ready, { suggestTours = false, voice = false } = {}) {
     const me = await reviewAccount();
     const model = await scriptedModel();
     const provider = (await me.api("/api/ai/providers", { method: "POST", body: { protocol: "openai",
@@ -2180,6 +2180,7 @@ export async function chatNavigationScenarios(env) {
       await model.close();
     };
     try {
+      if (voice) await voiceContext({ agent: { ctx, models: await me.api("/api/ai/models") } });
       await ctx.addInitScript(() => localStorage.setItem("gamma-ai-login-check", "off"));
       const page = await openPage(ctx, `${server.base}/?ws=${me.ws}&page=${pageId}`);
       await page.locator(ready).first().waitFor();
@@ -3060,8 +3061,11 @@ export async function chatNavigationScenarios(env) {
 
   // Drive the Realtime data channel from the test. The tracks are real Web
   // Audio streams so muting, audio analysis and releasing the mic still run.
-  async function voiceContext({ realtime = true, language, denied = false } = {}) {
-    const ctx = await streamingContext({}, { ...FAKE_AI_MODELS, transcribe: true, realtime });
+  async function voiceContext({ realtime = true, language, denied = false, agent } = {}) {
+    // The drawing case keeps the chat route and its approval server live.
+    const models = { ...(agent?.models || FAKE_AI_MODELS), transcribe: true, realtime };
+    const ctx = agent?.ctx || await streamingContext({}, models);
+    if (agent) await fakeAiModels(ctx, models);
     const offers = [];
     await ctx.route("**/api/ai/realtime", (route) => {
       offers.push(route.request().postDataJSON());
@@ -3318,11 +3322,13 @@ export async function chatNavigationScenarios(env) {
       assert(await page.evaluate(() => !window.chatStream), "reader tools never send a second question through text chat");
       await waitForPdf(page, 3);
       await dragSelectPdfText(page, 3, "Proof by induction", { moveOn: false });
-      await say(page, "Mark the proof I've selected in yellow");
+      await say(page, "Please highlight my selection");
       await page.waitForFunction((n) => window.rt.count("response.create") === n, ++round);
       await tool("highlight_selection", {}, async () => {
         const dialog = page.getByRole("alertdialog", { name: "Voice mode" });
         await dialog.waitFor();
+        await say(page, "……");
+        assert(await dialog.isVisible(), "a noise-only transcript leaves the pending approval open");
         assertEq(await page.locator('[data-page="3"] [data-hl-id]').count(), 0, "no highlight before approval");
         await dialog.getByRole("button", { name: "OK", exact: true }).click();
       });
@@ -3355,6 +3361,170 @@ export async function chatNavigationScenarios(env) {
     } finally { await ctx.close(); }
   });
 
+  await step("chat navigation: voice mode briefly frames a figure like a citation and only saves ink on a separate approved request", async () => {
+    const me = await reviewAccount();
+    const quote = "Figure 4 illustrates the local patch";
+    const figure = {
+      fills: [{ x: 240, y: 540, w: 120, h: 100, rgb: [0.82, 0.86, 0.91] },
+        { x: 270, y: 580, w: 24, h: 24, rgb: [0.1, 0.35, 0.7] }],
+      runs: [{ x: 192, y: 492, text: quote, size: 14 }],
+    };
+    const up = await me.upload("/api/uploads", makePdf([["Contents"], figure, ["Appendix"]]), "voice-figure.pdf", "application/pdf");
+    const paper = (await me.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST",
+      body: { default_title: "Voice figures", source_url: up.source_url } })).id;
+    const chat = await reviewChat(paper, '.pdfViewer [data-page="1"] .textLayer span', { voice: true });
+    const { page } = chat;
+    const requests = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/api/ai/chat")) requests.push(request.postDataJSON());
+    });
+    try {
+      await page.clock.install();
+      const target = { page_id: paper, pdf_page: 2 };
+      const box = [0.38, 0.18, 0.60, 0.33];
+      const children = async () => (await me.api(`/api/blocks/${paper}/subtree`)).block.children;
+      const before = await children();
+      const question = "你为什么用中文回答我？然后你给我把这个图片最重要的图片圈起来。";
+      const answer = `**Figure 4** shows the local patch. See $x^2$ [p. 2](/?page=${paper}&pdf_page=2&box=${box.join(",")}).`;
+      chat.model.turn([
+        ["view_pdf_page", target],
+        ["show_page", { ...target, box }],
+      ], answer);
+      await page.getByRole("button", { name: "Start voice mode", exact: true }).click();
+      await page.getByRole("button", { name: "Start listening", exact: true }).click();
+      await listening(page);
+      await say(page, "跳到第二页");
+      await until(async () => (await page.locator('input[aria-label="Current page"]:visible').inputValue()) === "2", { what: "page two before speaking" });
+      await waitForPdf(page, 2);
+      await say(page, question);
+      const card = page.locator(".chatApproval");
+      const mark = page.locator('[data-page="2"] .pdfCitationMark');
+      const frame = mark.locator(".pdfAreaMarquee");
+      await frame.waitFor({ timeout: 15000 });
+      assertEq(await card.count(), 0, "pointing needs no drawing approval");
+      assertEq(await mark.count(), 1, "a single mark around the image");
+      const rect = await mark.evaluate((el) => {
+        const area = el.getBoundingClientRect();
+        const paper = el.closest(".pdfPageWrap").getBoundingClientRect();
+        return [(area.left - paper.left) / paper.width, (area.top - paper.top) / paper.height,
+          (area.right - paper.left) / paper.width, (area.bottom - paper.top) / paper.height];
+      });
+      assert(rect.every((n, i) => Math.abs(n - box[i]) < 0.001), "frame is in the page's own coordinates");
+      const [body] = requests;
+      assertEq(body.prompt, question, "the spoken words reach the agent without a prefix");
+      assertEq(body.voice, true);
+      assertEq(body.voice_page, 2);
+      assertEq(body.agent_scope, "page");
+      assertEq(body.page_id, paper);
+      assertEq(body.permissions.view, "allow");
+      assertEq(body.permissions.show, "allow");
+      assertEq(body.permissions.draw, "ask");
+      const strokes = page.locator('.pdfViewer [data-page="2"] .inkLayer path');
+      assertEq(await strokes.count(), 0, "a temporary pointer creates no drawing");
+      await page.locator(".chatBubble.ai strong", { hasText: "Figure 4" }).waitFor();
+      await reply(page, 1, "Figure 4 shows the local patch.");
+      const playback = await page.evaluate(() => window.rt.sent.find((e) => e.type === "response.create").response);
+      assertEq(playback.tool_choice, "none", "reading the answer cannot repeat the action");
+      assert(playback.instructions.includes("Figure 4") && !/\*\*|pdf_page=|x\^2/.test(playback.instructions), "only plain speech goes to Realtime");
+      await page.evaluate(() => window.rt.finish());
+      await listening(page);
+      if (flags.keep) await page.screenshot({ path: `${server.dir}/voice-figure.png` });
+      await page.clock.fastForward(10_100);
+      await mark.waitFor({ state: "detached" });
+      const link = page.getByRole("link", { name: "p. 2", exact: true });
+      await link.click();
+      await frame.waitFor();
+      const r = await frame.boundingBox();
+      await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
+      assertEq(await mark.count(), 1, "a click inside the area keeps the citation");
+      await page.mouse.click(r.x - 15, r.y + r.height / 2);
+      await mark.waitFor({ state: "detached" });
+      assertEq(JSON.stringify(await children()), JSON.stringify(before), "showing and reopening leave the notes alone");
+      await until(async () => {
+        const { messages } = await me.api(`/api/chats/${paper}`);
+        return messages.length === 2 && messages[0].text === question && messages[1].text === answer
+          && messages[1].actions?.some((a) => a.tool === "view_pdf_page" && a.pdf_page === 2);
+      }, { what: "one spoken question and the rich answer with the inspected page" });
+      assertEq(requests.length, 1, "one chat turn handles both tools and playback");
+      chat.model.turn([
+        ["view_pdf_page", target],
+        ["draw", { ...target, shapes: [{ kind: "ellipse", box: [0.33, 0.15, 0.65, 0.36] }] }],
+      ], "I saved the ellipse.");
+      await say(page, "请画一个红色椭圆，保存到 PDF 批注里。");
+      await card.waitFor({ timeout: 15000 });
+      assertEq(await strokes.count(), 0, "no ink before approval");
+      assertEq(await page.evaluate(() => window.rt.count("response.create")), 1, "no competing voice answer");
+      await card.getByRole("button", { name: "Allow once", exact: true }).click();
+      await strokes.first().waitFor({ timeout: 15000 });
+      await reply(page, 2, "I saved the ellipse.");
+      await page.evaluate(() => window.rt.finish());
+      await listening(page);
+      if (flags.keep) await page.screenshot({ path: `${server.dir}/voice-figure-drawn.png` });
+      assertNoProblems(page);
+    } finally { await chat.close(); }
+  });
+
+  await step("chat navigation: voice mode keeps the translated child note in context when asked to delete what it just made", async () => {
+    const me = await reviewAccount();
+    const notes = await me.api("/api/pages", { method: "POST", body: { title: "Voice translation" } });
+    const original = "The local patch moves to the right.";
+    const parent = await me.api("/api/blocks", { method: "POST", body: { parent_id: notes.id, content: original } });
+    const note = async () => (await me.api(`/api/blocks/${parent.id}/subtree`)).block;
+    const chat = await reviewChat(notes.id, `.blockRowWrap[data-block-id="${parent.id}"]`, { voice: true });
+    const { page } = chat;
+    const requests = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/api/ai/chat")) requests.push(request.postDataJSON());
+    });
+    try {
+      const translate = "把这条笔记翻译成中文，放在原文下面作为子笔记。";
+      const translated = "局部区域向右移动。";
+      const added = "已在原文下添加翻译。";
+      const remove = "可以啊，你把这个刚刚这个删掉吧。";
+      const removed = "已删除刚才的翻译，保留原文。";
+      const card = page.locator(".chatApproval");
+      const allow = card.getByRole("button", { name: "Allow once", exact: true });
+      await page.getByRole("button", { name: "Start voice mode", exact: true }).click();
+      await page.getByRole("button", { name: "Start listening", exact: true }).click();
+      await listening(page);
+      chat.model.turn([["read_block", { block_id: parent.id }],
+        ["create_block", { parent_id: parent.id, content: translated }]], added);
+      await say(page, translate);
+      await card.locator("ins", { hasText: translated }).waitFor({ timeout: 15000 });
+      await allow.click();
+      await reply(page, 1, added);
+      await page.evaluate(() => window.rt.finish());
+      await listening(page);
+      const [child] = (await note()).children;
+      assertEq(child.content, translated, "the translation is a child of the original note");
+
+      chat.model.turn([["read_block", { block_id: child.id }], ["delete_block", { block_id: child.id }]], removed);
+      await say(page, remove);
+      await card.locator("del", { hasText: translated }).waitFor({ timeout: 15000 });
+      assertEq(requests[1].prompt, remove);
+      assertEq(requests[1].voice, true);
+      const created = requests[1].history.find((m) => m.role === "ai").actions.find((a) => a.tool === "create_block");
+      assertEq(created.block_id, child.id, "the next voice turn has the new note's id");
+      assert(created.result.includes(child.id), "the agent receives the earlier tool result");
+      assertEq((await note()).children[0].id, child.id, "the translation remains until deletion is approved");
+      assertEq(await page.evaluate(() => window.rt.count("response.create")), 1, "no second voice answer during approval");
+      if (flags.keep) await page.screenshot({ path: `${server.dir}/voice-delete-approval.png` });
+      await allow.click();
+      await reply(page, 2, removed);
+      await page.evaluate(() => window.rt.finish());
+      await listening(page);
+      const kept = await note();
+      assertEq(kept.content, original, "the original still stands");
+      assertEq(kept.children.length, 0, "only the translation went");
+      await until(async () => {
+        const { messages } = await me.api(`/api/chats/${notes.id}`);
+        return messages.map((m) => m.text).join("|") === [translate, added, remove, removed].join("|");
+      }, { what: "a single saved chat turn per spoken request" });
+      assertEq(requests.length, 2);
+      assertNoProblems(page);
+    } finally { await chat.close(); }
+  });
+
   await step("chat navigation: voice mode answers in Realtime over one connection and saves both sides in the chat", async () => {
     await alice.api("/api/chats/home", { method: "PUT", body: { messages: [] } });
     const { ctx, offers } = await voiceContext({ language: "zh" });
@@ -3371,9 +3541,21 @@ export async function chatNavigationScenarios(env) {
       await button("Stop reading aloud").waitFor();
       if (flags.keep) await page.locator(".chatComposer").screenshot({ path: `${server.dir}/voice-talking.png` });
       assert(await page.evaluate(() => window.rt.mic.enabled), "the mic stays available to interrupt the answer");
+      // The server can detect speech on background noise, then return no words.
+      await say(page, "");
+      await say(page, "。");
+      assert(await button("Stop reading aloud").isVisible(), "noise leaves the original answer playing");
+      assert(await page.evaluate(() => !window.rt.count("response.cancel") && !window.rt.count("output_audio_buffer.clear")),
+        "noise neither cancels the response nor clears playback");
+      assert(await page.evaluate(() => window.rt.count("response.create") === 1 && !window.chatStream),
+        "noise starts no new voice or chat turn");
       await page.evaluate(() => window.rt.finish());
       await page.locator(".chatBubble.user", { hasText: "什么是递归？" }).waitFor();
       await page.locator(".chatBubble.ai", { hasText: "函数调用自身。" }).waitFor();
+      await until(async () => {
+        const { messages } = await alice.api("/api/chats/home");
+        return messages.length === 2 && messages[0].text === "什么是递归？" && messages[1].text === "函数调用自身。";
+      }, { what: "the original question and answer saved once despite background noise" });
       await say(page, "Give me an example.");
       await reply(page, 2, "Consider the factorial function.");
       await page.evaluate(() => window.rt.finish());
