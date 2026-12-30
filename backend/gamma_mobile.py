@@ -4,13 +4,13 @@ Android's.
 Each app runs one CPython 3.13 in its own process (the iPad's embedded
 Python.xcframework, ipad/GammaIPad/Server/PythonRuntime.swift; Android's
 Chaquopy, android/app/src/main/kotlin/com/gammapdf/gamma/server/PythonRuntime.kt)
-and calls ``gamma_mobile.run(env)`` on a thread of its own, where it blocks
+and calls ``gamma_mobile.run`` on a thread of its own, where it blocks
 for the app's life. ``env`` is the server's environment, a dict or a JSON
 object: GAMMA_DATA_DIR, GAMMA_STATIC_DIR, GAMMA_PORT, GAMMA_VERSION,
 GAMMA_CLOUD_DEFAULT_ISSUER, TMPDIR on Android, and GAMMA_ADMIN_* on a first
 start. The iPad sets those in the process before the interpreter starts and
-passes none; Android passes them, since its interpreter may have started
-before. This is desktop/backend_entry.py for the apps: there the
+passes none. Android passes them and an AtomicInteger for the port the
+server binds. This is desktop/backend_entry.py for the apps: there the
 configuration comes from argv and the shell keeps the output; here it comes
 from the app and the output goes to a file.
 
@@ -28,9 +28,11 @@ app.py and the gamma package (ipad/scripts/build-python.sh); Android's build
 packages the three the same way (android/app/build.gradle.kts).
 """
 
+import errno
 import faulthandler
 import json
 import os
+import socket
 import sys
 import threading
 import time
@@ -105,7 +107,7 @@ def write_state(path, state, detail=""):
     return False
 
 
-def supervise(make_server, state_path, log):
+def supervise(make_server, state_path, log, listener=None):
     """Run the server ``make_server()`` returns (a uvicorn.Server: ``run()``
     blocks while it serves, ``should_exit`` stops it, ``started`` says it
     listened, a bind that failed is a SystemExit), and when it stops, run a
@@ -119,7 +121,13 @@ def supervise(make_server, state_path, log):
         write_state(state_path, "starting")
         server = _current = make_server()
         try:
-            server.run()
+            if listener is None:
+                server.run()
+            else:
+                # Uvicorn closes the socket it receives. Keep the original
+                # across restarts so the WebView's origin stays ours.
+                with listener.dup() as sock:
+                    server.run(sockets=[sock])
             detail = "the server stopped" if getattr(server, "started", True) else "the server did not start"
         except SystemExit:
             # uvicorn could not listen (the port is taken): it logged the error
@@ -241,7 +249,7 @@ def _thread_stacks():
         threading.stack_size(WORKER_STACK)
 
 
-def main():
+def main(listener=None):
     data_dir = os.environ["GAMMA_DATA_DIR"]
     port = int(os.environ["GAMMA_PORT"])
     log = _redirect_output(data_dir)
@@ -272,10 +280,20 @@ def main():
     def make_server():
         return uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="info"))
 
-    supervise(make_server, os.path.join(data_dir, "logs", STATE_FILE), log)
+    supervise(make_server, os.path.join(data_dir, "logs", STATE_FILE), log, listener)
 
 
-def run(env=None):
+def _android_listener(preferred):
+    """Keep the port Kotlin chose unless it was taken during interpreter startup."""
+    try:
+        return socket.create_server(("127.0.0.1", preferred))
+    except OSError as error:
+        if error.errno != errno.EADDRINUSE:
+            raise
+        return socket.create_server(("127.0.0.1", 0))
+
+
+def run(env=None, bound_port=None):
     """The apps' entry: ``configure(env)``, then ``main()``, for good.
     Whatever fails, the traceback goes to the server's log by this function
     itself, since a failure before ``main`` redirects the output (an import,
@@ -285,7 +303,16 @@ def run(env=None):
     logged and reported like the rest."""
     try:
         configure(env)
-        main()
+        if bound_port is None:
+            main()
+        else:
+            # Android passes an AtomicInteger through Chaquopy. Publish
+            # only a listening address, before the slow application imports.
+            with _android_listener(int(os.environ["GAMMA_PORT"])) as listener:
+                port = listener.getsockname()[1]
+                os.environ["GAMMA_PORT"] = str(port)
+                bound_port.set(port)
+                main(listener)
     except BaseException:  # noqa: BLE001 - a SystemExit too, see above
         text = traceback.format_exc()
         logs = os.path.join(os.environ.get("GAMMA_DATA_DIR", "."), "logs")

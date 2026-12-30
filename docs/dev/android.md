@@ -825,7 +825,7 @@ holds.
   finalized and cannot be started twice in one process.
 - **The backend from `backend/`, unchanged**: `app.py`, the `gamma`
   package and `gamma_mobile.py`, the entry both apps share, with the
-  built web app from `frontend/dist`. `gamma_mobile.run(env)` takes the
+  built web app from `frontend/dist`. `gamma_mobile.run(env, bound_port)` takes the
   environment as JSON (the iPad sets its process environment before the
   interpreter starts and passes none), makes it the process's, sends
   Python's output to the log, imports the server and runs uvicorn on
@@ -939,8 +939,12 @@ The server keeps its port by the desktop's rule, as the iPad does
 ([ipad.md "The address"](ipad.md#the-address)): the port it had last
 time (`gamma.local.port`) while that is free, else a free one in the IANA
 dynamic range from a random point, else any the system hands out
-(`LocalPorts`). A kept port keeps the origin, and with it what the web
-app stores per origin. The address is `http://127.0.0.1:<port>`; the
+(`LocalPorts`). If another process takes that port while Python starts,
+Python asks the system for a free one. It holds the listening socket across
+server restarts and passes a duplicate to each uvicorn instance. The app
+remembers and probes only the port Python reports through `bound_port`
+(`AtomicInteger`). A kept port keeps the origin, and with it what the web
+app stores per origin. The address is `http://127.0.0.1:<port>`. The
 network security config allows cleartext, which the WebView, the health
 probes and the shell's own requests all need here.
 
@@ -993,7 +997,7 @@ person who signs out stays signed out until This device is opened again.
 | `GAMMA_STATIC_DIR` | `<files>/frontend_dist` |
 | `GAMMA_VERSION` | the app's versionName, shown as the server's build |
 | `GAMMA_CLOUD_DEFAULT_ISSUER` | `https://account.gammapdf.com`: Gamma Cloud sign-in is on until the admin picks another account server or none ([cloud_accounts.md](cloud_accounts.md)) |
-| `GAMMA_PORT` | the port above |
+| `GAMMA_PORT` | the requested port, updated to the bound port before importing the server |
 | `TMPDIR` | `<cache>/gamma-tmp` |
 | `GAMMA_ADMIN_USER`, `GAMMA_ADMIN_PASSWORD` | the seeded account, on a first start only |
 
@@ -1013,7 +1017,7 @@ process does, whichever server the window shows.
   app unpacked, the temporary folder, the port and the account. A failure
   here (no free port, no data folder, no web app) is tried from the
   beginning by *Try again*.
-- **While it starts**, the bar says so, and the app asks `/api/health`
+- **While it starts**, the bar says so. Once Python binds, the app asks `/api/health`
   every 250 ms, by the desktop's rule (a 2xx, or the 503 with
   `data_directory_not_upgradable`). There is no deadline. After a minute
   the start is marked slow and the polling drops to once a second. On a

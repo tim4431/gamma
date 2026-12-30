@@ -55,6 +55,8 @@ class LocalServerTest {
     /** The interpreter as LocalServer sees it: what it was started with, and the supervisor's answers. */
     private class FakeRuntime : LocalServer.Runtime {
         override var started = false
+        override var boundPort: Int? = null
+        var bindOnStart = true
         var startable = true
         var restartable = true
         var restarts = 0
@@ -65,6 +67,7 @@ class LocalServerTest {
         override fun start(environment: Map<String, String>, log: File, onExit: (String) -> Unit): Boolean {
             if (!startable || started) return false
             started = true
+            if (bindOnStart) boundPort = environment.getValue("GAMMA_PORT").toInt()
             environments += environment
             exit = onExit
             return true
@@ -85,6 +88,7 @@ class LocalServerTest {
     private var vault = MemoryVault()
     private var up = false
     private var probes = 0
+    private var lastProbe: String? = null
     private var port: Int? = 50123
     private val asked = mutableListOf<Int>()
     private var changes = 0
@@ -116,8 +120,9 @@ class LocalServerTest {
         scope = backgroundScope,
         seed = seed,
         io = StandardTestDispatcher(testScheduler),
-        probe = { _, _ ->
+        probe = { url, _ ->
             probes++
+            lastProbe = url
             up
         },
         pickPort = { remembered ->
@@ -164,6 +169,31 @@ class LocalServerTest {
         assertEquals(LocalState.Running("http://127.0.0.1:50123"), server.state)
         assertFalse(server.slowStart)
         assertTrue(changes >= 3)
+    }
+
+    @Test
+    fun onlyThePortPythonBoundIsProbedAndRemembered() = runTest {
+        runtime.bindOnStart = false
+        up = true // Even an immediate 200 on the provisional port would be another server.
+        val server = server()
+        server.start()
+        advance(1_000)
+        assertEquals(LocalState.Starting, server.state)
+        assertEquals(0, probes)
+        assertNull(server.url)
+        assertNull(prefs.int(LocalServer.PORT_KEY))
+
+        runtime.boundPort = 50124
+        advance(250)
+        val actual = "http://127.0.0.1:50124"
+        assertEquals(actual, lastProbe)
+        assertEquals(actual, server.url)
+        assertEquals(50124, prefs.int(LocalServer.PORT_KEY))
+        assertEquals(LocalState.Running(actual), server.state)
+        server.restart()
+        runCurrent()
+        assertEquals(1, runtime.restarts)
+        assertEquals(LocalState.Running(actual), server.state)
     }
 
     @Test
