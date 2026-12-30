@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 290" fill="none">
+  <defs>
+    <radialGradient id="fade">
+      <stop offset=".48" stop-color="white"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="edge"><ellipse cx="250" cy="145" rx="250" ry="145" fill="url(#fade)"/></mask>
+    <pattern id="grid" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="9" cy="9" r="1.1" fill="#958974" opacity=".4"/>
+    </pattern>
+    <filter id="soft" x="-50%" y="-75%" width="200%" height="250%">
+      <feGaussianBlur stdDeviation="7"/>
+    </filter>
+    <linearGradient id="gold" x2=".35" y2="1">
+      <stop stop-color="#ffe398"/>
+      <stop offset=".5" stop-color="#ffc54e"/>
+      <stop offset="1" stop-color="#f9ab26"/>
+    </linearGradient>
+    <linearGradient id="rim" x2=".25" y2="1">
+      <stop stop-color="#fff5d2"/><stop offset="1" stop-color="#ffd982"/>
+    </linearGradient>
+    <linearGradient id="amber">
+      <stop stop-color="#e88b0a"/>
+      <stop offset=".05" stop-color="#ffb82e"/>
+      <stop offset=".16" stop-color="#ffaf21"/>
+      <stop offset=".2" stop-color="#d07600"/>
+      <stop offset=".29" stop-color="#bd6202"/>
+      <stop offset=".71" stop-color="#c26604"/>
+      <stop offset=".78" stop-color="#ffb41e"/>
+      <stop offset=".84" stop-color="#f19705"/>
+      <stop offset=".96" stop-color="#ed9105"/>
+      <stop offset="1" stop-color="#ce7500"/>
+    </linearGradient>
+    <linearGradient id="front">
+      <stop stop-color="#d87e05"/>
+      <stop offset=".07" stop-color="#ffb82e"/>
+      <stop offset=".44" stop-color="#ffae1d"/>
+      <stop offset=".58" stop-color="#ed9305"/>
+      <stop offset=".94" stop-color="#e68800"/>
+      <stop offset="1" stop-color="#c76d00"/>
+    </linearGradient>
+    <linearGradient id="porcelain" x2=".4" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#f9f7f1"/>
+    </linearGradient>
+    <linearGradient id="side">
+      <stop stop-color="#d5d0c6"/><stop offset=".1" stop-color="#f6f3ec"/>
+      <stop offset=".43" stop-color="#e7e3db"/><stop offset=".58" stop-color="#cec8bd"/>
+      <stop offset=".93" stop-color="#dedad2"/><stop offset="1" stop-color="#c8c3b9"/>
+    </linearGradient>
+    <path id="piece" d="M238 48Q250 41 262 48L294 66C299 69 304 67 303 63
+      C298 42 352 41 352 61C352 71 340 76 326 75C320 74 317 78 322 81
+      L368 108Q382 116 368 124L333 144C328 147 323 145 324 141
+      C329 120 275 119 275 139C275 149 287 154 301 153C307 152 310 156 305 159
+      L262 184Q250 191 238 184L195 159C190 156 193 152 199 153
+      C213 154 225 149 225 139C225 119 171 120 176 141C177 145 172 147 167 144
+      L132 124Q118 116 132 108L178 81C183 78 180 74 174 75
+      C160 76 148 71 148 61C148 41 202 42 197 63C196 67 201 69 206 66Z"/>
+    <g id="key">
+      <rect x="-32" y="-32" width="64" height="64" rx="12" transform="matrix(.86 .51 -.86 .51 0 21)" fill="#492e08" opacity=".18" filter="url(#soft)"/>
+      <path d="M-49 0v11q0 4 6 8l32 19q11 6 22 0l32-19q6-4 6-8V0Z" fill="url(#side)" stroke="#bbb5a9"/>
+      <path d="M-43-8q-12 8 0 16l32 19q11 6 22 0L43 8q12-8 0-16L11-27q-11-6-22 0Z" fill="url(#porcelain)" stroke="#c8c2b6"/>
+    </g>
+  </defs>
+
+  <path fill="url(#grid)" mask="url(#edge)" d="M0 0h500v290H0z"/>
+  <g stroke="#a99e8b" stroke-width="1.6" stroke-dasharray="4 5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m84 79 160 93 173-100M65 202l185-107 190 110"/>
+    <path d="m84 79 77-45q8-5 16 0l22 13M417 72l-52-30M65 202l91 52q8 5 16 0l42-24m226-25-75 43q-8 5-16 0l-28-16"/>
+  </g>
+  <g fill="#f4b336" stroke="#bc7713">
+    <circle cx="200" cy="47" r="4"/><circle cx="365" cy="42" r="4"/>
+    <circle cx="214" cy="230" r="4"/><circle cx="321" cy="232" r="4"/>
+  </g>
+
+  <!-- The puzzle floats above its footprint. -->
+  <use href="#piece" y="49" fill="#a76709" opacity=".23" filter="url(#soft)"/>
+  <use href="#piece" y="45" stroke="#b98742" stroke-width="1.4" stroke-dasharray="5 4"/>
+  <path d="M148 61v27q0 14 26 14h152q26 0 26-14V61Z" fill="url(#amber)" stroke="#c07d0d"/>
+  <path d="M125 116v27q0 4 7 8l35 20c5 3 10 1 9-3c-5-21 49-22 49-2h50
+    c0-20 54-19 49 2c-1 4 4 6 9 3l35-20q7-4 7-8v-27Z" fill="url(#amber)" stroke="#cc8005"/>
+  <path d="M193 155v28q0 2 2 3l43 25q12 7 24 0l43-25q2-1 2-3v-28l-57-20Z" fill="url(#front)" stroke="#cd7c00"/>
+  <use href="#piece" fill="url(#gold)" stroke="#db8c10" stroke-width="2.5"/>
+  <use href="#piece" fill="none" stroke="url(#rim)" stroke-width="1.6"/>
+  <g transform="matrix(1.83 1.06 -1.83 1.06 250 79)" stroke="#aa5901" stroke-linecap="round">
+    <path d="M6 16C9 10.5 13 10.5 16 16S23 21.5 26 16M6 16C9 21.5 13 21.5 16 16S23 10.5 26 16" opacity=".6" stroke-width="1.2"/>
+    <path d="M6 4Q2 16 6 28M26 4Q30 16 26 28" stroke-width="1.8"/>
+    <path d="M10.5 22V9.5H21" stroke-width="3.2" stroke-linecap="square"/>
+  </g>
+
+  <!-- Code, automation, documents and commands -->
+  <g stroke="#403d36" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(84 62)">
+      <use href="#key" stroke="none" stroke-width="1"/>
+      <path d="m-12-7-11 7 11 7M12-7l11 7-11 7M5-11-5 11"/>
+    </g>
+    <g transform="translate(417 55)">
+      <use href="#key" stroke="none" stroke-width="1"/>
+      <path d="M6-14-15 2h13l-4 12L15-2H2Z" stroke-width="2.5" fill="#ffbd3f"/>
+    </g>
+    <g transform="translate(65 185)">
+      <use href="#key" stroke="none" stroke-width="1"/>
+      <g transform="matrix(.92 .52 -.92 .52 0 0)" stroke-width="3.4">
+        <path d="M-13-16H4l9 9v23h-26zM4-16v9h9M-6 0H6M-6 7h8"/>
+      </g>
+    </g>
+    <g transform="translate(440 188)">
+      <use href="#key" stroke="none" stroke-width="1"/>
+      <path d="M-7-6h14v12h-14zM-7-6v-4a5 4 0 1 0-5 4Zm14 0h5a5 4 0 1 0-5-4Zm0 12v4a5 4 0 1 0 5-4Zm-14 0h-5a5 4 0 1 0 5 4Z" stroke-width="2.8"/>
+    </g>
+  </g>
+</svg>

@@ -7,12 +7,18 @@ export const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').r
 const SOURCE = '<a href="/extensions/index.json">Download the directory</a> · Looking for the browser extension? <a href="https://gammapdf.com/connector">Get Gamma Connector</a>.';
 
 // `shell` is templates/page.html with its includes, as the build leaves it.
-export const page = (shell, { path, title, description, content }) => {
-  const fields = { title: esc(title), description: esc(description), path, pageClass: 'directory', source: SOURCE, content };
+export const page = (shell, { path, title, description, content, pageClass = 'directory' }) => {
+  const fields = { title: esc(title), description: esc(description), path, pageClass, source: SOURCE, content };
   return shell.replace(/{{(\w+)}}/g, (_, key) => fields[key]);
 };
 
-const tile = icon => `<span class="directory__tile" aria-hidden="true">
+// Only this official listing has matching artwork in the site build.
+const isDaily = (id, channel) => channel === 'official' && id === 'daily-arxiv';
+const tile = (icon, daily) => daily ? `<span class="directory__tile directory__tile--daily" aria-hidden="true">
+  <svg viewBox="0 0 32 32" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M5 8v18a2 2 0 0 0 2 2h15"/>
+    <path d="M10 5a1 1 0 0 1 1-1h10l6 6v12a1 1 0 0 1-1 1H11a1 1 0 0 1-1-1zM20 4v7h7M14.5 14h8m-8 4h5"/>
+  </svg></span>` : `<span class="directory__tile" aria-hidden="true">
   <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     ${icon === 'book' ? '<path d="M5 19V5a3 3 0 0 1 3-3h11v15H8a2.5 2.5 0 0 0 0 5h11v-5M9 6h6"/>'
       : '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>'}
@@ -54,7 +60,7 @@ export function detailPage(shell, id, entry, channel) {
   return page(shell, { path: `/extensions/${esc(id)}/`, title: `${m.name} · Extensions`, description: m.description || m.name, content: `
   <a class="directory__back" href="/extensions/">← All extensions</a>
   <header class="directory__head">
-    ${tile(m.icon)}<div><h1>${name}</h1><p>${channel === 'official' ? 'Official' : 'Community'} · by <a href="https://github.com/${owner}">${owner}</a> · ${info}</p>
+    ${tile(m.icon, isDaily(id, channel))}<div><h1>${name}</h1><p>${channel === 'official' ? 'Official' : 'Community'} · by <a href="https://github.com/${owner}">${owner}</a> · ${info}</p>
     ${entry.stars || pushed ? `<p>${line([starred(entry) && `<span aria-label="${entry.stars} stars on GitHub">${starred(entry)}</span>`, pushed && `Last push ${pushed}`])}</p>` : ''}</div>
   </header>
   <p class="lead">${description}</p>
@@ -95,11 +101,25 @@ export function detailPage(shell, id, entry, channel) {
 function row(id, entry, channel) {
   const m = entry.manifest;
   const { git, owner, name, description, info } = common(entry);
-  const keywords = [id, m.name, m.description, git, channel, ...additions(m).flat()].join(' ');
-  return `<a class="directory__row" href="/extensions/${esc(id)}/" data-listing="${esc(keywords)}">
-    ${tile(m.icon)}
-    <div><h3>${name}</h3><p>${description}</p><small>${line([channel === 'community' && `By ${owner}`, starred(entry), info])}</small></div>
-    <span class="directory__next">View details <span aria-hidden="true">→</span></span>
+  const keywords = [id, m.name, m.description, git, channel, ...additions(m).flat()];
+  // Include the terms in the marketplace introduction as well as the manifest labels.
+  if (m.views?.some(view => !view.location || view.location === 'tab')) keywords.push('tabs');
+  if (m.commands?.length) keywords.push('commands');
+  if (m.actions?.some(action => action.schedule)) keywords.push('scheduled tasks');
+  const daily = isDaily(id, channel);
+  return `<a class="directory__row${daily ? ' directory__row--featured' : ''}" href="/extensions/${esc(id)}/" data-listing="${esc(keywords.join(' '))}">
+    <div class="directory__listing">
+      <div class="directory__identity">
+        ${tile(m.icon, daily)}
+        <div><h3>${name}</h3><small>${line([`By ${owner}`, starred(entry)])}</small></div>
+      </div>
+      ${description ? `<p>${description}</p>` : ''}
+      <div class="directory__links">
+        <span class="btn btn--primary">View details <span aria-hidden="true">→</span></span>
+        <small>${info}</small>
+      </div>
+    </div>
+    ${daily ? `<div class="directory__preview"><img src="/media/daily-arxiv.webp" width="1604" height="1037" alt=""></div>` : ''}
   </a>`;
 }
 
@@ -108,35 +128,48 @@ const rows = (entries, channel) => Object.entries(entries).filter(([, entry]) =>
   .map(([id, entry]) => row(id, entry, channel)).join('\n');
 
 export const listPage = (shell, { official, community }) => page(shell, {
-  path: '/extensions/', title: 'Extension marketplace',
+  path: '/extensions/', title: 'Extension marketplace', pageClass: 'directory marketplace',
   description: 'Search Gamma extensions by name, publisher or feature. Install from GitHub or publish your own.',
   content: `
-  <h1>Extension marketplace</h1>
-  <p class="lead">Add tabs, commands and scheduled tasks to Gamma. <a href="/docs/#in-app-extensions">Learn how extensions work</a></p>
-  <div class="directory__search">
-    <label hidden>
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-        <circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>
-      </svg>
-      <input type="text" role="searchbox" inputmode="search" enterkeyhint="search" aria-label="Search extensions" placeholder="Search extensions" data-extension-search>
-    </label>
-    <button type="button" data-clear-search aria-label="Clear search" title="Clear search" hidden>×</button>
-  </div>
-  <p hidden data-no-results role="status">No matching extensions. Try another name, publisher or feature.</p>
+  <header class="marketplace__hero">
+    <h1>Extension <span class="marker">marketplace</span></h1>
+    <p class="lead">Add tabs, commands and scheduled tasks to Gamma. <a href="/docs/#in-app-extensions">How to install <span aria-hidden="true">↗</span></a></p>
+    <div class="directory__search">
+      <label hidden>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>
+        </svg>
+        <input type="text" role="searchbox" inputmode="search" enterkeyhint="search" aria-label="Search extensions" placeholder="Search extensions" aria-keyshortcuts="Control+k Meta+k" data-extension-search>
+        <kbd aria-hidden="true">Ctrl K</kbd>
+      </label>
+      <button type="button" data-clear-search aria-label="Clear search" title="Clear search" hidden>×</button>
+    </div>
+  </header>
+  <p class="directory__empty" hidden data-no-results role="status"><b>No matching extensions.</b> Try another name, publisher or feature.</p>
   <section data-listings>
-    <h2>Official extensions</h2>
+    <h2><svg width="24" height="24" viewBox="0 0 24 24" fill="var(--accent)" aria-hidden="true">
+      <path d="M9 3a4 4 0 0 1 6 0 4 4 0 0 1 5.2 4 4 4 0 0 1 1 6.3 4 4 0 0 1-3.3 5.5 4 4 0 0 1-5.9 2.1 4 4 0 0 1-5.9-2.1 4 4 0 0 1-3.3-5.5A4 4 0 0 1 3.8 7 4 4 0 0 1 9 3Z"/>
+      <path d="m8 12 2.6 2.6L16 9.4" fill="none" stroke="var(--dark)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>Official extensions</h2>
     <p>Gamma’s maintainers review the code of every release.</p>
-    ${rows(official, 'official')}
+    ${rows(official, 'official') || '<p class="directory__empty">No official extensions are listed yet.</p>'}
   </section>
   <section data-listings>
-    <h2>Community extensions</h2>
-    <p>Made by other people. Each release passes a check of its files and is listed at one exact commit. Nobody at Gamma audits the code, so install what you trust.</p>
-    ${rows(community, 'community') || '<p class="directory__empty">None yet. <a href="/extensions/publish/">Publish the first one</a>.</p>'}
+    <h2><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+      <circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1M16 4.7a3.5 3.5 0 0 1 0 6.6M18.5 14.4A5 5 0 0 1 22 19v1"/>
+    </svg>Community extensions</h2>
+    <p>Gamma checks the files and pins each release to a commit, but doesn’t audit the code. Install only from publishers you trust.</p>
+    ${rows(community, 'community') || `<div class="directory__empty">
+      <p><b>None yet.</b> Share an extension you’ve built for Gamma.</p>
+      <a class="btn btn--ghost" href="/extensions/publish/"><span aria-hidden="true">+</span> Publish an extension</a>
+    </div>`}
   </section>
   <div class="directory__columns">
     <section><h2>Install from GitHub</h2>
-      <p>An extension need not be listed here. In <b>Settings → Extensions</b>, choose <b>Add from GitHub</b>, paste a public repository and review the commit before installing.</p>
-      <p>On a self-hosted server, an admin turns on <b>Allow installs</b> there first. Gamma 0.5.4 and older have no such switch: set <code>GAMMA_EXTENSION_INSTALL=1</code> on the server and restart it.</p>
+      <p>For an unlisted extension, go to <b>Settings → Extensions</b> and choose <b>Add from GitHub</b>. Paste the public repository URL and review the commit before installing.</p>
+      <details><summary>Self-hosted servers</summary>
+        <p>Ask an admin to turn on <b>Allow installs</b> in those settings first. On Gamma 0.5.4 or older, set <code>GAMMA_EXTENSION_INSTALL=1</code> on the server and restart it.</p>
+      </details>
     </section>
     <section><h2>Build your own</h2>
       <p>Start with a <code>gamma.json</code> manifest. A layout needs only that file. Add JavaScript for a custom view or Python for a server action.</p>

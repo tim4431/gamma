@@ -16,9 +16,15 @@
 //    "On this page" list
 (() => {
   const REPO = 'tim4431/Gamma';
+  const ua = navigator.userAgent;
+  const platform = (navigator.userAgentData?.platform || navigator.platform || '').toLowerCase();
+  const mac = /mac/.test(platform) || /Mac OS X/.test(ua);
 
   const search = document.querySelector('[data-extension-search]');
   if (search) {
+    document.querySelector('.nav a[href="/extensions/"]')?.setAttribute('aria-current', 'page');
+    const shortcut = search.closest('label').querySelector('kbd');
+    if (mac && shortcut) shortcut.textContent = '⌘ K';
     const clear = document.querySelector('[data-clear-search]');
     const rows = [...document.querySelectorAll('[data-listing]')];
     const sections = [...document.querySelectorAll('[data-listings]')];
@@ -40,6 +46,13 @@
       search.focus();
     };
     clear?.addEventListener('click', reset);
+    addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.isComposing && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        search.focus();
+        search.select();
+      }
+    });
     search.addEventListener('keydown', e => {
       if (e.key === 'Escape' && !e.isComposing && search.value) reset();
     });
@@ -136,9 +149,6 @@
   // iPad Safari may report a Mac with touch points or a Mobile token. Android
   // says it is Linux ("Linux; Android", platform "Linux aarch64"), so it is
   // asked about before those.
-  const ua = navigator.userAgent;
-  const platform = (navigator.userAgentData?.platform || navigator.platform || '').toLowerCase();
-  const mac = /mac/.test(platform) || /Mac OS X/.test(ua);
   const os = /iPhone|iPod/.test(ua) ? null
     : /android/.test(platform) || /Android/.test(ua) ? 'android'
     : /iPad/.test(ua) || (mac && (navigator.maxTouchPoints > 1 || /Mobile\//.test(ua))) ? 'ipad'

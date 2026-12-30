@@ -43,6 +43,24 @@ test('a new listing is there at the next request, once it has a release', async 
   assert.match(await text('/extensions/acme.tools/'), /<title>The acme.tools · Extensions<\/title><link href="\/extensions\/acme.tools\/">/);
 });
 
+test('the Daily arXiv preview follows its active official listing', async () => {
+  const { DB, text } = site();
+  const repo = 'tim4431/gamma-daily-arxiv';
+  const preview = /\/media\/daily-arxiv\.webp/;
+  DB.list('gamma/other', manifest('other', '1.0.0'), { official: 1 });
+  DB.list(repo, manifest('daily-arxiv', '1.0.0', { name: 'Daily arXiv' }));
+  assert.doesNotMatch(await text('/extensions/'), preview);
+
+  DB.list(repo, manifest('daily-arxiv', '1.1.0', { name: 'New feed' }), { official: 1, sha: B });
+  const page = await text('/extensions/');
+  assert.match(page, preview);
+  assert.match(page, />New feed</);
+  assert.match(page, /1\.1\.0/);
+
+  DB.sqlite.exec("UPDATE extensions SET withdrawn = 'retired' WHERE id = 'daily-arxiv'");
+  assert.doesNotMatch(await text('/extensions/'), preview);
+});
+
 test('a request reads the whole register only after it changed', async t => {
   const kept = new Map();
   globalThis.caches = { default: { match: async key => kept.get(key)?.clone(), put: async (key, response) => { kept.set(key, response); } } };
