@@ -11,6 +11,17 @@ const missing = { status: "missing" };
 const matched = { status: "matched", page: 31, match: 1, rects: [[0.125, 0.5, 0.5, 0.625]] };
 const ambiguous = { status: "ambiguous", page: 31 };
 
+test("an area citation is a single page-relative mark without any quote lookup or OCR", async () => {
+  const ctl = new AbortController();
+  const pointer = { pageId: "paper", page: 31, quote: "", box: matched.rects[0] };
+  const options = { signal: ctl.signal, apiJson: assert.fail, load: assert.fail };
+  const result = await locateCitation(pointer, options);
+  assert.deepEqual(result, matched);
+  assert.deepEqual(citationMarks(result), [{ left: 12.5, top: 50, width: 37.5, height: 12.5 }]);
+  ctl.abort();
+  assert.deepEqual(await locateCitation(pointer, options), missing);
+});
+
 function fake({ first = { ...missing, ocr }, last = matched, worker = {}, timeout } = {}) {
   const ctl = new AbortController(), pdfDoc = {}, calls = [], reads = [], workers = [];
   const apiJson = async (url, init) => {

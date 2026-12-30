@@ -103,9 +103,7 @@ export function describeLink(link, { labels, ctx, site = NO_PREVIEW, onOpenRef }
         sub: !isLine ? t("PDF page {page}", { page: gl.page })
           : gl.to > gl.line ? t("Lines {from}–{to}", { from: gl.line, to: gl.to }) : t("Line {line}", { line: gl.line }),
         quote: gl.quote || "",
-        open: { label: isLine ? t("Open in the file") : t("Open in PDF"), run: () => nav?.openPage?.(gl.pageId, isLine
-          ? { kind: "line", pageId: gl.pageId, line: gl.line, to: gl.to, quote: gl.quote }
-          : { kind: "citation", pageId: gl.pageId, page: gl.page, quote: gl.quote }) },
+        open: { label: isLine ? t("Open in the file") : t("Open in PDF"), run: () => nav?.openPage?.(gl.pageId, gl) },
         copy: abs,
         target: { kind: "url", url: href, title: source?.title || t("This paper") },
       };

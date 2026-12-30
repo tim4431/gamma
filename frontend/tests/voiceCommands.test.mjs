@@ -1,6 +1,31 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseVoiceCommand } from "../src/chat/voiceCommands.js";
+import { askVoiceAgent, parseVoiceCommand } from "../src/chat/voiceCommands.js";
+
+test("spoken document questions and changes use the agent without a prefix, including follow-ups", () => {
+  const doc = { chat: true, document: true };
+  for (const text of [
+    "你为什么用中文回答我？然后你给我把这个图片最重要的图片圈起来。",
+    "请在第五页标出最重要的结论", "放大后把图四框出来", "为什么？", "这两个公式是怎么得到的",
+    "Read page three and explain the second plot", "Go to page four, then circle the biggest image",
+    "跳到第二页，把最重要的图框起来", "Find the results and point out the diagram",
+    "Can you mark this part in yellow?", "Derive that independently.", "Résume ce passage.",
+  ]) assert.equal(askVoiceAgent(text, doc), true, text);
+  for (const text of [
+    "打开第二个引用", "请帮我放大到 120%", "跳到附录", "谢谢", "Please highlight my selection",
+    "Read the third page, then find the proof.", "Fit to page", "Go back", "Zoom in",
+    "Could you take me to page two and read it?", "带我回到刚才的引用。",
+  ]) assert.equal(askVoiceAgent(text, doc), false, text);
+  assert.equal(askVoiceAgent("什么是递归？", { chat: true }), false);
+  assert.equal(askVoiceAgent("What is this?", { chat: true, selected: "A" }), true);
+  assert.equal(askVoiceAgent("What is this?", { chat: true, customPrompt: true }), true);
+  assert.equal(askVoiceAgent("Save a note in my library", { chat: true }), true);
+  assert.equal(askVoiceAgent("可以啊，你把这个刚刚这个删掉吧。", { chat: true }), true);
+  assert.equal(askVoiceAgent("What about the one you just added?", { chat: true, agentHistory: true }), true);
+  assert.equal(askVoiceAgent("Open the last citation", { chat: true, agentHistory: true }), false);
+  assert.equal(askVoiceAgent("Go back and undo that", { chat: true, agentHistory: true }), true);
+  assert.equal(askVoiceAgent("Circle figure 2", { chat: false, document: true }), false);
+});
 
 test("spoken page turns use a signed offset, including Chinese numerals", () => {
   for (const [text, delta] of [

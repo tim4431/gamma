@@ -38,6 +38,16 @@ test("tools are scoped to the live reader, rechecking permission and validating 
   assert.deepEqual(c.names(), ["ask_chat"]);
 });
 
+test("a model-requested text highlight needs the comment permission and confirmation even with drawing enabled", async () => {
+  const c = host({ permission: (key) => key === "comment" ? "off" : "allow" });
+  assert.ok(!c.names().includes("highlight_selection"));
+  assert.deepEqual(await c.run("highlight_selection"), { error: "unavailable" });
+  c.context.permission = (key) => key === "draw" ? "off" : "allow";
+  c.context.confirm = async (key) => key === "comment";
+  await c.run("highlight_selection");
+  assert.deepEqual(c.commands, [{ type: "highlight" }]);
+});
+
 test("find and jump requires both search and navigation permissions", async () => {
   const c = host();
   for (const restricted of ["search", "show"]) {

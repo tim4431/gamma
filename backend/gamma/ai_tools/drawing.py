@@ -8,6 +8,7 @@ import secrets
 
 from ..ai_pictures import ink_picture_url, picture_url_of_page, render_region
 from ..blocks_store import load_props, page_root_id, write_lock
+from ..documents.model import page_document, pdf_file_hash
 from ..ops import after_commit, apply_ops
 from ..logbuf import log
 from ..notebook import is_sheet
@@ -43,9 +44,16 @@ def _plan_placed(conn, scope: dict, args: dict, tool: str):
     page_id, title, props, _ = loaded
     try:
         surface = ai_draw.surface(conn, scope["ws"], page_id, title, props, args)
-        return getattr(ai_draw, _PLANNERS[tool])(conn, scope["ws"], surface, args), None
+        made = getattr(ai_draw, _PLANNERS[tool])(conn, scope["ws"], surface, args)
     except ValueError as e:
         return None, f"error: {e}"
+    # A spoken request supplies no coordinates. Check before approval.
+    if (tool == "draw" and surface.kind == "pdf-page" and scope.get("voice")
+            and any(s.keys() & {"box", "points", "from", "to"} for s in args["shapes"])
+            and (page_id, surface.page, pdf_file_hash(page_document(props))) not in scope["pdf_views"]):
+        return None, ("error: inspect this PDF page with view_pdf_page and wait for its image before drawing "
+                      "at coordinates. If viewing is unavailable, explain that you cannot locate the figure.")
+    return made, None
 
 
 def _surface_picture(surface) -> str:
@@ -256,7 +264,8 @@ TOOLS = [
         "spec": {
             "name": "draw",
             "description": (
-                "Draw shapes on a page for the user, as one new handwriting group they can revert: on a PDF page "
+                "Save shapes on a page as one new handwriting group the user can revert. Only for an explicit "
+                "request to add a drawing. For pointing out a figure use a temporary citation. Draw on a PDF page "
                 "(`page_id` + `pdf_page`) or a page of paper (`sheet_id`; read_block labels them). Places are "
                 "fractions of the page from its top-left corner (0 to 1), as clip_region's box. On a PDF page "
                 "anchor to the text where you can: `around` a quote (verbatim, on that page) puts a rect or an "

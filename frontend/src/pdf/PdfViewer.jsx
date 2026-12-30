@@ -677,7 +677,7 @@ export async function openPdfDocument(url, { ranged = false } = {}) {
 // labelsRef.current() then answers the document's {labels, pageCount},
 // the page a quote is cited at (docs/dev/citations.md).
 function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef, onJump, onHighlightJump, onLinkHighlight, onSelectionFinished, onAreaSelection, onPenSelection, onHighlightContext, onHighlightThread, searchRef, captureRef, onEffectiveScale, onZoomTo, findMarks, onExternalLink, onLinkContext, onBeforeLinkJump, onLoadState, retryRef, areaMode, areaKey = "Mod", peekKey = "Alt", hideEmbeddedAnnots, darkPage = false, translateKey = "", translateScope = null, translateParallel = 3, onTranslate, onTranslateSelection = null, onTranslateBrief, onTranslateLookup, translateRecall = null, translateKeeps = true, onAddTerm = null, translateCtlRef, onTranslateState, onParagraphContext, selTranslate = "", translateLangLabel = "", selComment = false, highlighter = "", onHighlightAction, moveMode = false, extendId = "", onJoinHighlight, marks, flashHighlightId = null, smoothWheel = false, linkPreviewHover = true, commentMargin = null, anchors = null, marginRef = null, onMarginLost, onPageInView, pageFlow = "down", zoomHeight = 200, onZoomHeight, onZoomChange, onAcceptHighlight, onPlaceHighlight, onMoveHighlight, onDiscardHighlight, discardOf, onUndoReview, reviewPosition = null, reviewNote = null, onReviewFollow, onReviewWaiting, fileId = "", pageId = "", readerRef = null,
-  citeQuote = null, labelsRef = null, selectable = false, onOutlineChange, onToggleOutline, outlineOpen: dockOpen }) {
+  onMarkDone, citeQuote = null, labelsRef = null, selectable = false, onOutlineChange, onToggleOutline, outlineOpen: dockOpen }) {
   const tools = usePageTools(), { ink, text } = tools;
   const viewerRef = useRef(null);
   // Which way the pages run (pdf/pageLayout.js; Settings → Reading & editing ›
@@ -1677,22 +1677,26 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     if (!citation || !pdfDoc || displayedUrl !== url || citation.page > pdfDoc.numPages) return;
     const ctl = new AbortController(), { signal } = ctl;
     const shown = scrollToPositionRef.current?.({ position: { pageNumber: citation.page }, behavior: "auto", signal });
-    if (!citation.quote) return () => ctl.abort();
-    const pending = setTimeout(() => {
-      if (!signal.aborted) setActiveCitation({ ...citation, place: { status: "looking" } });
-    }, 500);
-    const found = locateCitation(citation, { signal, pdfDoc, apiJson });
-    Promise.all([shown, found]).then(([, place]) => {
-      clearTimeout(pending);
-      if (signal.aborted) return;
-      const page = place?.page >= 1 && place.page <= pdfDoc.numPages ? place.page : citation.page;
-      setActiveCitation({ ...citation, page, place });
-    });
+    if (!citation.quote && !citation.box) return () => ctl.abort();
     const dismiss = () => {
       ctl.abort();
-      clearTimeout(pending);
       setActiveCitation(null);
+      onMarkDone?.(citation);
     };
+    let timer = citation.quote && setTimeout(() => {
+      if (!signal.aborted) setActiveCitation({ ...citation, place: { status: "looking" } });
+    }, 500);
+    signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+    const found = locateCitation(citation, { signal, pdfDoc, apiJson });
+    Promise.all([shown, found]).then(([, place]) => {
+      if (signal.aborted) return;
+      clearTimeout(timer);
+      const page = place?.page >= 1 && place.page <= pdfDoc.numPages ? place.page : citation.page;
+      setActiveCitation({ ...citation, page, place });
+      // A visual pointer clears even while reading hands-free. Its link
+      // can show it again. Never expire a newer citation with this timer.
+      if (citation.box) timer = setTimeout(dismiss, 10_000);
+    });
     const onKey = (e) => { if (e.key === "Escape") dismiss(); };
     const clickAway = (e) => {
       // The marks let pointer input through to the PDF text, so hit-test
@@ -1706,13 +1710,10 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       }
       dismiss();
     };
-    document.addEventListener("keydown", onKey, { signal });
+    window.addEventListener("keydown", onKey, { capture: true, signal });
     document.addEventListener("click", clickAway, { capture: true, signal });
-    return () => {
-      clearTimeout(pending);
-      ctl.abort();
-    };
-  }, [citation, pdfDoc, displayedUrl, url]);
+    return () => ctl.abort();
+  }, [citation, pdfDoc, displayedUrl, url, onMarkDone]);
 
   // Current-page widget (top-right): tracks scrolling, and typing a number
   // jumps. The "current" page is the one covering a point a third of the way

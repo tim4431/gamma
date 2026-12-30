@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import doc_props, make_folder, make_label
+from conftest import doc_props, make_folder, make_label, make_page
 
 from ai_fixtures import ALL_PERMS, ALLOW_ALL, FakeResp, ai_provider, org, props  # noqa: F401  (fixtures)
 
@@ -798,6 +798,115 @@ def _calls(*calls):
         {"type": "content_block_delta",
          "delta": {"type": "input_json_delta", "partial_json": json.dumps(args)}},
         {"type": "content_block_stop"})]
+
+
+@pytest.mark.parametrize("tool, voice", [("show_page", True), ("show_page", False), ("draw", True)])
+def test_pointing_at_a_figure_and_saving_ink_are_separate(org, monkeypatch, tool, voice):
+    """Both paths need a picture first. Pointing works with drawing off."""
+    import pymupdf
+
+    c, _ = org
+    with pymupdf.open() as pdf:
+        pdf.new_page().insert_text((60, 80), "Introduction")
+        page = pdf.new_page(width=600, height=800)
+        page.draw_rect((120, 160, 480, 480))
+        page.insert_text((120, 510), "Figure 4. Fit residuals")
+        up = c.post("/api/uploads", files={"file": ("fit.pdf", pdf.tobytes(), "application/pdf")})
+    assert up.status_code == 200
+    pid = make_page(c, "The fit", properties=doc_props(up.json()["doc_id"]))["id"]
+    target = {"page_id": pid, "pdf_page": 2}
+    box = [0.2, 0.2, 0.8, 0.6]
+    saving = tool == "draw"
+    args = {**target, "shapes": [{"kind": "ellipse", "box": box}]} if saving else {**target, "box": box}
+    cite = f"[p. 2](/?page={pid}&pdf_page=2&box=0.2,0.2,0.8,0.6)"
+    reply = "I saved the drawing." if saving else f"**Figure 4** shows the residuals. {cite}"
+    rounds = []
+
+    def fake_open(messages, system, entry, rt, pdf_b64s=None, **kw):
+        rounds.append((system, list(messages), {t["name"] for t in kw["tools"]}))
+        if len(rounds) == 1:
+            return FakeResp(_calls(("v", "view_pdf_page", target), ("early", tool, args)))
+        if len(rounds) == 2:
+            return FakeResp(_calls(("wrong", tool, {**args, "pdf_page": 1}), ("right", tool, args)))
+        return FakeResp([{"type": "content_block_delta", "delta": {"type": "text_delta", "text": reply}}])
+
+    monkeypatch.setattr("gamma.routers.ai._open_ai", fake_open)
+    request = {"page_id": pid, "agent_scope": "page", "stream": True, "shows_pages": True,
+               "prompt": "Save an ellipse around figure 4." if saving else "Circle the key figure here.",
+               "permissions": ALLOW_ALL if saving else {**ALLOW_ALL, "draw": "off", "comment": "off"},
+               "system": "Keep all units.", "agent_system": "Check the fit.",
+               "history": [{"role": "user", "text": "Hello"}, {"role": "ai", "text": "Hi"}]}
+    if voice:
+        request.update(voice=True, voice_page=2, voice_language="en")
+    r = c.post("/api/ai/chat", json=request)
+    assert r.status_code == 200, r.text
+    lines = [json.loads(line) for line in r.text.splitlines() if line.strip()]
+    assert len(rounds) == 3, r.text
+    system, messages, tools = rounds[0]
+    assert {"view_pdf_page", "show_page"} <= tools
+    assert ("draw" in tools) == saving and ("highlight" in tools) == saving
+    assert "temporary citation" in system and "show_page with pdf_page" in system
+    assert "Keep all units." in system and "Check the fit." in system and "&quote=" in system
+    hint = f"physical PDF page 2 of Gamma page ID {pid}"
+    turn = messages[-1]["content"]
+    assert (hint in turn) == voice
+    if voice:
+        assert "**" in turn and "ISO 639-1 code en" in turn and "clickable citations" in turn
+    assert hint not in system and all(hint not in m["content"] for m in messages[:-1])
+    assert rounds[1][1][-2]["images"]
+    view, early, wrong, right = [line["action"] for line in lines if "action" in line]
+    assert view["pdf_page"] == 2 and early["error"] and wrong["error"]
+    if saving:
+        assert rounds[2][1][-1]["images"]
+        assert right["kind"] == "create" and right["pdf_page"] == 2 and right["change_id"]
+        assert props(c, right["block_id"])["properties"]["pdf_position"]["pageNumber"] == 2
+    else:
+        assert right["kind"] == "show" and right["show"] == args and "change_id" not in right
+        assert cite in rounds[2][1][-1]["content"]
+        assert not c.get(f"/api/blocks/{pid}/subtree").json()["block"].get("children")
+    assert "".join(line.get("delta", "") for line in lines) == reply
+
+
+def test_voice_followup_replays_created_block_and_undo_state_to_the_chat_model(org, monkeypatch):
+    import gamma.routers.ai as ai_mod
+
+    c, ids = org
+    seen = []
+
+    def fake_open(messages, system, entry, rt, pdf_b64s=None, **kw):
+        seen.append(messages)
+        return FakeResp([{"type": "content_block_delta", "delta": {"type": "text_delta", "text": "OK"}}])
+
+    monkeypatch.setattr(ai_mod, "_open_ai", fake_open)
+    action = {"kind": "create", "tool": "create_block", "args": {"parent_id": ids["note"], "content": "译文"},
+              "block_id": "translated-child", "result": "ok — created block [translated-child]"}
+    history = [{"role": "user", "text": "Translate this."},
+               {"role": "ai", "text": "Attached.", "actions": [action]}]
+    payload = {"voice": True, "history": history, "page_id": ids["note"], "agent_scope": "page",
+               "prompt": "你把这个刚刚这个删掉吧。", "stream": True}
+    for reverted in (False, True):
+        action["reverted"] = reverted
+        r = c.post("/api/ai/chat", json=payload)
+        assert r.status_code == 200
+        result, = [m["content"] for m in seen[-1] if m["role"] == "tool"]
+        assert "translated-child" in result
+        assert ("undone" in result) == reverted
+
+
+def test_voice_pointer_does_not_select_a_document_or_enable_tools(org):
+    c, ids = org
+    request = {"prompt": "Inspect this.", "agent_scope": "page", "page_id": ids["note"],
+               "pages": [ids["note"], ids["a"]], "permissions": {"view": "off", "draw": "off"}}
+    url = "/api/ai/chat/context"
+    voice = c.post(url, json={**request, "voice": True, "voice_page": 2})
+    assert voice.status_code == 200
+    turn = voice.text.split("## Messages")[-1]
+    assert "Voice mode" in turn and "view_pdf_page" not in turn and "spoken language" in turn
+    assert "physical PDF page 2" not in turn  # the PDF is only a reference
+    typed = c.post(url, json={**request, "page_id": ids["a"], "voice_page": 2})
+    assert typed.status_code == 200 and "Voice mode" not in typed.text
+    assert c.post(url, json={**request, "voice": True, "voice_page": 0}).status_code == 422
+    assert c.post(url, json={**request, "voice": True, "voice_language": "en-US"}).status_code == 422
 
 
 def test_a_steps_label_counts_a_batch_and_names_a_lone_page():

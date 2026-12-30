@@ -38,6 +38,7 @@ from ..ai_agent import AgentLoop, ApprovalGate, Conversation, Helper, PaperWait
 from ..ai_tools import extensions as extension_tools
 from ..ai_tools.base import READ_CHARS_MAX
 from ..ai_tools.prompt import AGENT_PROMPT, CITATION_PROMPT, agent_system
+from ..ai_voice import voice_context
 from ..ai_tools.registry import (
     DATED_TOOLS,
     chat_tools,
@@ -127,10 +128,16 @@ FALLBACK_EFFORTS = ["low", "medium", "high"]
 # values. The chat offers each model just the tiers it has (GET
 # /ai/model-info) and sends nothing unless the user picked one.
 SPEED_LEVELS = set(ai_protocols.SPEED_ORDER)
+_VOICE_LANGUAGE = r"^([a-z]{2})?$"
 
 
 class AIChatRequest(BaseModel):
     prompt: str
+    # A spoken question routed to this same chat. Physical page in the
+    # focused PDF at speech onset, never a document id or a grant of access.
+    voice: bool = False
+    voice_page: int | None = Field(default=None, strict=True, ge=1, le=100000)
+    voice_language: str = Field("", pattern=_VOICE_LANGUAGE)
     # Context is PAGES from the user's knowledge base: `pages` (several — a
     # report across pages) or, when empty, the one page of `page_id` (the
     # open page; its PDF, if any, is derived server-side from its document,
@@ -1475,7 +1482,7 @@ _SDP_LIMIT = 64 * 1024
 
 class RealtimeRequest(BaseModel):
     sdp: str = Field(max_length=_SDP_LIMIT)
-    language: str = Field("", pattern=r"^([a-z]{2})?$")
+    language: str = Field("", pattern=_VOICE_LANGUAGE)
     model_hint: str = Field("", max_length=MAX_PICK_LEN)
 
 
@@ -1931,6 +1938,9 @@ def _chat_prompt(ws: str, payload, scope: dict, tools, allow_native: bool, drop:
     # (read_page never repeats it; the prompt names the pages to read).
     scope["coverage"] = coverage
     scope["quoted"] = quoted
+    if payload.voice:
+        voice = voice_context(payload.page_id, payload.voice_page, coverage, tools, payload.voice_language)
+        message_context = f"{message_context}\n\n{voice}" if message_context else voice
     located = next((c["selection"]["passages"] for c in coverage if c.get("selection")), None)
     budget = payload.max_pictures  # the model's field clamps it (1 … MAX_BUDGET, default DEFAULT_BUDGET)
     own, own_left_out = _request_pictures(ws, payload, scope, pictures_ok, budget)
@@ -2290,10 +2300,22 @@ def ai_chat(payload: AIChatRequest, request: Request):
         and a fetch a sign-in page, bot check or paywall stopped waits here
         for the PDF the user's own browser can get. Both need a live client,
         so a non-streamed reply only gets the approval-free loop."""
+        # Coordinates have to refer to an image the model actually saw.
+        # A view in the same batch as a show/draw cannot inform that call.
+        scope["voice"] = payload.voice
+        scope["pdf_views"] = set()
+        scope["pending_views"] = []
+
+        def open_round(talk):
+            response = open_upstream(talk.messages, talk.system, talk.files, True)
+            scope["pdf_views"].update(scope["pending_views"])
+            scope["pending_views"].clear()
+            return response
+
         loop = AgentLoop(
             ws=ws, scope=scope, tools=tools,
             conversation=Conversation(state["messages"], state["system"], state["pdf_b64s"]),
-            open_round=lambda talk: open_upstream(talk.messages, talk.system, talk.files, True),
+            open_round=open_round,
             read_events=lambda resp: _sse_events(resp, proto),
             on_usage=count_usage,
             max_rounds=payload.tool_rounds,
