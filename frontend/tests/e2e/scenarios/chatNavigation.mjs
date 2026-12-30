@@ -3106,6 +3106,7 @@ export async function chatNavigationScenarios(env) {
       await button("Start listening").click();
       await button("End voice mode").waitFor();
       await listening();
+      assert(await page.evaluate(() => window.listening.lang === navigator.language), "browser-only recognition uses the browser language in Auto-detect");
       await button("Mute microphone").click();
       assert(await page.evaluate(() => !window.listening), "mute stops recognition");
       await button("Unmute microphone").click();
@@ -3135,15 +3136,17 @@ export async function chatNavigationScenarios(env) {
       await page.evaluate(() => window.chatStream.finish());
       await page.waitForFunction(() => !!window.spoken);
       assertEq(await page.evaluate(() => window.spoken.text), "Start with the base case.");
+      assert(await page.evaluate(() => window.spoken.lang.startsWith("en")), "an English reply uses an English voice");
       assert(await page.evaluate(() => !window.listening), "the mic is off during playback");
       await page.evaluate(() => window.spoken.onend());
       await listening();
       await page.evaluate(() => { window.chatStream = null; window.spoken = null; });
       await say("And then?");
       await page.waitForFunction(() => !!window.chatStream);
-      await push(page, { delta: "Now take the next step." }, { limit: { kind: "rounds", rounds: 2, changes: 0 } });
+      await push(page, { delta: "接下来用归纳法。" }, { limit: { kind: "rounds", rounds: 2, changes: 0 } });
       await page.evaluate(() => window.chatStream.finish());
       await page.waitForFunction(() => !!window.spoken);
+      assertEq(await page.evaluate(() => window.spoken.lang), "zh-CN", "a Chinese reply switches voices in the same session");
       await button("Stop reading aloud").click();
       await listening();
       assert(await page.evaluate(() => !window.spoken), "interrupt cancels speech before reopening the mic");
@@ -3212,8 +3215,44 @@ export async function chatNavigationScenarios(env) {
       await voice.waitFor({ timeout: 20000 });
       assertEq(uploads.length, 2);
       assert(uploads.every((body) => body.includes("RIFF") && body.includes("WAVE")), "both phrases uploaded as WAV");
+      assert(uploads.every((body) => !body.includes('name="language"')), "Auto-detect leaves both phrases free of a language hint");
       assert(await page.evaluate(() => window.tracks.every((t) => t.readyState === "ended") && window.unlocked.state === "closed"),
         "ending voice mode releases the tracks and the audio context");
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  await step("chat navigation: voice mode offers automatic transcription and lets the user choose browser speech before capture", async () => {
+    const ctx = await alice.context(browser);
+    await fakeAiModels(ctx, { ...FAKE_AI_MODELS, transcribe: true });
+    await ctx.addInitScript(() => {
+      window.SpeechRecognition = class {
+        start() { window.recognitionLanguage = this.lang; this.onstart(); }
+        abort() {}
+      };
+      window.recordings = 0;
+      Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: async () => {
+        window.recordings++;
+        throw new DOMException("Denied", "NotAllowedError");
+      } } });
+    });
+    const page = await openPage(ctx, server.base + "/?ws=" + alice.ws);
+    try {
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      await button("Start dictation").waitFor();
+      await button("Start voice mode").click();
+      await page.getByText(/Charges may apply/).waitFor();
+      assert(await page.evaluate(() => !window.recognitionLanguage && !window.recordings), "neither mic opens before consent");
+      await page.getByRole("button", { name: /Use browser speech/ }).click();
+      await button("Start listening").click();
+      await page.waitForFunction(() => window.recognitionLanguage === navigator.language);
+      await button("End voice mode").click();
+      await button("Start voice mode").click();
+      await page.getByText(/Charges may apply/).waitFor();
+      assertEq(await page.evaluate(() => window.recordings), 0, "browser consent does not authorize paid transcription");
+      await button("Start listening").click();
+      await page.locator(".chatVoiceIntro").getByRole("alert").filter({ hasText: /denied/i }).waitFor();
+      assertEq(await page.evaluate(() => window.recordings), 1);
       assertNoProblems(page);
     } finally { await ctx.close(); }
   });
@@ -3222,8 +3261,9 @@ export async function chatNavigationScenarios(env) {
     const ctx = await alice.context(browser);
     await fakeAiModels(ctx, { ...FAKE_AI_MODELS, transcribe: true });
     await ctx.addInitScript(() => {
+      localStorage.setItem("gamma-dictation-lang", "zh");
       window.SpeechRecognition = class {
-        start() { this.onerror({ error: window.micError }); }
+        start() { window.recognitionLanguage = this.lang; this.onerror({ error: window.micError }); }
         abort() {}
       };
       window.micError = "not-allowed";
@@ -3240,6 +3280,7 @@ export async function chatNavigationScenarios(env) {
       await button("Start listening").click();
       const denial = page.locator(".chatVoiceIntro").getByRole("alert").filter({ hasText: /denied/i });
       await denial.waitFor();
+      assertEq(await page.evaluate(() => window.recognitionLanguage), "zh-CN", "the dictation language also controls browser speech");
       assertEq(await button("Start listening").count(), 0, "denial never opens a second microphone");
       await button("End voice mode").click();
       await page.evaluate(() => { window.micError = "network"; });

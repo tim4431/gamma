@@ -3927,6 +3927,34 @@ export async function settingsScenarios(env) {
     } finally { await ctx.close(); }
   });
 
+  await step("settings: spoken language starts on Auto-detect and remembers Chinese even without a speech connection", async () => {
+    await server.manage("create-user", "settings-voice", "voice-pw");
+    const account = await new Account(server, "settings-voice", "voice-pw").login();
+    const ctx = await account.context(browser);
+    try {
+      await ctx.addInitScript(() => {
+        // Earlier versions saved an empty string for the default on first load.
+        if (localStorage.getItem("gamma-dictation-lang") === null) localStorage.setItem("gamma-dictation-lang", "");
+      });
+      const models = `${server.base}/?settings=ai`;
+      const page = await openPage(ctx, models);
+      const model = page.getByRole("button", { name: "Speech to text", exact: true });
+      const language = page.getByRole("button", { name: "Spoken language", exact: true });
+      const choice = (name) => page.getByRole("menuitemradio", { name, exact: true });
+      await model.click();
+      await choice("whisper-1").click();
+      await language.click();
+      assertEq(await choice("Auto-detect").getAttribute("aria-checked"), "true", "the old default no longer forces English");
+      await choice("中文").click();
+      await until(() => page.evaluate(() => localStorage.getItem("gamma-dictation-lang") === "zh"), { what: "the spoken language saved in this browser" });
+      await page.goto(models);
+      assertEq((await model.innerText()).trim(), "whisper-1", "the speech model survives a reload");
+      await language.click();
+      assertEq(await choice("中文").getAttribute("aria-checked"), "true", "the shared preference survives a reload");
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
   await step("settings: the composer's mic shows only when a connection can transcribe; the PDF switch only with a PDF in context", async () => {
     for (const transcribe of [false, true]) {
       const { ctx, page } = await setup(undefined, (c) => fakeAiModels(c, { ...FAKE_AI_MODELS, transcribe }));

@@ -10,7 +10,7 @@ test("only a completed phrase reaches dictation, after the microphone closes", a
   const { outputFiles } = await build({ entryPoints: [source], bundle: true, write: false, platform: "node", format: "esm",
     footer: { js: "//# sourceURL=voiceRecording.bundle.js" } });
   globalThis.window = Object.assign(new EventTarget(), { location: new URL("https://gamma.test/"), fetch });
-  const { recordPhrase } = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString("base64")}`);
+  const { recordPhrase, transcribeSpeech } = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString("base64")}`);
   mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"] });
   const events = [];
   let loud = false;
@@ -58,5 +58,14 @@ test("only a completed phrase reaches dictation, after the microphone closes", a
     else tick(31_000, scenario === "noise");
     assert.equal(await result, "", scenario);
     assert.deepEqual(events.splice(0), scenario === "cancel while awaiting permission" ? ["stop"] : ["start", "stop"], scenario);
+  }
+
+  for (const [dictationLang, expected] of [["zh", "zh"], ["en", "en"], ["display", "en"], ["auto", null]]) {
+    globalThis.fetch = async (_url, { body }) => {
+      assert.equal(body.get("language"), expected);
+      assert.equal(body.get("model"), settings.dictationModel);
+      return Response.json({ text: "请解释这个 theorem" });
+    };
+    assert.equal(await transcribeSpeech(new Blob(["audio"]), { ...settings, dictationLang }), "请解释这个 theorem");
   }
 });

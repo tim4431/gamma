@@ -265,7 +265,7 @@ import * as recorderStore from "../recording/recorderStore.js";
 import { RecordingContext } from "../recording/RecordingContext.js";
 import { RecordingPill } from "../recording/RecordingPill";
 import { PlayerBar } from "../recording/PlayerBar";
-import { recordingAt, normalizeRecording } from "../recording/recording.js";
+import { recordingAt, normalizeRecording, transcriptionLanguage } from "../recording/recording.js";
 import { usePageCollab } from "../collaboration/usePageCollab";
 import { retryableStatus } from "../collaboration/collabSession.js";
 import { applyOps, applyPatch, displacedRow } from "../shared/model/blockOps";
@@ -9383,7 +9383,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const transcribeRecording = useCallback((blockId) => {
     const b = findBlock(blocksRef.current, blockId);
     if (!b) return;
-    tasks.start("transcribe", { block_id: blockId, model: dictationModel, language: dictationLang }, { download: "none" })
+    tasks.start("transcribe", { block_id: blockId, model: dictationModel, language: transcriptionLanguage(dictationLang) }, { download: "none" })
       .catch((err) => setStatus(String(err?.message || err)));
   }, [tasks, dictationModel, dictationLang]);
   useEffect(() => {

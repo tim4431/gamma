@@ -1,6 +1,6 @@
 import { canRecord, createRecorder } from "../recording/recorder.js";
-import { extensionFor } from "../recording/recording.js";
-import { getLocale, t } from "../shared/i18n/i18n.js";
+import { extensionFor, transcriptionLanguage } from "../recording/recording.js";
+import { t } from "../shared/i18n/i18n.js";
 import { API, apiJson } from "../shared/lib/utils.js";
 
 // Dictation and voice conversations use the same connection and language.
@@ -9,14 +9,14 @@ export async function transcribeSpeech(blob, { dictationLang, dictationModel, ch
   const form = new FormData();
   form.append("file", blob, `dictation${extensionFor(blob.type)}`);
   if (dictationModel) form.append("model", dictationModel);
-  const language = dictationLang === "auto" ? "" : dictationLang || getLocale();
+  const language = transcriptionLanguage(dictationLang);
   if (language) form.append("language", language);
   if (chatModel) form.append("model_hint", chatModel);
   const data = await apiJson(`${API}/ai/transcribe`, { method: "POST", body: form, signal });
   return (data.text || "").trim();
 }
 
-// One turn on browsers without speech recognition. Release the microphone
+// One turn using the speech-to-text model. Release the microphone
 // before uploading. Never send silence, an isolated click or a timed-out turn.
 export async function recordPhrase({ signal, onStart, onTranscribing, settings, context }) {
   if (signal.aborted) return "";
