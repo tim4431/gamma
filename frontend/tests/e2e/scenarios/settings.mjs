@@ -4137,10 +4137,9 @@ export async function settingsScenarios(env) {
     const { ctx, page } = await setup(undefined, (c) => c.route("**/api/ai/model-info?**", (route) => route.fulfill({
       json: { model: "test-model-a", context_window: 128000, source: "provider", efforts: null, efforts_source: "" } })));
     try {
-      const ring = page.getByRole("button", { name: "Context: 64k of 128k tokens (50%)", exact: true });
-      await ring.waitFor();
-      await ring.click();
-      assert((await page.locator(".chatSettingsPop").innerText()).includes("Context: 64k of 128k tokens (50%)"));
+      const context = "Context: 64k of 128k tokens (50%)";
+      await clickDockAction(page, "chat", context);
+      await page.locator(".chatSettingsPop").getByText(context, { exact: true }).waitFor();
       assertNoProblems(page);
     } finally {
       await ctx.close();
