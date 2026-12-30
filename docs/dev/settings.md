@@ -201,8 +201,11 @@ snapshots are a link (accent) that selects the newest of them in Saved
 snapshots, clearing that workspace's filters so it shows, whose detail leads
 back to the task's row (`focusTask`). The Enabled
 switch (its title: a paused task can still be run by hand) and the ⋯ menu
-(Run now, Edit task, Duplicate task, Delete task) end the row; a failed
-run's reason is a `FormNotice` under it, with its next attempt.
+(Run now, Edit task, Duplicate task, Delete task) end the row. A failed
+run shows its reason in a `FormNotice` under the row. The message keeps
+its line breaks and long URLs wrap inside the card. The copy button copies
+the original error text alone. An enabled task shows the next attempt
+below the message.
 
 `GET/POST /api/backup-tasks`, `PUT/DELETE /api/backup-tasks/{id}`,
 `POST /api/backup-tasks/{id}/run` and `POST /api/backup-tasks/preview`.

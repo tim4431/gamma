@@ -3414,10 +3414,12 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
   background: var(--bg-block);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  padding: 8px 44px 8px 10px;
+  /* The button and its inset zoom with Interface size. Leave the same gap on both sides. */
+  padding-block: var(--space-4);
+  padding-inline: calc(var(--space-4) + var(--space-1)) calc((var(--ctl-btn-sm) + 2 * var(--space-3)) * var(--ui-scale, 1));
 }
 .copyBoxBody { min-width: 0; }
-.copyBoxBtn { position: absolute; top: 6px; right: 6px; }
+.copyBoxBtn { position: absolute; top: var(--space-3); inset-inline-end: var(--space-3); }
 /* The account menu grows with the interface size, like the rows in it
    (controls zoom, docs/dev/ui-design.md); it never gets narrower than at
    100 %, where the unscaled avatar would wrap the card's line. */
