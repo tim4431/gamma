@@ -4,16 +4,16 @@ The product website: the front page, the pricing page, the extension directory a
 repository's documents rendered as pages (the user guide and Help, the privacy policy,
 the Gamma Cloud terms, the design pages), served by a Cloudflare Worker with static assets.
 Nothing here is part of the app. The front page and `/pricing` are written by
-hand; the front page tells three stories, shows six tiles and carries the
-download and self-hosting sections, and the README and the user guide keep the
+hand. The front page shows three demos, a featured extension, six tiles and
+the download and self-hosting sections. The README and the user guide keep the
 full feature list. The hero's headline writes its word the ways a note takes
 it (`site.js`): *papers* typed, *books* typed as `$\text{books}$` and
 rendered as LaTeX, *documents* typed as `` `documents` `` and rendered as
 code, *notes* handwritten, each deleted before the next, the line gliding to
 stay centred. It stays on *papers* without script or under
-`prefers-reduced-motion`. The artwork, badges and
-demos are the README's, the font is the app's, and every other page is a
-Markdown file of the repository rendered at build time. The pricing page's
+`prefers-reduced-motion`. The site shares its artwork and badges with the
+README and uses the app's font. The build renders the documentation from
+Markdown, and the Worker reads extension listings from D1. The pricing page's
 numbers follow the account server's plans
 ([docs/dev/billing.md](../docs/dev/billing.md) "The website").
 
@@ -51,11 +51,12 @@ sites/
 2. copies what the pages use from the repository into `dist/media/`: the
    favicon (`frontend/public/media/icons/`), the logo and the hero PNG, which
    is the page's `og:image` (`docs/assets/branding/`), the Mac App Store,
-   TestFlight, Android and Chrome Web Store badges (`docs/assets/badges/`),
-   the native-agentic
-   demo (`docs/assets/demos/`), the hero
-   still (`docs/assets/screenshots/hero-app.webp`, shot by
-   `tools/readme-media/shoot-hero.mjs`), the app's Latin subset of Inter
+   iPad App Store, Android and Chrome Web Store badges (`docs/assets/badges/`),
+   the hero still (`docs/assets/screenshots/hero-app.webp`, shot by
+   `tools/readme-media/shoot-hero.mjs`), the Daily arXiv screenshot
+   (`docs/assets/screenshots/daily-arxiv.webp`, from the
+   [extension's feed screenshot](https://github.com/tim4431/gamma-daily-arxiv/blob/main/docs/feed.webp)),
+   the app's Latin subset of Inter
    with its licence, `inter-OFL.txt` (`desktop/ui/fonts/`), KaTeX's main
    face with its licence, for the headline's rendered LaTeX, from the site's
    own `katex` dev dependency (`sites/node_modules/katex/`), and every clip's
@@ -66,18 +67,16 @@ sites/
    generated from the app's clips (`frontend/tools/helpClips.mjs`,
    [docs/dev/help.md](../docs/dev/help.md)), so the site still reads nothing
    under `frontend/`. A hand-written page and a document showing a clip both
-   use that one URL. The site keeps no
-   copies of these, so regenerating brand assets or re-recording that demo
-   updates the site on its next deploy. The one exception is `site/media/`:
-   the shorter cuts of ink-import and notes, which start at the marks and the
-   math, and the stills of the three clips. A still is its clip's first
-   picture: `site.js` swaps the animation in when the clip comes near, so a
-   visit that stops at the top never fetches one, and without script or under
-   `prefers-reduced-motion` the still stays.
-   `tools/readme-media/site-cuts.py` writes them from the published demos;
-   run it after re-recording one. The README's
-   illustrations and its other demos are not copied; a picture a rendered document shows
-   reaches `dist/media/` through the next step;
+   use that one URL.
+
+   The homepage WebPs in `site/media/` have their own
+   [rendering instructions](../tools/readme-media/README.md). The three
+   animations and their stills fill an 8∶5 frame. Each preview links to its
+   full-size image. For a demo, `site.js` uses the link's URL to animate the
+   image in view. Leaving the viewport, hiding the tab or pressing **Stop demo**
+   restores the still. With reduced motion, **Play demo** opts in. Without
+   script, visitors can open the animation via the link. Each preview can also
+   open in a dialog with a zoom control.
 3. renders the Markdown documents listed in `DOCS` at the top of `build.mjs`:
 
    | Source | Page |
@@ -132,7 +131,7 @@ sites/
    ends with a link to its source file;
 
 4. writes the two fixed files of the [extension directory](#extension-directory), `sitemap.xml` from every page in `dist/`, then checks that each
-   internal link, picture and clip (`src`, `srcset`, `data-clip`) lands on a
+   internal link, picture and clip (`href`, `src`, `srcset`) lands on a
    page or a file and each anchor on an id in it.
    `node build.mjs --strict` (what CI runs) fails on a broken one; a plain
    build only warns.
@@ -140,15 +139,10 @@ sites/
 The pages have no framework. They self-host Inter from the app's Latin
 subset: `styles.css` declares `/media/inter.woff2` and `_headers` preloads
 it, so no font comes from a third party. The pages make three kinds of outbound
-request. On the front page `site.js` asks the GitHub API for the release list
-to fill in the
-version, the per-OS installer links, the extension zip and the Android APK (a
-visitor on Android gets the APK once a release carries one), and for the star
-count, which the hero's GitHub button shows as GitHub does, a solid yellow
-star in a counter, whenever the API answers;
-when it does not, its place in the button goes. It names the primary
-download buttons after the visitor's system and marks the visitor's card in
-the download section. On the pricing page it also
+request. On the front page `site.js` asks the GitHub API for the star count
+and the releases that supply the version, standalone installers, Connector zip
+and Android APK. When a request fails, the star count disappears and download
+links keep their static destinations. On the pricing page it also
 asks the account server which paid plans are on sale
 (`https://account.gammapdf.com/api/plans`, [docs/dev/billing.md](../docs/dev/billing.md)
 "The website") and turns the button of a plan not sold right now into a
@@ -157,14 +151,22 @@ The Windows card's badge is Microsoft's own image, from
 `https://get.microsoft.com`, the one picture from outside the site: it is
 lazy, so the browser fetches it as the section comes near, `_headers`
 lets that origin through `img-src`, and `site.js` swaps a plain button in
-when it cannot load. The macOS card's badge is Apple's, kept as a file
-exactly as Apple publishes it (its guidelines allow no change, so the dark
-theme's hairline skips it). The macOS card offers both builds, the store's
-badge and a *Download .dmg* button; the primary download buttons give a
-visitor on macOS the .dmg, as they give one on Windows the Microsoft Store.
-Every element keeps a working fallback if a call fails. There are no
+when it cannot load. The two Apple badges are unmodified files from Apple.
+There are no
 cookies and no analytics, and `PRIVACY.md`'s "The website" section lists
 these requests, so a new one is added there.
+
+The main download button follows the visitor's card. Windows, macOS and
+iPad use its store link. Apple lists both platforms under one ID, so keep
+`?platform=mac` and `?platform=ipad` on all links, including the short links.
+The standalone .exe and .dmg remain available to install extensions locally.
+Linux and Android start at the matching card and switch to the corresponding
+download once GitHub answers. The Android card always offers the APK.
+When the latest stable release with an APK includes the public Google Play
+link (`PLAY_URL` in [the release workflow](../.github/workflows/desktop.yml)),
+the card also shows Google Play and the main button uses it. Keep the URL
+in step with [the Android release guide](../android/STORE.md). Never use a
+private testing link here.
 
 The header's **Log in** link and the `/login`, `/account` and `/signup`
 short links go to the Gamma Cloud account server at `account.gammapdf.com`
@@ -176,8 +178,8 @@ The hero's **Try the demo** button, the header's **Demo** link and the
 throwaway guest workspace ([docs/dev/guests.md](../docs/dev/guests.md)).
 
 `_redirects` gives the short links (`/download/windows`,
-`/connector` for the Chrome Web Store listing, `/ipad` for the iPad app's
-TestFlight invitation, `/android` for the release that carries the APK,
+`/connector` for the Chrome Web Store listing, `/ipad` for the iPad App Store
+listing, `/android` for the Android card,
 `/guide`, `/help` for the Help page, `/github`, …); its sources must be relative paths, so the
 redirect from `www.` and plain `http://` to `https://gammapdf.com` is the
 Worker script's job. It is one 301 hop, so search engines index only the
@@ -207,6 +209,11 @@ if npm reports pending install scripts, run `npm approve-scripts` for
 `workerd` and `esbuild` once. Without it, `npm run build` still works and any
 static file server over `dist/` shows the site (serve `index.html` for a
 directory URL, as the Worker's `auto-trailing-slash` handling does).
+
+After building, run `node --test test/home.browser.mjs` with the frontend's
+Playwright and Chromium installed. It serves the built files to an intercepted
+test origin and checks platform downloads, GitHub failure, Google Play
+availability and demo playback without a network connection.
 
 ## Extension directory
 
@@ -349,8 +356,9 @@ needs two repository secrets:
 
 ## Editing the site
 
-- The front page tells three stories, each a heading and a sentence beside a
-  clip, then six tiles, and does not follow the README feature by feature. The
+- The front page has three demos and a featured extension, then six tiles. The
+  featured listing lives in the directory database. If it changes, update
+  the hero link, story, screenshot and `DYNAMIC` in `build.mjs`. The
   README, the guide and the Store listing (`desktop/assets/store/listing.md`)
   keep the full list; when a feature changes, check the story or tile that
   names it.

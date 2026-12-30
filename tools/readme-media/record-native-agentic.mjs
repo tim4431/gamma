@@ -495,7 +495,7 @@ try {
     && take.marks.searchingShown < take.marks.searchingGone && take.marks.searchingGone <= take.marks.fetchingShown && take.marks.fetchingShown < take.marks.fetchingGone
     && take.marks.fetchingGone <= take.marks.a2Resp, pills.map((k) => take.marks[k]));
   take.check('figure attached to question 1', requests[0]?.images.length === 1 && requests[0].images[0].kind === 'area' && requests[0].images[0].page === 2
-    && (users[0]?.images?.length || 0) === 1 && log[0]?.images === 1, requests[0]?.images);
+    && (users[0]?.images?.length || 0) === 1 && log.find((entry) => entry.question === Q1)?.images === 1, requests[0]?.images);
   const c1s = await citationsIn(ais[0]?.text);
   const shown1 = parseGammaLink(href1, server.base);
   take.check('answer 1 cites p. 2 exactly', c1s.length >= 1 && c1s.every((c) => c.exact && c.page === 2) && shown1?.page === 2 && await exact(2, shown1.quote), c1s);

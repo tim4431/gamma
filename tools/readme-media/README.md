@@ -128,8 +128,8 @@ rather than shown.
 
 The story: the library home, ≡ View → Import… → Notability & GoodNotes → Choose
 files… (answered by `setFiles`, so no picker shows), the review with the note
-under "Library after import", Import to library, Import complete, Done; the
-new page opens with the pencil marks and their ink cards in Notes; then
+under "Library after import", Import to library. The new page opens
+automatically with the pencil marks and their ink cards in Notes. Then
 Handwriting tools → Blue pen rings "neutral atom arrays" and draws an arrow
 up to "how?". The take checks the imported page's PDF and strokes per page,
 and the three new blue strokes in the page's ink after a reload. The edit
@@ -452,12 +452,25 @@ contact sheets in `artifacts/readme-media/qa/`. Review the contact sheets and
 loop playback before updating README links. Timing manifests, masters and
 render reports stay next to the captures in scratch.
 
-`site-cuts.py` derives what the website shows from the published demos: the
-front page's cuts of ink-import and notes and the stills of its three clips,
-in `sites/site/media/`. Their frames are at the top of the script. After
-re-recording ink-import, notes or native-agentic, check those frames still land
-on the payoff and run it. A cut copies the demo's frames as they are and encodes
-only its first one again, so it needs no master.
+### Website
+
+Keep the original 2× frames and timing files after recording ink-import, notes
+and native-agentic. From the repository root, render the three homepage
+loops and their stills, then inspect the contact sheets in
+`artifacts/readme-media/qa/site/`.
+
+```powershell
+backend/venv/Scripts/python.exe tools/readme-media/site-cuts.py
+node tools/readme-media/check-media.mjs --site
+```
+
+To refresh just one clip, pass `ink`, `notes` or `agentic` to `site-cuts.py`.
+Use `--captures PATH` for a separate set of takes laid out like
+`artifacts/readme-media/`. The site gets 1440 × 900 frames without the
+README's paper border. It shows the pen strokes and their new ink card,
+the equation followed by `/note` and the sketch, and the first AI question
+through its jump to the cited passage. Each still shows the result. The
+WebPs go into `sites/site/media/` and the masters stay in scratch.
 
 ## Shared helpers
 

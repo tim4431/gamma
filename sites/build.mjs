@@ -1,7 +1,7 @@
 // Assemble ./dist for `wrangler deploy`:
 //   ./site/**            copied as-is, `<!--#include name -->` expanded from ./templates
 //                        and `<!--#repofile path -->` from the repository (below);
-//                        site/media holds the front page's cuts of two demos and the
+//                        site/media holds the front page's cuts of three demos and the
 //                        stills of its clips, from tools/readme-media/site-cuts.py
 //   ./dist/media/**      brand artwork, demos, the screenshot, the badges, the favicon and the Inter font
 //                        with its licence, copied from the repository (the site keeps no
@@ -34,19 +34,19 @@ const STRICT = process.argv.includes('--strict');
 
 const ORIGIN = 'https://gammapdf.com';
 // What the Worker answers from its database, so no file in dist/ has it.
-const DYNAMIC = ['/extensions/index.json'];
+const DYNAMIC = ['/extensions/index.json', '/extensions/daily-arxiv/'];
 
 // Destination (under dist/media) → source (under the repository root).
 const MEDIA = {
   'favicon.svg': 'frontend/public/media/icons/favicon.svg',
   'logo.svg': 'docs/assets/branding/gamma-logo.svg',
   'app.webp': 'docs/assets/screenshots/hero-app.webp',
+  'daily-arxiv.webp': 'docs/assets/screenshots/daily-arxiv.webp',
   'hero-light.png': 'docs/assets/branding/gamma-hero-light.png',
   'mac-app-store.svg': 'docs/assets/badges/mac-app-store.svg',
-  'testflight-ipad.svg': 'docs/assets/badges/testflight-ipad.svg',
+  'app-store.svg': 'docs/assets/badges/app-store.svg',
   'android-apk.svg': 'docs/assets/badges/android-apk.svg',
   'chrome-web-store.png': 'docs/assets/badges/chrome-web-store.png',
-  'demo-native-agentic.webp': 'docs/assets/demos/demo-native-agentic.webp',
   'inter.woff2': 'desktop/ui/fonts/inter-latin-wght-normal.woff2',
   'inter-OFL.txt': 'desktop/ui/fonts/OFL.txt',
   // The headline's rendered LaTeX: KaTeX's main face, from the site's own dev dependency.
@@ -416,7 +416,7 @@ const exists = url => {
 for (const f of htmlFiles) {
   const from = urlOf(f);
   const html = fs.readFileSync(f, 'utf8');
-  for (const [, href] of html.matchAll(/\b(?:href|src|srcset|data-clip)="([^"]+)"/g)) {
+  for (const [, href] of html.matchAll(/\b(?:href|src|srcset)="([^"]+)"/g)) {
     if (!/^[/#]/.test(href) || href.startsWith('//')) continue;
     const [, p, hash] = href.match(/^([^#]*)(#.*)?$/);
     const target = p || from;

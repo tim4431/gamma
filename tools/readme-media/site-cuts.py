@@ -1,64 +1,98 @@
-"""The website's cuts of the README demos, written to sites/site/media/: the front
-page's two shorter clips and the stills of its three clips, which it shows until a
-clip comes near, and for good without script or under prefers-reduced-motion.
+"""Re-render the homepage's three short loops from the README's retina takes.
 
-Run it after re-recording one of these demos; the site's build copies the results
-as they are. A cut keeps the demo's frames byte for byte. Only its first frame is
-encoded again, whole, since `encode_master` frames carry just the tiles that changed.
+Use the capture marks instead of frame numbers in an already compressed WebP.
+The website supplies the frame. Each poster shows the result of the action.
 """
+import argparse
+import json
 from pathlib import Path
 
 from PIL import Image
 
-from media_output import ROOT, _chunk, _still, check_webp
+from compose import Camera, Capture, FULL, Take, VH, VW, hold, render_master
+from media_output import ROOT, encode_master, publish
 
-DEMOS = ROOT / 'docs/assets/demos'
+SCRATCH = ROOT / 'artifacts/readme-media'
 OUT = ROOT / 'sites/site/media'
-# Cut → the demo, its first and last frames, and how long the last one holds (ms).
-CUTS = {
-    'demo-ink-marks': ('demo-ink-import', 98, 215, 600),       # the paper, past the import wizard
-    'demo-notes-math': ('demo-notes', 209, 394, 1800),         # the equation, then the sketch
-}
-# Still → the demo and the frame of its payoff (each demo's tail fades back to its start).
-STILLS = {
-    'demo-ink-still': ('demo-ink-import', 215),
-    'demo-notes-still': ('demo-notes', 394),
-    'demo-agentic-still': ('demo-native-agentic', 288),
-}
 
 
-def chunks(path):
-    data, offset = Path(path).read_bytes(), 12
-    while offset < len(data):
-        kind, size = data[offset:offset+4], int.from_bytes(data[offset+4:offset+8], 'little')
-        yield kind, data[offset+8:offset+8+size]
-        offset += 8 + size + size % 2
+def render(name, clip, capture, segments, camera, poster):
+    directory = SCRATCH / 'site'
+    directory.mkdir(parents=True, exist_ok=True)
+    master = directory / f'{name}-master.mkv'
+    motion = directory / f'demo-{name}-{clip}.webp'
+    still = directory / f'demo-{name}-still.webp'
+    render_master(capture, segments, camera, master, width=VW, framed=False, loop_fade=0)
+    report = encode_master(master, motion, quality=80, effort=4)
+    x, y, w, h = camera.at(poster)
+    box = tuple(v * capture.scale for v in (x, y, x + w, y + h))
+    image = capture.image(capture.index(poster)).resize((VW, VH), Image.LANCZOS, box=box)
+    image.save(still, 'WEBP', quality=84, method=6)
+    print(name, report, 'poster', still.stat().st_size // 1024, 'KiB', flush=True)
+    for path in (motion, still):
+        publish(path, OUT / path.name)
 
 
-def frame(path, index):
-    image = Image.open(path)
-    image.seek(index)
-    return image.convert('RGB')
+def ink(source):
+    take = Take(source / 'ink-import')
+    m, f = take.marks, take.framing
+    # Start below the title on the marked abstract. Reveal the ink card as
+    # the pointer leaves the paper, then hold the full view.
+    w = f['pdfPage1']['width']
+    top = f['title']['y'] + f['title']['height'] + 14
+    camera = Camera((0, top, w, w * VH / VW)).move(m['parked'] + .35, FULL)
+    segments = [
+        (m['rested'], m['draw']),
+        (m['draw'], m['parked'], 1.3),
+        (m['parked'], m['end']),
+    ]
+    render('ink', 'marks', take.capture, segments, camera, m['end'])
 
 
-def cut(name, demo, first, last, hold):
-    source, target = DEMOS / f'{demo}.webp', OUT / f'{name}.webp'
-    parts = list(chunks(source))
-    frames = [payload for kind, payload in parts if kind == b'ANMF']
-    data, (width, height) = _still(frame(source, first), 85, 6)
-    position = bytes(6) + (width - 1).to_bytes(3, 'little') + (height - 1).to_bytes(3, 'little')
-    # The first frame is whole; the rest draw over it as they did in the demo.
-    kept = [position + frames[first][12:16] + data, *frames[first+1:last], frames[last][:12] + hold.to_bytes(3, 'little') + frames[last][15:]]
-    body = b'WEBP' + b''.join(_chunk(kind, payload) for kind, payload in parts if kind in (b'VP8X', b'ANIM'))
-    body += b''.join(_chunk(b'ANMF', payload) for payload in kept)
-    target.write_bytes(b'RIFF' + len(body).to_bytes(4, 'little') + body)
-    return check_webp(target)
+def notes(source):
+    folder = source / 'suite/notes'
+    m = json.loads((folder / 'notes_marks.json').read_text(encoding='utf-8'))
+    checks = json.loads((folder / 'notes-verified.json').read_text(encoding='utf-8'))
+    if not checks['persisted'] or checks['strokes'] != 3:
+        raise ValueError('The handwritten note failed its reload check')
+    # The equation leaves the editor, /note opens the sheet and the pen
+    # draws on it. Keep the sentence, page link and plot in the same view.
+    top = m['framing']['first']['y'] - 14
+    camera = Camera().move(m['sheetAt'] + .15, (0, top, 1060, 1060 * VH / VW))
+    segments = [
+        (m['sheetAt'] - 2.72, m['drawAt']),
+        (m['drawAt'], m['m1'] - 1.5, 1.3),
+        hold(m['m1'], 1.7),
+    ]
+    render('notes', 'math', Capture(folder / 'frames'), segments, camera, m['m1'])
+
+
+def agentic(source):
+    take = Take(source / 'native-agentic')
+    m, pane = take.marks, take.framing['pdf']
+    # One question. Leave the figure beside the answer until the citation
+    # is followed, then fill the window with the marked caption.
+    w = pane['width']
+    camera = Camera().move(m['marked'] - .08, (pane['x'], pane['y'], w, w * VH / VW))
+    segments = [
+        (m['glide1'] - .55, m['toInput'], 1.2),
+        (m['type1'] - .05, m['send1'] + .35),
+        (m['a1Start'], m['a1Done'], 2, 0),
+        (m['a1Done'], m['toChip']),
+        (m['toChip'], m['preview'], 1.2),
+        (m['preview'], m['toPassage']),
+        (m['toPassage'], m['pointed'], 1.2),
+        hold(m['pointed'], 1.6),
+    ]
+    render('agentic', 'figure', take.capture, segments, camera, m['toChip'])
 
 
 if __name__ == '__main__':
+    cuts = {'ink': ink, 'notes': notes, 'agentic': agentic}
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('clip', nargs='?', choices=cuts)
+    parser.add_argument('--captures', type=Path, default=SCRATCH)
+    args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, spec in CUTS.items():
-        print(name, cut(name, *spec))
-    for name, (demo, index) in STILLS.items():
-        frame(DEMOS / f'{demo}.webp', index).save(OUT / f'{name}.webp', 'WEBP', quality=82, method=6)
-        print(name, (OUT / f'{name}.webp').stat().st_size // 1024, 'KB')
+    for name in [args.clip] if args.clip else cuts:
+        cuts[name](args.captures)

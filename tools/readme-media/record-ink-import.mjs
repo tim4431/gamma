@@ -8,7 +8,7 @@
 //   1. library home → ≡ View → Import… → "Notability & GoodNotes" → Choose files…
 //      (the picker is answered by setFiles and never shows) → "Review
 //      Notability & GoodNotes import" with the note under "Library after import" (PDF)
-//      → Import to library → "Import complete" → Done
+//      → Import to library → the new page opens automatically
 //   2. the new page: the paper with the pencil marks on it, their ink card in Notes
 //   3. Handwriting tools → Blue pen: a ring round "neutral atom arrays" and a
 //      short arrow up to the margin's "how?"; a new ink card takes the
@@ -120,14 +120,11 @@ try {
     return {
       importDialog: !!dialog('Import'),
       review: !!document.querySelector('section[aria-label="Library after import"] .importKind'),
-      complete: !!dialog('Import complete'),
       // The import job's small progress card (its Stop button) in place of the review.
       working: [...(dialog('Review Notability & GoodNotes import')?.querySelectorAll('button') || [])].some((b) => b.textContent.trim() === 'Stop'),
       inkShown: document.querySelectorAll('[data-page="1"] .inkLayer path').length >= 10 && !!document.querySelector('.blockInkCard'),
       pdfText: document.querySelectorAll('[data-page="1"] .textLayer span').length > 100 && document.querySelectorAll('[data-page="1"] .inkLayer path').length >= 10,
       newCard: document.querySelectorAll('.blockInkCard').length >= 3,
-      // Every dialog gone (and its close animation ended) after "Import complete".
-      dialogGone: (window.__sawComplete = window.__sawComplete || !!dialog('Import complete')) && !document.querySelector('[role="dialog"]'),
     };
   });
   await sleep(900);
@@ -176,28 +173,8 @@ try {
   await sleep(120);
   take.mark('importPress', clock());
   await pointer.press();
-  const report = page.getByRole('dialog', { name: 'Import complete', exact: true });
-  await report.waitFor({ timeout: 120000 });
-  take.mark('completeReady', clock());
-  const summary = await report.locator('.importReviewHeader').innerText();
-  take.check('reportSummary', /1 new page/.test(summary), summary);
-  if (!INSPECT) await take.frame('report', report);
-  await sleep(680);
-  await snap(page, 'complete');
-  await pointer.click(report.getByRole('button', { name: 'Done', exact: true }), 460);
-  take.mark('done', clock());
-  // While the dialog closes (cut hard), the pointer goes to the new page's row,
-  // so the library shows with the pointer already resting on it.
-  const row = page.locator('.fileRow', { hasText: note.title }).first();
-  await row.waitFor();
-  const rowName = row.getByText(note.title, { exact: true });
-  const name = await pointer.to(rowName, 520);
-  take.mark('rowArrived', clock());
-  await report.waitFor({ state: 'detached' });
-  await page.waitForFunction(() => !document.querySelector('[role="dialog"]'));
-  await sleep(Math.max(0, 1300 - (clock() - take.marks.done) * 1000));
-  take.mark('rowRest', clock());
-  await snap(page, 'after-done');
+  // A single new page with no import warnings opens automatically.
+  await page.locator('.blockInkCard').first().waitFor({ timeout: 120000 });
 
   // The page the import made: the note's PDF and its strokes on the right pages.
   const imported = (await account.api('/api/blocks/root/children')).children.find((p) => p.content === note.title);
@@ -205,13 +182,7 @@ try {
   const importedInk = imported ? counts(await inkByPage(account, imported.id)) : {};
   take.check('importedStrokes', sameCounts(importedInk, note.pages), { importedInk, want: note.pages });
 
-  // 2. Open it from the library.
-  // A row opens on a double click (a single click selects it).
-  if (!INSPECT) await take.frame('row', row);
-  await sleep(380);  // the pointer rests on the row (its hover band) before the double click
-  take.mark('openRow', clock());
-  await page.mouse.dblclick(name.x + name.width / 2, name.y + name.height / 2);
-  // While the page opens (cut), the pointer moves to the paper's left margin
+  // 2. While the page opens, the pointer moves to the paper's left margin
   // beside the Handwriting tools button, so the next beat's reach is short.
   const toolsBtn = page.getByRole('button', { name: 'Handwriting tools', exact: true });
   await toolsBtn.waitFor({ timeout: 60000 });
@@ -220,7 +191,6 @@ try {
   take.mark('nearTools', clock());
   await page.locator('[data-page="1"] .textLayer span').first().waitFor({ timeout: 60000 });
   await page.waitForFunction((n) => document.querySelectorAll('[data-page="1"] .inkLayer path').length >= n, note.pages['1'], { timeout: 30000 });
-  await page.locator('.blockInkCard').first().waitFor();
   take.mark('pageOpen', clock());
   if (await chatClose.isVisible().catch(() => false)) throw new Error('The chat dock is open on the imported page');
   await sleep(1000);
