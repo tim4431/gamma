@@ -11,6 +11,11 @@ services:
       #   - ./data:/data
       - gamma-data:/data
     # environment:
+      # Optional GitHub App for repository sign-in (docs/dev/github_folders.md).
+      # Enable Device Flow. Use the public client ID and the name in the
+      # app URL at github.com/apps/<name>. Public reads need neither.
+      # GAMMA_GITHUB_CLIENT_ID: "Iv1.example"
+      # GAMMA_GITHUB_APP: "your-app-name"
       # Admins can allow extension installs in Settings → Extensions. An
       # extension's Python code runs with the server's access to data and
       # files. "0" keeps installs off, whatever an admin chooses.

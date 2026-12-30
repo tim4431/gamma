@@ -762,11 +762,13 @@ To sync away from home too, use a VPN such as Tailscale on both devices: the car
 
 ### GitHub repositories
 
-In a workspace you own, open **Add → Add GitHub repository…**. You can also paste a GitHub repository URL into **Add** and press Enter. A desktop app or a computer running Git is optional.
+In a workspace you own, open **Add → Add GitHub repository…**. The same steps work in a browser and in the desktop, iPad and Android apps. Open the original workspace if you are looking at a clone. Gamma saves the working files in the workspace. You decide when to pull updates or publish changes.
 
-1. Connect GitHub once. Choose **Connect → Sign in at GitHub…**, copy the code, enter it on GitHub's page and allow Gamma. Then choose at GitHub which repositories Gamma may use, all of them or only some. Where your server does not offer this, connect with an access token: see [below](#connecting-with-a-token). A public repository needs no connection to read.
-2. Choose a repository. Type part of its name to search. **Enter a URL instead** takes any other repository, such as a public one. **Branch** starts at the default branch. To work on one project inside a larger repository, put a relative path such as `papers/thesis` in **Directory**.
+1. **For a public repository**, paste its HTTPS URL, such as `https://github.com/owner/project.git`. You can also paste it directly into **Add** and press Enter. No GitHub sign-in or token is needed to import files or pull updates.
+2. Leave **Branch** and **Repository subfolder** blank for the default branch and all supported files. To sync one project inside a larger repository, enter a path from its root such as `papers/thesis`. The folder and everything below it are in scope.
 3. Choose **Preview files**. Check the list, the branch and the excluded paths. **Everyone with access to the workspace can see the imported files**, including files copied from a private repository. Select **Add synced folder** to import that version.
+
+**For a private repository or to push changes**, choose **Connect → Sign in at GitHub…**. Enter the code on GitHub's page, allow Gamma and choose which repositories it may use. You can then search your repositories or choose **Enter a URL instead**. If your server hasn't set up GitHub sign-in, [use an access token](#connecting-with-a-token). You can connect later in **GitHub sync → Access**.
 
 Open a source file and edit it in the [code editor](#code-editor). Changes autosave in Gamma. The folder button in the editor switches files. Choose **Manage files…** to find a file or, as an owner, create, upload, move or delete one. Enter a path such as `chapters/results.tex` to create subfolders. A rename can move a file to a new directory.
 
@@ -782,7 +784,7 @@ Your connection serves every GitHub folder in the workspaces you own. **Settings
 
 #### Connecting with a token
 
-Choose **Use an access token…** (or **Connect…**) and follow **Create a fine-grained token**. Select the repositories and give **Contents** read access, or read and write for publishing. Enter the token only on a server you trust, over HTTPS.
+Choose **Use an access token…** (in **Connect** if GitHub sign-in is available) and follow **Create a fine-grained token**. Select the repositories and give **Contents** read access, or read and write for publishing. Enter the token only on a server you trust, over HTTPS.
 
 **Use a token for this repository only**, in the Add dialog or under **Access**, keeps a token for one folder instead of your connection. A repository you were invited to as an outside collaborator needs this, with a classic token.
 

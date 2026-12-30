@@ -25,6 +25,17 @@ fieldset.ghStack { border: none; padding: 0; margin: 0; }
 .ghStack .reportModalHint a { color: var(--accent-text); }
 .ghStack .reportModalBtns { margin-top: var(--space-2); }
 .ghStack .reportModalHint { margin: 0; overflow-wrap: anywhere; }
+.ghField .reportModalHint { font-weight: 400; }
+.ghDialog .settingsPaneHint { margin: 0; overflow-wrap: anywhere; }
+.ghAccess { border-top: 1px solid var(--border-subtle); padding-top: var(--space-5); gap: var(--space-4); }
+.ghAccess > .setRow { padding: 0; column-gap: var(--space-2); }
+.ghAccess .settingDesc { overflow-wrap: anywhere; }
+/* Keep the preview action and its error together when the token fields expand. */
+.ghFooter {
+  position: sticky; bottom: 0; background: var(--bg-surface); padding-top: var(--space-4);
+  display: flex; flex-direction: column; gap: var(--space-3);
+}
+.ghDialog .settingsDialogContent { scroll-padding-bottom: calc(var(--ctl-btn) + var(--layout-section-gap)); }
 .ghPick { display: flex; align-items: center; gap: var(--space-2); font-weight: 400; }
 .ghPick > .uiSelectBtn { flex: 1; min-width: 0; }
 .ghSkipped summary, .ghFold summary { cursor: pointer; }
