@@ -681,6 +681,10 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   caret-color: var(--text-primary);
 }
 .blockEditorCm .cm-line { padding: 0; }
+/* A space after the last word that fits hangs off a rendered line. Keep
+   typed spaces, but let them hang here too. Raw fences, text boxes and
+   the other fields keep CodeMirror's break-spaces. */
+.blockEditor .cm-lineWrapping > .cm-line:not(.cmCodeLine) { white-space: pre-wrap; }
 .blockEditorCm .cm-placeholder { color: var(--text-hint); }
 
 /* In-place rendered math in the editor; clicking it expands the LaTeX. A
@@ -692,6 +696,8 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   border-radius: var(--radius-xs);
   cursor: pointer;
 }
+/* An inline formula takes exactly the width of its KaTeX in the note. */
+.blockEditor .cmMathWidget { padding: 0; }
 .cmMathWidget:hover { background: var(--accent-bg-light); box-shadow: 0 0 0 1px var(--border-subtle); }
 .cmMathWidget.cmMathSelected, .cmMathWidget.cmMathSelected:hover { background: var(--selection); }
 .cmMathWidget.cmMathDisplay {
@@ -729,12 +735,15 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 .cmLive .cm-line.cmH1, .blockRendered h1 { font-size: 1.3em; line-height: 1.3; }
 .cmLive .cm-line.cmH2, .blockRendered h2 { font-size: 1.15em; line-height: 1.3; }
 .cmLive .cm-line.cmH3, .blockRendered h3 { font-size: 1.05em; }
-.cmLive .cm-line.cmQuoteLine {
+.cmLive .cm-line.cmQuoteLine,
+.blockRendered blockquote {
+  --quote-inset: calc(var(--space-4) + var(--space-1));
   border-left: 3px solid var(--border);
-  padding-left: 10px;
+  padding-inline: var(--quote-inset);
   color: var(--text-secondary);
 }
-.cmLive .cmStrong { font-weight: 700; }
+.cmLive .cmStrong,
+.blockRendered strong { font-weight: 700; }
 .cmLive .cmEm { font-style: italic; }
 .cmLive .cmStrike { text-decoration: line-through; }
 /* <u>underline</u>: the same line live in the editor and rendered. */
@@ -755,9 +764,10 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
    tinted box per line (after .cmQuoteLine so these rules win). */
 .cmLive .cm-line.cmCalloutLine {
   --co-color: var(--callout-note);
+  --quote-inset: var(--space-5);
   border-left: 3px solid var(--co-color);
   background: color-mix(in srgb, var(--co-color) 8%, transparent);
-  padding: 0 12px;
+  padding: 0 var(--quote-inset);
   color: var(--text-primary);
 }
 .cmLive .cm-line.cmCallout-tip { --co-color: var(--callout-tip); }
@@ -779,6 +789,20 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 .cmLive .cm-line.cmTaskDone { color: var(--text-muted); }
 .cmLive .cmBulletDot { color: var(--text-muted); cursor: text; }
 .cmLive .cmListNum { font-variant-numeric: tabular-nums; }
+/* Use the rendered list's hanging indent. The marker includes its space
+   so the first word and the wrapped lines start at the same column. */
+.blockEditor, .blockRendered { --list-inset: calc(var(--space-6) + var(--space-1)); }
+.blockEditor .cm-line:has(> .cmBulletDot, > .cmListNum, > .mdTaskCheckbox) {
+  padding-inline-start: calc(var(--quote-inset, 0px) + var(--list-inset));
+}
+.blockEditor .cm-line:has(> .mdTaskCheckbox) { --list-inset: calc(var(--space-6) + var(--space-2)); }
+.blockEditor .cm-line > :is(.cmBulletDot, .cmListNum, .mdTaskCheckbox) { margin-inline-start: calc(-1 * var(--list-inset)); }
+.blockEditor .cm-line > :is(.cmBulletDot, .cmListNum) {
+  display: inline-block;
+  /* Let a long editable number grow into the line, clear of the controls. */
+  min-width: var(--list-inset);
+  white-space: break-spaces;
+}
 /* In-place image in the editor (ImageWidget): the rendered view's picture
    and caption; clicking it expands the ![alt](url) source. */
 .blockEditorCm .cmImgWidget {
@@ -1041,6 +1065,10 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 .blockRendered p {
   margin: 0 0 6px 0;
 }
+/* Preserve repeated spaces in a paragraph and in inline code. A hard
+   break already has both a <br> and a newline from remark-breaks. */
+.blockRendered > p:not(:has(br)),
+.blockRendered code { white-space: pre-wrap; }
 
 /* The rendered view keeps the editor's height (no jump when a block opens):
    its outer margins stop at the block's edges (the hover line and peer
@@ -1054,7 +1082,7 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 
 .blockRendered ul,
 .blockRendered ol {
-  margin: 0 0 6px 18px;
+  margin: 0 0 var(--space-3) var(--list-inset);
   padding: 0;
 }
 .blockRendered li > :is(ul, ol) { margin-bottom: 0; }
@@ -1080,12 +1108,7 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 .blockEditorCm .cm-line.cmHeadLine:not(:last-child) { padding-bottom: var(--space-2); }
 .blockEditorCm .cm-line.cmHeadLine + .cmHeadLine { padding-top: var(--space-4); }
 .blockRendered :is(h4, h5, h6) { font-size: 1em; }
-.blockRendered blockquote {
-  margin: 6px 0;
-  padding: 0 10px;
-  border-left: 3px solid var(--border);
-  color: var(--text-secondary);
-}
+.blockRendered blockquote { margin: var(--space-3) 0; }
 /* Callouts (callouts.js): "> [!note] Title" blockquotes. Each type sets
    --co-color; tint and border derive from it so both themes work. A foldable
    one ("[!note]-" / "+") is a native <details> whose title is the <summary>,
@@ -1549,7 +1572,7 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   border-bottom: 1px solid var(--border);
 }
 .linkChip:hover { background: var(--bg-hover); }
-.linkChipIcon { width: 13px; height: 13px; border-radius: var(--radius-xs); flex: none; }
+.linkChipIcon { width: 14px; height: 14px; border-radius: var(--radius-xs); flex: none; }
 .linkChip svg { flex: none; color: var(--text-muted); }
 .linkChipText {
   align-self: baseline; /* the chip's baseline, whatever its icon's size */

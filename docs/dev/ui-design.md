@@ -2907,8 +2907,15 @@ the pane's own margin in a pane as narrow as a dock (its title row under
 (`.blockRendered`) has a twin for the live editor's line or widget (`.cmLive`,
 `.blockEditorCm`) next to it in app.css, and opening a note may not change its
 height by more than 1 px (`tests/e2e/scenarios/notes.mjs`), except by the blank
-lines its source has. The first three heading sizes, inline code, a code card
-and a rule share one rule between the two. A code card wraps even a single
+lines its source has. Check the words on either side of a wrap too. A word
+can move to the next line without changing the height. In a note and a synced
+copy, inline formulas occupy the width of their KaTeX and `pre-wrap` lets a
+space hang at the end of a line while preserving typed spaces. Raw fences
+and the separate fields for text boxes, comments and cells keep CodeMirror's
+`break-spaces`. A list marker includes its space so wrapped text lines up
+with the first word. The first three heading sizes, bold text, inline code,
+quote insets, a code card and a rule share their styles between the two
+views. A code card wraps even a single
 long token, preserving spaces, tabs and line breaks. The language badge
 reserves the Copy corner even without a language, so lines below the controls
 use the full width. Copy keeps the original line breaks. In a Markdown file
