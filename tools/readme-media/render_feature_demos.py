@@ -210,33 +210,9 @@ def code_collab():
     return publish_demo('code-collab', take.capture, segments, Camera((0, top, w, h)), take.dir, quality=90)
 
 
-def _settles(capture, after, reference, box, tolerance=0.6):
-    """The first capture time >= `after` whose CSS `box` matches the frame at
-    capture time `reference` (mean luminance difference under `tolerance`):
-    when a closing modal and its dimmed backdrop have fully gone."""
-    from PIL import Image, ImageChops, ImageStat
-    s = capture.scale
-    crop = tuple(round(v * s) for v in (box['x'], box['y'], box['x'] + box['width'], box['y'] + box['height']))
-
-    def grey(i):
-        with Image.open(capture.dir / capture.files[i]) as im:
-            return im.convert('L').crop(crop).reduce(4)
-    target = grey(capture.index(reference))
-    for i, t in enumerate(capture.times):
-        if t >= after and ImageStat.Stat(ImageChops.difference(grey(i), target)).mean[0] < tolerance:
-            return t
-    raise ValueError(f'The dialog never cleared after {after}')
-
-
 def ink_import():
     take = Take(SCRATCH / 'ink-import')
     m, f, cap = take.marks, take.framing, take.capture
-    # The library after Done, once the dialog and its backdrop have gone: the
-    # dialog's own area matches the library as it is just before the double
-    # click (the pointer resting on the new row, its hover band shown). The
-    # pointer reached the row while the dialog closed, off camera.
-    clear = _settles(cap, m['rowArrived'], m['openRow'] - 0.05, f['report'])
-    library = max(clear, m['openRow'] - 0.42)
     # The close-up: the paper alone, from the window's left edge (the tool
     # rail) to just past the margin bracket, so the metadata column is whole;
     # its top below the paper's title, so no title words are cut, and well
@@ -275,13 +251,6 @@ def ink_import():
         # press, the "Working…" card.
         (m['review'] + 0.15, m['review'] + 0.6, 0, 0),
         (m['review'] + 0.15, m['working'] + 0.3, 1.3),
-        # The import job's progress is cut hard: "Import complete" (1 new
-        # page · 21 strokes), held, then Done pressed; the edit leaves as the
-        # button is released, before the dialog starts to fade.
-        (m['completeReady'] + 0.05, m['done'] + 0.04, 1.3, 0),
-        # A hard cut to the library with the new page on top, the pointer
-        # resting on it (its hover band marks the row), then the double click.
-        (library, m['openRow'] + 0.1, 1.0, 0),
         # A hard cut to the page once its PDF and ink have painted (the blank
         # page, the "Rendering page" pill and the layout settling are cut):
         # the pencil marks on the paper and their ink cards in Notes, 0.9 s of

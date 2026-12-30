@@ -3,16 +3,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium, ROOT } from './runtime.mjs';
 
-const directory = path.join(ROOT, 'docs/assets/demos');
-const scratch = path.join(ROOT, 'artifacts/readme-media/qa');
+const site = process.argv.includes('--site');
+const directory = path.join(ROOT, site ? 'sites/site/media' : 'docs/assets/demos');
+const scratch = path.join(ROOT, 'artifacts/readme-media/qa', site ? 'site' : '');
 fs.mkdirSync(scratch, { recursive: true });
 const browser = await chromium.launch({ headless: true });
 try {
   const page = await browser.newPage();
   await page.route('http://localhost:9876/**', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Media QA</title>' }));
   await page.goto('http://localhost:9876/');
-  const names = process.argv.slice(2);
-  const files = fs.readdirSync(directory).filter(f => f.endsWith('.webp') && (!names.length || names.includes(f.replace(/^demo-|\.webp$/g, ''))));
+  const names = process.argv.slice(2).filter(name => name !== '--site');
+  const files = fs.readdirSync(directory).filter(f => f.endsWith('.webp')
+    && (!site || (f.startsWith('demo-') && !f.endsWith('-still.webp')))
+    && (!names.length || names.includes(f.replace(/^demo-|\.webp$/g, ''))));
   if (!files.length) throw new Error('No WebP deliverables found');
   const reports = [];
   for (const file of files) {

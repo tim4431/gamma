@@ -8,13 +8,13 @@
 [![GitHub stars](https://img.shields.io/github/stars/tim4431/Gamma?style=flat&logo=github&color=eab308)](https://github.com/tim4431/Gamma/stargazers)
 [![GitHub forks](https://img.shields.io/github/forks/tim4431/Gamma?style=flat&logo=github&color=8b5cf6)](https://github.com/tim4431/Gamma/forks)
 
-<a href="https://apps.apple.com/us/app/gamma-pdf-reader/id6814705181?mt=12"><img src="./docs/assets/badges/mac-app-store.svg" alt="Download Gamma on the Mac App Store" width="172"></a>
+<a href="https://apps.apple.com/us/app/gamma-pdf-reader/id6814705181?platform=mac"><img src="./docs/assets/badges/mac-app-store.svg" alt="Download Gamma on the Mac App Store" width="172"></a>
 <a href="https://apps.microsoft.com/detail/9N8WGWR2J2MV"><img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Download Gamma from the Microsoft Store" width="161"></a>
-<a href="https://testflight.apple.com/join/nTmSHDx6"><img src="./docs/assets/badges/testflight-ipad.svg" alt="Get the Gamma iPad app beta on TestFlight" width="161"></a>
+<a href="https://apps.apple.com/us/app/gamma-pdf-reader/id6814705181?platform=ipad"><img src="./docs/assets/badges/app-store.svg" alt="Download Gamma on the App Store for iPad" width="132"></a>
 <a href="https://github.com/tim4431/Gamma/releases/latest"><img src="./docs/assets/badges/android-apk.svg" alt="Download the Gamma Android app (APK) from GitHub Releases" width="161"></a>
 <a href="https://chromewebstore.google.com/detail/gamma-connector/njpeklephhndnpakmlaancinpnabcomn"><img src="./docs/assets/badges/chrome-web-store.png" alt="Get the Gamma Connector browser extension from the Chrome Web Store" width="146"></a>
 
-**[Install](#install)** · **[User guide](./docs/user_guide/user_guide.md)** · [Design](./docs/design/README.md) · [Try the demo](https://demo.gammapdf.com) · [Website](https://gammapdf.com) · [Releases](https://github.com/tim4431/Gamma/releases)
+**[Install](#install)** · **[User guide](./docs/user_guide/user_guide.md)** · [Extensions](#in-app-extensions) · [Design](./docs/design/README.md) · [Try the demo](https://demo.gammapdf.com) · [Website](https://gammapdf.com) · [Releases](https://github.com/tim4431/Gamma/releases)
 
 Every picture below is clickable and opens the matching part of the [user guide](./docs/user_guide/user_guide.md).
 
@@ -50,7 +50,7 @@ Every picture below is clickable and opens the matching part of the [user guide]
 Your library lives on your server and opens from any browser: the office desktop, the iPad (with the Pencil), your phone. Reading position, open tabs and zoom follow your account from device to device.
 
 - **Offline copy** — keep a full copy of a workspace on your laptop, iPad or Android device with the Gamma app (one click on the workspace's *clone* chip) or on any second Gamma. Read and write it on the train; it syncs itself when the connection returns — edits merge block by block, and the rare conflict is shown on its block with both versions rather than lost.
-- **Install it** — the [iPad app](https://testflight.apple.com/join/nTmSHDx6) (a TestFlight beta) or Safari → *Add to Home Screen* on the iPad, the [Android app](https://github.com/tim4431/Gamma/releases/latest) (an APK on each release), *Install Gamma* in Chrome or Edge, or the desktop app for Windows, macOS and Linux.
+- **Install it** — get the [iPad app](https://apps.apple.com/us/app/gamma-pdf-reader/id6814705181?platform=ipad), [Android app](https://gammapdf.com/#android) or [desktop app](#downloads) for Windows, macOS and Linux. In a browser, use Safari’s *Add to Home Screen* or *Install Gamma* in Chrome or Edge.
 
 → Guide: [Offline copies](./docs/user_guide/user_guide.md#offline-copies) · [Install as an app](./docs/user_guide/user_guide.md#install-as-an-app)
 
@@ -138,14 +138,23 @@ For browser editing on a server, turn on **Choose files… → Edits made online
 
 → [Code editor](./docs/user_guide/user_guide.md#code-editor) · [Working in a synced folder](./docs/user_guide/user_guide.md#working-in-a-synced-folder) · [Compare versions and recover edits](./docs/user_guide/user_guide.md#compare-versions-and-recover-edits)
 
-## Connect your research
+## In-app extensions
 
-- **[Extension marketplace](./docs/user_guide/user_guide.md#in-app-extensions)** opens from the account menu. Browse [official extensions](https://gammapdf.com/extensions/), enable tools for your account or [install a trusted GitHub repository](./docs/dev/extensions.md#install-from-the-marketplace) as a server admin.
-- **[Daily arXiv](https://github.com/tim4431/gamma-daily-arxiv)**, an official extension, shows new papers from your favorite authors and topics, with an optional daily Inbox reminder. A server admin installs it from the marketplace. Browse [official extensions](./docs/extensions/README.md#official-extensions) or [build your own](./docs/extensions/README.md) and [publish it](./docs/extensions/publishing.md).
+Extensions add tabs, commands and scheduled tasks to Gamma. The official **[Daily arXiv](https://gammapdf.com/extensions/daily-arxiv/)** extension opens a feed of new papers in a Gamma tab. The feed explains each recommendation and learns from what you like and save.
+
+<a href="./docs/user_guide/user_guide.md#in-app-extensions"><img alt="Daily arXiv recommends a paper because it matches a followed author and the keyword optical tweezers. Its figure, AI summary and Add to library button appear together in the feed." src="./docs/assets/screenshots/daily-arxiv.webp" width="100%"></a>
+
+1. Open **Extensions…** from your account menu and select **Daily arXiv**. On a self-hosted server or the standalone desktop app, an admin [installs it once](./docs/dev/extensions.md#install-from-the-marketplace). Each reader chooses **Enable and open**.
+2. Pick a category like `quant-ph`, follow an author or a keyword like `optical tweezers`, then choose **Find papers**. Turn on **Daily Inbox reminder** to hear about new matches.
+3. **Save** keeps a paper on your private reading list. **Add to library** brings the PDF into your current workspace for annotation.
+
+→ [Browse official and community extensions](https://gammapdf.com/extensions/) · [Daily arXiv source](https://github.com/tim4431/gamma-daily-arxiv) · [Build an extension](./docs/extensions/README.md) · [Publish it](./docs/extensions/publishing.md)
+
+## Connect your research
 
 <a href="./docs/user_guide/user_guide.md#assistants"><img alt="Gamma in the middle of an assistant prompt that mentions @Gamma and a paper, the Obsidian, Notion and Zotero import and export arrows, and the Gamma Connector saving a paper with the publisher sign-in kept per journal" src="./docs/assets/branding/gamma-connections-light.svg" width="100%"></a>
 
-- **Assistants** — the [Gamma plugin for Codex and Claude Code](./plugins/gamma/) lets either assistant search, read and export your papers, notes and highlights, read-only, for a workspace you approve in the browser: *"@Gamma, in the Rydberg arrays paper, how is the blockade radius measured?"* Setup is one command copied from **Settings → AI → Integrations**; any other MCP client connects with the same URL.
+- **Assistants** — connect [Codex, Claude Code or DeepSeek Harness](./plugins/gamma/) from **Settings → AI → Integrations**, or use the same URL with another MCP client. Choose which workspaces it can read, comment on or edit. Try asking *“@Gamma, in the Rydberg arrays paper, how is the blockade radius measured?”*
 
 <a href="./docs/user_guide/user_guide.md#gamma-connector"><img alt="On a Physical Review Letters article page, the Gamma Connector's toolbar badge has found the paper; its popup shows the title and authors, files it under Quantum/Neutral atoms with a label, saves it, and the PDF opens in Gamma with its folder and label" src="./docs/assets/demos/demo-connector.webp" width="100%"></a>
 
@@ -160,14 +169,14 @@ For browser editing on a server, turn on **Choose files… → Edits made online
 
 ### Downloads
 
-Get the Mac app from the [**Mac App Store**](https://apps.apple.com/us/app/gamma-pdf-reader/id6814705181?mt=12), the Windows app from the [**Microsoft Store**](https://apps.microsoft.com/detail/9N8WGWR2J2MV), the iPad app from [**TestFlight**](https://testflight.apple.com/join/nTmSHDx6), or download standalone installers and the Android APK from [**GitHub Releases**](https://github.com/tim4431/Gamma/releases/latest).
+Get the Mac app from the [**Mac App Store**](https://apps.apple.com/us/app/gamma-pdf-reader/id6814705181?platform=mac), the Windows app from the [**Microsoft Store**](https://apps.microsoft.com/detail/9N8WGWR2J2MV), the iPad app from the [**App Store**](https://apps.apple.com/us/app/gamma-pdf-reader/id6814705181?platform=ipad), or download standalone installers and the Android APK from [**GitHub Releases**](https://github.com/tim4431/Gamma/releases/latest).
 
 - **Desktop app** — a self-contained Gamma with local libraries on your disk, no Docker, Python or Node. It also opens any Gamma server you host (the NAS, a VPS) and keeps [offline copies](./docs/user_guide/user_guide.md#offline-copies) of its workspaces. Its own libraries answer only the computer it runs on until you [open one to your home network](./docs/user_guide/user_guide.md#from-your-computer-to-your-phone), for your phone or another computer. Details: [desktop/](./desktop/).
-  - **macOS** (Apple silicon) — two builds, use either: the [**Mac App Store**](https://apps.apple.com/us/app/gamma-pdf-reader/id6814705181?mt=12)'s, which the store keeps up to date, or the dmg from GitHub Releases. The store's runs in Apple's sandbox: it opens PDFs from the Finder but not folders, and keeps its data apart from a dmg install's. The dmg is not notarized: on first launch macOS says *Apple could not verify Gamma* → *System Settings → Privacy & Security → Open Anyway* (once).
-  - **Windows** — from the [**Microsoft Store**](https://apps.microsoft.com/detail/9N8WGWR2J2MV), or the installer from GitHub Releases, which is not signed: SmartScreen → *More info → Run anyway*. Both update themselves.
+  - **macOS** (13 or later, Apple silicon) — the [**Mac App Store**](https://apps.apple.com/us/app/gamma-pdf-reader/id6814705181?platform=mac) keeps Gamma up to date. Use the standalone DMG from GitHub Releases to install local extensions. The two builds keep separate libraries. See the release notes for first-launch instructions.
+  - **Windows** (10 or 11, x64) — get Gamma from the [**Microsoft Store**](https://apps.microsoft.com/detail/9N8WGWR2J2MV) or use the standalone installer from GitHub Releases for local extensions. Both update themselves.
   - **Debian/Ubuntu** — `sudo apt install ./Gamma-<version>-linux-amd64.deb` (`-linux-arm64.deb` on 64-bit ARM); it updates itself.
-- **iPad app** (beta) — join on [**TestFlight**](https://testflight.apple.com/join/nTmSHDx6): install Apple's TestFlight app, then open the link on the iPad. It opens your servers with the Pencil captured natively, and keeps a workspace on the iPad itself, so it works with no connection. Details: [ipad/](./ipad/).
-- **Android app** — `Gamma-<version>-android-arm64.apk` from [**GitHub Releases**](https://github.com/tim4431/Gamma/releases/latest), on every release; on Google Play once it is listed there. Android 10 or later on 64-bit ARM, phones and tablets. Open the APK on the device and allow your browser to install apps when Android asks; install the next release's APK over it to update. It opens your servers with a stylus (S Pen, USI, Wacom) captured natively, and keeps a workspace on the device itself, so it works with no connection. Details: [android/](./android/).
+- **iPad app** — download Gamma from the [**App Store**](https://apps.apple.com/us/app/gamma-pdf-reader/id6814705181?platform=ipad) on iPadOS 17.5 or later. Annotate with Apple Pencil and keep a workspace on the iPad for offline use. [TestFlight beta](https://testflight.apple.com/join/nTmSHDx6) · [Build instructions](./ipad/)
+- **Android app** — for Android 10 or later on 64-bit ARM phones and tablets. See [Android downloads](https://gammapdf.com/#android) for Google Play availability or get `Gamma-<version>-android-arm64.apk` from [**GitHub Releases**](https://github.com/tim4431/Gamma/releases/latest). Open the APK on the device and allow installation when prompted. Install a newer APK over the existing app to update. Work offline and write with an S Pen, USI or Wacom stylus. [Build instructions](./android/)
 - **iPad, phone, any browser** — open your server and install it from the browser; see [Install as an app](./docs/user_guide/user_guide.md#install-as-an-app).
 - **Gamma Connector** browser extension — from the [**Chrome Web Store**](https://chromewebstore.google.com/detail/gamma-connector/njpeklephhndnpakmlaancinpnabcomn) for Chrome, Edge and other Chromium browsers; it updates itself. Or take `gamma-connector-<version>.zip` from the [GitHub release](https://github.com/tim4431/Gamma/releases/latest), unzip it, then `chrome://extensions` → *Developer mode* → *Load unpacked*.
 - **Server** — the Docker image below, built from `main` on every merge.

@@ -71,8 +71,10 @@ export function detailPage(shell, id, entry, channel) {
     <p id="server-error" role="alert"></p>
     <p id="server-hint">Your browser builds the link here. This site never receives or saves your address. Opening the listing won’t install or enable anything.</p>
   </div>
-  <p class="directory__how">In <b>Settings → Extensions → Browse extensions</b>, search for <b>${name}</b>. An admin of the server installs it.
-    <b>Open in your Gamma</b> needs a Gamma newer than 0.5.3.</p>`}
+  <p class="directory__how">Open <b>Extensions…</b> from your account menu and search for <b>${name}</b>.
+    An admin installs it once on a self-hosted server or the standalone desktop app.
+    Each reader chooses <b>Enable and open</b>. <a href="/docs/#in-app-extensions">Installation guide</a></p>
+  <p class="directory__how"><b>Open in your Gamma</b> requires Gamma 0.5.4 or later.</p>`}
   ${channel === 'community' && !entry.withdrawn ? `<div class="callout callout--important"><p><b>Community extension.</b> ${owner} publishes it, not the Gamma project. A check of the files passed and a maintainer approved the listing, which is no audit of the code. ${m.actions?.length
     ? 'It runs code on the server with the access Gamma itself has. Install it if you trust the publisher.'
     : 'Its code runs with your access to Gamma. Install it if you trust the publisher.'}</p></div>` : ''}
@@ -110,7 +112,7 @@ export const listPage = (shell, { official, community }) => page(shell, {
   description: 'Search Gamma extensions by name, publisher or feature. Install from GitHub or publish your own.',
   content: `
   <h1>Extension marketplace</h1>
-  <p class="lead">Add a tab, change a layout or connect a service to Gamma.</p>
+  <p class="lead">Add tabs, commands and scheduled tasks to Gamma. <a href="/docs/#in-app-extensions">Learn how extensions work</a></p>
   <div class="directory__search">
     <label hidden>
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">

@@ -21,9 +21,10 @@ delivery rules and regeneration steps are in
 | [reference-links](demo-reference-links.webp) | 15.2 s | 1040 x 662 | 4.58 MiB |
 
 The first nine appear in the [README](../../../README.md) in this order
-and total 14.06 MiB. Each demo is below 5 MiB. The website shows
-native-agentic and shorter cuts of ink-import and notes in `sites/site/media/`
-([site-cuts.py](../../../tools/readme-media/site-cuts.py)). Library, metadata
+and total 14.06 MiB. Each demo is below 5 MiB. The website uses shorter
+1440 × 900 cuts of native-agentic, ink-import and notes, rendered with
+their stills from the original recordings by
+[site-cuts.py](../../../tools/readme-media/site-cuts.py). Library, metadata
 and reference-links are kept for reuse.
 
 The 1600 × 900 demos are retina captures. Both collaboration demos record

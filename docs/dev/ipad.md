@@ -1927,12 +1927,11 @@ Only an iPad can show these, and none has been run yet:
   Anyone joins the beta through the public link
   <https://testflight.apple.com/join/nTmSHDx6>, which the README, the
   website and every release's notes carry.
-  They go to the App Store Connect record the Mac App Store build shares,
+  The [public iPad app](https://apps.apple.com/us/app/gamma-pdf-reader/id6814705181?platform=ipad)
+  uses the same App Store Connect record as the Mac App Store build,
   `net.blitzbuild.gamma` of team `A436A36DDC`
   ([research/mac-app-store.md](../research/mac-app-store.md)).
-  CI itself signs and uploads nothing, the App
-  Store submission is not automated, and App Review has not been tried
-  ([research/ipad-web-shell.md](../research/ipad-web-shell.md), risk 9).
+  CI itself signs and uploads nothing. App Store submission is manual.
 - **PyMuPDF on a device.** The framework step in `project.yml` was
   written and dry-run on Windows. On the simulator CI checks it: the
   start test ([Tests](#tests)) reads a PDF through the server, so a pull
