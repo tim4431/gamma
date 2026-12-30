@@ -98,7 +98,7 @@ import { agentShows, landing } from "../chat/agentShows.js";
 import SearchPanel from "../search/SearchPanel";
 import LibraryEmpty from "../library/LibraryEmpty";
 import { ContextMenu, MenuButton, MenuDivider, MenuItem, MenuLabel, MenuScope, MenuSelect, SubMenuItem, checked, menuGroups } from "../shared/ui/Menus";
-import { backdropPress, menuPress, triggerPress } from "../shared/ui/press.js";
+import { backdropPress, keepSelection, menuPress, triggerPress } from "../shared/ui/press.js";
 import { lastPointer, touchScreen, touchTyping } from "../shared/lib/pointer.js";
 import { appShell, nativeHost, postToHost } from "../shared/lib/host.js";
 import { dispositionName, saveBlob } from "../shared/lib/saveFile.js";
@@ -3534,7 +3534,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     inboxSystemNotifications, setInboxSystemNotifications, commentSendTo, setCommentSendTo,
     highlighterColor, highlightPresets, setHighlightPresets,
     chatEffort, setChatEffort, chatSpeed, setChatSpeed, chatFollowUpMode, setChatFollowUpMode, aiLoginCheck, setAiLoginCheck,
-    dictationModel, setDictationModel, dictationLang, setDictationLang,
+    voiceModeEnabled, setVoiceModeEnabled, dictationModel, setDictationModel, dictationLang, setDictationLang,
     chatSystem, setChatSystem, agentSystem, setAgentSystem,
     metaPrompt, setMetaPrompt, citePrompt, setCitePrompt,
     chatContextChars, setChatContextChars, metaContextChars, setMetaContextChars,
@@ -12453,13 +12453,14 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           extensionHost={profileOwner && !extensions.off ? extensions : null} personal={!!workspace?.personal}
           pdfSelections={pdfSelections} setPdfSelections={setPdfSelections}
           onVoicePdf={!homeMode && docView.viewer === "pdf" && docView.shown ? (command) => pdfReaderRef.current?.voice(command) : undefined}
+          onVoiceBack={navStackLen ? goBackNav : null}
           chatNotes={chatNotes} setChatNotes={setChatNotes} focusedNote={focusedNote} onSelectionSent={() => setNoteSel(null)}
           chatImages={chatImages} setChatImages={setChatImages} chatPictureBudget={chatPictures}
           onAttachView={!homeMode && isPdf(doc) && pdfUrl && !pdfHidden ? attachViewToChat : undefined}
           chatModel={chatModel} aiModels={aiModels}
           chatEffort={chatEffort} setChatEffort={setChatEffort}
           chatSpeed={chatSpeed} setChatSpeed={setChatSpeed} chatFollowUpMode={chatFollowUpMode}
-          dictationModel={dictationModel} dictationLang={dictationLang}
+          voiceModeEnabled={voiceModeEnabled} dictationModel={dictationModel} dictationLang={dictationLang}
           chatSystem={chatSystem} aiInfo={aiInfo} aiInfoFailed={aiInfoFailed}
           chatContextChars={chatContextChars} setChatContextChars={setChatContextChars} multiContextChars={multiContextChars}
           openAiKeysEditor={openAiKeysEditor} preloadSettings={SettingsDialog.preload}
@@ -14202,6 +14203,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               ) : null}
               <button
                 className={`uiBtn primary ${confirmBox.danger ? "danger" : ""}`}
+                onMouseDown={confirmBox.keepSelection ? keepSelection : undefined}
                 onClick={() => { const fn = confirmBox.onConfirm; setConfirmBox(null); fn?.(); }}
               >{confirmBox.confirmLabel ? t(confirmBox.confirmLabel) : t("OK")}</button>
             </div>
@@ -14587,6 +14589,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           queryAiProviderUsage,
           aiLoginCheck,
           setAiLoginCheck,
+          voiceModeEnabled,
+          setVoiceModeEnabled,
           dictationModel,
           setDictationModel,
           dictationLang,

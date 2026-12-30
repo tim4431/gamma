@@ -681,6 +681,14 @@ class Protocol:
         does; ai_protocols.quota's readers word theirs)."""
         return ""
 
+    def realtime(self, conf) -> bool:
+        """Whether this connection supports voice conversations over WebRTC."""
+        return False
+
+    def realtime_request(self, conf, sdp: str, language: str) -> URLRequest:
+        """Exchange a browser's SDP offer for an answer from the voice service."""
+        raise NotImplementedError
+
     def transcription(self, conf) -> int:
         """Speech-to-text through this entry: 0 no, 1 maybe (a compatible
         server may implement it), 2 yes."""
@@ -705,15 +713,19 @@ class Protocol:
         return [{"start": 0, "end": None, "text": text}] if text else []
 
 
-def multipart_body(fields: dict, filename: str, content_type: str, data: bytes):
-    """Encode fields + one file as multipart/form-data (urllib has no helper)."""
+def multipart_body(fields: dict, filename: str = "", content_type: str = "", data: bytes = b"", *,
+                   field_types: dict | None = None):
+    """Encode fields and an optional file as multipart/form-data."""
     boundary = secrets.token_hex(16)
     parts = []
     for name, value in fields.items():
-        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
-    parts.append(
-        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
-        f"Content-Type: {content_type}\r\n\r\n".encode() + data + b"\r\n"
-    )
+        mime = (field_types or {}).get(name)
+        header = f"Content-Type: {mime}\r\n" if mime else ""
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n{header}\r\n{value}\r\n'.encode())
+    if filename:
+        parts.append(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+            f"Content-Type: {content_type}\r\n\r\n".encode() + data + b"\r\n"
+        )
     parts.append(f"--{boundary}--\r\n".encode())
     return b"".join(parts), f"multipart/form-data; boundary={boundary}"
