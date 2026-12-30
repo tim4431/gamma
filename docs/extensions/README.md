@@ -251,11 +251,12 @@ package and its listing.
 
 gammapdf.com keeps the one [register of extensions](standard.md#the-directory),
 and every Gamma server asks it which ones exist. The register has two parts.
-**Official** extensions are written or reviewed by Gamma's maintainers.
-**Community** extensions are what [others publish](publishing.md). The same
-check reads the files of both, and a maintainer approves each version. For a
-community extension that is no audit of the code. Installation is an operator
-decision either way, and a listing gives a package no extra permissions.
+Gamma's maintainers approve new listings and decide which extensions are
+**official**. After that, updates from the registered official repository
+are listed automatically when they pass the checks. **Community** extensions
+go through the same checks and [maintainer review](review.md) for each
+release. A listing gives a package no extra permissions. A server admin
+still decides which commits to install.
 
 | Extension | What it adds | Versions | Source |
 |---|---|---|---|

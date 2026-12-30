@@ -240,7 +240,7 @@ gives its pages the headers the frame came with.
 It is a Cloudflare D1 database, `gammapdf-extensions`, bound to the Worker as
 `DB`. [migrations/](migrations) has its tables: `extensions`, a row for
 each package, and `releases`, a row for each version with its commit, its
-manifest and the address of its approval. Triggers refuse whatever would take
+manifest and a link to the issue or workflow run. Triggers refuse whatever would take
 something out of the [directory](../docs/extensions/standard.md#the-directory).
 A change of the tables is a new file there, which
 [database.mjs](database.mjs) applies before the next deployment.
@@ -253,8 +253,10 @@ each Cloudflare data center reads the whole register.
 
 Nothing on the web can write to it. The
 [extension-directory workflow](../docs/dev/github_actions.md#extension-directoryyml)
-does, after a maintainer's approval. Its **Run workflow** form is the way to
-list or withdraw something by hand. The rows come from
+lists official updates automatically after checks. First listings, promotions
+to official status and community updates require maintainer approval. Its
+**Run workflow** form can also list or withdraw an extension by hand.
+The rows come from
 [tools/extension_directory.py](../tools/extension_directory.py), which reads
 the published index, checks a package and prints SQL. A maintainer who is
 logged in to Cloudflare can run it too, from `sites/`:

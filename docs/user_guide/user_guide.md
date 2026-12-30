@@ -1047,8 +1047,9 @@ enable it.
 or **Add from GitHub…** for any public repository, with an optional branch,
 tag or commit. Either way Gamma first shows the exact commit and what it
 adds. Read the linked source, then choose **Install on server**. Python
-extensions have access to all data on the server. **Community** extensions
-passed the directory's checks, but nobody vouches for their code. On a
+extensions have access to all data on the server. **Official** updates
+enter the directory automatically after checks. **Community** releases
+also require a maintainer's approval. Install only code you trust. On a
 self-hosted server, Gamma first asks the admin to
 [allow installs](../dev/extensions.md#install-from-the-marketplace). This is
 also the switch **Allow installs** in **Settings → Extensions**.
@@ -1067,8 +1068,8 @@ it. For setup and recovery see the
 [server instructions](../dev/extensions.md#install-from-the-marketplace).
 
 **To publish your own**, choose **Publish an extension…** and enter its
-GitHub repository and version tag. You finish on GitHub, where the checks
-and a maintainer answer. The [publishing guide](../extensions/publishing.md)
+GitHub repository and version tag. You finish on GitHub, where the
+workflow posts its report on your issue. The [publishing guide](../extensions/publishing.md)
 has every step, with a check to run before you submit. To make one, start
 from the [developer guide](../extensions/README.md).
 

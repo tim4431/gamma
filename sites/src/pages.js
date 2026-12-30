@@ -151,14 +151,14 @@ export const listPage = (shell, { official, community }) => page(shell, {
       <path d="M9 3a4 4 0 0 1 6 0 4 4 0 0 1 5.2 4 4 4 0 0 1 1 6.3 4 4 0 0 1-3.3 5.5 4 4 0 0 1-5.9 2.1 4 4 0 0 1-5.9-2.1 4 4 0 0 1-3.3-5.5A4 4 0 0 1 3.8 7 4 4 0 0 1 9 3Z"/>
       <path d="m8 12 2.6 2.6L16 9.4" fill="none" stroke="var(--dark)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>Official extensions</h2>
-    <p>Gamma’s maintainers review the code of every release.</p>
+    <p>Gamma’s maintainers approve official status. Updates from the registered repository are listed automatically after checks.</p>
     ${rows(official, 'official') || '<p class="directory__empty">No official extensions are listed yet.</p>'}
   </section>
   <section data-listings>
     <h2><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
       <circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1M16 4.7a3.5 3.5 0 0 1 0 6.6M18.5 14.4A5 5 0 0 1 22 19v1"/>
     </svg>Community extensions</h2>
-    <p>Gamma checks the files and pins each release to a commit, but doesn’t audit the code. Install only from publishers you trust.</p>
+    <p>Each release passes file checks and requires maintainer approval. Install only from publishers you trust.</p>
     ${rows(community, 'community') || `<div class="directory__empty">
       <p><b>None yet.</b> Share an extension you’ve built for Gamma.</p>
       <a class="btn btn--ghost" href="/extensions/publish/"><span aria-hidden="true">+</span> Publish an extension</a>

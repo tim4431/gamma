@@ -30,7 +30,7 @@ Watchtower (the `update-demo-server`, `update-share-host` and
 | `cloud` | `cloud.yml` | a pull request touching `cloud/`; manual dispatch from any branch (`update-account-server` skill) | pass/fail: the account server's pytest; when dispatched and green, `ghcr.io/tim4431/gamma-cloud:latest` + `:sha-<short>` (`cloud/Dockerfile`, amd64) |
 | `fleet` | `fleet.yml` | a pull request or a push to `main` touching `cloud/fleet/`; manual dispatch from any branch | pass/fail: the fleet agent's pytest; on a push to main or a dispatch, when green, `ghcr.io/tim4431/gamma-fleet:latest` + `:sha-<short>` (`cloud/fleet/Dockerfile`, amd64; [hosted.md](hosted.md)) |
 | `site` | `site.yml` | a PR or a push to `main` touching `sites/`, `docs/` (the artwork it copies and the documents it renders), `desktop/ui/fonts/` (the font it copies), `docker-compose.yml.example` (the file the front page shows), `PRIVACY.md` or `TERMS.md`; manual dispatch from any branch (`build-site` skill) | pass/fail: the extension directory's tests, the site builds with every internal link resolving and its Worker passes a dry run; on a push or dispatch, gammapdf.com: `sites/dist` deployed as a Cloudflare Worker, its database brought up to date (needs `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`; [sites/README.md](../../sites/README.md)) |
-| `extension-directory` | `extension-directory.yml` | an issue made with the extension form is opened, edited or reopened; the label `extension-approved` is added to it; daily at 05:41 UTC; manual dispatch | a comment with the result of the package's check; the approved commit in the database of gammapdf.com; an issue for each newer version of a listed package ([below](#extension-directoryyml)) |
+| `extension-directory` | `extension-directory.yml` | a submission issue opens, changes or reopens, a maintainer comments `/approve` or adds `extension-approved`, daily at 05:41 UTC or by manual dispatch | checks packages, lists official updates automatically and sends first listings and community updates to maintainers for approval ([below](#extension-directoryyml)) |
 | `check-extension` | `check-extension.yml` | called by the repositories of extension authors, on their pushes and pull requests; never runs in this one | pass/fail there, with everything a listing would still need in the run's summary, or the link to the filled-in form for a version tag ([below](#check-extensionyml)) |
 | `ipad` | `ipad.yml` | a pull request touching `ipad/`, the server's mobile entry and pins (`backend/gamma_mobile.py`, `backend/requirements-mobile.txt`), `backend/requirements.txt`, the text recognition models the app carries (`backend/tessdata/`), the ink fixtures its tests read (`tests/shared/inkwidth.json`, `inkhold.json`), the desktop app's chrome pages the app carries (`desktop/ui/`), `tools/build_frontend_if_needed.mjs` or the workflow; manual dispatch | pass/fail on macOS: the app's Python, wheels, server code and web app prepared (`ipad/scripts/build-python.sh`), the Xcode project generated (XcodeGen), the XCTest suite on an iPad simulator with the embedded server started, an unsigned device build ([ipad/README.md](../../ipad/README.md)) |
 | `android` | `android.yml` | a pull request touching `android/`, the server's mobile entry and pins, `backend/requirements.txt`, the text recognition models (`backend/tessdata/`), the ink fixtures, `desktop/ui/`, `tools/build_frontend_if_needed.mjs` or the workflow; manual dispatch | pass/fail on Ubuntu: the JVM unit tests, an unsigned 64-bit ARM release build checked for 16 KB alignment, and the device tests on an x86_64 Android 16 emulator with the embedded server started |
@@ -52,7 +52,8 @@ merge ───────▶ docker.yml  ghcr :latest                         
 PR touching cloud/ ──▶ cloud.yml: test                            ← instead of check, for cloud/-only PRs
 PR touching sites/ ──▶ site.yml: check                            ← instead of check, for sites/-only PRs
 an author's push ──▶ check-extension.yml, in their repository: what a listing still needs
-extension issue ──▶ extension-directory.yml: result as a comment ──▶ label extension-approved ──▶ the database of gammapdf.com
+issue or scan ──▶ extension-directory.yml ──▶ checked official update ──▶ the database of gammapdf.com
+                                           └──▶ human review ──▶ /approve or extension-approved ──▶ the same database
 build-site ──▶ site.yml --ref <branch>: check → gammapdf.com        ← no merge needed
 update-account-server ──▶ cloud.yml --ref <branch>: test → ghcr gamma-cloud :latest :sha-<short>
                           then pull + restart on the VPS          ← no merge needed
@@ -698,7 +699,8 @@ deploy with `main`'s.
 The [extension directory](../extensions/standard.md#the-directory), which is
 the [database of gammapdf.com](../../sites/README.md#the-database). All of its rules are in
 [tools/extension_directory.py](../../tools/extension_directory.py), which
-needs Python alone, reads a package without running it and prints SQL.
+reads a package without running it and prints SQL. Automatic listings
+also use Node.js and Gamma's JavaScript parser to check the UI entry point.
 
 - `validate` runs for an issue whose title starts with `[Extension]` or that
   has the label `extension-submission`, when it is opened, edited or
@@ -706,30 +708,36 @@ needs Python alone, reads a package without running it and prints SQL.
   approved loses `extension-approved` first. When the check itself breaks,
   the comment says that, links the log and counts as a check that did not
   pass. The job can comment and label.
-- `register` starts when a [reviewer](../extensions/review.md) adds
-  `extension-approved`. It requires a user with write access. Only the
-  newest result at the start of a `github-actions[bot]` comment counts.
-  Its marker records the repository, tag, commit, id, a digest of the
-  request and the previous commit used for the comparison. A report
-  must have a timestamp at least one second before the label. An older report
-  without the digest needs a fresh check. Close and reopen the issue.
-  The workflow checks the pinned commit again and verifies the live
-  issue, label and update time before writing. If the issue changed,
-  review the newest report and reapply the label.
+- **Official updates** can be listed directly after a submission check
+  or a scan. The latest version tag must pass the package checks and
+  match both the id and repository of an active official entry. Before
+  writing, the workflow verifies that the newest tag still points to the
+  checked commit. First listings and promotions to official status require
+  a maintainer.
+- **Manual approval** starts when a [reviewer](../extensions/review.md)
+  with write access posts a new comment containing only `/approve` or
+  adds the `extension-approved` label. A command must be unedited and on
+  an open submission issue. Pull request comments do not count.
+  Only the newest result at the start of a `github-actions[bot]` comment
+  counts. Its marker records the repository, tag, commit, id, a digest of
+  the request and the previous commit used for the comparison. The report
+  must predate the approval by at least one second. For a stale report,
+  close and reopen the issue. The workflow checks the pinned commit and
+  verifies the live issue and approval before writing. If the request
+  changed, review the newest report and approve again.
 - The [manual listing form](../extensions/standard.md#list-update-and-withdraw-an-extension)
-  requires the full reviewed SHA and a tag that resolves to it. Both
+  requires the full reviewed SHA and a tag that resolves to it. All listing
   routes verify the repository, channel, id and release in the published
   index. A withdrawal verifies the reason, including an empty reason
   when restoring a listing. Check the public index before retrying a
   failed run. Listing the same commit again is safe.
-- `update` runs daily and by hand. It exports the database as an artifact
-  first, and writes the stars and last pushes. For the newest version tag of each listed
-  package, official ones included, it opens the issue a submission would
-  open, with the result as a comment, so an approval is the same label. A
-  package that fails its check is named in the log and holds nothing up. A
-  version that has an open issue gets no second one, and neither does one
-  whose issue by the bot was closed. An issue the bot could open and not
-  answer gets its result on the next day.
+- `update` runs daily and by hand (**look for new versions**). It backs up
+  the database, updates stars and last push times, and checks the newest
+  version tag of each active listing. For a new community version that
+  passes, it opens a review issue and posts the report. A package that
+  fails its check appears in the log. An existing open issue or a closed
+  one that the bot created prevents a duplicate. If the bot opened an issue
+  but failed to comment, the next scan posts the missing report.
 
 A version is compared with the one
 before it in two dots (`old..new`): three would hide code that the older

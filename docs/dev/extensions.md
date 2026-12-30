@@ -179,7 +179,8 @@ the index once. After that it works from its own copy, also offline.
 and never downloads a package.
 
 Listing, installation and enabling are separate decisions. A maintainer
-[reviews a specific commit](../extensions/review.md) for the directory.
+[reviews](../extensions/review.md) new listings and each community release.
+Updates to official extensions are listed automatically after checks.
 A server admin decides which code to install. Each person decides which
 installed extensions to enable. A server module can already run during
 installation. Verify the source before installing, even for a listed package.
