@@ -16,7 +16,7 @@
 import React from "react";
 import { API, apiJson } from "../shared/lib/utils";
 import { MenuSelect } from "../shared/ui/Menus";
-import { Section, Empty, FormNotice, Row } from "./SettingsKit";
+import { Section, Empty, FormNotice, Row, Toggle } from "./SettingsKit";
 import { SubDialog } from "./DialogKit";
 import { UnitInput } from "./SettingsPaneKit";
 import { SECTION_PREFS } from "./sectionPrefs.js";
@@ -28,7 +28,7 @@ import { GeminiPlan } from "./SettingsAgents.jsx";
 import { ConnectionCard } from "./ConnectionCard.jsx";
 import { serviceSections } from "./aiServices.js";
 import { ActivityIcon, BranchIcon, ChevronRightIcon, GlobeIcon, KeyIcon, LanguagesIcon, MicIcon, PaperIcon, PenIcon, PlusIcon,
-  RefreshIcon, SparklesIcon, UserIcon, UsersIcon } from "../shared/ui/Icons";
+  RefreshIcon, SparklesIcon, UserIcon, UsersIcon, VoiceIcon } from "../shared/ui/Icons";
 import { allModels, connectionsInUse, modelName, roleStatus, taskRow } from "../ai/aiModels.js";
 import { TaskModelMenu } from "../ai/ModelMenu.jsx";
 import { ChatModels } from "./ChatModels.jsx";
@@ -338,11 +338,15 @@ export function AiSettings({ value, admin = false, confirm, setStatus }) {
         </Section>
       ) : null}
 
-      {/* Browser speech needs the language pick even before the first connection. */}
+      {/* The voice button and language can be set before adding a connection. */}
       <Section title={t("Voice")} scope="browser">
+        <Toggle icon={VoiceIcon} label={t("Voice mode")}
+          hint={info && !info.realtime ? t("OpenAI Realtime requires your own OpenAI API key") : t("Talk with OpenAI Realtime in chat")}
+          title={t("Turning this off ends the voice session and hides the voice button in chat. You can still dictate and record.")}
+          checked={value.voiceModeEnabled} onChange={value.setVoiceModeEnabled} />
         <Row icon={MicIcon} label={t("Speech to text")} hint={speechHint(info)}
           className={info && !info.transcribe ? "aiTaskMissing" : ""}
-          title={t("The transcription model needs an OpenAI-compatible API key. Browser speech recognition works without one.")}>
+          title={t("This model transcribes dictation and recordings. Voice mode uses OpenAI Realtime.")}>
           <MenuSelect
             label={t("Speech to text")} value={value.dictationModel} onChange={value.setDictationModel}
             options={[
@@ -353,7 +357,7 @@ export function AiSettings({ value, admin = false, confirm, setStatus }) {
           />
         </Row>
         <Row icon={GlobeIcon} label={t("Spoken language")} hint={t("Shared by dictation, voice mode and recordings")}
-          title={t("Auto-detect handles mixed languages with a transcription connection. Browser speech recognition uses one language at a time. Voice mode reads each reply in its own language.")}>
+          title={t("Choose Auto-detect if you switch between languages while speaking.")}>
           <MenuSelect
             label={t("Spoken language")} value={value.dictationLang} onChange={value.setDictationLang}
             options={[

@@ -3941,6 +3941,7 @@ export async function settingsScenarios(env) {
       const model = page.getByRole("button", { name: "Speech to text", exact: true });
       const language = page.getByRole("button", { name: "Spoken language", exact: true });
       const choice = (name) => page.getByRole("menuitemradio", { name, exact: true });
+      await row(page, "Voice mode").getByText("OpenAI Realtime requires your own OpenAI API key").waitFor();
       await model.click();
       await choice("whisper-1").click();
       await language.click();
@@ -3951,6 +3952,35 @@ export async function settingsScenarios(env) {
       assertEq((await model.innerText()).trim(), "whisper-1", "the speech model survives a reload");
       await language.click();
       assertEq(await choice("中文").getAttribute("aria-checked"), "true", "the shared preference survives a reload");
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  await step("settings: voice mode can be turned off for this browser without hiding dictation", async () => {
+    const { ctx, page } = await setup(undefined, (c) => fakeAiModels(c, { ...FAKE_AI_MODELS, transcribe: true, realtime: true }));
+    try {
+      const voice = page.getByRole("button", { name: "Start voice mode", exact: true });
+      const dictate = page.getByRole("button", { name: "Start dictation", exact: true });
+      const toggle = page.getByRole("checkbox", { name: "Voice mode", exact: true });
+      const close = page.getByRole("button", { name: "Close settings", exact: true });
+      await voice.waitFor();
+      await openSettings(page);
+      await search(page, "realtime", "Voice mode");
+      assert(await toggle.isChecked(), "voice mode starts enabled");
+      await toggle.uncheck();
+      await close.click();
+      await dictate.waitFor();
+      assertEq(await voice.count(), 0, "only the waveform disappears");
+      await page.reload();
+      await dictate.waitFor();
+      assertEq(await voice.count(), 0, "the browser remembers the switch");
+      await openSettings(page);
+      await nav(page, "Models").click();
+      assert(!(await toggle.isChecked()));
+      await toggle.check();
+      await close.click();
+      await voice.waitFor();
+      await dictate.waitFor();
       assertNoProblems(page);
     } finally { await ctx.close(); }
   });

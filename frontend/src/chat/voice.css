@@ -37,25 +37,13 @@
 .uiBtn.chatCircleBtn.chatVoiceEnd { background: var(--danger-bg); color: var(--danger); }
 .uiBtn.chatCircleBtn.chatVoiceEnd:hover { background: var(--danger-border); color: var(--danger); }
 .chatVoiceOrb {
-  --cloud: var(--text-bright);
+  display: block;
   flex: none;
   width: var(--ctl-btn);
-  aspect-ratio: 1;
+  height: var(--ctl-btn);
   border-radius: 50%;
-  background:
-    radial-gradient(ellipse at 20% 12%, var(--cloud) 4%, transparent 55%),
-    radial-gradient(ellipse at 75% 90%, var(--strip-group-blue), transparent 60%),
-    radial-gradient(ellipse at 48% 65%, var(--cloud), var(--strip-group-blue) 80%);
+  background: linear-gradient(to bottom, var(--text-bright), var(--strip-group-blue));
 }
-[data-scheme="light"] .chatVoiceOrb { --cloud: var(--ground); }
 .chatVoice.muted .chatVoiceOrb { filter: grayscale(1); opacity: 0.5; }
-@media (prefers-reduced-motion: no-preference) {
-  .chatVoice:not(.muted) .chatVoiceOrb {
-    animation: voiceBreathe calc(2 * var(--dur-landed)) var(--ease-swap) infinite alternate;
-  }
-  .chatVoice.speaking .chatVoiceOrb { animation-duration: var(--dur-long); }
-}
-@keyframes voiceBreathe {
-  from { transform: rotate(-20deg) scale(0.88); }
-  to { transform: rotate(45deg) scale(1.05); }
-}
+.chatVoiceIntro [role="alert"] { color: var(--danger); }
+.chatVoiceActions:empty { display: none; }

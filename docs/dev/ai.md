@@ -207,10 +207,11 @@ sync never copies it, and only the two writes below change it:
   `translate` (PDF translation: a model, or a set-up service as
   `engine:<id>`), `ink` (Redraw as shapes and Convert to text) and
   `decision` (typed questions from integrations and extensions).
-  Speech to text keeps the model and spoken language for dictation,
-  voice mode and recording transcripts in this browser. The
-  `transcriber` field in `/api/ai/models` names its connection
-  (`transcriber_of`, the chat model's connection first).
+  Speech to text keeps the model for dictation and recording transcripts
+  in this browser. The `transcriber` field in `/api/ai/models` names its
+  connection (`transcriber_of`, the chat model's connection first).
+  [Voice mode](#voice-mode) shares the spoken language and uses its own
+  Realtime connection.
 - **A pick** is a registry id, or `""` to follow the chat model. The chat's
   own `""` is the first model offered, the account's own before the
   server's.
@@ -770,6 +771,9 @@ Settings → AI. How each caller surfaces it:
 - The Test probe and the login test report it in-body.
 - Dictation reports no tokens, so it is not metered, only refused once the
   allowance is used up.
+- Realtime audio travels directly between the browser and OpenAI. Gamma
+  cannot enforce a shared allowance on that connection, so voice mode
+  requires a personal key. Questions routed to chat use its usual limits.
 - Model listings and the context-window lookup spend nothing and are never
   refused.
 
@@ -812,8 +816,8 @@ and every other caller make one attempt.
 Both refusals derive from `CallRefused`, so every caller above treats them
 alike (`failure_kind` calls this one `rate`). The streamed translation and
 the brief request check both before their stream starts
-(`check_call_slot`). Dictation and the model listings bypass `open_ai` and
-are not counted. The pool itself is raised from AnyIO's 40 to
+(`check_call_slot`). Dictation, Realtime negotiation and model listings
+bypass `open_ai` and are not counted. The pool itself is raised from AnyIO's 40 to
 `app.THREAD_TOKENS` (100) at startup.
 
 ### The chatgpt protocol (OAuth)
@@ -1144,7 +1148,8 @@ shows a warning pill, and pending uploaded PDFs get the same warning on
 their chips. `/api/ai/models` also says `transcribe`: whether some
 connection takes dictation (`Protocol.transcription` > 0, an OpenAI-protocol
 key, models picked or not). These are the entries `/api/ai/transcribe` picks
-from, and the composer's mic shows only then.
+from, and the composer's mic shows only then. The separate `realtime`
+flag says whether the account has a connection for [voice mode](#voice-mode).
 
 PDF extraction (`gamma/pdf_text.py`, through PyMuPDF) is serialized behind a
 lock — PyMuPDF is not thread-safe, by its own documentation
@@ -1547,8 +1552,8 @@ the agent, one found here but off as a tile that opens Settings → AI →
 Agents, and a conversation with a computer's agent keeps
 its composer and its header's buttons. A bucket never picked shows such
 an agent when no AI service is connected (`pickAgent`). What needs a
-connection still asks for one: metadata, translation, handwriting and
-dictation.
+connection still asks for one: metadata, translation, handwriting,
+dictation and voice mode.
 
 ### A long conversation
 
@@ -1670,36 +1675,60 @@ a press keeps an on-screen keyboard up.
 ### Voice mode
 
 `chat/VoiceMode.jsx` takes the composer's place during a voice session.
-Settings → AI → Models → Voice controls dictation, voice mode and recording
-transcripts together. `transcriptionLanguage` resolves Display language
-to the current interface language and Auto-detect to an empty hint.
-Auto-detect defaults to the configured transcriber when available, so the
-speaker can switch languages. Users can choose browser speech instead.
-With a fixed language or Display language, voice mode tries browser speech
-first. A browser recognizer needs one language and uses `navigator.language`
-for Auto-detect. Interim words are captions only.
+Settings → AI → Models → Voice stores `voiceModeEnabled` in this browser.
+Turning it off ends the session and hides the waveform. Dictation still
+uses `/api/ai/transcribe` and shares its model with recording transcripts.
+All three share **Spoken language**. Auto-detect leaves the language hint
+empty so the speaker can switch languages. Display language resolves to
+the current interface language.
 
-Voice mode explains each audio destination before first use in a tab.
-If browser recognition fails, switching to the transcriber requires a tap.
-`chat/voiceRecording.js` stops recording after a pause and sends the
-same `/api/ai/transcribe` request as dictation. Silence and timed-out
-recordings are discarded. The microphone closes between phrases. The
-session keeps the tap's AudioContext for the next phrase so iOS can
-record again without another tap.
+The browser (`chat/realtimeVoice.js`) sends a WebRTC offer to
+`POST /api/ai/realtime` as `{sdp, language, model_hint}`. The server
+selects a personal OpenAI API key with `realtime_connection`, preferring
+the chat model's connection when eligible. It posts the offer and
+session settings to OpenAI's
+`/v1/realtime/calls` and returns the SDP answer as `{sdp}`. The key stays
+on the server. The microphone track stays disabled until `session.created`
+arrives on the `oai-events` data channel. Microphone audio, reply audio
+and session events travel over WebRTC between the browser and OpenAI.
+Starting a session does not send the existing chat history to Realtime.
 
-`chat/voiceCommands.js` matches whole English and Chinese commands.
-`PdfViewer` handles them through `readerRef.current.voice`, sharing the
-page widget's jump and the selection popup's highlight path. A highlight
-requires a live selection in view on one page. The chat keeps its passage
-chip for a follow-up. Other utterances go through `sendChatMessage` to
-the current agent. For a finished answer, `chat/voiceSpeech.js` chooses a
-voice language per sentence from the text, skipping fenced code and math.
-It keeps the selected language for ambiguous text. The mic waits until
-playback ends or the user interrupts it.
+The server configures `semantic_vad` with `create_response: false` so
+the client can route each turn after the final input transcript arrives.
+Interim words are captions only.
 
-Closing or folding the dock, hiding the tab, switching conversations or
-one minute of silence ends listening. A cancelled session discards late
-speech events. A turn already sent has the ordinary chat's Stop button.
+- `chat/voiceCommands.js` matches whole English and Chinese commands.
+  `PdfViewer` handles them through `readerRef.current.voice`, sharing the
+  page widget's jump and the selection popup's highlight path. Highlight
+  requires a live selection in view on one page. The chat keeps its
+  passage chip for a follow-up.
+- Files, pictures, attached notes, a computer agent or an explicit
+  “ask in chat” (在聊天里问) send the question through the usual chat flow. The
+  full answer stays in chat and Realtime receives the answer for a brief
+  spoken reply.
+- For ordinary conversation the client asks Realtime to answer the
+  original audio. Completed turns are saved in the current chat.
+
+`chat/voiceTools.js` builds the function list for each response from
+the current reader, chat and permissions. Tools can read a page or
+selection, search and move in the PDF, adjust zoom, highlight a live
+selection, list or follow sources in a recent reply and return to the
+previous location. The model names a citation by index. The client
+resolves the actual link from the transcript. The `ask_chat` tool sends
+the original spoken request through the existing agent and approval flow.
+Gamma checks permissions and arguments again before acting. A model
+request to highlight always asks first. The reader checks annotation
+access for both direct commands and model requests.
+
+`chat/voiceTurns.js` runs only completed function calls from a completed
+response belonging to the current turn. It returns results by call ID,
+limits each question to four calls and disables tools during playback of
+an existing chat answer. A newer utterance cancels pending reader work.
+The sphere in the composer samples microphone and speaker levels in Web
+Audio. Muting or requesting reduced motion stops the canvas animation.
+
+The user can mute the microphone or interrupt a spoken answer. Hiding
+the tab ends the voice session.
 
 ### Queue and Steer
 
@@ -4345,7 +4374,8 @@ cost and Settings → AI → Usage what a month cost. Code: `gamma/ai_usage.py`,
   extraction), `cite` (the slide citation), `ink` (the handwriting
   selection's Redraw as shapes and Convert to text,
   [handwriting_ai.md](handwriting_ai.md)), `test` (the Test button and the
-  login test). Dictation has no token report. Rows older than `KEEP_DAYS`
+  login test). Dictation has no token report. Realtime audio usage goes
+  directly to the browser and is outside this ledger. Rows older than `KEEP_DAYS`
   (400) go on the next write. Recording never raises.
   `ai_usage.today(user_id)` sums each `extension:` kind since 00:00 UTC in
   one grouped query (`calls`, `input`, `output`, `cost`, `None` when no

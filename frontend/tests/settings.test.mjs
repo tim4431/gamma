@@ -76,6 +76,7 @@ test("the deletions take every state, ask by default and are a folder chat's cha
 test("settings search finds controls on nested AI pages without exposing inaccessible management pages", () => {
   const allowed = ["appearance", "reading", "translation", "ai", "assistant", "tools", "account", "maintenance", "diagnostics"];
   assert.equal(searchSettings("translation concurrency", allowed)[0].label, "Parallel requests");
+  assert.equal(searchSettings("disable realtime", allowed)[0].label, "Voice mode");
   assert.equal(searchSettings("  FLIP colors  ", allowed)[0].pane, "appearance");
   assert.equal(searchSettings("password", allowed).some((item) => item.pane === "users"), false);
   assert.equal(searchSettings("password", [...allowed, "users"]).some((item) => item.pane === "users"), true);
@@ -131,7 +132,7 @@ test("every preference declares one scope; the profile carries exactly the accou
   }
   // …what describes this device, or names this server's provider entries, stays here.
   for (const name of ["uiScale", "statusBarVisible", "inkPenOnly", "inkEraserMode", "inkEraserSize", "inkLassoMode", "inkLassoPictures", "inkHoverPreview",
-    "inkPencilTap", "inkPencilSqueeze", "inkHaptics", "dictationModel"]) {
+    "inkPencilTap", "inkPencilSqueeze", "inkHaptics", "voiceModeEnabled", "dictationModel", "dictationLang"]) {
     assert.ok(!account.has(name), `${name} is browser-scoped`);
   }
   // Imported annotations leave the stored PDF by default, so the blocks are
