@@ -14,6 +14,7 @@ import { FORMULA_TAG } from "../../shared/lib/mathRender.js";
 import { assetUrl } from "../../shared/lib/utils.js";
 import { DiagramFigure, diagramCodeProps } from "../../shared/ui/DiagramFigure.jsx";
 import { MarkdownFormula } from "../../shared/ui/Formula.js";
+import { doublePress } from "../../shared/ui/press.js";
 import { filePictures } from "../fileMarkdown.js";
 import { previewRehype, previewRemark, previewTarget } from "../markdownPreview.js";
 import { useFileSnapshot } from "./FileControls.jsx";
@@ -124,7 +125,7 @@ export default function MarkdownPreview({ view, updates, picture, onClose }) {
   };
   return (
     <div ref={root} className="docMarkdownPreview" role="region" aria-label={t("Markdown preview")} tabIndex={0}
-      onDoubleClick={goToSource} onKeyDown={(event) => {
+      {...doublePress(goToSource)} onKeyDown={(event) => {
         if (event.key === "Escape" && !event.defaultPrevented) {
           event.preventDefault();
           event.stopPropagation();

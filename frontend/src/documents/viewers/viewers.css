@@ -147,7 +147,7 @@
   width: 100%;
   vertical-align: top;
 }
-.cmFileTable.blockRendered { font-size: inherit; }
+.cmFileTable.blockRendered { font-size: calc(var(--fs-md) * var(--text-scale, 1)); }
 .cmFileTable .mdTableScroll { cursor: text; }
 .cmFileHtml :is(p, h1, h2, h3, h4, h5, h6, pre, blockquote) { margin: 0; }
 .cmFileHtml :is(h1, h2, h3, h4, h5, h6) { font-size: 1em; font-weight: 600; line-height: 1.3; }
