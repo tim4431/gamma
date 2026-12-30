@@ -10,6 +10,8 @@
 
 /* A pane's or a form's line of note (FormNotice, a dialog's hint). */
 .settingsPaneHint { font-size: var(--fs-xs); color: var(--text-hint); line-height: 1.45; }
+/* Server errors can contain several lines and URLs with unbroken IDs. */
+.settingsPaneHint.aiKeysError { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* --- section rule: small-caps label, hairline, optional action button --- */
 .setSection {
