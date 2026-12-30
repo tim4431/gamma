@@ -140,7 +140,7 @@ export function FilePosition({ view, updates }) {
 // `rendered`: whether the file's math and formatting are drawn (null where
 // its language has none, no button), `onRendered` the button's press.
 export default function TextFileBar({ doc, fileUrl, source, view, updates, wrap, onWrap, rendered = null, onRendered,
-  findOpen, comparison, review, pageId, decide, nav, onDecided, onFileFlush, onStatus }) {
+  reading, onPreview, findOpen, comparison, review, pageId, decide, nav, onDecided, onFileFlush, onStatus }) {
   const { session, saving, size: byteCount, hash, ready } = source;
   const saveShortcut = commandChord("app.saveTextFile", useContext(KeybindingsContext));
   const lineCount = useFileSnapshot(updates, () => ready ? view?.state.doc.lines : null);
@@ -156,7 +156,7 @@ export default function TextFileBar({ doc, fileUrl, source, view, updates, wrap,
     else openSearchPanel(view);
   } : null;
   const onDownload = () => source.downloadText ? downloadText(session.doc(), fileName) : saveUrl(fileUrl, fileName);
-  const reviewControls = review && pageId && view
+  const reviewControls = !reading && review && pageId && view
     ? <FileReviewStrip pageId={pageId} decide={decide} shownHash={hash} nav={nav} onDecided={onDecided} /> : null;
   return (
     <>
@@ -183,12 +183,14 @@ export default function TextFileBar({ doc, fileUrl, source, view, updates, wrap,
         />
 
         <div className="ec-header__actions" role="group" aria-label={t("Editor actions")}>
-          {pageId && onFileFlush ? <FileMode pageId={pageId} onFlush={onFileFlush} onStatus={onStatus} /> : null}
-          {rendered == null ? null : (
+          {!reading && pageId && onFileFlush ? <FileMode pageId={pageId} onFlush={onFileFlush} onStatus={onStatus} /> : null}
+          {reading || rendered == null ? null : (
             <IconButton icon="render" className="ec-header__render" label={t("Render math and formatting")} pressed={rendered}
               onClick={onRendered} />
           )}
-          <IconButton icon="wrap" label={t("Wrap lines")} pressed={!!wrap} onClick={onWrap} />
+          {!reading && <IconButton icon="wrap" label={t("Wrap lines")} pressed={!!wrap} onClick={onWrap} />}
+          {onPreview ? <IconButton icon="preview" className="ec-header__preview" label={t("Preview Markdown")}
+            pressed={reading} onClick={onPreview} /> : null}
           {onToggleFind ? (
             <IconButton
               icon="find"

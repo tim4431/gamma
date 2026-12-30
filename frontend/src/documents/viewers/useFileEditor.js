@@ -75,9 +75,10 @@ export function useFileEditor({ host, viewRef, source, doc, phone, hidden, keepL
         lineNumbers(), highlightSpecialChars(), syntaxHighlighting(HLJS_CLASSES),
         search({ top: true, literal: true, createPanel: findPanelOf(setFindBox) }),
         keymap.of([...FIND_KEYS, { key: "Mod-a", run: selectAll }]),
-        fileHistory, edit.of(READ_ONLY), lineMarks,
-        // A highlight covering a rendered formula wraps its widget.
+        // Markdown's italic precedes the default Mod-i. A highlight
+        // covering a rendered formula wraps its widget.
         language.extensions,
+        fileHistory, edit.of(READ_ONLY), lineMarks,
         revealSource.of(hunkReveal), revealSource.of(highlightReveal),
         highlightField, diffField, pendingDiff(() => typingRef.current?.()),
         rangeEvents(rangeActs),

@@ -15,16 +15,18 @@
 // mention, and what noteWidgets.js's widgets read), it also yields what
 // only a note draws: [[page link]] and ![[embed]] chips, @ mentions,
 // pictures, tables and web link chips, which noteWidgets.js noteMarkdown
-// draws. Without it they stay source, a web link's words or a bare address
-// link-styled. Pure but for its StateField: node loads it.
+// draws. Files can supply their own objects (images and HTML) with ranges
+// outside code and math. Pure but for its StateField: node loads it.
 import { StateField } from "@codemirror/state";
 import { codeFences, codeRanges } from "../shared/lib/mdCode.js";
 import { calloutType } from "./callouts.js";
 import { scanFences } from "./fences.js";
 import { findMathAtCursor } from "./latexCompletion.js";
+import { escapedAt } from "./latexInput.js";
 import { MD_LINK_RE, linkSpanAt, linkSpans } from "./linkEdit.js";
+import { lineAt } from "./mdLines.js";
 import { COLOR_SPAN_RE, scanImageSyntax, scanMarks } from "./mdMarks.js";
-import { mathTex, protectedSpans, scanImages, scanMathSpans, scanTables } from "./mdScan.js";
+import { fileMarkdownBody, mathTex, protectedSpans, scanImages, scanMathSpans, scanTables } from "./mdScan.js";
 import { NO_MENTIONS, mentionChip, proseMentions } from "./mentions.js";
 import { CHIP_RE, refWords } from "./refLabels.js";
 
@@ -75,15 +77,44 @@ function linesWithin(text, from, to) {
   return lines;
 }
 
-// What the whole text must be read for: fences, tables (a note's) and
+const DIVIDER = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+const ATX = /^ {0,3}(#{1,6})(?:[ \t]+|$)/;
+
+// A Setext heading hides its line break along with the underline. Only
+// the structure field can do that. Leave the title to the ordinary prose
+// scanner so links, inline code and emphasis still render inside it.
+function setextHeadings({ text, pieces, claimed }) {
+  const count = claimed.length;
+  let i = 0;
+  for (const m of text.matchAll(/\n {0,3}(=+|-+)[ \t]*(?=\n|$)/g)) {
+    if (!m.index) continue;
+    const title = lineAt(text, m.index), to = m.index + m[0].length;
+    if (!title.text.trim() || ATX.test(title.text) || DIVIDER.test(title.text)
+      || /^(?: {4}| {0,3}(?:\t|>|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)|[=-]+[ \t]*$))/.test(title.text)) continue;
+    // Claims are sorted. A previous block ending here (for example a
+    // fence or table) cannot be the title, and owns any dashes inside it.
+    while (i < count && claimed[i][1] < title.to) i++;
+    if (i < count && claimed[i][0] < to && (claimed[i][0] <= title.from || claimed[i][1] > title.to)) continue;
+    const hide = [title.to, to];
+    claimed.push(hide);
+    pieces.push({ type: "line", from: title.from, to, cls: m[1][0] === "=" ? "cmHeadLine cmH1" : "cmHeadLine cmH2",
+      hide: [hide], reveal: "line" });
+  }
+  if (count !== claimed.length) claimed.sort((a, b) => a[0] - b[0]);
+}
+
+// What the whole text must be read for: fences, tables and
 // math, claimed in that order, so a "$" or "**" inside code is code, and a
 // note's pictures' numbers.
-function structure(text, note) {
+function structure(source, note, objects, tables) {
   const pieces = [];
   // Recognized spans claim their range even while shown raw, so e.g. a `**`
   // inside a math span or inline code never doubles as bold.
   const claimed = [];
   const overlapsClaimed = (from, to) => claimed.some(([a, b]) => from < b && to > a);
+  const { body: text, metadata } = objects ? fileMarkdownBody(source) : { body: source, metadata: "" };
+  const metaEnd = metadata.length;
+  if (metaEnd) claimed.push([0, metaEnd]);
   for (const f of codeFences(text)) {
     if (!f.prefix) { claimed.push([f.from, f.end]); continue; }
     let at = f.from;
@@ -109,10 +140,12 @@ function structure(text, note) {
   // GFM tables (outside fences / display math, which scanTables skips): a
   // table widget unless the selection reaches inside it. Claimed so the
   // pipes and dashes never read as marks. Quoted tables stay raw text.
-  if (note && text.includes("|")) {
+  const tableSpans = [];
+  if (tables && text.includes("|")) {
     scanTables(text).forEach((tb, idx) => {
       if (!tb.editable || overlapsClaimed(tb.from, tb.to)) return;
       claimed.push([tb.from, tb.to]);
+      if (objects) tableSpans.push(tb);
       pieces.push({ type: "object", kind: "table", from: tb.from, to: tb.to, reveal: "inside", source: text.slice(tb.from, tb.to), idx });
     });
   }
@@ -139,13 +172,22 @@ function structure(text, note) {
   // code), read on the whole text and merged: a window of the prose may
   // start inside a fence, whose closing ``` its slice would read as an
   // opener.
-  const hidden = [];
-  for (const s of protectedSpans(text, spans)) {
+  // The table renderer owns its contents, including any images or HTML.
+  const hidden = metaEnd ? [{ from: 0, to: metaEnd }] : [];
+  for (const s of protectedSpans(text, tableSpans.length ? spans.concat(tableSpans) : spans)) {
     const last = hidden[hidden.length - 1];
     if (last && s.from <= last.to) last.to = Math.max(last.to, s.to);
     else hidden.push({ from: s.from, to: s.to });
   }
-  const st = { text, pieces, claimed, open, fences, images, hidden };
+  // A file's HTML can span lines, so it belongs to the field. Claim it
+  // before reading links or marks, including while its source is open.
+  if (objects) {
+    for (const p of objects(text, hidden)) {
+      pieces.push(p);
+      claimed.push([p.from, p.to]);
+    }
+  }
+  const st = { text: source, pieces, claimed, open, fences, images, hidden, file: !!objects };
   // A Markdown link that holds a line break (its address or title on the
   // next line, as a hard wrap leaves it), and a coloured run whose tag
   // holds one, are the structure's: a prose piece may hide no line break,
@@ -159,6 +201,7 @@ function structure(text, note) {
     }
   }
   claimed.sort((a, b) => a[0] - b[0]);
+  if (objects) setextHeadings(st);
   return st;
 }
 
@@ -212,6 +255,7 @@ function spansIn(spans, from, to) {
 // (liveRender.js), and the structure draws those (brokenLines).
 function prose(st, from, to, claimed, note, broken = false) {
   const text = st.text.slice(from, to), o = from;
+  const file = st.file;
   const pieces = [];
   const hidden = spansIn(st.hidden, from, to);
   const overlapsClaimed = (a, b) => claimed.some(([c, d]) => a < d && b > c);
@@ -267,7 +311,8 @@ function prose(st, from, to, claimed, note, broken = false) {
   // link, a bare or <…> address; its page links are the chips above),
   // found before the marks so that a "_" or "*" of an address never reads
   // as emphasis, while a mark around a whole link still does.
-  const links = linkSpans(text, hidden).filter((s) => s.kind !== "ref" && !overlapsClaimed(s.from, s.to));
+  const links = linkSpans(text, hidden).filter((s) => s.kind !== "ref" && !overlapsClaimed(s.from, s.to)
+    && !(file && s.kind === "md" && escapedAt(text, s.from)));
 
   // Inline marks (table in mdMarks.js, shared with the formatting commands:
   // **bold** and the rest, <u>underline</u> and the colored runs the color
@@ -275,7 +320,7 @@ function prose(st, from, to, claimed, note, broken = false) {
   // in the mark's class, a colored run in its own style. An empty run (the
   // "/" command's fresh span) stays raw: there is nothing to style, and a
   // zero-length mark decoration throws.
-  for (const s of scanMarks(text, claimed)) {
+  for (const s of scanMarks(text, claimed, file)) {
     const inner = s.from + s.openLen, outer = s.to - s.closeLen;
     if (outer <= inner || (!broken && crossesLine(s.from, inner))) continue;
     if (links.some((l) => l.from < s.to && s.from < l.to && !(inner <= l.from && l.to <= outer))) continue;
@@ -341,10 +386,27 @@ function prose(st, from, to, claimed, note, broken = false) {
   // quote or callout renders as it does outside one.
   const lineBody = (line, off) => {
     const body = line.text.slice(off), at = line.from + off;
-    const h = /^(#{1,6}) /.exec(body);
+    const h = (file ? ATX : /^(#{1,6}) /).exec(body);
     if (h) {
       const hide = overlapsClaimed(at, at + h[0].length) ? null : [[o + at, o + at + h[0].length]];
+      // Closing ATX hashes require whitespace. A trailing C# or escaped
+      // hash belongs to the heading, even when followed by whitespace.
+      if (file && hide) {
+        let end = body.trimEnd().length;
+        if (body[end - 1] === "#") {
+          while (body[end - 1] === "#") end--;
+          if (end >= h[0].length && /[ \t]/.test(body[end - 1])) {
+            while (end > h[0].length && /[ \t]/.test(body[end - 1])) end--;
+            if (!overlapsClaimed(at + end, line.to)) hide.push([o + at + end, o + line.to]);
+          }
+        }
+      }
       pieces.push(linePiece(line, `cmHeadLine cmH${h[1].length}`, hide, "line"));
+      return;
+    }
+    // Spaced thematic breaks take precedence over list markers.
+    if ((file ? DIVIDER.test(body) : /^(-{3,}|\*{3,}|_{3,})$/.test(body.trim())) && !overlapsClaimed(at, line.to)) {
+      pieces.push({ type: "marker", widget: "hr", from: o + at, to: o + line.to, reveal: "line" });
       return;
     }
     const task = /^(\s*)([-*+] \[)( |x|X)\] /.exec(body);
@@ -372,14 +434,11 @@ function prose(st, from, to, claimed, note, broken = false) {
     // A numbered marker stays text, in tabular figures: Inter's own are
     // proportional, so "1. " would be narrower than "2. " and the items'
     // text would not line up (the rendered view hangs its markers outside).
-    const num = /^(\s*)\d+[.)] /.exec(body);
+    const num = (file ? /^(\s*)\d{1,9}[.)][ \t]+/ : /^(\s*)\d+[.)] /).exec(body);
     if (num) {
       const nFrom = at + num[1].length, nTo = at + num[0].length;
       if (!overlapsClaimed(nFrom, nTo)) pieces.push({ type: "mark", from: o + nFrom, to: o + nTo, open: 0, close: 0, cls: "cmListNum", reveal: null });
       return;
-    }
-    if (/^(-{3,}|\*{3,}|_{3,})$/.test(body.trim()) && body.trim() && !overlapsClaimed(at, line.to)) {
-      pieces.push({ type: "marker", widget: "hr", from: o + at, to: o + line.to, reveal: "line" });
     }
   };
   let start = 0;
@@ -388,7 +447,8 @@ function prose(st, from, to, claimed, note, broken = false) {
     start = line.to + 1;
     // Lines inside a ``` fence are code, not markdown: no headings, bullets
     // or rules (the fence's own piece styles them).
-    if (st.fences.some((f) => o + line.from >= f.from && o + line.to <= f.to)) {
+    if (st.fences.some((f) => o + line.from >= f.from && o + line.to <= f.to)
+      || (file && hidden.some((s) => line.from >= s.from && line.to <= s.to))) {
       flushQuoteRun();
       continue;
     }
@@ -408,9 +468,9 @@ function prose(st, from, to, claimed, note, broken = false) {
   return pieces;
 }
 
-export function markdownLive({ note = null } = {}) {
+export function markdownLive({ note = null, objects = null, tables = !!note } = {}) {
   return {
-    structure: (text) => structure(text, note),
+    structure: (text) => structure(text, note, objects, tables),
     prose: (st, from, to, claimed) => prose(st, from, to, claimed, note),
     widgets: {},
     extensions: note ? [typedLinkField] : [],

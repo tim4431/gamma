@@ -15,6 +15,7 @@ import { useTextSource } from "./useTextSource.js";
 import { rangeOf } from "./textAnchors.js";
 import { MARGIN_W, highlightPlaces, setHighlights } from "./textMarks.js";
 import TextFileBar, { FilePosition } from "./TextFileBar.jsx";
+import MarkdownPreview from "./MarkdownPreview.jsx";
 import { FLASH_MS, inSight, useFileFocus, useFleeting } from "./FileControls.jsx";
 import { useCodeReview } from "./useCodeReview.jsx";
 import GitHubBar from "../../github/GitHubBar.jsx";
@@ -83,6 +84,31 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
   });
   useFileFocus(cm, comparison.open, !!findBox);
 
+  // A reading view follows the same session and document. Keep CodeMirror's
+  // layout and selection intact, including when live formatting is off.
+  const [showMarkdown, setShowMarkdown] = useState(false);
+  const canPreview = !!cm && ready && whole && !preview && language.markdown && !comparison.open && !findBox;
+  const reading = canPreview && showMarkdown;
+  const returnLine = useRef(null);
+  const closePreview = (line = 0) => {
+    returnLine.current = line;
+    setShowMarkdown(false);
+  };
+  useLayoutEffect(() => {
+    if (!canPreview || mark || flashId) setShowMarkdown(false);
+  }, [canPreview, mark, flashId, pageId]);
+  useLayoutEffect(() => {
+    if (reading || !cm || returnLine.current == null) return;
+    const line = returnLine.current;
+    returnLine.current = null;
+    if (line) {
+      const row = cm.state.doc.line(Math.min(line, cm.state.doc.lines));
+      const anchor = Math.min(row.from + 1, row.to);
+      cm.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: "center" }) });
+    }
+    cm.focus();
+  }, [reading, cm]);
+
   // The ranges drawn (textMarks.js): again as they, the active card or the
   // flash change; a new text or the typing moves them with their text. One
   // the server measured on another version than the text shown keeps where
@@ -121,6 +147,7 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
   const jump = useCallback((position) => {
     const view = viewRef.current, got = loadRef.current, span = textSpan(position);
     if (!span) return;
+    setShowMarkdown(false);
     if (!view || (!liveRef.current && (got.status !== "ready" || got.url !== fileUrl)) || hiddenRef.current) {
       pendingJump.current = position;
       return;
@@ -211,6 +238,7 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
       {inRepo && <GitHubBar key={githubFolder} folder={githubFolder} session={githubEditor} hidden={hidden}
         pageId={pageId} view={cm} hash={hash} onSync={onGitHub} />}
       <TextFileBar doc={doc} fileUrl={fileUrl} source={source} view={cm} updates={updates} {...language.controls}
+        reading={reading} onPreview={canPreview ? () => reading ? closePreview() : setShowMarkdown(true) : null}
         findOpen={!!findBox} comparison={comparison} review={review} pageId={pageId} decide={decide} nav={nav}
         onDecided={backToText} onFileFlush={preview ? null : onFileFlush} onStatus={onStatus} />
       {ready ? (
@@ -221,8 +249,10 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
       <div className="docTextBody">
         {textScale.badge}
         {ready ? null : <div className="docViewHint loadingHint">{t("Loading…")}</div>}
-        <div className="docTextHost" ref={host} aria-busy={!ready || undefined} />
+        <div className="docTextHost" ref={host} aria-busy={!ready || undefined} inert={reading || undefined} />
+        {reading && <MarkdownPreview view={cm} updates={updates} picture={language.picture} onClose={closePreview} />}
       </div>
+      {language.widgets}
       {comparison.panel}
       {ready && !whole ? (
         <div className="docTextFoot">
@@ -237,7 +267,7 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
           )}
         </div>
       ) : null}
-      {cm && !preview ? (
+      {cm && !preview && !reading ? (
         <>
           <TextTip view={cm} hash={hash} cutLines={cutLines} file={doc.name} highlights={regions} moveMode={moveMode}
             onAnchor={readOnly || stale || unsaved ? null : onAnchor} onHighlightAction={readOnly ? null : onHighlightAction}
@@ -249,8 +279,8 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
         </>
       ) : null}
       {cm && findBox ? createPortal(<FindPanel view={cm} updates={updates} />, findBox) : null}
-      {buttons}
+      {!reading && buttons}
     </div>
   );
-  return <>{pane}{editable && cm ? <FilePosition view={cm} updates={updates} /> : null}</>;
+  return <>{pane}{editable && cm && !reading ? <FilePosition view={cm} updates={updates} /> : null}</>;
 }

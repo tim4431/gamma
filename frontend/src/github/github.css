@@ -46,6 +46,7 @@ fieldset.ghStack { border: none; padding: 0; margin: 0; }
   max-height: min(32dvh, 320px); overflow: auto; overscroll-behavior: contain;
 }
 .ghFiles { max-height: 52dvh; }
+.ghConnect .folderBrowserTree { height: auto; max-height: min(32dvh, 320px); overscroll-behavior: contain; }
 .ghPathList, .ghDiff { font: var(--fs-xs)/1.65 var(--font-mono); }
 .ghPathList { padding: var(--space-3) var(--space-4); background: var(--bg-block); }
 .ghPathList div { overflow-wrap: anywhere; }

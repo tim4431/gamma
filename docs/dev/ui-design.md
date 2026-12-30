@@ -2705,7 +2705,8 @@ There are three: the Files window's (`FileTree.jsx`), a synced folder's
 folder view (`FolderTree.jsx`, [work_folders.md](work_folders.md) "The
 folder view"), which stands in the listing's place for a work folder's
 directory whatever the library's view, and the folder browser
-(`FolderBrowser.jsx`, below), which chooses a folder of a store.
+(`FolderBrowser.jsx`, below), which chooses a storage folder or previews
+files before import.
 
 - **A row** (`.fileTreeRow`, a `treeitem`): indented by its `--level` (14
   px a level), a guide line down the middle of each folder's chevron above
@@ -2768,6 +2769,11 @@ directory whatever the library's view, and the folder browser
   store sees a name; the store's refusal is a `FormNotice` under the tree,
   the field keeping its text. Escape drops the field. A dialog holding
   one is `.folderBrowserDialog`, wider than a form's.
+  For a read-only preview, pass `paths` with the relative paths of all files.
+  The [GitHub import dialog](github_folders.md) uses this mode. It shows
+  the top folder's contents directly, with a file count beside each folder.
+  Opening a folder uses the paths already in memory (`previewReads`).
+  The selection and creation controls stay hidden.
 
 ### File icons
 

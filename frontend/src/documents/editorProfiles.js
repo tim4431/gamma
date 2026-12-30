@@ -1,15 +1,15 @@
 // File languages extend the same editor. Use the registry's language,
 // never CodeMirror's filename matching (.m and .cfg disagree). A renderer
 // supplies the syntax for live formatting, math lint and caret preview.
-import { markdownLive } from "../editor/liveMarkdown.js";
 import { texLive } from "../editor/liveTex.js";
+import { fileMarkdown } from "./fileMarkdown.js";
 import { extensionOf, languageOf } from "./formats.js";
 
 const code = (grammar, more = {}) => ({ grammar, ...more });
 const PROSE = { prose: true };
 export const PROFILES = {
   plaintext: PROSE, bibtex: PROSE, typst: PROSE, rst: PROSE,
-  latex: code("LaTeX", { ...PROSE, render: texLive }), markdown: code("Markdown", { ...PROSE, render: markdownLive() }),
+  latex: code("LaTeX", { ...PROSE, render: texLive }), markdown: code("Markdown", { ...PROSE, render: fileMarkdown }),
   csv: {}, tsv: {}, makefile: { indent: "\t" },
   python: code("Python", { indent: "    " }), go: code("Go", { indent: "\t" }),
   json: code("JSON"), yaml: code("YAML"), toml: code("TOML"), xml: code("XML"), ini: code("Properties files"),

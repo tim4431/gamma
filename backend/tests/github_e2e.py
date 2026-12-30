@@ -2,7 +2,10 @@
 ``mona`` signs in through a GitHub App and lets it use no repository, then
 some; ``POST /api/e2e/github`` is what they do at GitHub."""
 
+import io
 import os
+
+from PIL import Image
 
 from github_fake import Repository, SignIn
 
@@ -22,9 +25,57 @@ First draft.
 Initial conclusion.
 \\end{document}
 """
+readme = b"""---
+title: Plot guide
+---
+
+<p align="center">
+  <img src="../images/logo.svg" width="96" alt="Logo"
+       onload="window.readmeUnsafe=true" srcset="/readme-probe.png 1x">
+</p>
+
+<h1 align="center">Plot guide</h1>
+
+[Jump to idea](#the-idea)
+
+<p><b>First<br>second</b> <a href="javascript:window.readmeUnsafe=true">More</a></p>
+
+<img src="../images/plot%20demo.png" width="100%"
+     alt="Plot">
+
+![Inline](../images/logo.svg)
+
+| Series | Count |
+| :----- | ----: |
+| Stars  |    12 |
+
+> [!TIP]
+> Compare the axes.
+
+```python
+print("stars")
+```
+
+![Reference][logo]
+
+[logo]: ../images/logo.svg
+
+## The idea
+
+Each square has area $A = s^2$.[^area]
+
+[^area]: Use the same units for both axes.
+
+End
+"""
+plot = io.BytesIO()
+Image.new("RGB", (120, 12), "blue").save(plot, "PNG")
 repo = Repository({"main.tex": paper, "sections/summary.tex": b"Our result is promising.\n",
                    "refs.bib": b"@book{atlas2026,\n  title={The Atlas of Stars},\n}\n",
                    "code/plot.py": b"print(1)\n", "code/README.md": b"# Plots\n",
+                   "docs/guide/README.md": readme, "docs/images/plot demo.png": plot.getvalue(),
+                   "docs/images/logo.svg": b'<svg xmlns="http://www.w3.org/2000/svg" width="48" height="12">'
+                                           b'<rect width="48" height="12"/></svg>',
                    "README.md": b"# Our paper\n", ".env": b"NOT_A_REAL_SECRET=1\n"})
 
 

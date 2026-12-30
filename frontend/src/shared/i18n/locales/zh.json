@@ -5345,6 +5345,8 @@
   "Renaming “{title}” to “{to}”…": "正在将“{title}”重命名为“{to}”…",
   "Renaming “{title}”…": "正在重命名“{title}”…",
   "Render math and formatting": "渲染公式和格式",
+  "Preview Markdown": "预览 Markdown",
+  "Markdown preview": "Markdown 预览",
   "Rendering diagram…": "正在渲染图表…",
   "Rendering page…": "正在渲染页面…",
   "Reopen": "重新打开",

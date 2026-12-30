@@ -9681,7 +9681,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       // surface is newer (`decisionFirst`).
       const codeView = active?.closest?.(".docTextView");
       const text = active?.closest?.(".cm-content")?.classList.contains("docTextContent")
-        || (active?.closest?.(".docTextBar, .docReviewList") && !isTextField(active))
+        || (active?.closest?.(".docTextBar, .docReviewList, .docMarkdownPreview") && !isTextField(active))
         ? codeView?.querySelector(".docTextContent") : null;
       if (text) {
         if (decisionFirst("file", redo, codeView.dataset.pageId)) return true;
@@ -13954,6 +13954,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           {/* The viewer the page's view names (documents/DocumentPane.jsx): the PDF
               and the notebook rendered here, any other pane from the surface, keyed
               by the page so it opens at the page's own place. */}
+          <PathLinkContext.Provider value={pathLinks}>
           <DocumentPane key={ownPane ? focusedBlockId : "host"} view={docView} surface={viewerSurface} render={{ pdf: () => (
             <PdfViewer url={pdfUrl} highlights={highlights} anchors={anchors}
               onOutlineChange={setPdfOutline} onToggleOutline={() => toggleDock("outline")} outlineOpen={isDockActive("outline")}
@@ -14044,6 +14045,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               onZoomTo={zoomTo} readOnly={readOnly} onAddSheet={readOnly ? undefined : addPageAtEnd}
               onCurrentSheet={setNbCurrent} scrollRef={nbScrollRef} />
           ) }} fallback={<div className="status">{t("No PDF open.")}</div>} />
+          </PathLinkContext.Provider>
         </div>
 
 

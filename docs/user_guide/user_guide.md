@@ -772,7 +772,7 @@ In a workspace you own, open **Add → Add GitHub repository…**. The same step
 
 1. **For a public repository**, paste its HTTPS URL, such as `https://github.com/owner/project.git`. You can also paste it directly into **Add** and press Enter. No GitHub sign-in or token is needed to import files or pull updates.
 2. Leave **Branch** and **Repository subfolder** blank for the default branch and all supported files. To sync one project inside a larger repository, enter a path from its root such as `papers/thesis`. The folder and everything below it are in scope.
-3. Choose **Preview files**. Check the list, the branch and the excluded paths. **Everyone with access to the workspace can see the imported files**, including files copied from a private repository. Select **Add synced folder** to import that version.
+3. Choose **Preview files**. Expand folders to check their contents, then review the branch and excluded paths. Each folder shows the number of files it contains, including files in subfolders. **Everyone with access to the workspace can see the imported files**, including files copied from a private repository. Select **Add synced folder** to import that version.
 
 **For a private repository or to push changes**, choose **Connect → Sign in at GitHub…**. Enter the code on GitHub's page, allow Gamma and choose which repositories it may use. You can then search your repositories or choose **Enter a URL instead**. If your server hasn't set up GitHub sign-in, [use an access token](#connecting-with-a-token). You can connect later in **GitHub sync → Access**.
 
@@ -867,7 +867,13 @@ Press **?** in the file toolbar for a walkthrough. **Show me** points to the sav
 
 **Find** (**Ctrl+F**) searches this file. With **Regular expression** off, type a LaTeX command like `\section` with one backslash. Use **Match case** or **Whole word** to narrow the results. **Enter** and **Shift+Enter** step through matches. **Esc** returns to the text. **Wrap lines** fits long lines to the pane without adding line breaks to the file.
 
-In a LaTeX or Markdown file, formulas, headings and bold or italic text are drawn as in notes, and the source shows where the caret is. Click a formula to edit its source. **Render math and formatting** shows the plain source until you press it again or reopen the file.
+In a LaTeX or Markdown file, formulas, headings and bold or italic text are drawn as in notes, and the source shows where the caret is. **Render math and formatting** shows the plain source until you press it again or reopen the file.
+
+In a Markdown file, click a table, picture, HTML passage or formula to edit its source. Move the caret away to see the result. Select text and use **Ctrl+B** for bold, **Ctrl+I** for italics, **Ctrl+E** for inline code or **Ctrl+K** to add a link. These follow your keyboard settings.
+
+Choose **Preview Markdown** (the eye) to read the whole document, including unsaved edits. Follow heading links and footnotes, expand **Front matter** to read YAML metadata and copy code from fenced blocks. Double-click a paragraph or heading to jump to its source, or press **Esc** to return to your selection. **Find** searches the source. Preview is available for fully loaded Markdown files up to 2 MiB.
+
+Both views show common HTML formatting, including centered headings and paragraphs. In a synced folder, both `![Logo](images/logo.svg)` and `<img src="images/logo.svg" width="96">` show the picture relative to the Markdown file. The picture must be synced and visible to you. Gamma skips external image requests.
 
 #### Why is the file read-only?
 

@@ -5,7 +5,7 @@
 // short; the folders to read next; and a new folder's name.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { browserRows, cleanName, nameProblem, pathsTo, unread } from "../src/explorer/folderBrowser.js";
+import { browserRows, cleanName, nameProblem, pathsTo, previewReads, unread } from "../src/explorer/folderBrowser.js";
 
 const read = (folders, files = [], more = false) => ({ loaded: true, loading: false, error: "",
   folders: folders.map((name) => ({ name, modified: "" })), files: files.map((name) => ({ name, size: 1, modified: "" })), more });
@@ -57,6 +57,20 @@ test("the new folder's field sits after the folders of the one it is made in", (
   assert.deepEqual(shape(rows), ["folder:My Drive", "  folder:a", "  field:", "  file:f.zip"]);
   const empty = browserRows({ root: "My Drive", reads: new Map([["", read([])]]), expanded: [""], naming: { parent: "" } });
   assert.deepEqual(shape(empty), ["folder:My Drive", "  field:"], "a folder being named in is not empty");
+});
+
+test("preview paths share directories and keep identically named files under their own parents", () => {
+  const reads = previewReads(["README.md", "docs/images/10.png", "docs/README.md", "docs/images/2.png", ".github/README.md"]);
+  const root = browserRows({ reads, expanded: [] });
+  assert.deepEqual(shape(root), ["folder:.github", "folder:docs", "file:README.md"]);
+  assert.equal(reads.get("docs").count, 3);
+  const rows = browserRows({ reads, expanded: ["docs", "docs/images"] });
+  assert.deepEqual(shape(rows), ["folder:.github", "folder:docs", "  folder:images", "    file:2.png",
+    "    file:10.png", "  file:README.md", "file:README.md"]);
+  const image = rows.find((r) => r.name === "2.png");
+  assert.equal(image.path, "docs/images/2.png");
+  assert.equal(image.parent, "folder:docs/images");
+  assert.deepEqual(unread(rows, reads), []);
 });
 
 test("paths and names", () => {
