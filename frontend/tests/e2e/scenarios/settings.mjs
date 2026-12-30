@@ -2160,7 +2160,7 @@ export async function settingsScenarios(env) {
   await step("settings: a failed backup task wraps a long URL and copies its original multiline error", async () => {
     const message = `Upload failed\n  PUT https://example.test/snapshot.zip?uploadId=${"x".repeat(360)}\nTimed out`;
     const task = { state: "failed", scope: "all_owned", cron: "0 3 * * *", retention_value: 7 };
-    const { ctx, page } = await setup();
+    const { ctx, page } = await setup(undefined, (context) => context.addInitScript(() => localStorage.setItem("gamma-ui-scale", "1.6")));
     try {
       await page.route("**/api/backup-tasks", (route) => route.fulfill({ json: { tasks: [
         { ...task, id: "weekly", name: "Weekly", enabled: false, last_error: "Disk full" },
@@ -2170,13 +2170,16 @@ export async function settingsScenarios(env) {
       await openSettings(page);
       await nav(page, "Backups").click();
       const error = page.getByRole("alert").filter({ hasText: "Upload failed" });
+      const copy = page.getByRole("button", { name: "Copy error for Daily" });
       assert((await error.innerText()).includes(message), "the error keeps its line breaks and indentation");
       for (const width of [1280, 390]) {
         await page.setViewportSize({ width, height: 844 });
         const fits = await error.evaluate((el) => [el, el.closest(".setGroup")].every((box) => box.scrollWidth <= box.clientWidth));
         assert(fits, `the URL fits the error and the card at ${width}px`);
+        const text = await error.boundingBox();
+        assert(text.x + text.width <= (await copy.boundingBox()).x, "the enlarged copy button stays clear of the error");
       }
-      await page.getByRole("button", { name: "Copy error for Daily" }).click();
+      await copy.click();
       assertEq(await page.evaluate(() => window.copiedError), message, "only the chosen error, with no inserted line breaks");
       await page.getByRole("status").filter({ hasText: "Copied" }).waitFor({ state: "attached" });
       assertNoProblems(page);
