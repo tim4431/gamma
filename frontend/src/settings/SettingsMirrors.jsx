@@ -33,7 +33,7 @@
 // the clone actions.
 import React from "react";
 import { guideEvents } from "../guide/events.js";
-import { API, apiJson, jsonInit, fmtBytes } from "../shared/lib/utils";
+import { API, apiJson, jsonInit } from "../shared/lib/utils";
 import { Section, Row, PasswordInput, Segmented, Empty } from "./SettingsKit";
 import { SubDialog, Field, DialogButtons, IconChoices } from "./DialogKit";
 import { PaneHead } from "./SettingsPaneKit";
@@ -43,11 +43,12 @@ import {
   HardDriveIcon, HistoryIcon, KeyIcon, LinkIcon, MoreIcon, RefreshIcon, SettingsIcon, TrashIcon, UnlinkIcon, UploadIcon,
 } from "../shared/ui/Icons";
 import { MorphText } from "../shared/ui/MotionWidgets";
-import { hostOf, isPublication, isPullOnly, mirrorState, n, publishedPages, roundSummary, versionGap } from "../collaboration/MirrorPopover";
+import { hostOf, isPublication, isPullOnly, mirrorState, n, Progress, publishedPages, roundSummary, versionGap } from "../collaboration/MirrorPopover";
+import { TaskBar } from "../tasks/TasksTray";
 import { ConflictCard, useConflicts } from "../collaboration/MergeResolver";
 import {
   LINK_ACTIONS, LINK_BASES, followSync, linkCandidates, linkKind, linkPath, pullByKey, reconnectOnly, roundAhead, unsentEdits,
-  zoteroBytesText, zoteroFollowing, zoteroForceConfirm, zoteroLibraryLabel, zoteroLimits, zoteroQueued, zoteroWaitingState,
+  zoteroFollowing, zoteroForceConfirm, zoteroLibraryLabel, zoteroLimits, zoteroQueued, zoteroWaitingState,
 } from "../collaboration/syncLinks.js";
 import { createZoteroLink } from "../transfers/zoteroApi";
 import { ZoteroLinkDialog, ZoteroLinkSettingsDialog } from "./ZoteroLinkDialog";
@@ -76,7 +77,13 @@ function useListed({ data, error, reload }, key, running, setRunning) {
 export function useMirrors() {
   const [running, setRunning] = React.useState(false);
   const read = useSettingsRead(LINK_BASES.mirror, { poll: running ? 2000 : 0 });
-  return useListed(read, "mirrors", running, setRunning);
+  const [mirrors, refresh] = useListed(read, "mirrors", running, setRunning);
+  // Keep the queued round visible (and polling) even if the first list
+  // request after creation fails or a previous request arrives late.
+  const created = (copy) => read.set((data) => ({
+    mirrors: [...(data?.mirrors || []).filter((m) => m.workspace_id !== copy.workspace_id), copy],
+  }));
+  return [mirrors, refresh, created];
 }
 
 // The account's Zotero links, read as the mirrors are.
@@ -86,9 +93,7 @@ export function useZoteroLinks() {
   return useListed(read, "links", running, setRunning);
 }
 
-// The row's status line: the state in a few words, the file in flight
-// while a round runs (a Zotero link's fill: its PDFs' bytes too), the last
-// round's totals when up to date, what waits and what is still queued.
+// The row's status line. Progress below it shows the file in flight.
 export function mirrorStatusLine(m) {
   const s = m.status || {};
   const p = s.progress;
@@ -96,15 +101,8 @@ export function mirrorStatusLine(m) {
   const zotero = linkKind(m) === "zotero";
   if (m.detached || m.mode === "off") return t("detached{detached_at} · reattach to merge what both sides did meanwhile", { detached_at: s.detached_at ? ` ${fmtMoment(s.detached_at)}` : "" });
   if (st.tone === "busy") {
-    const way = p?.file ? (p.file.dir === "up" ? (zotero ? t("sending") : t("pushing")) : zotero ? t("downloading") : t("pulling")) : "";
-    const file = p?.file ? ` · ${way} ${p.file.name} ${fmtBytes(p.file.done)}${p.file.total ? ` / ${fmtBytes(p.file.total)}` : ""}` : "";
-    if (zotero) {
-      const bytes = zoteroBytesText(p);
-      return `${t(st.text)}${bytes ? ` · ${bytes}` : ""}${file}`;
-    }
-    const pages = !p?.total ? t("syncing…")
-      : p.first ? t("cloning {done} of {total} pages…", { done: p.done, total: p.total }) : t("syncing {done} of {total} pages…", { done: p.done, total: p.total });
-    return `${pages}${file}`;
+    if (zotero || !p?.total) return t(st.text);
+    return p.first ? t("cloning {done} of {total} pages…", { done: p.done, total: p.total }) : t("syncing {done} of {total} pages…", { done: p.done, total: p.total });
   }
   const gap = versionGap(m);
   if (gap) return gap === "here" ? t("paused · update this Gamma to sync again") : t("paused · sync resumes once the remote is updated");
@@ -167,6 +165,7 @@ export function SyncLinkRow({ m, name, current, where, actions }) {
       hint={<>
         <span className="syncWhere" title={m.remote_url}>{where}</span>
         <span className="syncStatus">{mirrorStatusLine(m)}</span>
+        {roundAhead(m) ? <Progress progress={m.status?.progress} kind={linkKind(m)} /> : null}
       </>}>
       <span className="setRowControls">{actions}</span>
     </Row>
@@ -252,6 +251,7 @@ export function MirrorDialog({ busy, error, onSubmit, onClose, candidates = [] }
         <IconChoices label={t("Direction")} value={mode} onChange={setMode} options={DIRECTION_TILES} />
       </Field>
       {error ? <div className="settingsPaneHint aiKeysError">{error}</div> : null}
+      {busy ? <TaskBar label={t("Connecting…")} /> : null}
       <DialogButtons footnote={ok ? null : t("Fill in the server and its token to continue.")}>
         <button className="uiBtn" onClick={onClose} disabled={busy}>{t("Cancel")}</button>
         <button className="uiBtn primary" disabled={!ok || busy}
@@ -354,7 +354,7 @@ export function MirrorConflicts({ mirror, onClose, setStatus, closeSettings, pag
 // `switchWorkspace` moves the tab to another workspace, a navigation whose
 // session read lists a workspace made here.
 export function useSyncLinks({ mirrors, links, refresh, workspaces, currentId, switchWorkspace, closeSettings, confirm, setStatus,
-  refreshSession }) {
+  refreshSession, onCloned }) {
   const nav = useSettingsNav();
   const onReconnect = nav ? () => nav.go("workspaces", t("Zotero")) : null;
   const [creating, setCreating] = React.useState(null); // "clone" | "zotero" | null
@@ -368,14 +368,20 @@ export function useSyncLinks({ mirrors, links, refresh, workspaces, currentId, s
     setBusy(true);
     setCreateError("");
     try {
-      await apiJson(`${API}${LINK_BASES.mirror}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      // Allow the server's 60 s origin check. A lost reply can still
+      // mean the copy was created, so refresh without repeating the POST.
+      const copy = await apiJson(`${API}${LINK_BASES.mirror}`, { ...jsonInit("POST", body), signal: AbortSignal.timeout?.(90_000) });
+      if (!copy?.workspace_id) throw new Error(t("The server did not confirm the clone. Check Workspaces before trying again."));
+      onCloned(copy);
       setCreating(null);
       setStatus?.(t("Cloning in the background."));
       refresh();
-      setTimeout(refresh, 4000);
+      // Older servers may answer before the first round leaves any mark.
+      if (!roundAhead(copy)) setTimeout(refresh, 4000);
       if (body.workspace_id && body.workspace_id === currentId) refreshSession?.();
     } catch (err) {
-      setCreateError(err.message);
+      if (!err.status || err.status >= 500) refresh();
+      setCreateError(err.name === "TimeoutError" ? t("The server did not confirm the clone. Check Workspaces before trying again.") : err.message);
     } finally {
       setBusy(false);
     }
@@ -511,7 +517,7 @@ export function useSyncLinks({ mirrors, links, refresh, workspaces, currentId, s
             <LinkIcon size={14} /> {t("Reattach")}
           </button>
         ) : (
-          <button className="uiBtn sm" disabled={busy || s.running} onClick={() => syncNow(m)}
+          <button className="uiBtn sm" disabled={busy || roundAhead(m)} onClick={() => syncNow(m)}
             title={pullOnly ? t(words.receiveNow) : t("Sync now")}>
             <RefreshIcon size={14} /> {t("Sync")}
           </button>

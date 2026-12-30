@@ -157,6 +157,22 @@ test('a malformed token reply never sends an incomplete create or delete', async
   assert.ok(!host.fake.calls.some((c) => c.path === '/api/mirrors' && c.method === 'POST'));
 });
 
+test('an unanswered token request has a deadline and releases Clone for another try', async (t) => {
+  const { host, remote, minted, copy } = await cloneServers(t);
+  const routes = remote.fake.routes;
+  remote.fake.routes = (path, init) => {
+    if (path !== '/api/integrations/tokens') return routes(path, init);
+    assert.ok(init.signal instanceof AbortSignal);
+    throw new DOMException('Timed out', 'TimeoutError');
+  };
+  await assert.rejects(shell.keepOffline('mine'), /Timed out/);
+  remote.fake.routes = routes;
+  const local = host.fake.routes;
+  host.fake.routes = (p, init) => p === '/api/mirrors' && init.method === 'POST' ? copy : local(p, init);
+  assert.deepEqual(await shell.keepOffline('mine'), { workspace: 'copy', server: host.srv.id });
+  assert.equal(minted.length, 1);
+});
+
 test('a confirmed clone keeps its token and opens on the host', async (t) => {
   const { host, remote, minted, copy } = await cloneServers(t);
   const routes = host.fake.routes;
@@ -164,6 +180,7 @@ test('a confirmed clone keeps its token and opens on the host', async (t) => {
   host.fake.routes = (p, init) => {
     if (p !== '/api/mirrors') return routes(p, init);
     if (init.method === 'POST') {
+      assert.ok(init.signal instanceof AbortSignal);
       created = true;
       return copy;
     }

@@ -1150,7 +1150,7 @@ async function main() {
       }, 'remote again, workspaces read', 15_000);
       await hook(app, (s, id) => s.keepOffline(id), origWs);
       assert.equal((await hook(app, (s) => s.registry.load().mirrors)).length, 1, 'still one copy');
-      assert.equal(new URL(content.url()).searchParams.get('ws'), copyWs);
+      await waitFor(() => new URL(content.url()).searchParams.get('ws') === copyWs, 'the existing clone reopened', 15_000);
       // The sync panel lists the clone with its state, and the button sums it up.
       const cloneRow = await keptRow(app, bar, 'clone', '(clone)');
       assert((await cloneRow.locator('.state').textContent()).includes('Clone of'), 'the clone with its origin');

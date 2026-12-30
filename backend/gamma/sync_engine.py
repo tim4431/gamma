@@ -354,21 +354,24 @@ class Remote:
         req = urllib.request.Request(self.url + path, headers=self._headers())
         with self._open(req, 60, _file_opener) as resp:
             total = int(resp.headers.get("Content-Length") or 0)
-            chunks, done = [], 0
+            data = io.BytesIO()
+            done = 0
             while True:
                 try:
-                    chunk = resp.read(STREAM_CHUNK)
+                    # A slow download may spend seconds on the first 256 KiB.
+                    # Report what's arrived without waiting for a full chunk.
+                    chunk = resp.read1(STREAM_CHUNK)
                 except (OSError, ValueError, http.client.HTTPException) as e:
                     raise RemoteError(0, f"{path}: the transfer stopped at {done} bytes: {e}") from e
                 if not chunk:
                     break
-                chunks.append(chunk)
+                data.write(chunk)
                 done += len(chunk)
                 if progress:
                     progress(done, total)
         if total and done != total:
             raise RemoteError(0, f"{path}: the transfer stopped at {done} of {total} bytes")
-        return b"".join(chunks)
+        return data.getvalue()
 
     def post_parts(self, name: str, path, size: int, progress=None):
         """A file past one request's size sent in parts — a proxy in front
@@ -2774,7 +2777,11 @@ def _round(ws: str, mirror: dict, fetch) -> dict:
     def file_progress(name, done, total, direction):
         # the popover's file line ("↓ paper.pdf 3.2 / 14 MB"): saved at most a few times a second
         now = time.monotonic()
-        if done < total and now - last_file_save[0] < 0.3:
+        # Show each file at once. Throttle subsequent updates even if
+        # a proxy omitted Content-Length, but keep a known final count.
+        previous = progress.get("file")
+        if (previous and previous["name"] == name and previous["dir"] == direction
+                and done != total and now - last_file_save[0] < 0.3):
             return
         last_file_save[0] = now
         progress["file"] = {"name": name, "done": done, "total": total, "dir": direction}

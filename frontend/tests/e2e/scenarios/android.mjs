@@ -836,6 +836,70 @@ export async function androidScenarios(env) {
     } finally { await ctx.close(); }
   });
 
+  await step("desktop chrome: a state update during a clone press keeps the click and the download stays visible", async () => {
+    const state = { ...chromeState("1.0.0"), current: { id: "lab", type: "remote", name: "Lab" },
+      gamma: { user: "alice", current: "w1", list: [{ id: "w1", name: "Physics", personal: true, role: "owner" }] },
+      keeping: { items: [], summary: { state: "none", text: "", title: "" } } };
+    const { ctx, page } = await chromePage("bar.html", "win32", state);
+    try {
+      const chip = page.locator('#menu [data-act="keep"]');
+      const bar = page.locator("#syncBtn progress");
+      await page.evaluate(() => {
+        const keep = window.gammaShell.keepOffline;
+        window.gammaShell.keepOffline = (id) => {
+          keep(id);
+          return new Promise((resolve, reject) => { window.finishClone = { resolve, reject }; });
+        };
+      });
+      await page.locator("#wsBtn").click();
+      await page.locator(".wsItem").hover();
+      await chip.hover();
+      await page.mouse.down();
+      state.servers[1].reachable = false;
+      await page.evaluate((s) => window.e2ePushState(s), state);
+      await page.mouse.up();
+      await bar.waitFor();
+      assertEq(await bar.getAttribute("value"), null, "indeterminate while the host connects");
+      await page.locator("#wsBtn").click();
+      await page.locator(".wsItem").focus();
+      await page.keyboard.press("Tab");
+      assert(await chip.evaluate((el) => el === document.activeElement), "the keyboard can reach Clone");
+      assertEq(await chip.getAttribute("aria-disabled"), "true", "another clone waits for the first");
+      await page.evaluate((s) => window.e2ePushState(s), state);
+      await page.keyboard.press("Enter");
+      const attempts = () => page.evaluate(() => window.e2eCalls.filter((c) => c === "keepOffline w1").length);
+      assertEq(await attempts(), 1, "one press, no duplicate request while pending");
+      await page.evaluate(() => window.finishClone.reject(new Error("offline")));
+      await bar.waitFor({ state: "hidden" });
+      await page.keyboard.press("Enter");
+      assertEq(await attempts(), 2, "the focused chip works again after a failure");
+      await page.evaluate(() => window.finishClone.resolve());
+
+      const file = { name: "paper.pdf", dir: "down", done: 2048, total: 8192 };
+      const progress = { first: true, done: 3, total: 10, file };
+      const push = (status) => page.evaluate(([s, status]) => {
+        const items = window.gammaKept.rowsOf({ id: "local" }, { mirrors: [{ workspace_id: "copy", status }] }, s.servers);
+        window.e2ePushState({ ...s, keeping: { items, summary: window.gammaKept.summarize(items) } });
+      }, [state, status]);
+      await page.locator("#syncBtn").click();
+      await push({ running: true, progress });
+      assertEq(await bar.evaluate((el) => el.position), 0.25, "the bar follows a large file even while its page waits");
+      const row = page.locator('#syncPanel [data-kind="clone"]');
+      assertEq(await row.locator("progress").evaluateAll((els) => els.map((el) => el.position).join()), "0.3,0.25", "page and file bars");
+      assert((await row.textContent()).includes("2 KB / 8 KB · paper.pdf"), "the bytes and file name");
+      const pause = row.locator('[data-act="pause"]');
+      await pause.hover();
+      await page.mouse.down();
+      await push({ running: true, progress: { ...progress, file: { ...file, done: 4096 } } });
+      await page.mouse.up();
+      assert(await page.evaluate(() => window.e2eCalls.includes("keepingAction clone local copy pause")), "a progress update keeps a press on Pause");
+      await push({ last_sync: new Date().toISOString() });
+      await bar.waitFor({ state: "hidden" });
+      assertEq(await row.locator("progress").count(), 0, "no progress left after completion");
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
   // The touch shells' clones (docs/dev/ipad.md "Offline use: clones"): the
   // state carries the rows their own server keeps (`kept`, as it answered
   // them) and the workspace rows' cross-links, and the page words the rows
@@ -884,6 +948,24 @@ export async function androidScenarios(env) {
         await until(async () => (await calls()).includes("keepingAction clone local c1 pause"), { what: `${shell}: pause asks the app` });
         await until(async () => ((await page.locator("#status").textContent()) || "").includes("Physics (clone)"),
           { what: `${shell}: and the bar says so` });
+        if (shell === "ipad") {
+          // The same bar on a narrow phone, with a long workspace name.
+          await page.setViewportSize({ width: 320, height: 640 });
+          await page.evaluate((s) => {
+            s.gamma.list[1].name = "Physics and Mathematics (clone)";
+            s.kept.mirrors[0].status = { running: true, progress: { first: true, done: 12345, total: 54321 } };
+            window.gammaShell.state = async () => s;
+            window.e2ePushState(s);
+          }, state);
+          const within = async (locator) => {
+            const box = await locator.boundingBox();
+            return box && box.x >= 0 && box.x + box.width <= 320;
+          };
+          assert(await within(sync.locator("progress")), "progress is visible on a narrow bar");
+          assert(await within(panel), "the entire panel fits");
+          await page.locator("#wsBtn").tap();
+          assert(await within(row("w2").locator('[data-act="keep"]')), "Clone fits beside a long workspace name");
+        }
         assertNoProblems(page);
       } finally { await ctx.close(); }
     }

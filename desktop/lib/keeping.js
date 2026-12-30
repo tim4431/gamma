@@ -16,18 +16,10 @@
 // Gamma, sync is both.
 
 const {
-  plural, listed, clock, nameOf, originOf, hostOfUrl, upgradeOf, failureOf, failedState, count, clone, zotero, rowsOf, summarize,
+  plural, listed, clock, nameOf, originOf, hostOfUrl, upgradeOf, failureOf, failedState, count, size, clone, zotero, rowsOf, summarize,
 } = require('../ui/kept.js');
 
 const baseName = (p) => String(p || '').split(/[\\/]/).pop();
-
-// A byte count as the frontend's fmtBytes writes it ("4.2 MB").
-function size(n) {
-  if (n < 1024) return `${n} B`;
-  if (n < 1048576) return `${(n / 1024).toFixed(0)} KB`;
-  if (n < 1073741824) return `${(n / 1048576).toFixed(1)} MB`;
-  return `${(n / 1073741824).toFixed(1)} GB`;
-}
 
 // A directory vault's round as it runs (`status.progress`,
 // gamma/vault/round.py Round._report: the files push takes and then the

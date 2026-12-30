@@ -272,6 +272,10 @@ starts the first local server (creating one if needed), signs in and checks
 `GET /api/mirrors`. An existing clone opens immediately. Otherwise the
 shell mints a write token on the remote for the selected workspace and
 account, then creates the mirror locally with `POST /api/mirrors`.
+The bar keeps the chip in place across status refreshes so a press
+survives until release. It shows progress immediately and ignores repeat
+presses until the host answers. Each request has 30 s to answer, with
+90 s for creation to allow for the local server's check with the remote.
 
 After a failed POST, the shell reads the list again and opens a matching
 clone. Only a definite refusal (4xx or the local API's 502 during remote
@@ -821,6 +825,12 @@ another app rather than at the next 30 s tick.
 
 ### The sync panel
 
+During a clone the sync button shows a progress bar even with the panel
+closed. It follows the file in flight, otherwise the pages. The clone's
+row in the panel shows both counts and bars. A queued round or a file
+of unknown size gets an indeterminate bar. Progress updates keep the
+row's action buttons in place so a press still reaches them.
+
 The **sync button** at the bar's right end sums up everything this
 computer keeps of Gamma: the clones, the Zotero links and the synced
 vaults of every running local server, whichever server the window shows.
@@ -1002,8 +1012,10 @@ a time), so two processes never race for its port and data directory
 
 `refreshKeeping` reads every running local server's `GET /api/mirrors`,
 `GET /api/zotero/links` (none from a server that has no such list),
-`GET /api/folder-links` and `GET /api/local-agents` (5 s at most; none
-from a server that runs no agents, which answers 404) every 15 s, every 2 s while something syncs, when
+`GET /api/folder-links` and `GET /api/local-agents` (none from a server
+that runs no agents, which answers 404). Each request has a 5 s deadline.
+The panel reads every 15 s, every 2 s while a clone is queued or any row
+is busy (even if the button reports a problem elsewhere), when
 the panel opens and after each action. A call while a reading runs gets the
 reading that starts once that one ends, and the running reading's result is
 dropped: an action calls it right after changing something on a server,
