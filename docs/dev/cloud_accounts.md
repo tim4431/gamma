@@ -1563,9 +1563,11 @@ cached token.
 
 **The grant check** (`cloud_sync.check_all`, run by the app lifespan
 (`app.every`) at startup and then every hour) refreshes every identity holding a refresh
-token. `invalid_grant` means the grant is gone: the person signed this
-server out on the Devices page, changed their password or deleted the
-account. Then the refresh token is dropped, the identity gets
+token. `invalid_grant` means the grant can no longer be used. Possible
+causes include signing out on the Devices page, a password change, account
+deletion, expiry and reuse of a rotated token. The log names recognized
+reasons and falls back to `invalid_grant` when the cause is unclear.
+Then the refresh token is dropped, the identity gets
 `revoked_at`, and the account's `via = 'cloud'` sessions are deleted;
 on a share host, its integration tokens too ("Who the shared server
 takes"). Password sessions stay, and so do sessions from before step 18, which
@@ -1575,6 +1577,17 @@ later. That is the offline grace: a laptop without network stays signed
 in on its year-long session. The same refusal found by any other refresh,
 such as an invitation's lookup, signs out the same way. The check then
 syncs the profile and refreshes the server list entry.
+
+**Diagnosing a busy account server.** A series of HTTP 503 responses
+about ten seconds apart can be one pass over multiple accounts. The
+account server waited for the `cloud.db` write lock for each refresh.
+Those requests leave the tokens and sessions intact. Check the account
+server's disk latency and other writers. A timeout without a reply is
+different. The rotation may have committed after the caller gave up.
+If the next hourly check presents the old token, the 60-second retry
+window has elapsed and reuse detection signs that device out. Check the
+account's `grant.reuse` audit event and the grant's `rotated_at` against
+the timeout. Affected users can sign in again with Gamma Cloud.
 
 **The preference profile.** The account-wide `profile` pref
 ([settings.md](settings.md)) is kept in step with the account server's

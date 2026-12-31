@@ -89,9 +89,9 @@ row keeps a refresh token, and ``access_token_for`` turns it into an access
 token for the account server's API: one refresh at a time per account, the
 rotated refresh token saved before the access token is used, the access
 token cached in memory until shortly before it expires. A refresh the
-account server refuses with ``invalid_grant`` means the grant was revoked
-(the person signed this server out on the Devices page, changed their
-password, deleted the account): the token is dropped, the identity marked
+account server refuses with ``invalid_grant`` means the grant can no longer
+be used (including expiration or reuse of an old refresh token after a
+lost reply): the token is dropped, the identity marked
 ``revoked_at`` and the sessions a cloud sign-in minted for that account
 end. Anything else (no network, a 5xx) changes nothing. What the server
 does with the token (the hourly grant check, the preference profile, the
@@ -882,10 +882,12 @@ def access_token_for(user_id: str, *, fresh: bool = False) -> str | None:
             tokens = refresh_grant(used)
         except CloudAuthError as e:
             if e.error == "invalid_grant":
-                _grant_refused(subject, used)
+                _grant_refused(subject, used, e)
             else:
+                busy = e.status == 503 and e.error == "temporarily_unavailable"
+                reason = "account server busy (HTTP 503)" if busy else str(e)
                 log.warning(f"cloud: could not refresh the Gamma Cloud grant of {name_of(user_id)} "
-                            f"(tried again at the next check): {e}")
+                            f"(sessions kept, will retry at the next check): {reason}")
             return None
         rotated = tokens.get("refresh_token") or used
         with _conn() as conn:
@@ -906,7 +908,7 @@ def access_token_for(user_id: str, *, fresh: bool = False) -> str | None:
         return cached_access(subject) or None
 
 
-def _grant_refused(subject: str, used: str) -> None:
+def _grant_refused(subject: str, used: str, error: CloudAuthError) -> None:
     """The account server answered ``invalid_grant`` to ``used``: the grant
     is revoked. Drop the token, mark the identity, and end the sessions a
     cloud sign-in minted for the account (password sessions stay), unless
@@ -929,9 +931,17 @@ def _grant_refused(subject: str, used: str) -> None:
         name = account_name(conn, row["user_id"])
         conn.commit()
     forget_access(subject)
-    log.warning(f"cloud: Gamma Cloud revoked the grant of {name} (signed out on the account server); "
-                f"ended {ended} session(s) its cloud sign-ins opened here"
-                + (f" and {tokens} integration token(s)" if share_host else ""))
+    # Only name reasons we recognize. A refusal alone says nothing about
+    # who signed out, and an arbitrary issuer's reply might echo a secret.
+    reason = {
+        "this refresh token was already used; the device is signed out": "refresh token reuse detected",
+        "refresh token expired": "refresh token expired",
+        "account gone": "account no longer available",
+        "the account's plan has no library on this server": "plan no longer includes this server",
+    }.get(str(error), "invalid_grant")
+    log.warning(f"cloud: Gamma Cloud refused the grant of {name} ({reason}). "
+                f"Ended {ended} cloud session(s) here"
+                + (f" and {tokens} integration token(s)" if share_host else "") + ".")
 
 
 # --- the username lookup ----------------------------------------------------------
