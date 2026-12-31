@@ -31,7 +31,7 @@ function recentExchange(input, output, parts) {
 // Captions may arrive late and the two speakers can overlap. Grouping
 // fragments for display never grants permission to act. Only a client
 // delegation can consume an interval of user speech, and only once.
-export function liveVoice({ send, update, currentPage, tools, invoke, ask, steer, silence, end, fail }) {
+export function liveVoice({ send, update, activity, currentPage, tools, invoke, ask, steer, silence, end, fail }) {
   const seen = new Set(), pages = [];
   let input = [], output = [], through = -1, started;
   let pending, settle, idle, reader, job, offered, serial = 0;
@@ -41,7 +41,8 @@ export function liveVoice({ send, update, currentPage, tools, invoke, ask, steer
     if (closed) return;
     clearTimeout(idle);
     if (!job || muted) idle = setTimeout(end, 60000);
-    update({ input: wordsOf(latest(input)), output: wordsOf(latest(output)), working: !!job });
+    update({ input: wordsOf(latest(input)), output: wordsOf(latest(output)), working: !!job,
+      ...(reader && { reader: reader.name }) });
   }
 
   function append(type, id, content) {
@@ -71,12 +72,17 @@ export function liveVoice({ send, update, currentPage, tools, invoke, ask, steer
 
   async function runReader(id, call) {
     const request = new AbortController();
-    reader = request;
+    reader = { name: call.name, request };
     changed();
-    let result;
-    try { result = await invoke(call, request.signal); } catch { result = { error: "unavailable" }; }
+    let result, detail;
+    try { result = await invoke(call, request.signal); }
+    catch (err) {
+      result = { error: "unavailable" };
+      detail = err?.message;
+    }
     if (request.signal.aborted) return;
     reader = null;
+    activity?.({ source: "reader", tool: call.name, error: result?.error, ...(detail && { detail }) });
     changed();
     deliver(id, readerResult(result));
   }
@@ -99,6 +105,7 @@ export function liveVoice({ send, update, currentPage, tools, invoke, ask, steer
     const text = wordsOf(parts);
     if (!hasWords(text, true)) {
       if (completed) return deliver(completed.id, completed.content);
+      activity?.({ source: "live", error: "unclear" });
       append("commentary", id, "No clear request was received. Please ask the user to repeat it.");
       return;
     }
@@ -107,17 +114,19 @@ export function liveVoice({ send, update, currentPage, tools, invoke, ask, steer
     capabilities();
     const page = pages.findLast((item) => item.at <= parts[0].start_ms)?.page;
     const call = command.type !== "ask" || command.text === text ? readerCall(command, page) : null;
-    reader?.abort();
+    reader?.request.abort();
     reader = null;
     if (call) {
       if (completed) deliver(completed.id, completed.content);
       return runReader(id, call);
     }
     if (job) {
+      changed();
       if (steer(command.text)) {
         job = { id, updates: 0, tools: job.tools };
         append("thinking", id, "A follow-up was submitted to the running chat. Wait for its result.");
       } else {
+        activity?.({ source: "chat", error: "busy" });
         append("commentary", id, "Chat is still working. The follow-up was not sent. Please ask again when it finishes.");
       }
       return;
@@ -137,7 +146,7 @@ export function liveVoice({ send, update, currentPage, tools, invoke, ask, steer
 
   function event(e) {
     if (closed) return;
-    if (e.type === "error") return fail();
+    if (e.type === "error") return fail(undefined, e.error?.message || e.message || e.error?.code);
     if (e.type === "session.started") {
       started = performance.now();
       pages.push({ at: 0, page: currentPage() });
@@ -176,8 +185,12 @@ export function liveVoice({ send, update, currentPage, tools, invoke, ask, steer
 
   return {
     event, pageChanged,
-    progress(event) {
+    progress(event, steering) {
       if (closed || !job) return;
+      // The caller can inspect a failed step even if the audio summary
+      // was throttled or a correction is waiting to reach the agent.
+      if (event.action) activity?.({ source: "chat", action: event.action });
+      if (steering) return;
       // Keep long agent loops from filling the audio context. Still
       // surface an approval or a declined action after routine updates.
       if (event.model) job.tools = event.model.voice_tools || {};
@@ -188,10 +201,11 @@ export function liveVoice({ send, update, currentPage, tools, invoke, ask, steer
       if (!approval) job.updates++;
       append("thinking", job.id, message);
     },
-    read(answer) {
+    read(answer, problem) {
       if (closed || !job) return;
       const { id } = job;
       job = null;
+      activity?.({ source: "chat", error: answer == null ? "failed" : null, problem });
       changed();
       const content = answer == null ? "Chat could not complete this request. Check the chat before retrying."
         : spokenAnswer(answer) || "The result is displayed in chat.";
@@ -220,7 +234,7 @@ export function liveVoice({ send, update, currentPage, tools, invoke, ask, steer
       closed = true;
       clearTimeout(settle);
       clearTimeout(idle);
-      reader?.abort();
+      reader?.request.abort();
     },
   };
 }

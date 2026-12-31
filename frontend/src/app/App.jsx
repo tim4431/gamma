@@ -239,14 +239,14 @@ import { useInkRuler } from "../ink/useInkRuler.js";
 import { useInkZoom } from "../ink/useInkZoom.js";
 import { useStripKeys } from "../ink/useStripKeys.js";
 import { usePencil } from "../ink/usePencil.js";
-import DockSlot, { DockOverlay } from "../workspace/DockSlot.jsx";
+import DockSlot, { DockOverlay, PersistentDock } from "../workspace/DockSlot.jsx";
 import { InWindowHeader } from "../workspace/DockActions.jsx";
 import { DockPreview } from "../workspace/DockPreview.jsx";
 import { dockPanes } from "../workspace/dockLayout.js";
 import { previewRect } from "../workspace/dockDrag.js";
 import { useDockLayout } from "../workspace/useDockLayout.js";
 import { PdfOutline } from "../pdf/PdfOutline.jsx";
-import { useIsPhone } from "./useIsPhone.js";
+import { useIsPhone, usePhonePanels } from "./useIsPhone.js";
 import { PhoneTab } from "./PhoneTab";
 import { useShellBar } from "./useShellBar.js";
 import { inkCommandContext } from "../ink/inkCommands.js";
@@ -4619,19 +4619,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // A compact overlay has its own selection. Navigating back to the
   // main view never changes the desktop's open tools or their groups.
   const isPhone = useIsPhone();
-  const [phonePanel, setPhonePanel] = useState(null);
+  const { phonePanel, setPhonePanel, phoneSeen, liveCall, setLiveCall } = usePhonePanels(isPhone);
   // Chrome's tab groups in the strips (workspace/useStripGroups.jsx): a phone's one
   // strip holds every tab, and offers no pane.
   const stripGroups = useStripGroups({ tabs: openTabs, updateTabs, shownId: tabPick || shownTabId, closeTabs, moveTabsToPane: moveTabsToGroup,
     otherPane: (id) => (isPhone ? null : otherPane(id)), step: stripStep,
     stripOf: (id) => (isPhone ? openTabs : groupTabs(groupOf(tabLayoutRef.current, id) || activeGroup(tabLayoutRef.current))) });
-  // A phone overlay stays MOUNTED once it has been opened, hidden rather than
-  // unmounted while another tab is up: unmounting threw away the notes scroll
-  // position (and the chat's draft) on every flip to the PDF and back. Panels
-  // the user never opened are still not mounted, so chat history isn't loaded
-  // on a phone that only reads.
-  const phoneSeen = useRef({});
-  if (isPhone && phonePanel) phoneSeen.current[phonePanel] = true;
   // A touch screen, in any layout: kill the browser's own zoom. The viewport
   // meta covers Android and `touch-action: manipulation` (on html) the
   // double-tap, but iOS Safari honours neither — only refusing its gesture
@@ -12444,10 +12437,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     },
     chat: {
       title: t("Chat"), icon: SparklesIcon, guide: "chat.grip", available: !shareMode || !!focusedBlockId,
-      open: !chatHidden, show: (v) => setChatHidden(!v),
+      // A call started in the compact layout can land on a desktop
+      // where Chat was closed. Keep its window until the call ends.
+      open: !chatHidden || !!liveCall, show: (v) => setChatHidden(!v), onClose: liveCall?.end,
       render: (active) => (
         <ChatDock
-          active={active}
+          active={active} setLiveCall={setLiveCall} reveal={() => revealDock("chat")}
           session={chatSession}
           readOnly={shareMode}
           canSave={canWriteWorkspace}
@@ -13857,6 +13852,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       {toolbars.menu ? <BarMenu menu={toolbars.menu} target={targetOf(toolbars.menu.bar)} onClose={toolbars.closeMenu} /> : null}
 
       <div className="workArea">
+      <PersistentDock id="chat" tool={dockTools.chat}>
       <PanelGroup direction="horizontal" autoSaveId="gamma-work-h" ref={(h) => { panelGroupRefs.current["work-h"] = h; }}>
       {hasSlot("left") ? (
         <>
@@ -14075,11 +14071,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       ) : null}
       </PanelGroup>
       {isPhone && Object.entries(dockTools).map(([id, tool]) =>
-        tool.available && phoneSeen.current[id] ? (
+        tool.available && phoneSeen[id] ? (
           <div key={id} className={`phonePanel ${phonePanel === id ? "" : "phonePanelHidden"}`} inert={phonePanel !== id}>
             <DockOverlay id={id} tools={dockTools} active={phonePanel === id} close={closeDock} guideAnchor={dockGuideAnchor} />
           </div>
         ) : null)}
+      </PersistentDock>
       </div>
       {isPhone ? (
         // Phone: one bottom bar — view tabs on the left, the topbar's action

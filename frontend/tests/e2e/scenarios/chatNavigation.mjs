@@ -3653,6 +3653,8 @@ export async function chatNavigationScenarios(env) {
       await page.evaluate(() => window.getSelection().removeAllRanges());
       await dialog.getByRole("button", { name: "OK", exact: true }).click();
       await page.waitForFunction(() => window.rt.sent.some((e) => e.delegation_id === "highlight" && e.content.includes("denied")));
+      const activity = page.locator(".chatVoiceActivity");
+      await activity.locator("summary", { hasText: /Reader · highlight_selection.*selection changed/ }).waitFor();
       assertEq(await page.locator('[data-page="2"] [data-hl-id]').count(), 0, "an approval cannot follow a changed selection");
       await dragSelectPdfText(page, 2, "Proof by induction", { moveOn: false });
       await page.evaluate(() => window.rt.delegate("again", "Highlight this", 2800));
@@ -3671,10 +3673,14 @@ export async function chatNavigationScenarios(env) {
       // The server announces the steer target on the stream. Its Stop
       // button can be visible before the browser has read that first event.
       await push(page, { steer: "live-reply" }, { model: { ...voiceModel, voice_tools: { search_library: "search", read_page: "read" }, tools: true } },
+        { action: { tool: "read_page", kind: "error", error: true, summary: "Page lookup failed", result: "private-failure-detail" } },
         { step: { tool: "search_library", args: { scope: "document", query: "private-query" } } },
         { action: { tool: "search_library", search_scope: "document", kind: "search", hits: 2, summary: "Found two passages", result: "private-result" } },
         { delta: "Checking the proof…" });
       await page.locator(".chatBubble.ai", { hasText: "Checking the proof…" }).waitFor();
+      await activity.locator("summary", { hasText: /AI Chat · search_library.*2 failed/ }).click();
+      await activity.locator("li", { hasText: /read_page.*Page lookup failed.*private-failure-detail/ }).waitFor();
+      await activity.locator("summary").click();
       const updates = await page.evaluate(() => window.rt.sent.filter((e) => e.delegation_id === "explain"));
       assert(updates.some((e) => e.content.includes("Matches: 2")) && updates.every((e) =>
         e.type === "session.thinking.append" && !e.content.includes("private-")), "only compact tool progress reaches Live");
@@ -3803,6 +3809,104 @@ export async function chatNavigationScenarios(env) {
     } finally { await chat.close(); }
   });
 
+  await step("chat navigation: voice mode keeps GPT-Live connected while rearranging windows and stops when Chat closes", async () => {
+    const up = await alice.upload("/api/uploads", makePdf([["Voice across dock layouts"]]), "voice-layout.pdf", "application/pdf");
+    const paper = await alice.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST",
+      body: { default_title: "Voice across dock layouts", source_url: up.source_url } });
+    const { ctx, offers } = await voiceContext({ live: true });
+    await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
+    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${paper.id}`);
+    try {
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      const tab = (name) => page.getByRole("tab", { name, exact: true });
+      const arrange = async (name) => {
+        const pane = page.locator(".dockPane", { has: tab("Chat") });
+        await pane.getByRole("button", { name: "Arrange windows", exact: true }).click();
+        await page.getByRole("menuitem", { name, exact: true }).click();
+      };
+      await waitForPdf(page);
+      await button("Start voice mode").click();
+      await button("Start listening").click();
+      await listening(page);
+      const peer = await page.evaluateHandle(() => window.rt.peer);
+      await page.locator(".dockPane", { has: tab("Chat") }).getByRole("button", { name: "Arrange windows", exact: true }).click();
+      await page.keyboard.press("Escape");
+      await page.getByRole("menu", { name: "Arrange windows" }).waitFor({ state: "hidden" });
+      await arrange("Dock left");
+      await page.locator('[data-panel-id="slot-left"] .chatVoiceLive').waitFor();
+      await arrange("Notes");
+      await tab("Notes").click();
+      assertEq(await tab("Notes").getAttribute("aria-selected"), "true");
+      await button("End voice mode").waitFor();
+      await button("Mute microphone").click();
+      assert(!await page.evaluate(() => window.rt.mic.enabled), "mute works while Notes covers Chat");
+      await tab("Chat").click();
+      await button("Unmute microphone").waitFor();
+      await arrange("Collapse window");
+      await page.locator('.collapsedBar [data-dock-tab="chat"]').waitFor();
+      await button("End voice mode").waitFor();
+      await button("Unmute microphone").waitFor();
+      await page.locator(".chatVoiceFloat").getByTitle("Open chat").click();
+      await page.locator(".chatComposer").getByRole("button", { name: "Unmute microphone" }).waitFor();
+      const desktop = page.viewportSize();
+      await page.setViewportSize({ width: 620, height: 760 });
+      await page.locator(".phoneBottomBar").waitFor();
+      await page.locator(".chatVoiceFloat").getByRole("button", { name: "Unmute microphone" }).waitFor();
+      await page.setViewportSize(desktop);
+      await page.locator(".chatComposer").getByRole("button", { name: "Unmute microphone" }).waitFor();
+      assert(await page.evaluate((original) => window.rt.peer === original && window.rt.requests === 1
+        && !window.rt.mic.enabled && window.rt.mic.readyState === "live" && !window.rt.count("session.close"), peer),
+        "moving, grouping, folding and resizing preserve the muted call");
+      await button("Unmute microphone").click();
+      await listening(page);
+      assertEq(offers.length, 1);
+      await button("Close Chat").click();
+      await released(page);
+      assertEq(await page.evaluate(() => window.rt.count("session.close")), 1);
+      await page.setViewportSize({ width: 620, height: 760 });
+      await page.locator(".phoneBottomBar").getByText("Chat", { exact: true }).click();
+      await button("Start voice mode").click();
+      await listening(page);
+      await page.setViewportSize(desktop);
+      await page.locator(".phoneBottomBar").waitFor({ state: "hidden" });
+      await button("End voice mode").waitFor();
+      await page.setViewportSize({ width: 620, height: 760 });
+      await page.locator(".phoneBottomBar").waitFor();
+      assertEq(offers.length, 2, "the compact call survives a layout with Chat previously closed");
+      await button("Close Chat").click();
+      await released(page);
+      assertEq(await page.evaluate(() => window.rt.count("session.close")), 2);
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      await alice.api(`/api/blocks/${paper.id}`, { method: "DELETE" });
+    }
+  });
+
+  await step("chat navigation: voice mode shows Live session failure details and clears them on retry", async () => {
+    const { ctx } = await voiceContext({ live: true });
+    await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
+    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}`);
+    try {
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      await button("Start voice mode").click();
+      await button("Start listening").click();
+      await listening(page);
+      await page.evaluate(() => window.rt.event("error", { error: { message: "private session failure" } }));
+      await released(page);
+      const intro = page.locator(".chatVoiceIntro");
+      await intro.getByText("Details", { exact: true }).click();
+      await intro.getByText("private session failure").waitFor();
+      await button("Try again").click();
+      await listening(page);
+      assertEq(await page.getByText("private session failure").count(), 0);
+      assert(!await page.evaluate(() => JSON.stringify(window.rt.sent).includes("private session failure")));
+      await button("End voice mode").click();
+      await released(page);
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
   await step("chat navigation: voice mode drops missed Live corrections and closes even without an acknowledgement", async () => {
     const made = await alice.api("/api/pages", { method: "POST", body: { title: "Pending voice request" } });
     const { ctx } = await voiceContext({ live: true });
@@ -3825,6 +3929,7 @@ export async function chatNavigationScenarios(env) {
       await page.evaluate(() => window.chatStream.finish());
       await page.waitForFunction(() => window.rt.sent.some((e) => e.type === "session.commentary.append" && e.delegation_id === "correct"));
       assert(!await page.evaluate(() => JSON.stringify(window.rt.sent).includes("Stale answer")));
+      await page.locator(".chatVoiceActivity summary", { hasText: "The reply ended before your correction arrived" }).waitFor();
       await page.evaluate(() => { window.rt.dropClose = true; });
       await button("End voice mode").click();
       assertEq(await page.evaluate(() => window.rt.mic.readyState), "ended", "the microphone stops before the close timeout");

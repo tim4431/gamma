@@ -171,6 +171,39 @@ test("only a relevant recent exchange is quoted separately from a delegated ques
   assert.equal(asks[2][2], "");
 });
 
+test("Live reports reader and chat failures locally even when audio progress is suppressed", async (t) => {
+  const rows = [];
+  const c = session(t, { activity: (row) => rows.push(row), invoke: () => ({ error: "notFound" }) });
+  c.input("Hello", 10);
+  c.output("Hello!", 400);
+  assert.deepEqual(rows, [], "conversation without delegation never reports an app action");
+  c.input("Find the word private", 2400);
+  c.delegate("find", 2600);
+  c.tick();
+  assert.equal(c.state().reader, "find_in_pdf");
+  await Promise.resolve();
+  assert.equal(c.state().reader, undefined);
+  assert.deepEqual(rows, [{ source: "reader", tool: "find_in_pdf", error: "notFound" }]);
+  c.input("在聊天里问，下一页", 3100);
+  c.delegate("chat", 3400);
+  c.tick();
+  assert.equal(c.asked[0].text, "下一页");
+  c.progress({ model: { voice_tools: { read_page: "read" } } });
+  for (let i = 1; i < 7; i++) c.progress({ step: { tool: "read_page", args: { pdf_page: i } } });
+  const count = c.sent.length;
+  const action = { tool: "read_page", error: true, summary: "private cause", result: "private log" };
+  c.progress({ action });
+  c.progress({ action }, true);
+  assert.deepEqual(rows.slice(1), [{ source: "chat", action }, { source: "chat", action }]);
+  assert.equal(c.sent.length, count);
+  c.read(null, "private response");
+  assert.equal(rows.at(-1).problem, "private response");
+  assert.doesNotMatch(JSON.stringify(c.sent), /private/);
+  c.dispose();
+  c.progress({ action });
+  assert.equal(rows.length, 4);
+});
+
 test("a late delegation takes the matching phrase and the page at speech onset", (t) => {
   let page = 6, now = 100;
   t.mock.method(performance, "now", () => now);

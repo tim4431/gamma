@@ -1,26 +1,61 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { LazyBoundary } from "../shared/ui/lazy.jsx";
 import { DockContent } from "./DockActions.jsx";
 import DockHeader, { panelId, tabId } from "./DockHeader.jsx";
 import "./dock.css";
 
+// A move across splitters or into another tab group replaces the pane.
+// Keep a tool with a live connection mounted above those splitters and
+// move its DOM container instead. Closing the tool removes its last slot.
+const Host = createContext(null);
+
+export function PersistentDock({ id, tool, children }) {
+  const [place, setPlace] = useState(null);
+  const host = useMemo(() => {
+    const body = document.createElement("div");
+    body.style.display = "contents";
+    return { id, body, setPlace, attach(node) {
+      if (node) node.appendChild(body);
+      else body.remove();
+    } };
+  }, [id]);
+  return (
+    <Host.Provider value={host}>
+      {children}
+      {place && createPortal(
+        <DockContent slot={place.slot} hidden={place.hidden}>
+          <LazyBoundary>{tool.render(place.active)}</LazyBoundary>
+        </DockContent>, host.body)}
+    </Host.Provider>
+  );
+}
+
 // A pane, even a single tool, owns exactly one header. Each tool can put
 // controls there without knowing about panes, tab order, or how it opens.
 function DockPane({ pane, tools, folded, active = true, guideAnchor, ...controls }) {
   const [el, setSlot] = useState(null);
   const slot = useMemo(() => el && { el, guideAnchor }, [el, guideAnchor]);
+  const host = useContext(Host);
+  const here = host && pane.tabs.includes(host.id);
+  const hiddenHost = !!folded || pane.active !== host?.id;
+  useLayoutEffect(() => {
+    if (!here) return;
+    host.setPlace({ slot, hidden: hiddenHost, active: !hiddenHost && active });
+    return () => host.setPlace(null);
+  }, [host, here, hiddenHost, active, slot]);
   return (
     <div className="dockWindow dockPane" data-dock-pane={folded ? undefined : pane.id}>
       {!folded && <DockHeader {...controls} tools={tools} pane={pane} slotRef={setSlot} />}
       {pane.tabs.map((id) => {
         const hidden = folded || id !== pane.active;
         return (
-          <div key={id} id={panelId(id)} role="tabpanel" aria-labelledby={tabId(id)}
+          <div key={id} id={panelId(id)} role="tabpanel" aria-labelledby={tabId(id)} ref={id === host?.id ? host.attach : null}
             className={id === pane.active ? "dockWindowBody" : "dockWindowBody inactive"} inert={!!hidden}>
-            <DockContent slot={slot} hidden={!!hidden}>
+            {id !== host?.id && <DockContent slot={slot} hidden={!!hidden}>
               <LazyBoundary>{tools[id].render(!hidden && active)}</LazyBoundary>
-            </DockContent>
+            </DockContent>}
           </div>
         );
       })}

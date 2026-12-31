@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { t } from "../shared/i18n/i18n.js";
 import { useStableActions } from "../shared/lib/stableActions.js";
 import { MicIcon, MicOffIcon, StopIcon, XIcon } from "../shared/ui/Icons";
@@ -8,6 +9,7 @@ import { liveVoice } from "./liveVoice.js";
 import { askVoiceAgent } from "./voiceCommands.js";
 import { voiceTurns } from "./voiceTurns.js";
 import { runVoiceTool, voiceTools } from "./voiceTools.js";
+import { activityRow, VoiceActivity } from "./VoiceActivity.jsx";
 import VoiceOrb from "./VoiceOrb.jsx";
 import "./voice.css";
 
@@ -31,7 +33,7 @@ function Control({ label, onClick, children, className = "" }) {
   );
 }
 
-export default function VoiceMode({ settings, available, supportsLive, openSettings, onPdf, onAsk, onSteer, onSave,
+export default function VoiceMode({ settings, available, supportsLive, openSettings, setLiveCall, reveal, onPdf, onAsk, onSteer, onSave,
   needsChat, context, computer, chatAvailable, onEnd, conversation, stop, busy, last, failed }) {
   const live = settings.voiceEngine === "live";
   const engine = live ? "GPT-Live" : "Realtime API";
@@ -40,7 +42,8 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
     : !canCall() ? t("Voice mode needs WebRTC and microphone access over HTTPS or localhost.") : "";
   const [phase, setPhase] = useState("intro");
   const [caption, setCaption] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState(null);
+  const [activity, setActivity] = useState([]);
   const [muted, setMuted] = useState(false);
   const [captions, setCaptions] = useState({});
   const [playing, setPlaying] = useState(false);
@@ -62,9 +65,9 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
 
   const actions = useStableActions({
     end() { release(); onEnd(); },
-    fail(message = t("The voice session failed. Try again.")) {
+    fail(message = t("The voice session failed. Try again."), detail) {
       release();
-      setError(message);
+      setError({ message, detail: typeof detail === "string" ? detail : "" });
       setPhase("intro");
     },
     show(next, text) {
@@ -78,6 +81,10 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
     silence: () => call.current?.silence(),
     onSpeaking: setPlaying,
     update: (state) => { setCaptions(state); setPhase("listening"); },
+    activity(event) {
+      const row = activityRow(event);
+      setActivity((prev) => [row, ...prev]);
+    },
     pdf: (command) => pdfFeedback(onPdf?.(command)),
     currentPage: () => onPdf?.({ type: "status" })?.page,
     needsChat: (text) => needsChat || askVoiceAgent(text, context()),
@@ -92,21 +99,22 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
     steer: (text) => !!pending.current && onSteer(text, pending.current),
     submit: (text, request) => onAsk(text, request),
     answer(text) {
+      const problem = pending.current?.problem;
       pending.current = null;
       setTurnId("");
       if (!live) {
         if (text == null) return actions.end();
         call.current.enable(!muted);
       }
-      turns.current.read(text);
+      turns.current.read(text, problem);
     },
     async ask(text, page, recent) {
       const request = { page, live, controller: new AbortController(), confirming: live && computer };
       pending.current = request;
       if (live && !computer) {
         request.recent = recent;
-        request.progress = (event) => {
-          if (pending.current === request) turns.current?.progress(event);
+        request.progress = (event, steering) => {
+          if (pending.current === request) turns.current?.progress(event, steering);
         };
       }
       if (!live) call.current.enable(false);
@@ -118,6 +126,7 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
           const approved = await context().confirm("computer", request.controller.signal, text);
           request.confirming = false;
           if (!approved) {
+            request.problem = t("declined");
             if (pending.current === request) actions.answer(null);
             return;
           }
@@ -125,7 +134,7 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
         if (pending.current !== request) return;
         firstMessage.current = !conversation;
         sent = await actions.submit(text, request);
-      } catch { sent = false; }
+      } catch (err) { request.problem = err?.message; sent = false; }
       if (pending.current !== request) return;
       if (!sent) firstMessage.current = false;
       if (sent?.turnId) setTurnId(sent.turnId);
@@ -143,7 +152,8 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
     if (call.current || issue) return;
     firstMessage.current = false;
     setMuted(false);
-    setError("");
+    setError(null);
+    setActivity([]);
     setCaption("");
     setTurnId("");
     setPlaying(false);
@@ -163,6 +173,7 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
   }, [conversation, actions, busy]);
 
   useLayoutEffect(() => {
+    if (live) setLiveCall({ end: actions.end });
     const hide = () => { if (document.hidden) actions.end(); };
     const key = (e) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
@@ -174,14 +185,16 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
     const scroll = () => turns.current?.pageChanged?.();
     if (live && onPdf) document.addEventListener("scroll", scroll, true);
     window.addEventListener("pagehide", actions.end);
-    window.addEventListener("keydown", key, true);
+    // Let a dock drag, layout menu or confirmation consume Escape first.
+    document.addEventListener("keydown", key);
     if (explained === engine) start();
     return () => {
+      if (live) setLiveCall(null);
       release();
       document.removeEventListener("visibilitychange", hide);
       document.removeEventListener("scroll", scroll, true);
       window.removeEventListener("pagehide", actions.end);
-      window.removeEventListener("keydown", key, true);
+      document.removeEventListener("keydown", key);
     };
   }, []);
 
@@ -199,7 +212,7 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
   }
 
   const close = <Control label={t("End voice mode")} className="chatVoiceEnd" onClick={actions.end}><XIcon size={16} /></Control>;
-  if (phase === "intro") {
+  if (phase === "intro" && !(reveal && error)) {
     return (
       <div className="chatVoiceIntro">
         <div className="chatComposerBar">
@@ -208,10 +221,14 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
           <span className="chatComposerSpacer" />
           {close}
         </div>
-        {error ? <div role="alert">{error}</div> : null}
+        {error && <div role="alert">{error.message}
+          {error.detail && <details className="chatErrorDetails"><summary>{t("Details")}</summary><pre>{error.detail}</pre></details>}
+        </div>}
+        {live && <VoiceActivity rows={activity} />}
         <div>{issue || (live
           ? t("GPT-Live receives audio, requested passages, tool status and short answers. The mic stays on while chat works. OpenAI bills by time, even when muted.")
           : t("OpenAI Realtime receives live audio and chat answers for playback. API charges apply."))}</div>
+        {!issue && live && <div>{t("GPT-Live answers casual questions directly. Try “next page” for a reader command or “ask in chat” for your agent.")}</div>}
         {!issue && <div>{live && !chatAvailable ? t("Choose a chat model for document questions and edits.")
           : live ? t("Your agent handles chat requests and may cost extra. Gamma Chat can use a short excerpt of the last spoken exchange for follow-ups. Gamma asks before changes.")
           : t("Voice mode can share requested passages with OpenAI. Document questions and edits use your chat model and its tool permissions.")}</div>}
@@ -236,6 +253,22 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
     onClick={toggleMute}>{muted ? <MicOffIcon /> : <MicIcon />}</Control>;
   const interrupt = <Control label={t("Stop reading aloud")} className="chatMicBtn"
     onClick={() => turns.current?.interrupt()}><StopIcon size={16} /></Control>;
+  if (live && reveal) {
+    const notice = error ? t("The voice session failed. Try again.")
+      : captions.working && last?.approval ? t("Waiting for your approval")
+      : activity[0]?.failed ? t("Voice activity") + " · " + t("Failed")
+      : captions.working ? t("Working in chat…") : "";
+    return createPortal(
+      <div className={"chatComposerBar chatVoice chatVoiceFloat" + (muted ? " muted" : "")}>
+        <button type="button" className="uiBtn sm chatVoiceText" onClick={reveal} title={t("Open chat")}>
+          <strong>{engine}{!error && " · " + label}</strong>
+          {notice && <span role="status">{notice}</span>}
+        </button>
+        {!error && speaking && interrupt}
+        {!error && !connecting && mic}
+        {close}
+      </div>, document.body);
+  }
   if (live && !connecting) return (
     <div className="chatVoiceLive">
       <div className={"chatComposerBar chatVoice" + (muted ? " muted" : "")}>
@@ -249,10 +282,12 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
         {captions.input && <><b>{t("You")}</b><span>{captions.input.slice(-140)}</span></>}
         {captions.output && <><b>{engine}</b><span>{captions.output.slice(-140)}</span></>}
       </div>
+      {captions.reader && <div className="chatVoiceTask" role="status">{t("Reader")} · {captions.reader}</div>}
       {captions.working && <div className="chatVoiceTask">
         <span role="status">{t("Working in chat…")}</span>
         {stop && <button type="button" className="uiBtn sm" onClick={stop.onClick}>{stop.label}</button>}
       </div>}
+      <VoiceActivity rows={activity} />
     </div>
   );
   return (

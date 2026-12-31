@@ -1749,8 +1749,13 @@ of an existing chat answer. A newer utterance cancels pending reader work.
 
 #### GPT-Live
 
-`chat/liveVoice.js` handles client delegation. Live manages speech and
-interruptions continuously. Its two transcript streams have timestamps
+`chat/liveVoice.js` handles client delegation. Live decides when to delegate
+using `live_instructions` in `backend/gamma/ai_voice.py`. The instructions
+ask it to answer casual conversation directly and delegate reader commands,
+document questions, workspace tasks and explicit requests to ask in chat.
+The client cannot infer that decision from captions or observe Live's
+internal reasoning. Live manages speech and interruptions continuously.
+Its two transcript streams have timestamps
 and can overlap. There is no final transcript event. Display captions
 separately, keep them in memory only and use the audio track to detect
 playback. Muting disables the outbound track and discards pending input.
@@ -1791,6 +1796,13 @@ to stop speaking. Stopping the chat task uses the chat's own Stop button.
   attempts, approvals and results. It sends no query, raw tool log or link.
   Deduplicate consecutive updates and limit routine updates to six per
   delegation. Approval requests and decisions can still get through.
+- **Voice activity** shows reader commands, chat actions and handoff
+  outcomes in this call. Record local results before filtering audio
+  updates so a failed tool stays visible during a correction and after
+  the six routine updates. The list keeps tool names and failure details
+  in component state. It clears on retry or exit. Local error text never
+  goes into the audio updates. A chat action's regular step still has
+  its arguments and output in the saved conversation.
 - Strip Markdown and citation links from the final answer. Estimate a
   360-token excerpt using Gamma's multilingual heuristic. Split at sentence
   or clause boundaries where possible, conservatively fitting each part
@@ -1835,7 +1847,15 @@ chat and prevents late results from reaching another session.
 The sphere in the composer samples microphone and speaker levels in Web
 Audio. Muting or requesting reduced motion stops the canvas animation.
 
-Hiding the tab, closing the dock or changing the document, conversation
+The Chat window uses `PersistentDock` in `workspace/DockSlot.jsx`. Its
+portal container moves between panes, so changing the split, group or
+side preserves the same WebRTC session. While another tool covers Chat
+or the pane is folded, Live renders its controls outside the inert panel.
+`usePhonePanels` keeps a Live call mounted across the compact breakpoint
+and handles an explicit close on a phone. Realtime ends when Chat becomes
+inactive. A drag or menu can consume Escape before the voice handler.
+
+Hiding the browser tab, closing Chat or changing the document, conversation
 or agent ends the session. Capture and playback stop immediately. A
 connected Live call sends `session.close` and waits up to three seconds
 for `session.closed` before releasing the peer.

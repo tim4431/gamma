@@ -378,7 +378,7 @@ export default function ChatDock({
   // turn on). A computer's agent picked, the chat talks to it
   // through chat/computer/.
   agents = null, localAgents = null,
-  active,
+  active, setLiveCall, reveal,
 }) {
   const [loadedMessages, setChatMessages] = useState(NO_MESSAGES);
   const [shownFor, setShownFor] = useState(null); // the bucket loadedMessages are of
@@ -724,11 +724,12 @@ export default function ChatDock({
   // Only Gamma Chat's delegated turns use the optional task model.
   const voiceSettings = { voiceEngine, dictationModel, dictationLang, chatModel };
   const supportsLive = !!aiInfo?.voice_engines?.includes("live");
-  // A hidden dock must never keep listening, nor carry a result to the
-  // next page, agent, or someone else's conversation.
+  // Live moves its controls out of a folded or covered dock. A closed
+  // window or a different conversation still ends it.
+  const voiceVisible = active || voiceEngine === "live";
   useLayoutEffect(() => {
     setVoice(false);
-  }, [session, chatKey, pdfFile, agent.id, active, readOnly, shownChat, closed, dictationLang, voiceModeEnabled, voiceEngine, voiceModel, aiInfo?.realtime, supportsLive]);
+  }, [session, chatKey, pdfFile, agent.id, voiceVisible, readOnly, shownChat, closed, dictationLang, voiceModeEnabled, voiceEngine, voiceModel, aiInfo?.realtime, supportsLive]);
   const [recSecs, setRecSecs] = useState(0);
   const recRef = useRef(null); // {recorder, blob, canceled, autoSend, baseText, analyser, amps}
   const waveCanvasRef = useRef(null);
@@ -1705,7 +1706,7 @@ export default function ChatDock({
           if (voice) {
             if (ev.action || ev.plan) voiceAnswerStart = acc.length;
             if (ev.steered) voiceAnswerStart = 0;
-            if (!voice.steers?.size && (ev.step || ev.action || ev.approval || ev.model)) voice.progress?.(ev);
+            if (ev.step || ev.action || ev.approval || ev.model) voice.progress?.(ev, !!voice.steers?.size);
           }
           if (ev.steer) {
             // The reply takes queued messages in under this id (Steer).
@@ -1827,6 +1828,7 @@ export default function ChatDock({
       // that the provider failed — the server says that in-band.
       const reason = err?.name === "TypeError"
         ? t("lost the connection to the server ({message})", { message: err.message }) : err.message;
+      if (voice?.live) voice.problem = stopped ? t("Stopped") : reason;
       // A reply that never started is an error (`error: true`): shown as a
       // card and saved so the failure is visible after a reload, but never
       // replayed to the model as an answer. A reply cut off mid-stream keeps
@@ -1873,6 +1875,7 @@ export default function ChatDock({
     }
     // Use this request's own answer, even if a different message is now
     // last in the transcript. Don't read an answer that missed a correction.
+    if (voice?.steers?.size && ended) voice.problem = t("The reply ended before your correction arrived. Please ask again.");
     if (voice) return ended && !voice.steers?.size ? { text: acc.slice(voiceAnswerStart) } : false;
     return ended;
   }
@@ -2938,6 +2941,7 @@ export default function ChatDock({
         ) : null}
         {voice && voiceModeEnabled ? (
           <VoiceMode settings={voiceSettings} available={!!aiInfo?.realtime} supportsLive={supportsLive}
+            setLiveCall={setLiveCall} reveal={!active && voiceVisible ? reveal : null}
             computer={onComputer} chatAvailable={!!(onComputer || (canTakeQueued && voiceRole?.state !== "missing"))} onPdf={onVoicePdf}
             openSettings={openSettings} onSave={saveVoiceTurn}
             context={voiceContext}
@@ -2958,11 +2962,13 @@ export default function ChatDock({
               // Never enqueue an utterance behind a different turn or
               // replace a draft put in the composer while listening.
               if (voiceRole?.state === "missing") {
-                setStatus(t("Choose a voice chat model in Settings → AI → Models."));
+                request.problem = t("Choose a voice chat model in Settings → AI → Models.");
+                setStatus(request.problem);
                 return false;
               }
               if (replying || chatInput.trim() || !(onComputer ? side.ready(text) : canTakeQueued)) {
-                setStatus(t("Voice message not sent. Check the chat and try again."));
+                request.problem = t("Voice message not sent. Check the chat and try again.");
+                setStatus(request.problem);
                 return false;
               }
               return sendChatMessage({ text, voice: request });

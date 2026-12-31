@@ -409,6 +409,8 @@ To choose the model Gamma Chat uses for spoken questions, go to **Settings → A
 
 With GPT-Live, try “explain Figure 3”, then “just the dashed line” while Gamma AI is working. If the reply can still take your correction, it appears in the same chat. If it misses the reply, check chat and ask again. GPT-Live receives brief tool updates. Gamma Chat can use a short excerpt of your last spoken exchange to understand a follow-up. The excerpt stays out of saved chat history.
 
+GPT-Live normally answers casual questions itself. It asks Gamma to handle reader commands, questions about your document and changes to your workspace. Expand **Voice activity** below the captions to see which reader command or chat tool ran and why an action failed. The list lasts for the call. For a request sent to AI Chat, you can also expand the steps above its written answer and select a tool to inspect its inputs and output.
+
 GPT-Live captions can be incomplete. Review proposed changes in Gamma AI before approving them, including “highlight this”. If you chose an agent on your computer, Gamma asks you to confirm the words before sending them. That agent uses its own permissions.
 
 With a PDF open, try “Which figure best supports that claim? Circle it.” Gamma Chat uses the page you were reading when you started speaking. A chat model that can see images and use tools can frame the figure, leaving your notes and PDF unchanged. This uses **View pages and handwriting** and **Show pages**. Like a quoted passage, the frame stays visible until you click outside it, press Escape or open another citation. Click its citation in chat to see it again. You can type the same request.
@@ -419,7 +421,9 @@ Document questions and edits use your selected chat agent and the context attach
 
 You can ask a follow-up such as “remove the translation you just added”. Gamma Chat can use the earlier tool results in this conversation to identify the change. Check the proposed deletion in the approval card when prompted.
 
-Speak your next request or tap **Stop reading aloud** to interrupt speech. Use the separate **Stop** control for a running chat task. Tap the microphone to mute, or use **End voice mode** to finish the call. Switching tabs or changing engines ends the call. A chat request already sent can continue after the call ends.
+Speak your next request or tap **Stop reading aloud** to interrupt speech. Use the separate **Stop** control for a running chat task. Tap the microphone to mute, or use **End voice mode** to finish the call. A chat request already sent can continue after the call ends.
+
+Moving or grouping windows keeps GPT-Live connected. If you fold Chat or switch to another panel in the group, the microphone stays on unless muted. Use the floating controls to mute or end the call, or tap **GPT-Live** to return to Chat. Closing Chat, hiding the browser tab, changing the document or conversation, or switching agents or voice engines ends the call.
 
 Under **Settings → AI → Models → Voice** you can change four settings for this browser.
 
