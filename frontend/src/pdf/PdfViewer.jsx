@@ -40,7 +40,7 @@ import { PdfOutline } from "./PdfOutline.jsx";
 import { locateCitation } from "./pdfCitation.js";
 import { charEnd } from "../shared/lib/textnorm.js";
 import { pageSearchText } from "./pageChars.js";
-import { voiceExcerpt, voiceFind, voiceZoom } from "./voiceReader.js";
+import { voiceExcerpt, voiceFind, voiceTranslate, voiceZoom } from "./voiceReader.js";
 import { noteBadgeAnchor } from "./noteAnchor.js";
 import { selectionLines } from "./selectionLines.js";
 import { readsBefore, viewportRects } from "./textOrder.js";
@@ -1885,7 +1885,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     const translate = cbRef.current.onTranslate;
     if (!doc || !translate || docUrlRef.current !== url) return;
     lastJobRef.current.set(url, { pages, label, references, focus, whole });
-    translateState.startJob(url, {
+    return !!translateState.startJob(url, {
       doc, pages, label, key: translateKeyRef.current, parallel: translateParallelRef.current, references, translate,
       focus, fresh: !!focus,
       brief: cbRef.current.onTranslateBrief || null,
@@ -1915,7 +1915,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     translateCtlRef.current = {
       halt: () => translateState.halt(transUrlRef.current),
       setShown: (shown) => translateState.setShown(transUrlRef.current, shown),
-      translatePage: () => runTransJob([curPageRef.current], `p.${curPageRef.current}`),
+      translatePage: (page = curPageRef.current) => runTransJob([page], `p.${page}`),
       translateDoc: () => {
         const key = translateKeyRef.current;
         const done = translateState.entries(transUrlRef.current);
@@ -1924,7 +1924,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           const e = done.get(p);
           if (!(e && e.done && e.key === key)) pages.push(p);
         }
-        runTransJob(nearestFirst(pages), "document", false, null, true);
+        return runTransJob(nearestFirst(pages), "document", false, null, true);
       },
       // The pages whose reference lists stayed original, translated now.
       translateReferences: () => {
@@ -2482,6 +2482,13 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       const at = viewportPage();
       if (command.type === "status") return { page: at, pages: numPages, zoom: Math.round(scale * 100), flow: pageFlow };
       if (command.type === "read") return readForVoice(command.page ?? at, current);
+      if (command.type === "translate") {
+        if (!cbRef.current.onTranslate || !translateKey) return { error: "unavailable" };
+        const page = command.page ?? at;
+        if (!Number.isInteger(page) || page < 1 || page > numPages) return { error: "invalid" };
+        const state = translateState.buttonState(translateState.snapshot(url), translateKey, page, numPages);
+        return voiceTranslate(command.mode, page, state, translateCtlRef?.current);
+      }
       if (command.type === "find") {
         if (!searchRef?.current || !scrollToPositionRef.current) return { error: "unavailable" };
         const show = async (hit, signal) => {

@@ -1,4 +1,5 @@
 import { gammaLinksIn, isSourceLink } from "../shared/model/gammaLinks.js";
+import { openLibraryPaper } from "./voiceLibrary.js";
 
 const positive = { type: "integer", minimum: 1, maximum: 100000 };
 const range = (minimum, maximum) => ({ type: "integer", minimum, maximum });
@@ -14,6 +15,8 @@ function tool(name, description, permission, properties, required, run) {
   };
 }
 
+const libraryPaper = tool("open_library_paper", "Open a PDF by title in the current library. Ask the caller to choose if ambiguous.", ["search", "show"],
+  { query, cancel: choice("yes") }, [], openLibraryPaper);
 const reader = [
   tool("get_reader_state", "Get the current PDF page, total pages, zoom percent and layout.", "view", {}, [],
     (c) => c.pdf({ type: "status" })),
@@ -36,6 +39,9 @@ const reader = [
   tool("highlight_selection", "Highlight only the live PDF text selection on explicit request. For other passages, regions or drawing, use ask_chat.", "comment",
     {}, [], (c) => c.pdf({ type: "highlight" })),
 ];
+const translation = tool("translate_pdf", "Control the open PDF's translated view using the reader's translation settings.", ["read", "show"],
+  { mode: choice("page", "document", "hide", "off", "stop"), page: positive }, ["mode"],
+  (c, { mode, page }, signal) => c.pdf({ type: "translate", mode, page, signal }));
 const selection = tool("read_selection", "Read the passages currently selected in the reader or notes.", "read", {}, [],
   (c) => ({ text: c.selected }));
 const citations = tool("list_citations", "List numbered sources in the latest chat answer with citations.", "read", {}, [],
@@ -64,6 +70,7 @@ export function recentSources(messages) {
 
 function offered(context) {
   const list = context.pdf ? [...reader] : [];
+  if (context.live && context.pdf) list.push(translation);
   if (context.selected) list.push(selection);
   if (context.links.length) {
     list.push(citations);
@@ -71,6 +78,7 @@ function offered(context) {
   }
   if (context.back) list.push(back);
   if (context.chat) list.push(chat);
+  if (context.live && context.openPaper && context.papers) list.push(libraryPaper);
   return list.filter(({ permissions }) => permissions.every((key) => context.permission(key) !== "off"));
 }
 
@@ -95,7 +103,25 @@ export async function runVoiceTool(context, call, signal, current = () => contex
 
   let latest = context;
   const approved = new Set();
+  if (entry === libraryPaper) {
+    if (!!args.cancel === !!args.query) return { error: "invalid" };
+    if (args.cancel) return { paperCancelled: true };
+  }
+  if (entry === translation || entry === libraryPaper) {
+    if (args.mode !== "page" && args.page != null) return { error: "invalid" };
+    // One task-specific prompt covers both permissions.
+    // Always confirm a whole-document job, which can incur many requests.
+    const whole = args.mode === "document";
+    if (whole || entry.permissions.some((p) => context.permission(p) === "ask")) {
+      const prompt = whole ? "translate_pdf_document" : entry.schema.name;
+      if (!await context.confirm(entry.permissions[0], signal, prompt) || signal.aborted) return { error: "denied" };
+      latest = current();
+      if (!offered(latest).includes(entry)) return { error: "unavailable" };
+      for (const p of entry.permissions) approved.add(p);
+    }
+  }
   for (const permission of entry.permissions) {
+    if (approved.has(permission)) continue;
     if (permission !== "comment" && latest.permission(permission) !== "ask") continue;
     if (!await latest.confirm(permission, signal) || signal.aborted) return { error: "denied" };
     approved.add(permission);
@@ -103,7 +129,7 @@ export async function runVoiceTool(context, call, signal, current = () => contex
     if (!offered(latest).includes(entry)) return { error: "unavailable" };
   }
   if (entry.permissions.some((p) => latest.permission(p) === "ask" && !approved.has(p))) return { error: "denied" };
-  const result = await entry.run(context, args, signal);
+  const result = await entry.run(entry === libraryPaper ? latest : context, args, signal, call);
   if (!result || signal.aborted) return { error: "unavailable" };
   const limit = Math.min(4000, context.readLimit || 4000);
   if (result.text?.length > limit) return { ...result, text: result.text.slice(0, limit), truncated: true };

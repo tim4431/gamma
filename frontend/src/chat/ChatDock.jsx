@@ -45,6 +45,7 @@ import { rankLibraryPages } from "../library/librarySearch";
 import { filedIn, topPageOf } from "../library/libraryUtils";
 import { extensionIcon } from "../extensions/ExtensionButton";
 import { fileHash, isPdf, pageDocument, pdfFileHash } from "../documents/pageDocument.js";
+import { libraryDocument } from "../documents/library.js";
 import { ActionMenu, MenuItem, MenuScope } from "../shared/ui/Menus";
 import { backdropPress, keepSelection } from "../shared/ui/press.js";
 import { useAltVariant } from "../shared/ui/altVariant.js";
@@ -350,7 +351,7 @@ export default function ChatDock({
   agentReadChars, agentPerms, setAgentPerms, agentSystem,
   agentEnabled, setAgentEnabled, onLibraryChange, onNotesChange, onAgentEvent,
   // Opens a page the reply links to (/?page=<id>) in place.
-  onOpenPage,
+  onOpenPage, onVoicePaper,
   // The account's extensions (extensions/useExtensions.js), null for a guest,
   // a share view and with extensions off: `chatExtensions` can be attached,
   // `loading` until they are known, open(id) shows one's view. `personal`:
@@ -533,6 +534,7 @@ export default function ChatDock({
   // call again while it runs, instead of waiting, and a card drawn again
   // says its answer.
   const [answeredApprovals, setAnsweredApprovals] = useState(() => new Map());
+  const decidingApprovals = useRef(new Set());
   // What the agent may do here after applying the shared permissions.
   const agentReads = READ_TOOLS.some(perm);
   const agentWrites = WRITE_TOOLS.some(perm);
@@ -573,12 +575,21 @@ export default function ChatDock({
   // leaves it; "Allow in this chat" is kept for the conversation and
   // "Always allow" sets the permission in Settings — once the server took it.
   async function decideApproval(approval, decision, note = "") {
-    await apiJson(`${API}/ai/approvals/${encodeURIComponent(approval.id)}`, {
-      method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ decision, ...(note ? { note } : {}) }),
-    });
+    // A click and a spoken decision can arrive together. Let only the first
+    // one through and keep the card available if that request fails.
+    if (decidingApprovals.current.has(approval.id) || answeredApprovals.has(approval.id)) return false;
+    decidingApprovals.current.add(approval.id);
+    try {
+      await apiJson(`${API}/ai/approvals/${encodeURIComponent(approval.id)}`, {
+        method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ decision, ...(note ? { note } : {}) }),
+      });
+    } finally {
+      decidingApprovals.current.delete(approval.id);
+    }
     setAnsweredApprovals((done) => new Map(done).set(approval.id, decision));
     if (decision === "chat") updateGrants((store) => withGrant(store, activeUser(), conversationId(chatMessages), approval.perm));
     if (decision === "always") changePermission(setAgentPerms, chatKind, approval.perm, "allow");
+    return true;
   }
   // The block the user's cursor is on shows as a "Cursor" chip (like a PDF
   // selection) and rides with the message as focus_block_id; its × leaves it
@@ -729,7 +740,15 @@ export default function ChatDock({
   const voiceVisible = active || voiceEngine === "live";
   useLayoutEffect(() => {
     setVoice(false);
-  }, [session, chatKey, pdfFile, agent.id, voiceVisible, readOnly, shownChat, closed, dictationLang, voiceModeEnabled, voiceEngine, voiceModel, aiInfo?.realtime, supportsLive]);
+  }, [session, agent.id, voiceVisible, readOnly, shownChat, closed, dictationLang, voiceModeEnabled, voiceEngine, voiceModel, aiInfo?.realtime, supportsLive]);
+  const voiceDestination = useRef(null);
+  useLayoutEffect(() => {
+    // Only the specific PDF the caller just asked to open can inherit the
+    // call. Ordinary tab changes, replacement files and workspaces end it.
+    const target = voiceDestination.current;
+    voiceDestination.current = null;
+    if (!target || target.signal.aborted || target.id !== chatKey || target.url !== doc?.url) setVoice(false);
+  }, [chatKey, pdfFile]);
   const [recSecs, setRecSecs] = useState(0);
   const recRef = useRef(null); // {recorder, blob, canceled, autoSend, baseText, analyser, amps}
   const waveCanvasRef = useRef(null);
@@ -1606,6 +1625,7 @@ export default function ChatDock({
     if (voice?.live) {
       voice.queue = replyQueue;
       voice.steers = new Set();
+      voice.waiting = new Map();
     }
     // What the reply streamed before messages the user steered into it, and
     // those messages (chat/chatQueue.js): each steer closes the reply's
@@ -1649,6 +1669,7 @@ export default function ChatDock({
     let running = null; // the tool call running now ({"step"} line), until its action lands
     let helpers = []; // the helpers that call started ({"helper"} lines), each one's latest state
     let approval = null; // its approval card ({"approval"} line), while the user decides
+    if (voice?.live) voice.currentApproval = () => ctrl.signal.aborted ? null : approval;
     const handoffs = []; // blocked papers this reply waits on ({"handoff"} lines)
     let trimmed = null; // {"trimmed": {turns}} — oldest messages left out to fit the window
     let shortened = null; // {"shortened": {items, budget, asked}} — passages that went short
@@ -1686,7 +1707,7 @@ export default function ChatDock({
           ...chatRequest(text, prevMessages, { parts: taken, selectedDocs, extensions, includeNotes, attach: sendingPdf, model, key: sendKey }),
           ...(voice && { voice: true, voice_engine: voice.live ? "live" : "realtime",
             voice_page: voice.page, voice_language: transcriptionLanguage(dictationLang),
-            ...(voice.recent && { voice_recent: voice.recent }),
+            ...(voice.dialogue && { voice_dialogue: voice.dialogue }),
             // Effort and service tier choices belong to the typed chat model.
             ...(voiceModel !== chatModel && { model: voiceModel, effort: "", speed: "" }) }),
           stream: true,
@@ -1711,6 +1732,12 @@ export default function ChatDock({
           if (ev.steer) {
             // The reply takes queued messages in under this id (Steer).
             chatQueue.steerTo(replyQueue, ev.steer);
+            // A correction can arrive while the coordinator is still
+            // resolving the task, before the server announces a reply ID.
+            if (voice?.waiting && !voice.controller.signal.aborted) {
+              for (const [id, dialogue] of voice.waiting) steerQueued(id, dialogue, replyQueue);
+              voice.waiting.clear();
+            }
           } else if (ev.steered) {
             // It took them: the reply's message so far ends here, theirs
             // follows, and the reply goes on in a new message. A note edit
@@ -1946,8 +1973,28 @@ export default function ChatDock({
     return sendChat(text, { skills: ran, voice });
   }
   const dictationChat = onComputer ? side.chat.conversation?.id : conversationId(chatMessages);
-  function voiceContext() {
+  async function openVoicePaper(id, url, signal) {
+    const canOpen = () => !signal.aborted && chatKeyRef.current === chatKey
+      && !session.isActive(chatKey) && !session.isActive(id);
+    if (!canOpen()) return false;
+    const target = { id, url, signal };
+    voiceDestination.current = target;
+    let opened = false;
+    try {
+      opened = await onVoicePaper(id, (block) => {
+        const file = pageDocument(block);
+        return canOpen() && block.id === id && isPdf(file) && file.url === url && libraryDocument(block);
+      });
+      return opened;
+    } finally {
+      if (voiceDestination.current === target && (!opened || id === chatKey)) voiceDestination.current = null;
+    }
+  }
+  function voiceContext(readerApproval) {
     return {
+      live: voiceEngine === "live", papers: pickerPages,
+      history: onComputer ? [] : transcriptMessages,
+      openPaper: onVoicePaper && !onComputer && !readOnly && !replying ? openVoicePaper : null,
       pdf: onVoicePdf, back: onVoiceBack, openPage: onOpenPage,
       links: recentSources(transcriptMessages),
       selected: [...pdfSelections, cursorChip?.sel]
@@ -1961,15 +2008,41 @@ export default function ChatDock({
       confirm: (key, signal, text) => new Promise((resolve) => {
         const selection = key === "comment" ? voiceSelection() : null;
         if ((key === "comment" && !selection) || signal.aborted) { resolve(false); return; }
-        const abort = () => {
-          askConfirm((box) => box === prompt ? null : box);
-          resolve(false);
+        let release, settled = false;
+        const close = () => askConfirm((box) => box === prompt ? null : box);
+        const abort = () => { close(); done(false); };
+        const done = (ok) => {
+          settled = true;
+          release?.();
+          signal.removeEventListener("abort", abort);
+          resolve(ok);
+          return ok;
         };
-        const done = (ok) => { signal.removeEventListener("abort", abort); resolve(ok); };
+        // Bind voice to this rendered reader dialog only. A superseding
+        // dialog, a cancelled command or a computer prompt cannot inherit it.
+        const bind = (button) => {
+          release?.();
+          if (!button || settled) return;
+          if (selection) selection.focusCancel(button);
+          else button.focus({ preventScroll: true });
+          release = readerApproval({
+            key: text || key,
+            decide(decision) {
+              if (settled || signal.aborted || !button.isConnected) return false;
+              close();
+              if (decision === "once") return prompt.onConfirm();
+              prompt.onCancel();
+              return true;
+            },
+          });
+        };
         const prompt = {
           title: t("Voice mode"),
-          keepSelection: !!selection, focusCancel: selection?.focusCancel,
+          keepSelection: !!selection, focusCancel: readerApproval && key !== "computer" ? bind : selection?.focusCancel,
           message: key === "computer" ? t("Send this spoken request to {agent}? “{text}”", { agent: agent.label, text })
+            : text === "translate_pdf" ? t("Allow voice mode to control PDF translation using your translation settings?")
+            : text === "translate_pdf_document" ? t("Translate the entire PDF with your translation settings? Charges may apply.")
+            : text === "open_library_paper" ? t("Allow voice mode to open the requested paper in your library?")
             : key === "comment" ? t("Highlight the selected text in this PDF?")
             : key === "show" ? t("Allow voice mode to change your reading position or zoom?")
             : t("Allow voice mode to send the requested reading context to OpenAI?"),
@@ -2044,20 +2117,22 @@ export default function ChatDock({
   // a computer agent's turn, which takes it in at its next step
   // (chat/chatQueue.js). Refused because the reply ended meanwhile (404,
   // 409), it stays at the queue's front and goes as the next one.
-  async function steerQueued(id) {
-    const { reply, items } = chatQueue.queueOf(queueKey);
+  async function steerQueued(id, dialogue, key = queueKey) {
+    const { reply, items } = chatQueue.queueOf(key);
     const target = onComputer ? side.steering : reply;
     if (!target || !canSteer(items.find((m) => m.id === id), onComputer, currentPrompt)) return;
-    const item = chatQueue.steer(queueKey, id);
+    const item = chatQueue.steer(key, id);
     if (!item) return;
     try {
       if (onComputer) await side.chat.steer(target, item);
       else {
         await apiJson(`${API}/ai/chat/steer/${encodeURIComponent(target)}`,
-          { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(steerBody(item)) });
+          { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({
+            ...steerBody(item), ...(dialogue && { voice_dialogue: dialogue }),
+          }) });
       }
     } catch (err) {
-      chatQueue.unsteer(queueKey, id);
+      chatQueue.unsteer(key, id);
       if (err.status !== 404 && err.status !== 409) setStatus(t("Couldn't steer the reply: {message}", { message: err.message }));
     }
   }
@@ -2940,6 +3015,7 @@ export default function ChatDock({
         {voice && voiceModeEnabled ? (
           <VoiceMode settings={voiceSettings} available={!!aiInfo?.realtime} supportsLive={supportsLive}
             setLiveCall={setLiveCall} reveal={!active && voiceVisible ? reveal : null}
+            scope={chatKey} scopeReady={loadedFor === chatKey}
             computer={onComputer} chatAvailable={!!(onComputer || (canTakeQueued && voiceRole?.state !== "missing"))} onPdf={onVoicePdf}
             openSettings={openSettings} onSave={saveVoiceTurn}
             context={voiceContext}
@@ -2947,13 +3023,22 @@ export default function ChatDock({
               || chatDocs.length || chatIncludeNotes || chatExtensions.length || chatNotes?.length)}
             conversation={dictationChat} last={transcriptMessages.at(-1)} busy={replying}
             failed={onComputer && lastTurn !== "done"} stop={stop} onEnd={() => setVoice(false)}
-            onSteer={(text, request) => {
-              if (onComputer || !replying || !queue.reply || queueKey !== request.queue || chatInput.trim()) return false;
+            onVoiceApproval={(id, decision, request) => {
+              const card = request.currentApproval?.();
+              if (decision === "once" && (!toolsEnabled || !card?.perm || !perm(card.perm))) return false;
+              if (onComputer || readOnly || !replying || !request.live || request.controller.signal.aborted
+                || !request.queue || queueKey !== request.queue || !id || card?.id !== id
+                || transcriptMessages.at(-1)?.approval?.id !== id || (decision !== "once" && decision !== "deny")) return false;
+              return decideApproval(card, decision);
+            }}
+            onSteer={(text, request, dialogue) => {
+              if (onComputer || !replying || queueKey !== request.queue || chatInput.trim()) return false;
               const item = { id: makeId(), text };
               if (!canSteer(item)) return false;
               request.steers.add(item.id);
               chatQueue.enqueue(queueKey, item);
-              steerQueued(item.id);
+              if (chatQueue.queueOf(queueKey).reply) steerQueued(item.id, dialogue);
+              else request.waiting.set(item.id, dialogue);
               return true;
             }}
             onAsk={(text, request) => {

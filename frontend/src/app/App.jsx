@@ -7148,6 +7148,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       if (openSeqRef.current !== seq) return undefined;
       const block = subtreeData.block;
       if (!block) throw new Error("Block not found");
+      // A spoken paper choice can be cancelled or superseded while the
+      // tree loads. Recheck the selected PDF before changing the reader.
+      if (opts?.voicePaper && !opts.voicePaper(block)) return undefined;
       // A link that names a block opens the page it is on, at the block.
       if (opts?.link && block.page_id && block.page_id !== blockId) return openBlock(block.page_id, { ...opts, block: blockId });
       // What this open was asked to land on and then do; a jump or an
@@ -12449,6 +12452,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           doc={doc} focusedBlockId={focusedBlockId} homeBlocks={knownBlocks} pickerPages={pickerPages} libraryTree={libTree} pageTitle={pageTitle}
           openTabs={documentTabs} recentViews={recentViews}
           onOpenPage={openPageLink}
+          onVoicePaper={async (id, voicePaper) => {
+            if (id !== focusedBlockId && !await openBlock(id, { pushNav: true, link: true, voicePaper })) return false;
+            setPdfHidden(false);
+            setPhonePanel(null);
+            return true;
+          }}
           extensionHost={profileOwner && !extensions.off ? extensions : null} personal={!!workspace?.personal}
           pdfSelections={pdfSelections} setPdfSelections={setPdfSelections}
           onVoicePdf={!homeMode && docView.viewer === "pdf" && docView.shown ? (command) => pdfReaderRef.current?.voice(command) : undefined}

@@ -1759,10 +1759,10 @@ and can overlap. There is no final transcript event. Display captions
 separately, keep them in memory only and use the audio track to detect
 playback. Muting disables the outbound track and discards pending input.
 Stopping speech silences the speaker immediately and appends an instruction
-to stop speaking. Stopping the chat task uses the chat's own Stop button.
+to stop speaking. “Stop generating” uses the active Gamma reply's Stop handler.
 
-- Only a `session.delegation.created` targeting `client` authorizes an
-  automatic handoff. Match the latest caller phrase up to the event's
+- [Client delegation](https://developers.openai.com/api/docs/guides/live-delegation)
+  supplies a task ID and timestamp. Match the latest caller phrase up to the event's
   offset with a 1.8 second gap limit on the audio timeline. Allow 300 ms
   for late fragments once clear words arrive, up to 2.4 seconds total.
   With only filler, punctuation or missing captions, send an empty thinking
@@ -1771,11 +1771,11 @@ to stop speaking. Stopping the chat task uses the chat's own Stop button.
   input after the wait, skip the extra handoff during a job or within
   ten seconds of the last request. Otherwise explain missing, stale or
   unclear captions and ask for a repeat.
-- If the current caption remains unsent for 2.4 seconds, show **Send to
-  AI Chat** for 15 seconds for a complete preview of up to 140 characters.
-  A click consumes that exact phrase once through the usual chat approval
-  path, bypassing reader shortcuts. Use a null delegation ID for this
-  caller-initiated request. Both paths use the page at speech onset.
+- For requests Live missed, wait for 1.8 seconds of caller silence.
+  Recover explicit reader and app commands, approvals, recognizable
+  document questions and requests for Chat. Use a null delegation ID.
+  Both paths consume the same caller buffer once and use the page at
+  speech onset. Only caller input can drive these paths.
 - Live receives the names of available reader shortcuts at startup and
   when a delegation finds the list has changed. Only the Realtime API
   needs function schemas. Whole commands for page movement, zoom, scrolling,
@@ -1788,12 +1788,25 @@ to stop speaking. Stopping the chat task uses the chat's own Stop button.
   the user confirms. Other delegated
   requests go to the selected agent. A computer agent gets the request
   only after the user confirms the words and keeps its own permissions.
+- Live adds two client tools. `translate_pdf` uses the viewer's existing
+  translation controller with read and show permissions. It defaults to the
+  page at speech onset. A whole document needs explicit confirmation.
+  `open_library_paper` matches accessible PDF titles in the current workspace
+  with search and show permissions. Keep up to three candidates for 30
+  seconds. Recheck the chosen item and file before navigation.
 - For Gamma AI, `tool_states(confirm_changes=True)` keeps disabled tools
   off and makes enabled edits ask even with a prior grant. `ApprovalGate`
   asks once per change, including tracked edits in Reviewing. A request
   unable to present approvals cannot use those tools.
+- `voiceApproval.js` accepts an explicit single-use decision for the one
+  active card or reader prompt. Wait for the entire caller phrase, even
+  when the delegation splits a negation. Check the time, card identity,
+  current permissions and reply before applying the decision. Chat uses
+  the same endpoint as a click. Never pass a decision through task
+  rewriting, steering or the computer agent confirmation.
 - A follow-up can [steer](#queue-and-steer) only the active reply to the
-  original voice request. Remove any unaccepted correction before the queue
+  original voice request. Hold an early correction until the reply ID
+  arrives. Remove any unaccepted correction before the queue
   can send it as a separate turn. Suppress playback of a superseded answer.
 - The model event carries `voice_tools`, a map from the selected model's
   enabled tools to permission groups. Only group names go to Live up front.
@@ -1802,7 +1815,7 @@ to stop speaking. Stopping the chat task uses the chat's own Stop button.
   short, silent `session.thinking.append` updates from those groups, tool
   attempts, approvals and results. It sends no query, raw tool log or link.
   Deduplicate consecutive updates and limit routine updates to six per
-  delegation. Approval requests and decisions can still get through.
+  delegation. A waiting card prompts the caller via `session.commentary.append`.
 - **Voice activity** shows reader commands, chat actions and handoff
   outcomes in this call. A completed Gamma Chat request without actions
   shows **No tools used**. A skipped handoff or request to repeat does
@@ -1831,12 +1844,23 @@ system prompt, context, citations, tool registry and approvals.
 The newest message gets the voice guidance and physical page number.
 [The PDF budget](ai_context.md) makes room for that page. In a page chat
 with a document, spoken searches default to [the current file](ai_tools.md#search_library-both-scopes).
-For a Live follow-up with a reference to an earlier exchange, `voice_recent`
-can quote up to 180 characters of the caller and 300 of the reply from the
-past 30 seconds. Keep the last consumed question separate from actionable
-captions so a follow-up or spelling correction can refer to it even with
-no spoken answer. Use the quoted text only to resolve references. It stays
-out of saved history, typed turns, steers and computer agent requests.
+At startup, when read permission allows, Live receives up to four recent
+chat excerpts (200 characters each). `liveDialogue.js` separately tracks the
+call's caller and Live captions, reader results and spoken chat answers.
+Gamma Chat requests and corrections carry the prior exchanges in
+`voice_dialogue` (up to 20 entries of 600 characters, 6,000 total from the
+client). This includes speech that never triggered a delegation. The
+current utterance stays separate. The buffer clears on mute, document
+switch and disconnect. It stays out of saved history and computer agent
+requests. Older clients can still send `voice_recent`.
+
+When there is prior dialogue or chat history, `plan_handoff` uses a
+short, metered call on the selected voice chat model without tools or
+attachments. It resolves the current request into a task. The draft
+appears while Chat works and goes into the current turn as an untrusted
+interpretation. The caller's original question takes precedence. A
+malformed or unavailable draft falls back to the dialogue itself.
+Corrections go straight to the active reply with the same context.
 For source questions, ask Chat to verify terminology, the passage and its
 bibliography entry before attributing a claim. The voice prompt alone
 does not guarantee that a model will call a tool.
@@ -1872,8 +1896,10 @@ controls outside the inert panel.
 and handles an explicit close on a phone. Realtime ends when Chat becomes
 inactive. A drag or menu can consume Escape before the voice handler.
 
-Hiding the browser tab, closing Chat or changing the document, conversation
-or agent ends the session. Capture and playback stop immediately. A
+Hiding the browser tab, closing Chat or manually changing the document,
+conversation or agent ends the session. A voice-requested library jump
+keeps the connection only for the validated target PDF and switches to
+that paper's chat. Capture and playback stop immediately on exit. A
 connected Live call sends `session.close` and waits up to three seconds
 for `session.closed` before releasing the peer.
 

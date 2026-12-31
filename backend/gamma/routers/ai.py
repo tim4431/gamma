@@ -38,7 +38,7 @@ from ..ai_agent import AgentLoop, ApprovalGate, Conversation, Helper, PaperWait
 from ..ai_tools import extensions as extension_tools
 from ..ai_tools.base import READ_CHARS_MAX
 from ..ai_tools.prompt import AGENT_PROMPT, CITATION_PROMPT, agent_system
-from ..ai_voice import voice_context
+from ..ai_voice import SpokenTurn, plan_handoff, spoken_context, voice_context
 from ..ai_tools.registry import (
     DATED_TOOLS,
     chat_tools,
@@ -142,6 +142,7 @@ class AIChatRequest(BaseModel):
     voice_page: int | None = Field(default=None, strict=True, ge=1, le=100000)
     voice_language: str = Field("", pattern=_VOICE_LANGUAGE)
     voice_recent: str = Field("", max_length=512)
+    voice_dialogue: list[SpokenTurn] | None = Field(None, max_length=20)
     # Context is PAGES from the user's knowledge base: `pages` (several — a
     # report across pages) or, when empty, the one page of `page_id` (the
     # open page; its PDF, if any, is derived server-side from its document,
@@ -1961,7 +1962,9 @@ def _chat_prompt(ws: str, payload, scope: dict, tools, allow_native: bool, drop:
             c["page_id"] == payload.page_id and c["doc_id"] and c["format"] in ("pdf", "text") for c in coverage)
         voice = voice_context(payload.page_id, payload.voice_page, coverage, tools, payload.voice_language,
                               document_search=scope["voice_document"],
-                              recent=payload.voice_recent if payload.voice_engine == "live" else "")
+                              recent=payload.voice_recent if scope["live_voice"] else "",
+                              dialogue=payload.voice_dialogue if scope["live_voice"] else None,
+                              task=scope.get("voice_task", ""))
         message_context = f"{message_context}\n\n{voice}" if message_context else voice
     located = next((c["selection"]["passages"] for c in coverage if c.get("selection")), None)
     budget = payload.max_pictures  # the model's field clamps it (1 … MAX_BUDGET, default DEFAULT_BUDGET)
@@ -2033,6 +2036,7 @@ class AISteer(BaseModel):
     id: str = Field(min_length=1, max_length=64)   # the client's id of the queued message
     text: str = Field(default="", max_length=ai_steer.MAX_TEXT)
     images: list = Field(default_factory=list, max_length=ai_pictures.MAX_BUDGET)
+    voice_dialogue: list[SpokenTurn] = Field(default_factory=list, max_length=20)
 
 
 @router.post("/ai/chat/steer/{reply_id}")
@@ -2313,6 +2317,9 @@ def ai_chat(payload: AIChatRequest, request: Request):
                 shown, _ = ai_pictures.request_pictures(ws, conn, item["images"], payload.max_pictures)
         lines = ai_pictures.label_lines(shown)
         content = f"{text}\n\n{lines}" if text and lines else text or lines
+        if scope["live_voice"] and item.get("voice_dialogue"):
+            context = spoken_context([SpokenTurn(**turn) for turn in item["voice_dialogue"]])
+            content = f"{context}\n\nCaller correction: {content}"
         return {"role": "user", "content": content, **({"images": ai_pictures.parts(shown)} if shown else {})}
 
     def steer_line(steering) -> str:
@@ -2355,6 +2362,22 @@ def ai_chat(payload: AIChatRequest, request: Request):
         return loop.run(first_resp)
 
     try:
+        if scope["live_voice"] and payload.voice_dialogue is not None:
+            # Resolve the spoken task once, outside all window-fit and native
+            # file retries. This call has no tools, files, images or approvals.
+            def brief(messages, system):
+                return _call_ai(messages, system, entry, rt, max_tokens=512, timeout=8,
+                                on_usage=count_usage, cache_key=cache_key + ":voice")
+
+            try:
+                task = plan_handoff(payload, brief)
+            except (UpstreamError, OSError, http.client.HTTPException):
+                # A provider may only support streaming. The agent still gets
+                # the transcript and question, and can clarify the task itself.
+                task = ""
+            if task:
+                scope["voice_task"] = task
+                answered["voice_task"] = task
         if payload.stream:
             # Open upstream eagerly: connection/auth errors still become a
             # proper HTTP error instead of dying inside a committed stream.

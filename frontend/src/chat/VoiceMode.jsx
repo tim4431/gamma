@@ -34,7 +34,7 @@ function Control({ label, onClick, children, className = "" }) {
 }
 
 export default function VoiceMode({ settings, available, supportsLive, openSettings, setLiveCall, reveal, onPdf, onAsk, onSteer, onSave,
-  needsChat, context, computer, chatAvailable, onEnd, conversation, stop, busy, last, failed }) {
+  needsChat, context, computer, chatAvailable, onEnd, conversation, stop, busy, last, failed, onVoiceApproval, scope, scopeReady }) {
   const live = settings.voiceEngine === "live";
   const engine = live ? "GPT-Live" : "Realtime API";
   const issue = !available ? t("Connect a personal OpenAI API key in Settings → Models to use voice mode.")
@@ -52,6 +52,7 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
   const turns = useRef(null);
   const timer = useRef(null);
   const chat = useRef(conversation);
+  const location = useRef({ scope, scopeReady });
   const firstMessage = useRef(false);
   const pending = useRef(null);
 
@@ -89,14 +90,20 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
     currentPage: () => onPdf?.({ type: "status" })?.page,
     needsChat: (text) => needsChat || askVoiceAgent(text, context()),
     tools: () => voiceTools(context()),
-    context,
+    context: () => context(live ? (card) => turns.current?.readerApproval(card) : null),
     invoke: (item, signal) => pending.current?.confirming ? { error: "awaitingConfirmation" }
-      : runVoiceTool(context(), item, signal, actions.context),
+      : runVoiceTool(actions.context(), item, signal, actions.context),
     save(question, answer) {
       firstMessage.current = !conversation;
       onSave(question, answer);
     },
-    steer: (text) => !!pending.current && onSteer(text, pending.current),
+    steer: (text, dialogue) => !!pending.current && onSteer(text, pending.current, dialogue),
+    decideApproval: (id, decision) => pending.current ? onVoiceApproval(id, decision, pending.current) : false,
+    cancelChat() {
+      if (!pending.current || !stop || computer) return false;
+      stop.onClick();
+      return true;
+    },
     submit: (text, request) => onAsk(text, request),
     answer(text) {
       const problem = pending.current?.problem;
@@ -108,11 +115,11 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
       }
       turns.current.read(text, problem);
     },
-    async ask(text, page, recent) {
+    async ask(text, page, dialogue) {
       const request = { page, live, controller: new AbortController(), confirming: live && computer };
       pending.current = request;
       if (live && !computer) {
-        request.recent = recent;
+        request.dialogue = dialogue;
         request.progress = (event, steering) => {
           if (pending.current === request) turns.current?.progress(event, steering);
         };
@@ -164,13 +171,24 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
   }
 
   useLayoutEffect(() => {
+    const previous = location.current;
+    location.current = { scope, scopeReady };
     if (busy && !pending.current) return actions.end();
+    if (live && (previous.scope !== scope || !previous.scopeReady)) {
+      chat.current = conversation;
+      firstMessage.current = false;
+      if (previous.scope !== scope) {
+        setActivity([]);
+        turns.current?.documentChanged(scopeReady);
+      } else if (scopeReady) turns.current?.documentReady();
+      return;
+    }
     if (chat.current !== conversation) {
       if (chat.current || !firstMessage.current) actions.end();
       firstMessage.current = false;
       chat.current = conversation;
     }
-  }, [conversation, actions, busy]);
+  }, [conversation, actions, busy, live, scope, scopeReady]);
 
   useLayoutEffect(() => {
     if (live) setLiveCall({ end: actions.end });
@@ -183,7 +201,7 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
     };
     document.addEventListener("visibilitychange", hide);
     const scroll = () => turns.current?.pageChanged?.();
-    if (live && onPdf) document.addEventListener("scroll", scroll, true);
+    if (live) document.addEventListener("scroll", scroll, true);
     window.addEventListener("pagehide", actions.end);
     // Let a dock drag, layout menu or confirmation consume Escape first.
     document.addEventListener("keydown", key);
@@ -228,9 +246,9 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
         <div>{issue || (live
           ? t("GPT-Live receives audio, requested passages, tool status and short answers. The mic stays on while chat works. OpenAI bills by time, even when muted.")
           : t("OpenAI Realtime receives live audio and chat answers for playback. API charges apply."))}</div>
-        {!issue && live && <div>{t("GPT-Live answers casual questions directly. Try “next page” for a reader command or “ask in chat” for your agent.")}</div>}
+        {!issue && live && <div>{t("Try “next page”, “enable translation” or “open the paper …”. Say “approve once” or “deny” for a pending action.")}</div>}
         {!issue && <div>{live && !chatAvailable ? t("Choose a chat model for document questions and edits.")
-          : live ? t("Your agent handles chat requests and may cost extra. Gamma Chat can use a short excerpt of the last spoken exchange for follow-ups. Gamma asks before changes.")
+          : live ? t("GPT-Live and Gamma Chat share recent conversation excerpts. Document requests can go to chat automatically. Your chat model may make an extra call to clarify the task.")
           : t("Voice mode can share requested passages with OpenAI. Document questions and edits use your chat model and its tool permissions.")}</div>}
         <div className="chatVoiceActions">
           {(issue || error || live) && openSettings ? (
@@ -247,7 +265,7 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
   const speaking = live ? playing : phase === "speaking";
   const waiting = phase === "chat";
   const connecting = phase === "connecting";
-  const offer = live && chatAvailable && !muted && captions.offer;
+  const approving = live && captions.working && last?.approval;
   const label = connecting ? t("Connecting…") : muted ? t("Microphone muted") : speaking ? t("Speaking…")
     : waiting || phase === "thinking" ? t("Thinking…") : t("Listening…");
   const mic = <Control label={muted ? t("Unmute microphone") : t("Mute microphone")} className={muted ? "danger" : "chatMicBtn"}
@@ -256,9 +274,9 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
     onClick={() => turns.current?.interrupt()}><StopIcon size={16} /></Control>;
   if (live && reveal) {
     const notice = error ? t("The voice session failed. Try again.")
-      : captions.working && last?.approval ? t("Waiting for your approval")
+      : approving ? t("Waiting for your approval")
       : latestActivity(activity)?.failed ? t("Voice activity") + " · " + t("Failed")
-      : captions.working ? t("Working in chat…") : offer ? t("Not sent to chat") : "";
+      : captions.working ? t("Working in chat…") : "";
     return createPortal(
       <div className={"chatComposerBar chatVoice chatVoiceFloat" + (muted ? " muted" : "")}>
         <button type="button" className="uiBtn sm chatVoiceText" onClick={reveal} title={t("Open chat")}>
@@ -280,20 +298,15 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
         {close}
       </div>
       <div className="chatVoiceCaptions">
-        {(offer || captions.input) && <><b>{t("You")}</b>
-          <span className={offer ? "chatVoiceOffer" : ""}>{offer || captions.input.slice(-140)}</span></>}
+        {captions.input && <><b>{t("You")}</b><span>{captions.input.slice(-140)}</span></>}
         {captions.output && <><b>{engine}</b><span>{captions.output.slice(-140)}</span></>}
       </div>
-      {offer && <div className="chatVoiceTask">
-        <span role="status">{t("Not sent to chat")}</span>
-        <button type="button" className="uiBtn sm" onMouseDown={keepSelection}
-          onClick={() => turns.current?.sendToChat(captions.offer)}>{t("Send to AI Chat")}</button>
-      </div>}
       {captions.reader && <div className="chatVoiceTask" role="status">{t("Reader")} · {captions.reader}</div>}
       {captions.working && <div className="chatVoiceTask">
-        <span role="status">{t("Working in chat…")}</span>
+        <span role="status">{approving ? t("Say “approve once” or “deny”.") : t("Working in chat…")}</span>
         {stop && <button type="button" className="uiBtn sm" onClick={stop.onClick}>{stop.label}</button>}
       </div>}
+      {captions.task && !approving && <div className="chatVoicePlan">{t("AI Chat")} · {captions.task}</div>}
       <VoiceActivity rows={activity} />
     </div>
   );

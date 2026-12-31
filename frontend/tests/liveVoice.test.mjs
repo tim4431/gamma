@@ -143,7 +143,7 @@ test("Live receives names once and scoped progress, never raw arguments, links o
   assert.doesNotMatch(readerResult({ error: "unsafe" }), /unsafe/);
 });
 
-test("only a relevant recent exchange is quoted separately from a delegated question", (t) => {
+test("shared speech includes earlier turns but excludes the current question and clears on mute", (t) => {
   const asks = [];
   const c = session(t, { ask: (...args) => asks.push(args) });
   c.input("Is this a Bayesian method?", 100);
@@ -152,14 +152,18 @@ test("only a relevant recent exchange is quoted separately from a delegated ques
   c.output("One moment", 3300);
   c.delegate("follow", 3500);
   c.tick();
-  assert.deepEqual(asks[0], ["Why is that?", 3, "User: Is this a Bayesian method?\nVoice: It is a sliding window."]);
+  assert.deepEqual(asks[0], ["Why is that?", 3, [
+    { speaker: "caller", text: "Is this a Bayesian method?" },
+    { speaker: "live", text: "It is a sliding window." },
+  ]]);
   c.read("Answer");
   c.input("Private discussion", 5000);
   c.output("Private reply", 5600);
   c.input("Summarize chapter two.", 8500);
   c.delegate("new", 8900);
   c.tick();
-  assert.equal(asks[1][2], "");
+  assert.ok(asks[1][2].some((row) => row.text === "Is this a Bayesian method?"));
+  assert.ok(asks[1][2].some((row) => row.text === "Private reply"));
   c.read("Answer");
   c.input("Older speech", 9300);
   c.output("Another reply", 9700);
@@ -168,7 +172,7 @@ test("only a relevant recent exchange is quoted separately from a delegated ques
   c.input("Why?", 12500);
   c.delegate("fresh", 12700);
   c.tick();
-  assert.equal(asks[2][2], "");
+  assert.deepEqual(asks[2][2], []);
 });
 
 test("Live reports reader and chat failures locally even when audio progress is suppressed", async (t) => {
@@ -268,11 +272,11 @@ test("stale, malformed and pre-mute captions cannot trigger work after unmute", 
   assert.equal(c.commands[0].name, "zoom_pdf");
 });
 
-test("only a delegation acts automatically, waits for late words, and cannot reuse a previous command", async (t) => {
+test("a timely delegation wins the race against recovery and cannot reuse a previous command", async (t) => {
   const c = session(t);
   c.input("Highlight this", 50);
   c.output("next page", 100);
-  c.tick(3000);
+  c.tick(1100);
   assert.deepEqual(c.commands, []);
   c.delegate("mark", 300);
   c.input(" passage", 180);
@@ -358,18 +362,19 @@ test("a citation follow-up retains the consumed question and its trailing phrase
   c.input(" 请查一下参考文献", 14000);
   c.delegate("cite", 14200);
   c.tick();
-  assert.deepEqual(calls[1], ["它引用的是哪篇论文 请查一下参考文献", 3,
-    "User: 这篇论文里的SDB具体是在哪里定义的 请查一下正文\nVoice: 正文第2页把SDB定义为 state detection beam。"]);
+  assert.deepEqual(calls[1].slice(0, 2), ["它引用的是哪篇论文 请查一下参考文献", 3]);
+  assert.ok(calls[1][2].some((row) => row.speaker === "caller" && row.text.includes("SDB具体是在哪里定义的 请查一下正文")));
+  assert.ok(calls[1][2].some((row) => row.speaker === "live" && row.text.includes("state detection beam")));
   c.read("没有单独引文。");
   c.input("请用 AI Chat 帮我查一下文中贝叶斯推断的出处", 18200);
   c.delegate("independent", 18500);
   c.tick();
-  assert.equal(calls[2][2], "");
+  assert.ok(calls[2][2].some((row) => row.text.includes("哪篇论文")));
   c.read("见 [22]。");
   c.input("出处在哪儿", 51000);
   c.delegate("old", 51200);
   c.tick();
-  assert.equal(calls[3][2], "");
+  assert.ok(calls[3][2].some((row) => row.text.includes("贝叶斯推断")), "no arbitrary 30 second cutoff");
 });
 
 test("a spelling correction can use a preceding question even when Live said nothing", (t) => {
@@ -382,58 +387,111 @@ test("a spelling correction can use a preceding question even when Live said not
   c.input("我说的是 S D B，state detection beam", 3100);
   c.delegate("two", 3300);
   c.tick();
-  assert.equal(asks[1][2], "User: STB 的出处是哪里？");
+  assert.deepEqual(asks[1][2], [{ speaker: "caller", text: "STB 的出处是哪里？" }]);
 });
 
-test("a visible unsent caption goes to chat only on click, never to the reader or a second handoff", (t) => {
+test("Live recovers an unhandled source lookup exactly once and leaves small talk alone", (t) => {
   const rows = [];
-  const c = session(t, { activity: (row) => rows.push(row) });
-  c.input("下一页", 900);
-  c.output("我再查一下正文和参考文献里的具体出处。", 1400);
-  c.tick(2500);
-  const offer = c.state().offer;
-  assert.equal(offer, "下一页");
+  const c = session(t, { activity: (row) => rows.push(row), context: () => ({ chat: true, document: true }) });
+  c.input("你好", 100);
+  c.output("下一页", 500);
+  c.tick(3000);
   assert.deepEqual(c.asked, []);
-  c.sendToChat("edited");
-  assert.deepEqual(c.asked, []);
-  c.sendToChat(offer);
-  c.sendToChat(offer);
-  assert.deepEqual(c.asked, [{ text: "下一页", page: 3 }]);
-  c.progress({ model: { voice_tools: {} } });
+  c.input("SDB 的出处在哪儿", 3000);
+  c.output("我再查一下正文和参考文献里的具体出处。", 3700);
+  c.tick(2000);
+  assert.deepEqual(c.asked, [{ text: "SDB 的出处在哪儿", page: 3 }]);
+  c.progress({ model: { voice_tools: {}, voice_task: "核对参考文献" } });
+  assert.equal(c.state().task, "核对参考文献");
   c.read("OK");
   assert.ok(rows.at(-1).noTools);
   assert.equal(c.sent.at(-1).delegation_id, null);
-  c.delegate("late", 1400);
+  c.delegate("late", 4400);
   c.tick(2500);
   assert.deepEqual(c.commands, []);
   assert.equal(c.asked.length, 1);
 });
 
-test("a changed, delegated, muted or expired caption can't be submitted from a stale offer", (t) => {
-  const c = session(t);
-  c.input("Which paper?", 100);
-  c.tick(2500);
-  const offer = c.state().offer;
-  c.input(" For this term.", 400);
-  c.sendToChat(offer);
-  c.tick(2500);
-  const next = c.state().offer;
-  c.delegate("normal", 600);
-  c.sendToChat(next);
-  assert.deepEqual(c.asked, []);
+test("voice approvals cannot be steered, split across a negation or taken from the model", async (t) => {
+  const decisions = [];
+  const c = session(t, { decideApproval: async (...decision) => { decisions.push(decision); return true; } });
+  c.input("圈出图二", 100);
+  c.delegate("mark", 400);
   c.tick();
-  assert.equal(c.asked[0].text, "Which paper? For this term.");
-  c.read("Answer");
-  c.input("First", 3000);
-  c.tick(2500);
-  c.mute(true);
-  c.mute(false);
-  c.sendToChat("First");
-  c.input("Second", 8000);
-  c.tick(2500);
-  c.tick(15001);
-  c.sendToChat("Second");
+  c.progress({ model: { voice_tools: { draw: "draw" } } });
+  c.progress({ approval: { id: "ellipse", tool: "draw", preview: { pdf_page: 2, text: "private" } } });
+  assert.match(c.sent.at(-1).content, /draw on PDF page 2/);
+  assert.doesNotMatch(c.sent.at(-1).content, /private/);
+  c.output("批准", 600);
+  c.tick(2000);
+  assert.deepEqual(decisions, []);
+  c.input("不", 3100);
+  c.delegate("decision", 3200);
+  c.tick(500);
+  c.input("批准", 3500);
+  c.tick(2000);
+  await Promise.resolve();
+  assert.deepEqual(decisions, [["ellipse", "deny"]]);
+  assert.deepEqual(c.steered, []);
+  c.progress({ action: { tool: "draw", declined: true } });
+  c.progress({ approval: { id: "second", tool: "draw" } });
+  c.input("批准", 5400);
+  c.tick(2000);
+  assert.deepEqual(decisions[1], ["second", "once"]);
   assert.equal(c.asked.length, 1);
+});
+
+test("ambiguous speech cannot approve the remaining card if another prompt closes", (t) => {
+  const actions = [];
+  const c = session(t, { decideApproval: (...args) => actions.push(args) });
+  c.input("请画图", 100);
+  c.delegate("work", 500);
+  c.tick();
+  c.progress({ approval: { id: "draw" } });
+  const close = c.readerApproval({ key: "comment", decide: () => actions.push("reader") });
+  c.input("批准", 3200);
+  close();
+  c.tick(2200);
+  assert.deepEqual(actions, []);
+});
+
+test("Live can stop an active agent and operate the reader without a delegated event", async (t) => {
+  let stopped = 0;
+  const c = session(t, { cancelChat: () => ++stopped });
+  c.input("启用翻译", 100);
+  c.tick(2000);
+  await Promise.resolve();
+  assert.deepEqual(c.commands, [{ name: "translate_pdf", arguments: '{"mode":"page","page":3}' }]);
+  c.input("请解释这张图", 2500);
+  c.delegate("start", 3000);
+  c.tick();
+  c.input("停止生成", 3700);
+  c.tick(2000);
+  assert.equal(stopped, 1);
+  assert.deepEqual(c.steered, []);
+});
+
+test("prior chat prose reaches Live only with read access and a document change drops stale tasks", (t) => {
+  const context = { chat: true, document: true, permission: () => "allow", history: [
+    { role: "user", text: "What about SDB?" },
+    { role: "ai", text: "Beam [source](/?page=hidden&pdf_page=2)", actions: [{ result: "private" }] },
+  ] };
+  const asks = [];
+  const c = session(t, { context: () => context, ask: (...args) => asks.push(args) });
+  assert.match(JSON.stringify(c.sent), /SDB/);
+  assert.doesNotMatch(JSON.stringify(c.sent), /private|hidden/);
+  c.input("SDB 的出处？", 100);
+  c.output("我查一下", 1200);
+  c.documentChanged(false);
+  c.tick(3000);
+  assert.deepEqual(asks, []);
+  context.permission = () => "ask";
+  context.history = [{ role: "user", text: "other secret" }];
+  c.documentReady();
+  assert.doesNotMatch(JSON.stringify(c.sent), /other secret/);
+  c.input("解释这篇论文", 4400);
+  c.tick(2000);
+  assert.deepEqual(asks, [["解释这篇论文", 3, []]]);
 });
 
 test("mute clears uncommitted input, close invalidates pending approvals and late answers", async (t) => {

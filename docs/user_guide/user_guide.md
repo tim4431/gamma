@@ -407,11 +407,19 @@ To jump to exact words, say “find the phrase sliding window”, then “next m
 
 To choose the model Gamma Chat uses for spoken questions, go to **Settings → AI → Models → [What each task uses](#what-each-task-uses) → Voice chat model**. It follows Chat by default. Agents on your computer keep their own model settings.
 
-With GPT-Live, try “explain Figure 3”, then “just the dashed line” while Gamma AI is working. If the reply can still take your correction, it appears in the same chat. If it misses the reply, check chat and ask again. GPT-Live receives brief tool updates. For a follow-up such as “which paper does it cite?”, Gamma Chat can receive a short excerpt of your previous question and the spoken reply from the last 30 seconds. This excerpt stays out of saved history. Muting clears it.
+With GPT-Live, try “explain Figure 3”, then “just the dashed line” while Gamma AI is working. If the reply can still take your correction, it appears in the same chat. If it misses the reply, check chat and ask again.
+
+GPT-Live and Gamma Chat share recent context. With read permission, Live can pick up where your latest chat messages left off. Gamma Chat can refer to several exchanges from the call, even if you talked directly with Live. For “which paper does it cite?”, your voice chat model can make one extra paid call to identify what you mean. You can see the interpreted task while Chat works. Chat saves your original request and the answer. Muting clears the app’s temporary spoken context.
 
 GPT-Live normally answers casual questions itself. It asks Gamma to handle reader commands, questions about your document and changes to your workspace. Expand **Voice activity** below the captions to see which reader command or chat tool ran and why an action failed. The list lasts for the call. For a request sent to AI Chat, you can also expand the steps above its written answer and select a tool to inspect its inputs and output.
 
-If GPT-Live says it will check something and you see **Not sent to chat**, review the caption and choose **Send to AI Chat**. This button appears briefly for short requests. If a name or acronym looks wrong, say the full question again and spell the term. **No tools used** means AI Chat answered without calling a tool. It may already have the relevant page. For a source, ask it to verify both the passage and the bibliography entry.
+If Live misses a document question, Gamma can send it to Chat automatically after a short pause. You can also say “ask in chat” followed by your question. If a name or acronym looks wrong, spell it aloud. **No tools used** means AI Chat answered without calling a tool. It may already have the relevant page. For a source, ask it to verify both the passage and the bibliography entry.
+
+Try these hands-free controls in GPT-Live.
+
+- Say “enable translation” for the current PDF page. Say “translate the entire document” to start a whole-paper translation after confirmation. Your translation settings and provider charges apply.
+- Say “open the paper” and its title to open a PDF in this workspace with Gamma Chat. If several papers match, say “the second one” or “cancel”. The call stays connected and moves to that paper’s chat.
+- When Gamma asks for approval, say “approve once” or “deny”. Your decision applies only to the current action. You can still use the buttons to inspect and approve the proposal.
 
 GPT-Live captions can be incomplete. Review proposed changes in Gamma AI before approving them, including “highlight this”. If you chose an agent on your computer, Gamma asks you to confirm the words before sending them. That agent uses its own permissions.
 
@@ -423,9 +431,9 @@ Document questions and edits use your selected chat agent and the context attach
 
 You can ask a follow-up such as “remove the translation you just added”. Gamma Chat can use the earlier tool results in this conversation to identify the change. Check the proposed deletion in the approval card when prompted.
 
-Speak your next request or tap **Stop reading aloud** to interrupt speech. Use the separate **Stop** control for a running chat task. Tap the microphone to mute, or use **End voice mode** to finish the call. A chat request already sent can continue after the call ends.
+Speak your next request or tap **Stop reading aloud** to interrupt speech. To stop the running Gamma Chat task, say “stop generating” in GPT-Live or use **Stop**. Tap the microphone to mute, or use **End voice mode** to finish the call. A chat request already sent can continue after the call ends.
 
-Moving or grouping windows keeps GPT-Live connected. If you fold Chat or switch to another panel in the group, the microphone stays on unless muted. Use the floating controls to mute or end the call, or tap **GPT-Live** to return to Chat. Closing Chat, hiding the browser tab, changing the document or conversation, or switching agents or voice engines ends the call.
+Moving or grouping windows keeps GPT-Live connected. If you fold Chat or switch to another panel in the group, the microphone stays on unless muted. Use the floating controls to mute or end the call, or tap **GPT-Live** to return to Chat. Closing Chat, hiding the browser tab, manually changing the document or conversation, or switching agents or voice engines ends the call.
 
 Under **Settings → AI → Models → Voice** you can change four settings for this browser.
 
@@ -441,7 +449,7 @@ Choose the **voice engine** in Settings and the **chat agent** in the chat heade
 | Assistant | Tools and limits |
 |---|---|
 | **Realtime API** | Can call the [reader tools](#voice-reader-tools) below, up to four calls per spoken turn. Gamma sends document questions and edits to the selected chat agent. Realtime can also use `ask_chat` to pass your original request to Gamma Chat. |
-| **GPT-Live** | Can use the same reader tools through short spoken commands. Live asks Gamma to handle a request, and Gamma either runs the matching command or sends the words to your chat agent. Live receives brief progress updates and the answer for playback. |
+| **GPT-Live** | Coordinates reader commands, translation, opening library papers and one-time approvals. Gamma Chat receives the current request and recent spoken context. Live receives brief progress updates and the answer for playback. |
 | **Gamma Chat** (Gamma AI) | Can use [library, PDF, note, annotation, web and extension tools](#what-the-chats-tools-can-do) for typed and spoken requests. Availability depends on the model, the open page or folder, your access and **Settings → AI → Tools & permissions**. |
 | **Codex, Claude Code or Antigravity** [on your computer](#agents-on-your-computer) | Can use the [reading tools](#what-an-assistant-can-use) in the current workspace, plus `comment`, `resolve` and `highlight` where permitted. **Settings → AI → Local agents** controls Gamma access separately from the agent’s file and command permissions. |
 | **[Connected assistants](#assistants) over MCP** | Each connection gets its own workspaces and [reading, commenting and editing tools](#what-an-assistant-can-use). Check **Settings → AI → Integrations**. |

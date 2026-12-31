@@ -2,6 +2,29 @@ import { clampZoom } from "../shared/model/zoom.js";
 import { buildSearchRegex } from "../shared/lib/textnorm.js";
 import { pagePlainText } from "./pageChars.js";
 
+// The toolbar button toggles or cancels depending on state. Spoken requests
+// are directional: repeating "enable translation" must never cancel work or
+// hide a cached translation. Report job dispatch, not successful completion.
+export function voiceTranslate(mode, page, state, ctl) {
+  if (!ctl) return { error: "unavailable" };
+  if (mode === "off" || mode === "stop" || mode === "hide") {
+    if (mode !== "hide" && state.running) ctl.halt();
+    if (mode !== "stop") ctl.setShown(false);
+    if (mode === "stop") return { translation: state.running ? "stopped" : "idle" };
+    return { translation: mode === "off" ? "off" : "hidden" };
+  }
+  if (mode !== "document" && mode !== "page") return { error: "invalid" };
+  const whole = mode === "document";
+  if (state.running || (whole ? state.docDone : state.current)) {
+    if (!state.running && !state.pages) return { error: "noText" };
+    ctl.setShown(true);
+    return { translation: state.running ? "running" : "shown" };
+  }
+  const started = whole ? ctl.translateDoc() : ctl.translatePage(page);
+  if (!started) return { error: "unavailable" };
+  return whole ? { translation: "started_document" } : { translation: "started_page", page };
+}
+
 // The toolbar's 20% steps use the effective scale, including a fit. The
 // viewer's adaptive "page-width" fits the whole page in horizontal flow,
 // so a request for the other kind of fit uses this page's dimensions.

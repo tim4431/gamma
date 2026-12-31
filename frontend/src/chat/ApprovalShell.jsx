@@ -44,7 +44,9 @@ export function useApprovalAnswer(onDecide, answered = "") {
     setSent(decision);
     setError("");
     try {
-      await onDecide(decision, said.trim());
+      // If a spoken answer got there first the card will show that answer
+      // when the server accepts it. Drop this click's optimistic status.
+      if (await onDecide(decision, said.trim()) === false) setSent("");
     } catch (err) {
       setSent("");
       setError(err?.message || String(err));

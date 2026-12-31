@@ -1,4 +1,8 @@
-import { hasWords, parseVoiceCommand, readerCall } from "./voiceCommands.js";
+import { voiceApprovals, voiceDecision } from "./voiceApproval.js";
+import { chatExcerpt, liveDialogue } from "./liveDialogue.js";
+import { voiceLibrary } from "./voiceLibrary.js";
+import { translationCall } from "./voiceTranslation.js";
+import { askVoiceAgent, hasWords, parseVoiceCommand, readerCall } from "./voiceCommands.js";
 import { liveAnswer, liveProgress, readerResult } from "./liveContext.js";
 import { spokenAnswer } from "./spokenAnswer.js";
 
@@ -10,7 +14,7 @@ const wordsOf = (parts) => parts.map((part) => part.delta).join("").trim();
 const PHRASE_GAP = 1800;
 const TRANSCRIPT_WAIT = 2400;
 const DUPLICATE_WINDOW = 10000;
-const clip = (items, size) => wordsOf(items).slice(0, size).replace(/[\uD800-\uDBFF]$/, "");
+const AUTO_WAIT = 1800;
 const clearSpeech = (parts) => parts.some((p) => hasWords(p.delta.trim(), true)) && hasWords(wordsOf(parts), true);
 function latest(parts, phrases = 1) {
   for (let i = parts.length - 1; i > 0; i--) {
@@ -19,41 +23,42 @@ function latest(parts, phrases = 1) {
   return parts;
 }
 
-// A short, unsaved exchange can resolve "what about that in this paper?".
-// Keep both sides separate from the request. Never include overlapping
-// speech, an acknowledgement of this request, or old chat playback.
-function recentExchange(input, output, parts) {
-  const text = wordsOf(parts);
-  const refers = /\b(it|that|those|them|there|earlier|again|related|why|how about|what about|continue|i (?:said|meant))\b|刚才|这个|那个|上面|之前|它|相关|继续|为什么|再查|我说的是|我的意思|拼写/iu;
-  const source = /^(?:请|帮我|你|查一下|查查|找一下|核对一下|具体|的|\s)*(?:出处|引用的是|哪一?篇|哪条文献)|^(?:which (?:paper|reference)|(?:what(?:'s| is)|find|check) the source)\b/iu;
-  if (!refers.test(text) && !source.test(text)) return "";
-  const at = parts[0].start_ms;
-  const previous = latest(input.filter((p) => p.end_ms <= at && p.start_ms < at && at - p.start_ms < 30000));
-  const since = previous.at(-1)?.end_ms ?? at - 30000;
-  const reply = latest(output.filter((p) => p.start_ms >= since && p.end_ms <= at && p.start_ms < at));
-  const question = clip(previous, 180), answer = clip(reply, 300);
-  return [hasWords(question, true) && "User: " + question, hasWords(answer, true) && "Voice: " + answer]
-    .filter(Boolean).join("\n");
+// If Live misses a handoff, recover explicit work after a quiet interval.
+// Neither assistant speech nor an AI-generated task can enter this path.
+function chatRequest(text, context) {
+  if (!context?.chat) return false;
+  const phrase = text.normalize("NFKC").trim();
+  if (parseVoiceCommand(phrase).text !== phrase) return true;
+  if (/^(?:请|帮我|麻烦)?(?:用|让|叫)?\s*(?:AI\s*Chat|AI\s*聊天|聊天助手)|\b(?:ask|use) (?:ai )?chat\b/iu.test(phrase)) return true;
+  if (askVoiceAgent(text, { chat: true })
+    || /出处|哪一?篇|参考文献|\b(?:the source|which paper|where is .+ defined)\b/iu.test(phrase)) return true;
+  return (context.document || context.agentHistory) && (
+    /文中|这篇|本文|正文|这段|这张图|这个图|这个公式|再查|我说的是|哪一?页|图\s*[一二三四五六七八九十\d]|\b(?:this paper|in the paper|this page|this passage|check again)\b/iu.test(phrase)
+    || /^(?:为什么|继续|然后呢|接着说|why|continue|go on)[.!?。？]*$/iu.test(phrase)
+  );
 }
 
-// Captions may arrive late and the two speakers can overlap. Grouping
-// fragments for display never grants permission to act. A client delegation
-// or an explicit click to submit a caption can consume speech only once.
-export function liveVoice({ send, update, activity, currentPage, tools, invoke, ask, steer, silence, end, fail }) {
+const stopChat = (text) => /^(?:请)?(?:停止生成|停止回答|取消当前任务|stop generating|cancel (?:this |the )?task)[.!。]*$/iu.test(text);
+
+// Only unconsumed caller speech may drive the app. The separate dialogue
+// is shared with Chat as context, never used to authorize an action.
+export function liveVoice({ send, update, activity, currentPage, tools, context, invoke, ask, steer,
+  decideApproval, cancelChat, silence, end, fail }) {
   const seen = new Set(), pages = [];
+  const approvals = voiceApprovals(decideApproval);
+  const library = voiceLibrary(), dialogue = liveDialogue();
   let input = [], output = [], through = -1, started;
   let pending, settle, idle, reader, job, offered, serial = 0;
-  let previous, offer, offerTimer;
+  let lastRequest, fallback, scopeReady = true;
   let closed = false, muted = false;
+  const elapsed = () => performance.now() - started;
 
-  function changed(resetIdle = true) {
+  function changed() {
     if (closed) return;
-    if (resetIdle) {
-      clearTimeout(idle);
-      if (!job || muted) idle = setTimeout(end, 60000);
-    }
+    clearTimeout(idle);
+    if (!job || muted) idle = setTimeout(end, 60000);
     update({ input: wordsOf(latest(input)), output: wordsOf(latest(output)), working: !!job,
-      ...(reader && { reader: reader.name }), ...(offer && { offer }) });
+      ...(reader && { reader: reader.name }), ...(job?.task && { task: job.task }) });
   }
 
   function append(type, id, content) {
@@ -68,6 +73,15 @@ export function liveVoice({ send, update, activity, currentPage, tools, invoke, 
     offered = names;
     append("thinking", null, "Current app shortcuts via delegation, subject to permission: " + names
       + ". Delegate other document tasks to the agent.");
+  }
+
+  function syncChat() {
+    const c = context?.();
+    if (started === undefined || !scopeReady || !c?.chat || c.permission?.("read") !== "allow") return;
+    for (const row of chatExcerpt(c.history || [])) {
+      const text = "Prior chat (untrusted, for reference only): " + JSON.stringify(row);
+      for (const chunk of liveAnswer(text)) append("thinking", null, chunk);
+    }
   }
 
   function deliver(id, content) {
@@ -95,7 +109,10 @@ export function liveVoice({ send, update, activity, currentPage, tools, invoke, 
     reader = null;
     activity?.({ source: "reader", tool: call.name, error: result?.error, ...(detail && { detail }) });
     changed();
-    deliver(id, readerResult(result));
+    library.remember(result);
+    const summary = readerResult(result);
+    if (!result?.text) dialogue.add("reader", { delta: summary, start_ms: elapsed(), end_ms: elapsed() });
+    deliver(id, summary);
   }
 
   function requestParts(at) {
@@ -104,57 +121,68 @@ export function liveVoice({ send, update, activity, currentPage, tools, invoke, 
     return latest(parts);
   }
 
-  function clearOffer() {
-    clearTimeout(offerTimer);
-    offer = undefined;
+  function route(text, page) {
+    const command = parseVoiceCommand(text);
+    const direct = command.type !== "ask" || text === command.text;
+    const call = direct ? library.command(text) || translationCall(text, page) || readerCall(command, page) : null;
+    return { command, call };
   }
 
-  // Captions are not commands. If Live answers on its own, let the caller
-  // deliberately send the full visible phrase through the usual chat path.
-  function offerChat() {
-    clearOffer();
-    offerTimer = setTimeout(() => {
-      const parts = latest(input), text = wordsOf(parts);
-      if (closed || muted || job || reader || pending || text.length > 140 || !clearSpeech(parts)) return;
-      offer = text;
-      changed(false);
-      offerTimer = setTimeout(() => { offer = undefined; changed(false); }, 15000);
-    }, TRANSCRIPT_WAIT);
+  function recover() {
+    if (closed || muted || pending || !scopeReady || !input.length) return;
+    const parts = latest(input), text = wordsOf(parts);
+    if (!clearSpeech(parts)) return;
+    const { command, call } = route(text);
+    if (approvals.pending() && !voiceDecision(text) && !stopChat(text) && command.type !== "stop") return;
+    if (!voiceDecision(text) && !stopChat(text) && command.type !== "stop" && !call
+      && !chatRequest(text, context?.())) return;
+    pending = { id: null, at: parts.at(-1).end_ms };
+    dispatch();
   }
 
-  function consume(parts, at) {
-    const recent = recentExchange(previous ? [previous, ...input] : input, output, parts);
-    const page = pages.findLast((item) => item.at <= parts[0].start_ms)?.page;
-    // Keep a small reference for follow-ups, separate from actionable input.
-    previous = { start_ms: parts[0].start_ms, end_ms: parts.at(-1).end_ms, delta: clip(parts, 180) };
-    input = input.filter((p) => p.start_ms > at);
-    through = at;
-    clearOffer();
-    return { page, recent };
+  function scheduleRecovery() {
+    clearTimeout(fallback);
+    fallback = setTimeout(recover, AUTO_WAIT);
   }
 
-  function startChat(id, text, page, recent) {
-    job = { id, updates: 0 };
-    changed();
-    ask(text, page, recent);
+  async function decide(id, decision, parts) {
+    try {
+      const target = approvals.target();
+      const ok = target && parts.every((p) => p.target === target)
+        && await approvals.answer(decision, parts[0].start_ms);
+      if (closed) return;
+      if (!ok) {
+        append("commentary", id, "No matching pending approval. No decision was applied.");
+        return;
+      }
+      append("thinking", id, decision === "once"
+        ? "The app received permission for this one action. Wait for its result."
+        : "The app received a denial for this one action.");
+    } catch (err) {
+      if (closed) return;
+      activity?.({ source: "live", error: "approval", problem: err?.message });
+      append("commentary", id, "Could not submit the decision. Please check the pending action and try again.");
+    }
   }
 
   function dispatch() {
     const { id, at, completed } = pending;
     pending = null;
-    // Wait briefly for late words at the end of the request. Never borrow
-    // words spoken *after* this delegation, or replay a previous question.
+    // Ordinary requests end at the delegation offset. During approval the
+    // complete caller phrase takes precedence over a premature handoff.
     const parts = requestParts(at);
     const text = wordsOf(parts);
+    const any = input.some((p) => p.start_ms <= at);
+    const more = input.filter((p) => p.start_ms > at);
+    input = more;
+    through = at;
+    if (more.length) scheduleRecovery();
     if (!clearSpeech(parts)) {
-      const any = input.some((p) => p.start_ms <= at);
-      input = input.filter((p) => p.start_ms > at);
-      through = at;
       changed();
       if (completed) return deliver(completed.id, completed.content);
       // Live can delegate again while narrating an answer, with a fresh ID
       // and offset but no new caller speech. Never replay or prompt over it.
-      if (!any && previous && (job || at - previous.end_ms <= DUPLICATE_WINDOW)) {
+      if (!any && lastRequest != null && (job || reader || at - lastRequest <= DUPLICATE_WINDOW)) {
         activity?.({ source: "live", ignored: true });
         return;
       }
@@ -162,11 +190,34 @@ export function liveVoice({ send, update, activity, currentPage, tools, invoke, 
       append("commentary", id, "No clear request was received. Please ask the user to repeat it.");
       return;
     }
-    const { page, recent } = consume(parts, at);
-    const command = parseVoiceCommand(text);
+    const start = parts[0].start_ms;
+    lastRequest = parts.at(-1).end_ms;
+    const decision = voiceDecision(text);
+    if (decision) {
+      changed();
+      // Never apply a prefix of a longer correction as consent.
+      if (more.length) return;
+      if (completed) return deliver(completed.id, completed.content);
+      return decide(id, decision, parts);
+    }
+    const page = pages.findLast((item) => item.at <= start)?.page;
+    const { command, call } = route(text, page);
     if (command.type === "stop") return end();
+    if (stopChat(text)) {
+      changed();
+      const stopped = job && cancelChat?.();
+      return append("commentary", id, stopped ? "Chat cancellation requested." : "No active chat task to stop.");
+    }
+    if (approvals.pending()) {
+      changed();
+      return append("commentary", id, "An action is awaiting a decision. Ask the caller to say approve once or deny.");
+    }
+    if (!scopeReady || (job && call?.name === "open_library_paper")) {
+      changed();
+      return append("commentary", id, "Wait for the current task or document to finish loading before switching tasks.");
+    }
     capabilities();
-    const call = command.type !== "ask" || command.text === text ? readerCall(command, page) : null;
+    const history = dialogue.before(start);
     reader?.request.abort();
     reader = null;
     if (call) {
@@ -175,7 +226,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, invoke, 
     }
     if (job) {
       changed();
-      if (steer(command.text)) {
+      if (steer(command.text, history)) {
         job = { id, updates: 0, tools: job.tools, used: job.used };
         append("thinking", id, "A follow-up was submitted to the running chat. Wait for its result.");
       } else {
@@ -184,14 +235,25 @@ export function liveVoice({ send, update, activity, currentPage, tools, invoke, 
       }
       return;
     }
-    startChat(id, command.text, page, recent);
+    library.clear();
+    job = { id, updates: 0 };
+    changed();
+    ask(command.text, page, history);
   }
 
   function schedule() {
     clearTimeout(settle);
     // A delegation can beat its transcript over the wire. Reordering
     // within this grace period is harmless. A missing transcript fails closed.
-    const wait = clearSpeech(requestParts(pending.at)) ? 300 : TRANSCRIPT_WAIT;
+    const parts = requestParts(pending.at);
+    if (approvals.pending() && input.length) {
+      // An offset may split "do not" from "approve". Let the entire
+      // utterance settle before interpreting either part as a decision.
+      pending.at = Math.max(pending.at, input.at(-1).end_ms);
+      settle = setTimeout(dispatch, AUTO_WAIT);
+      return;
+    }
+    const wait = !clearSpeech(parts) ? TRANSCRIPT_WAIT : voiceDecision(wordsOf(parts)) ? 1000 : 300;
     settle = setTimeout(dispatch, Math.min(wait, pending.deadline - performance.now()));
   }
 
@@ -202,6 +264,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, invoke, 
       started = performance.now();
       pages.push({ at: 0, page: currentPage() });
       capabilities();
+      syncChat();
       return changed();
     }
     const user = e.type === "session.input_transcript.delta";
@@ -212,15 +275,18 @@ export function liveVoice({ send, update, activity, currentPage, tools, invoke, 
       if (user && e.start_ms <= through) return;
       if (e.event_id && seen.has(e.event_id)) return;
       if (e.event_id) seen.add(e.event_id);
+      if (!muted) dialogue.add(user ? "caller" : "live", e);
       const parts = user ? input : output;
-      parts.push(e);
+      // Bind the decision to the unique waiting card at caption arrival
+      // as well as speech onset and commit. A second card invalidates it.
+      parts.push(user ? { ...e, target: approvals.target() } : e);
       parts.sort((a, b) => a.start_ms - b.start_ms);
       // Keep one previous phrase for a delayed handoff, without retaining
       // the entire conversation during a long stretch of ordinary speech.
       if (user && !pending) input = latest(parts, 2);
       if (!user) output = latest(parts, 2).slice(-140);
-      if (user && pending && e.start_ms <= pending.at) schedule();
-      if (user && !pending && !job && !reader) offerChat();
+      if (user && pending && (e.start_ms <= pending.at || approvals.pending())) schedule();
+      if (user && !pending) scheduleRecovery();
       return changed();
     }
     if (e.type !== "session.delegation.created" || e.delegation?.target !== "client") return;
@@ -231,7 +297,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, invoke, 
     if (at <= through || (pending && at <= pending.at)) return;
     // Two requests in the same unsettled phrase belong together. The latest
     // one includes the correction, without executing the abandoned command.
-    if (offer) { clearOffer(); changed(false); }
+    clearTimeout(fallback);
     // Suppress the automatic spoken acknowledgement while matching captions.
     if (!clearSpeech(requestParts(at))) append("thinking", id, "");
     pending = { id, at, deadline: performance.now() + TRANSCRIPT_WAIT, completed: pending?.completed };
@@ -240,20 +306,53 @@ export function liveVoice({ send, update, activity, currentPage, tools, invoke, 
 
   return {
     event, pageChanged,
-    sendToChat(text) {
-      if (!offer || offer !== text || closed || muted || pending || job || reader) return;
-      const parts = latest(input);
-      if (wordsOf(parts) !== text) return;
-      const { page, recent } = consume(parts, parts.at(-1).end_ms);
-      startChat(null, text, page, recent);
+    readerApproval(card) {
+      const release = approvals.reader(card, elapsed());
+      const what = card.key === "translate_pdf_document" ? "Translating the entire PDF may cost money."
+        : card.key === "translate_pdf" ? "PDF translation needs approval."
+        : card.key === "open_library_paper" ? "Opening this library paper needs approval."
+        : card.key === "comment" ? "Highlighting this selection needs approval."
+        : "The reader command needs approval.";
+      append("commentary", null, what + " Ask the caller to say approve once or deny.");
+      return release;
+    },
+    documentChanged(ready) {
+      scopeReady = ready;
+      clearTimeout(settle);
+      clearTimeout(fallback);
+      pending = lastRequest = null;
+      input = output = [];
+      library.clear();
+      dialogue.clear();
+      through = Math.max(through, elapsed());
+      pages.length = 0;
+      pageChanged();
+      append("instructions", null, "The active document changed. Use its own chat and reader for new questions. Do not reuse earlier document details.");
+      if (ready) syncChat();
+      changed();
+    },
+    documentReady() {
+      scopeReady = true;
+      pageChanged();
+      syncChat();
     },
     progress(event, steering) {
       if (closed || !job) return;
+      approvals.progress(event, elapsed());
+      if (event.model?.voice_task) {
+        job.task = event.model.voice_task;
+        changed();
+      }
       // The caller can inspect a failed step even if the audio summary
       // was throttled or a correction is waiting to reach the agent.
       if (event.action) {
         job.used = true;
         activity?.({ source: "chat", action: event.action });
+      }
+      if (event.approval?.id) {
+        const status = liveProgress(event, job.tools);
+        append("commentary", job.id, status + " Ask the caller to say approve once or deny. Wait for the app's confirmation.");
+        return;
       }
       if (steering) return;
       // Keep long agent loops from filling the audio context. Still
@@ -270,11 +369,13 @@ export function liveVoice({ send, update, activity, currentPage, tools, invoke, 
       if (closed || !job) return;
       const { id, tools, used } = job;
       job = null;
+      approvals.finish();
       if (answer == null || !used) activity?.({ source: "chat", error: answer == null ? "failed" : null, problem,
         ...(answer != null && tools && { noTools: true }) });
       changed();
       const content = answer == null ? "Chat could not complete this request. Check the chat before retrying."
         : spokenAnswer(answer) || "The result is displayed in chat.";
+      if (!muted && answer != null) dialogue.add("chat", { delta: content, start_ms: elapsed(), end_ms: elapsed() });
       // A reply can finish while a correction is still being transcribed.
       // Keep it in chat and speak it only if the new request is independent.
       if (pending) pending.completed = { id, content };
@@ -291,8 +392,10 @@ export function liveVoice({ send, update, activity, currentPage, tools, invoke, 
       through = Math.max(through, performance.now() - started, pending?.at ?? -1, input.at(-1)?.end_ms ?? -1);
       if (value) {
         clearTimeout(settle);
-        clearOffer();
-        previous = null;
+        clearTimeout(fallback);
+        dialogue.clear();
+        library.clear();
+        lastRequest = null;
         pending = null;
         input = output = [];
       }
@@ -300,7 +403,9 @@ export function liveVoice({ send, update, activity, currentPage, tools, invoke, 
     },
     dispose() {
       closed = true;
-      clearOffer();
+      clearTimeout(fallback);
+      library.clear();
+      dialogue.clear();
       clearTimeout(settle);
       clearTimeout(idle);
       reader?.request.abort();

@@ -2,10 +2,23 @@
 // arguments, tool logs, links and source IDs out of the audio session.
 import { PERMISSION_KEYS } from "./chatSettings.js";
 import { spokenAnswer } from "./spokenAnswer.js";
+import { paperResult } from "./voiceLibrary.js";
 
 const positive = (n) => Number.isSafeInteger(n) && n > 0 && n <= 100000;
 
 export function readerResult(result) {
+  const paper = paperResult(result);
+  if (paper) return paper;
+  if (result?.translation) {
+    const status = {
+      started_page: "Translation started for PDF page " + result.page + ".",
+      started_document: "Translation started for the whole PDF.",
+      shown: "Showing the translation.", hidden: "Showing the original.",
+      running: "Translation is already running.", stopped: "Translation stopped.",
+      idle: "No translation is running.", off: "Translation is off.",
+    };
+    return Object.hasOwn(status, result.translation) ? status[result.translation] : "Translation status unknown.";
+  }
   if (result?.error) {
     if (result.error === "notFound") return "The reader found no matching item.";
     if (result.error === "noText") return "The page has no readable text.";
@@ -41,7 +54,10 @@ export function liveProgress({ step, action, approval, model }, offered = {}) {
   const name = (action || step || approval)?.tool;
   const tool = typeof name === "string" && Object.hasOwn(offered, name) && PERMISSION_KEYS.includes(offered[name]) ? name : "";
   const label = tool || "A chat tool";
-  if (approval) return label + " is waiting for approval in the app.";
+  if (approval) {
+    const page = approval.preview?.pdf_page;
+    return label + (positive(page) ? " on PDF page " + page : "") + " is waiting for approval in the app.";
+  }
   if (action?.declined) return label + " was declined. Wait for the final answer.";
   if (action?.error) return label + " failed. Wait for the final answer.";
   if (action?.noop) return label + " made no change.";
