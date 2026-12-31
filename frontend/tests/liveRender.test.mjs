@@ -13,6 +13,7 @@ import { LIVE_MAX, liveRender, mathPreview, proseDecos, proseWindows, refreshLiv
 import { markdownLive } from "../src/editor/liveMarkdown.js";
 import { texLive } from "../src/editor/liveTex.js";
 import { latexErrors } from "../src/editor/latexLint.js";
+import { fileMarkdown } from "../src/documents/fileMarkdown.js";
 import { pendingPieces } from "../src/documents/pendingEdits.js";
 import { diffField, pendingDecorations, setDiff } from "../src/documents/viewers/textDiff.js";
 import { hunkReveal, pendingDiff, setPending } from "../src/documents/viewers/pendingDiff.js";
@@ -68,6 +69,66 @@ test("a host's refresh draws its widgets again from its context, the text and th
 // Lines "`prefix` 0" to "`prefix` n-1", each its own paragraph when `apart`.
 const lines = (n, prefix = "line", apart = false) => Array.from({ length: n }, (_, i) => `${prefix} ${i}`).join(apart ? "\n\n" : "\n");
 const markdownState = (doc) => EditorState.create({ doc, extensions: liveRender(markdownLive()) });
+const fileState = (doc) => EditorState.create({ doc, extensions: liveRender(fileMarkdown()) });
+const proseOf = (state) => list(proseDecos(state, [{ from: 0, to: state.doc.length }]));
+
+test("Markdown files render underscore emphasis with nesting, leaving names, code and escapes alone", () => {
+  const source = "_outer __inner__ tail_";
+  const state = fileState(source);
+  assert.deepEqual(proseOf(state), ["0-1 hidden", "1-21 cmEm", "7-9 hidden", "9-14 cmStrong", "14-16 hidden", "21-22 hidden"]);
+  const edit = state.update({ selection: { anchor: source.indexOf("inner") } }).state;
+  assert.deepEqual(proseOf(edit), [], "moving into the nested passage reveals both pairs of markers");
+  assert.equal(edit.doc.toString(), source);
+  assert.deepEqual(proseOf(fileState("___both___")), ["0-3 hidden", "3-7 cmStrong cmEm", "7-10 hidden"]);
+  const literal = "load_user_data 汉_字_识别 a__b__c \\_no_ \\*no* \\[words](url) _one\ntwo_";
+  assert.deepEqual(proseOf(fileState(literal)), []);
+  assert.deepEqual(proseOf(fileState("`_code_` $x_y_z$")), ["0-1 hidden", "1-7 cmInlineCode", "7-8 hidden"]);
+  assert.deepEqual(proseOf(markdownState(source)), [], "plain live Markdown keeps its previous behavior");
+});
+
+test("Setext underlines fold with their title and reveal from either line, never from code or lists", () => {
+  const state = fileState("Title\n===\n\nSubtitle\n----\n\n- - -\n2)\tthing");
+  assert.deepEqual(drawn(state), ["0-0 cmHeadLine cmH1", "5-9 hidden", "11-11 cmHeadLine cmH2", "19-24 hidden"]);
+  assert.deepEqual(proseOf(state), ["26-31 HrWidget", "32-35 cmListNum"], "only the spaced divider becomes a rule");
+  for (const anchor of [2, 8]) {
+    const edit = state.update({ selection: { anchor } }).state;
+    assert.deepEqual(drawn(edit), ["0-0 cmHeadLine cmH1", "11-11 cmHeadLine cmH2", "19-24 hidden"]);
+  }
+  const raw = fileState("~~~txt\nTitle\n===\n# heading\n~~~\n\n- Item\n---\n\n* * *\n_ _ _");
+  assert.deepEqual(drawn(raw), []);
+  assert.equal(proseOf(raw).filter((p) => p.endsWith("HrWidget")).length, 3);
+  assert.ok(!proseOf(raw).some((p) => p.includes("cmHeadLine")));
+});
+
+test("ATX headings hide closing hashes with the opener, preserving literal hashes", () => {
+  const state = fileState(" # A ###\n## C#\n# \\#");
+  assert.deepEqual(proseOf(state), ["0-0 cmHeadLine cmH1", "0-3 hidden", "4-8 hidden",
+    "9-9 cmHeadLine cmH2", "9-12 hidden", "15-15 cmHeadLine cmH1", "15-17 hidden"]);
+  const edit = state.update({ selection: { anchor: 6 } }).state;
+  assert.deepEqual(proseOf(edit).slice(0, 2), ["0-0 cmHeadLine cmH1", "9-9 cmHeadLine cmH2"]);
+});
+
+test("YAML metadata stays editable and its delimiters cannot turn into headings or rules", () => {
+  const front = "---\ntitle: _Draft_\nprice: $5\nimage: ![logo](logo.png)\n---";
+  const state = fileState(front + "\n# Title\n\n$x$");
+  const n = front.length;
+  assert.equal(state.doc.sliceString(0, n), front);
+  assert.deepEqual(drawn(state), [`${n + 10}-${n + 13} MathWidget`]);
+  assert.deepEqual(proseOf(state), [`${n + 1}-${n + 1} cmHeadLine cmH1`, `${n + 1}-${n + 3} hidden`]);
+  assert.equal(proseOf(fileState("---\n\nText\n\n---")).filter((p) => p.endsWith("HrWidget")).length, 2);
+});
+
+test("file objects skip the entire table, with its own images and code, in source order", () => {
+  const table = "| Name | Data |\n| --- | --- |\n| `test` | ![pic](x.png) |";
+  const doc = "$x$\n\n" + table + "\n\n$y$";
+  const objects = (text, hidden) => {
+    assert.deepEqual(hidden.map(({ from, to }) => text.slice(from, to)), ["$x$", table, "$y$"]);
+    return [];
+  };
+  const st = markdownLive({ tables: true, objects }).structure(doc);
+  assert.deepEqual(st.pieces.filter((p) => p.kind === "table").map((p) => p.source), [table]);
+  assert.equal(markdownLive().structure(doc).pieces.some((p) => p.kind === "table"), false);
+});
 
 test("a list marker includes its space and a caret inside the bullet reveals the source", () => {
   const doc = "- one\n2. two";

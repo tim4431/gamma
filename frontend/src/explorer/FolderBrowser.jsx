@@ -12,7 +12,7 @@
 // folder in the one chosen, in place: made at once where the source can
 // make one (`create`), else drawn until something is saved in it (a
 // bucket's folders are only its keys' names).
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { t } from "../shared/i18n/i18n.js";
 import { composing } from "../shared/lib/hotkeys.js";
 import { fmtBytes } from "../shared/lib/format.js";
@@ -21,7 +21,7 @@ import { FolderPlusIcon, RefreshIcon } from "../shared/ui/Icons";
 import { formatFullDate, formatShortDate } from "../library/libraryUtils";
 import { FormNotice } from "../settings/SettingsKit";
 import { DialogButtons, SubDialog } from "../settings/DialogKit";
-import { browserRows, cleanName, joinPath, nameProblem, pathsTo, unread } from "./folderBrowser.js";
+import { browserRows, cleanName, joinPath, nameProblem, pathsTo, previewReads, unread } from "./folderBrowser.js";
 import TreeRow from "./TreeRow.jsx";
 import { useTree } from "./useTree.js";
 import "./folderBrowser.css";
@@ -35,9 +35,11 @@ import "./folderBrowser.css";
 // path chosen ("" the top, which a new folder may go in even where the
 // folder cannot be the top: the form says so), onChange(path); onBusy(on)
 // hears while a new folder is being made, which a form's Save waits for;
-// `label` the tree's name.
-export default function FolderBrowser({ source, value, onChange, onBusy, label }) {
-  const [reads, setReads] = useState(() => new Map());
+// `label` the tree's name. Pass `paths` alone for a read-only preview of
+// relative file paths, with no chooser, writes or remote reads.
+export default function FolderBrowser({ source, value = "", onChange, onBusy, label, paths }) {
+  const [storeReads, setReads] = useState(() => new Map());
+  const reads = useMemo(() => paths ? previewReads(paths) : storeReads, [paths, storeReads]);
   // the folder chosen open, and every folder above it, so it shows
   const [expanded, setExpanded] = useState(() => new Set(["", ...pathsTo(value)]));
   // folders not made yet: those of the path chosen (it may be gone, or its
@@ -57,7 +59,7 @@ export default function FolderBrowser({ source, value, onChange, onBusy, label }
   const chosen = useRef(value); // the folder chosen now, for a make that ends after another was chosen
   chosen.current = value;
 
-  const rows = browserRows({ root: source.name, reads, expanded, added, naming });
+  const rows = browserRows({ root: source?.name, reads, expanded, added, naming });
 
   const setRead = (path, entry) => setReads((held) => new Map(held).set(path, entry(held.get(path))));
   async function read(path) {
@@ -73,7 +75,7 @@ export default function FolderBrowser({ source, value, onChange, onBusy, label }
       if (asked.current.get(path) === n) setRead(path, (held) => ({ ...held, loading: false, error: err.message || String(err) }));
     }
   }
-  const wanted = unread(rows, reads);
+  const wanted = paths ? [] : unread(rows, reads);
   useEffect(() => { for (const path of wanted) read(path); }, [wanted.join("\n")]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const open = (path, on) => setExpanded((was) => {
@@ -86,7 +88,7 @@ export default function FolderBrowser({ source, value, onChange, onBusy, label }
   // closed. On a failed read's note, its Try again.
   function press(row) {
     if (row.kind === "folder") {
-      if (row.id !== value) { onChange(row.id); open(row.id, true); }
+      if (!paths && row.id !== value) { onChange(row.id); open(row.id, true); }
       else open(row.id, !row.expanded);
     } else if (row.failed) read(row.id);
   }
@@ -148,7 +150,7 @@ export default function FolderBrowser({ source, value, onChange, onBusy, label }
     rows, active, setActive, selectedId: value, menuOf: () => null,
     act: (kind, row) => {
       if (kind === "toggle") open(row.id, !row.expanded);
-      else if (kind === "select" && row.kind === "folder") onChange(row.id);
+      else if (kind === "select" && row.kind === "folder" && !paths) onChange(row.id);
       else if (kind === "open") press(row);
     },
   });
@@ -162,11 +164,11 @@ export default function FolderBrowser({ source, value, onChange, onBusy, label }
     el.scrollIntoView({ block: "nearest" });
   });
 
-  const Icon = source.icon;
+  const Icon = source?.icon;
   const crumbs = ["", ...pathsTo(value)];
   return (
     <div className="folderBrowser">
-      <div className="folderBrowserBar">
+      {!paths && <div className="folderBrowserBar">
         <nav className="folderBrowserPath" aria-label={t("Folder chosen")} title={[source.name, ...(value ? value.split("/") : [])].join(" / ")}>
           {crumbs.map((path, i) => (
             <span key={path || "/"} className="folderBrowserCrumb">
@@ -182,7 +184,7 @@ export default function FolderBrowser({ source, value, onChange, onBusy, label }
         <button type="button" className="ctlBtn" title={t("Refresh")} aria-label={t("Refresh")} onClick={refresh}>
           <RefreshIcon size={16} />
         </button>
-      </div>
+      </div>}
       <div className="folderBrowserTree" aria-label={label || t("Folders")} {...keys.treeProps}>
         {rows.map((row) => {
           const own = keys.rowProps(row);
@@ -204,14 +206,15 @@ export default function FolderBrowser({ source, value, onChange, onBusy, label }
           }
           if (row.kind === "file") {
             return (
-              <TreeRow key={row.key} row={row} {...own} className="folderBrowserFile" title={`${row.name}${row.modified ? ` · ${formatFullDate(row.modified)}` : ""}`}
-                after={<span className="folderBrowserMeta">{[row.size != null ? fmtBytes(row.size) : "", formatShortDate(row.modified)].filter(Boolean).join(" · ")}</span>} />
+              <TreeRow key={row.key} row={row} {...own} className="folderBrowserFile" title={paths ? row.path : `${row.name}${row.modified ? ` · ${formatFullDate(row.modified)}` : ""}`}
+                after={paths ? null : <span className="folderBrowserMeta">{[row.size != null ? fmtBytes(row.size) : "", formatShortDate(row.modified)].filter(Boolean).join(" · ")}</span>} />
             );
           }
           return (
-            <TreeRow key={row.key} row={row} {...own} selected={row.id === value} title={row.name} onClick={() => press(row)}
+            <TreeRow key={row.key} row={row} {...own} selected={row.id === value} title={paths ? row.path : row.name} onClick={() => press(row)}
               icon={row.id === "" && Icon ? <Icon size={16} /> : null}
-              after={row.made ? null : <span className="uiTag" title={t("Not made yet: it is made when something is saved in it.")}>{t("new")}</span>} />
+              after={paths ? <span className="fileTreeCount">{reads.get(row.id).count}</span>
+                : row.made ? null : <span className="uiTag" title={t("Not made yet: it is made when something is saved in it.")}>{t("new")}</span>} />
           );
         })}
       </div>

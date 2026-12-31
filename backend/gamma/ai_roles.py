@@ -1,5 +1,5 @@
 """The model each task uses: the account's reserved ``ai-models`` pref
-({"chat", "metadata", "translate", "ink", "decision": a registry id, or "" for the chat
+({"chat", "metadata", "translate", "ink", "decision", "voice": a registry id, or "" for the chat
 model; "favorites": [ids], the chat models: the list the chat offers;
 "chat_migrated"}), written only by set_roles and
 import_roles (PUT /api/ai/models/roles, the one-time POST
@@ -9,8 +9,8 @@ Chat models serve every task. Dedicated decision models serve Decisions
 alone (ai_settings.ai_runtime's registry). Each task names the model it
 runs on, resolved into ``ai_runtime()["roles"]`` (resolve_roles). A stored
 pick stays ``missing`` until the user picks again or its connection offers
-it again. Most tasks use chat meanwhile. Decisions waits for a valid pick
-so the meaning of a score cannot silently change. The browser applies the
+it again. Most tasks use chat meanwhile. Decisions and voice questions
+wait for a valid pick to avoid silently changing models. The browser applies the
 same rule (frontend/src/ai/aiModels.js resolveRoles, held together by
 tests/shared/ai_models.json).
 """
@@ -24,7 +24,7 @@ from .ai_usage import SHARED_PREFIX
 from .db import get_pref, update_pref
 
 AI_MODELS_PREF_KEY = "ai-models"
-ROLES = ("chat", "metadata", "translate", "ink", "decision")
+ROLES = ("chat", "metadata", "translate", "ink", "decision", "voice")
 MAX_FAVORITES = 50
 MAX_PICK_LEN = 300
 # An entry's id as ai_settings.new_provider_id makes it (8 URL-safe
@@ -78,7 +78,7 @@ def resolve_roles(models: list, prefs: dict, engines: list, decision_models=()) 
         else:
             state = "missing"
         model = pick if state == "ok" else fallback
-        if role == "decision" and state == "missing":
+        if role in ("decision", "voice") and state == "missing":
             model = ""
         if role == "decision" and not pick and not fallback and decision_models:
             model = decision_models[0]["id"]
@@ -212,7 +212,7 @@ def resolve_model(runtime: dict, requested: str, role: str = "chat") -> dict | N
     name exactly one offered model has; anything else raises
     ModelUnavailable. A request that names none gets its task's model
     (``runtime["roles"][role]``), None when nothing is offered. An
-    unavailable explicit Decisions pick always raises ModelUnavailable."""
+    unavailable explicit Decisions or voice pick raises ModelUnavailable."""
     models = models_for(runtime, role)
     if requested:
         found = next((m for m in models if m["id"] == requested), None)
@@ -223,7 +223,7 @@ def resolve_model(runtime: dict, requested: str, role: str = "chat") -> dict | N
             raise ModelUnavailable(requested)
         return found
     selected = (runtime.get("roles") or {}).get(role) or {}
-    if role == "decision" and selected.get("state") == "missing":
+    if role in ("decision", "voice") and selected.get("state") == "missing":
         raise ModelUnavailable(selected["pick"])
     target = selected.get("model") or ""
     return next((m for m in models if m["id"] == target), None) or runtime.get("default")

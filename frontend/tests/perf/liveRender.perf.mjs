@@ -9,14 +9,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { markdownLive } from "../../src/editor/liveMarkdown.js";
+import { fileMarkdown } from "../../src/documents/fileMarkdown.js";
 import { liveRender, proseDecos, proseWindows } from "../../src/editor/liveRender.js";
 import { texLive, texStructure } from "../../src/editor/liveTex.js";
 import { markdownFile, texFile } from "./fixtures.mjs";
 import { budget, measure } from "./measure.mjs";
 
 const text = markdownFile();
-const language = markdownLive();
+const language = fileMarkdown();
 const { pieces } = language.structure(text);
 const base = EditorState.create({ doc: text, extensions: liveRender(language) });
 // 60 lines on screen, from line 2,500

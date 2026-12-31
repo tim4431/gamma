@@ -22,6 +22,31 @@ export const nameProblem = (name) => (name.includes("/") ? t("A folder's name ca
 
 const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
 
+// A complete list of relative file paths already has everything the
+// browser would read. Index each folder once, counting all files below it.
+export function previewReads(paths) {
+  const directory = () => ({ loaded: true, folders: [], files: [], count: 0 });
+  const reads = new Map([["", directory()]]);
+  for (const path of paths) {
+    const parts = path.split("/");
+    const file = parts.pop();
+    let parent = "";
+    let dir = reads.get(parent);
+    dir.count++;
+    for (const name of parts) {
+      parent = joinPath(parent, name);
+      if (!reads.has(parent)) {
+        dir.folders.push({ name });
+        reads.set(parent, directory());
+      }
+      dir = reads.get(parent);
+      dir.count++;
+    }
+    dir.files.push({ name: file });
+  }
+  return reads;
+}
+
 // The rows drawn, top to bottom: the top (`root`, its name; level 1), then
 // under each open folder (`expanded`, paths) its folders by name — those
 // its read gave and those of `added` (paths) not among them, which are not
@@ -75,7 +100,9 @@ export function browserRows({ root, reads, expanded, added = [], naming = null }
     else if (read.more) note(t("Only the first {n} items are shown.", { n: real.length + files.length }));
     else if (!holds) note(t("This folder is empty."));
   }
-  folder("", root, 1, "", true);
+  // A preview names the root above the tree and starts at its contents.
+  if (root == null) contents("", 1, "", true);
+  else folder("", root, 1, "", true);
   return rows;
 }
 

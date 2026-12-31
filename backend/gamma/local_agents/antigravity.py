@@ -95,7 +95,14 @@ def prepare(cwd: str) -> Path:
            f"subagent: false\n---\n{INSTRUCTIONS}\n")
     start = start_dir(cwd)
     if start.exists():
-        _clear(start)
+        try:
+            _clear(start)
+        except PermissionError as e:
+            # Windows can still hold the previous CLI's working directory
+            # when a missing session starts afresh. Only the empty root
+            # may survive, never a file or directory from the last turn.
+            if getattr(e, "winerror", None) != 32 or e.filename != str(start) or any(start.iterdir()):
+                raise
     for part in ("objects", "refs"):   # what makes a directory a repository, where the search for .agents ends
         (start / ".git" / part).mkdir(parents=True)
     (start / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")

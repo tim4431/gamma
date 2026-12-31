@@ -757,6 +757,18 @@ def test_antigravity_starts_in_an_empty_directory_whatever_a_command_left_there(
     assert (work / "main.tex").stat().st_mode & 0o777 == 0o444
 
 
+def test_antigravity_can_start_afresh_while_windows_still_holds_the_working_directory(work, antigravity_dir, monkeypatch):
+    start = antigravity.prepare(str(work))
+    (start / ".agents").mkdir()
+    (start / ".agents" / "mcp_config.json").write_text("{}")
+    # Hold the directory as a departing CLI does when a resume fails.
+    with monkeypatch.context() as held:
+        held.chdir(start)
+        assert antigravity.prepare(str(work)) == start
+    assert list(start.iterdir()) == [start / ".git"]
+    assert (start / ".git" / "HEAD").is_file()
+
+
 def test_antigravity_keeps_the_conversations_that_go_on_and_forgets_the_rest(antigravity_dir):
     kept = antigravity.profile_dir() / "antigravity-cli"
     for name in ("s-1", "s-2", "s-3"):

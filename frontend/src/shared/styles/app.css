@@ -5486,18 +5486,7 @@ a.shareBrand:hover { background: var(--bg-hover); }
 .chatModelChip .uiSelectLabel { display: inline-flex; align-items: center; gap: 5px; overflow: hidden; }
 .chatModelChip .chatModelText { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chatModelChip .chatModelEffort { flex: none; color: var(--text-dim); }
-/* Who answers (AgentPicker.jsx): a frameless pill leading the chat
-   header's buttons, the agent's icon before its name. It keeps its width
-   (a long name ellipsized at the cap); in a narrow header it is the icon
-   and the chevron alone, the name its tooltip, so the window's buttons
-   keep their place (dockHeader, above). */
-.chatAgentPicker { display: inline-flex; flex: none; min-width: 0; margin-right: var(--space-2); }
-.chatAgentPicker .uiSelectBtn { min-width: 0; max-width: 200px; color: var(--text-secondary); }
-.chatAgentPicker .uiSelectBtn > svg { flex-shrink: 0; }
-@container dockHeader (max-width: 27rem) {
-  .chatAgentPicker .uiSelectLabel { display: none; }
-  .chatAgentPicker .uiSelectBtn { gap: var(--space-1); padding-inline: var(--space-3); }
-}
+.chatAgentPicker { display: inline-flex; flex: none; }
 .chatSpeedGlyph { flex-shrink: 0; vertical-align: -2px; }
 .chatMsgModel .chatSpeedGlyph { margin-left: 4px; }
 .chatMentionInput { flex: 1; min-width: 0; display: flex; }

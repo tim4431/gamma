@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import FolderBrowser from "../explorer/FolderBrowser.jsx";
 import { SubDialog } from "../settings/DialogKit";
 import { FormNotice, Segmented } from "../settings/SettingsKit";
 import { fmtBytes } from "../shared/lib/format.js";
@@ -102,7 +103,7 @@ function Connect({ repo = "", busy, run, error, clearError, confirm, onClose, on
           <strong>{tn("{n} file", "{n} files", preview.files.length)} · {fmtBytes(preview.size)}</strong>
           <span>{source.directory.trim() || t("Entire repository")}</span>
         </div>
-        <div className="ghPathList">{preview.files.map((path) => <div key={path}>{path}</div>)}</div>
+        <FolderBrowser paths={preview.files} label={t("Folders and files")} />
         <Skipped paths={preview.skipped} />
         <FormNotice tone="warn">{t("Everyone with access to this workspace can see the imported files, including files from a private repository. Editors can change them. Only workspace owners can push, each through their own GitHub connection.")}</FormNotice>
       </> : !ready ? <div role="status" className="reportModalHint">{t("Loading…")}</div> : <fieldset className="ghStack" disabled={!!busy}>

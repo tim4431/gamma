@@ -5,12 +5,13 @@ import { t } from "../shared/i18n/i18n.js";
 
 export const canCall = () => !!(window.RTCPeerConnection && navigator.mediaDevices?.getUserMedia);
 
-function connectionError(error) {
+function connectionError(error, live) {
   if (error.name === "NotAllowedError") return t("Microphone access was denied.");
   if (error.name === "NotFoundError") return t("No microphone was found.");
-  if (error.status === 429) return t("OpenAI Realtime has reached its usage limit. Check your API balance or try again later.");
+  if (error.status === 429) return t("OpenAI has reached its voice usage limit. Check your API balance or try again later.");
   if (error.status === 503 || error.status === 403) return t("Connect a personal OpenAI API key in Settings → Models to use voice mode.");
-  return t("Couldn't connect to OpenAI Realtime. Check your connection and API key.");
+  return live ? t("Couldn't connect to GPT-Live. Check your connection and your key’s access to GPT-Live.")
+    : t("Couldn't connect to OpenAI Realtime. Check your connection and API key.");
 }
 
 // Sample the actual sound on each side, without routing the microphone to
@@ -32,28 +33,79 @@ function meter(context, stream) {
   } catch { return null; }
 }
 
-// Only the SDP handshake goes through Gamma. The peer carries both audio
-// tracks and an ordered event channel. Close also owns late permission grants.
-export function openRealtime({ dictationLang, chatModel }, { onEvent, onError }) {
+// The Live HTTP handshake takes a complete offer. No later ICE candidates
+// can be sent via this one-shot exchange.
+function gatherIce(peer, signal) {
+  if (peer.iceGatheringState === "complete") return;
+  return new Promise((resolve) => {
+    function check() {
+      if (!signal.aborted && peer.iceGatheringState !== "complete") return;
+      signal.removeEventListener("abort", check);
+      peer.removeEventListener("icegatheringstatechange", check);
+      resolve();
+    }
+    signal.addEventListener("abort", check);
+    peer.addEventListener("icegatheringstatechange", check);
+    check();
+  });
+}
+
+// Only the SDP handshake goes through Gamma. Both engines use the same
+// audio tracks and ordered event channel, with different lifecycle events.
+export function openVoice({ voiceEngine, dictationLang, chatModel }, { onEvent, onError, onSpeaking }) {
+  const live = voiceEngine === "live";
+  const started = live ? "session.started" : "session.created";
   const controller = new AbortController();
   const { signal } = controller;
   const context = gestureContext();
   const speaker = new Audio();
   speaker.autoplay = true;
-  let peer, channel, mic, timeout, remote, inputLevel, outputLevel;
+  let peer, channel, mic, timeout, remote, inputLevel, outputLevel, playback;
   let ready = false, muted = false;
+  let speaking = false, lastSound = -Infinity;
+
+  // Live has no end-of-response event. Follow remote audio through short
+  // pauses, even with the orb stopped for reduced motion. Transcript events
+  // also cover platforms where the Web Audio meter is unavailable.
+  function checkPlayback() {
+    const now = performance.now();
+    if (outputLevel?.() > 0.01) lastSound = now;
+    const active = now - lastSound < 800;
+    if (!active) speaker.muted = false;
+    const audible = active && !speaker.muted;
+    if (audible !== speaking) {
+      speaking = audible;
+      onSpeaking(audible);
+    }
+  }
+
+  function disconnect() {
+    clearTimeout(timeout);
+    if (channel) channel.onclose = channel.onerror = channel.onmessage = null;
+    channel?.close();
+    peer?.close();
+  }
 
   function close() {
     if (signal.aborted) return;
     controller.abort();
     clearTimeout(timeout);
-    mic?.getTracks().forEach((track) => track.stop());
-    remote?.getTracks().forEach((track) => track.stop());
-    channel?.close();
-    peer?.close();
+    clearInterval(playback);
     speaker.pause();
     speaker.srcObject = null;
+    mic?.getTracks().forEach((track) => track.stop());
+    remote?.getTracks().forEach((track) => track.stop());
     context?.close().catch(() => {});
+    // Stop capture and playback immediately. Leave only the channel alive
+    // for Live's close acknowledgement, bounded if the connection was lost.
+    if (live && ready && channel.readyState === "open") {
+      timeout = setTimeout(disconnect, 3000);
+      channel.onclose = channel.onerror = disconnect;
+      channel.onmessage = ({ data }) => {
+        try { if (JSON.parse(data).type === "session.closed") disconnect(); } catch { disconnect(); }
+      };
+      try { channel.send(JSON.stringify({ type: "session.close" })); } catch { disconnect(); }
+    } else disconnect();
   }
 
   function fail(message = t("Voice connection lost. Start voice mode again.")) {
@@ -104,25 +156,35 @@ export function openRealtime({ dictationLang, chatModel }, { onEvent, onError })
       if (signal.aborted) return;
       let event;
       try { event = JSON.parse(data); } catch { return fail(); }
-      if (event.type === "session.created") {
+      if (!event || typeof event.type !== "string") return fail();
+      if (event.type === started) {
         if (ready) return;
         clearTimeout(timeout);
         ready = true;
+        if (live) playback = setInterval(checkPlayback, 100);
         enable(!muted);
       }
+      if (live && event.type === "session.closed") {
+        ready = false;
+        return fail();
+      }
+      if (live && ready && event.type === "session.output_transcript.delta") lastSound = performance.now();
       if (ready || event.type === "error") onEvent(event);
     };
     const offer = await peer.createOffer();
     if (signal.aborted) return;
     await peer.setLocalDescription(offer);
+    if (live) await gatherIce(peer, signal);
     if (signal.aborted) return;
-    const request = { sdp: offer.sdp, language: transcriptionLanguage(dictationLang), model_hint: chatModel || "" };
+    const request = { sdp: live ? peer.localDescription.sdp : offer.sdp, voice_engine: voiceEngine,
+      language: transcriptionLanguage(dictationLang), model_hint: chatModel || "" };
     const { sdp } = await apiJson(API + "/ai/realtime", { ...jsonInit("POST", request), signal });
     if (!signal.aborted) await peer.setRemoteDescription({ type: "answer", sdp });
   }
-  connect().catch((error) => fail(connectionError(error)));
+  connect().catch((error) => fail(connectionError(error, live)));
   return {
     send, close, enable,
-    level: () => Math.max(muted ? 0 : inputLevel?.() || 0, outputLevel?.() || 0),
+    silence() { speaker.muted = true; checkPlayback(); },
+    level: () => Math.max(muted ? 0 : inputLevel?.() || 0, speaker.muted ? 0 : outputLevel?.() || 0),
   };
 }

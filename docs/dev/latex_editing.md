@@ -390,7 +390,7 @@ Tab accepts a suggestion. Enter keeps its usual editing behavior.
 
 The code view (`documents/viewers/TextViewer.jsx`) installs the live renderer
 through `useFileLanguage.jsx`. The `render` field in `documents/editorProfiles.js`
-selects `texLive` for `.tex` and `.ltx` and `markdownLive()` for Markdown.
+selects `texLive` for `.tex` and `.ltx` and the `fileMarkdown` factory for Markdown.
 The field is null for other languages and for `.sty` or `.cls` macro code.
 Files share the notes' reveal rule, press, drag, double-click, delete guard
 and raw-math aids. `app.css` styles both under `cmLive`. The code view's own
@@ -412,12 +412,39 @@ across the page, which would count only the formulas CodeMirror has drawn.
 The file's own macros go to KaTeX; the notes have none. A macro defined in
 another file draws as KaTeX's red source.
 
-A `.md` file draws the notes' Markdown: headings, quotes and callouts,
-task boxes, bullets and numbers, rules, the inline marks, a link's words,
-math under the notes' `$` rules and fenced code as highlighted cards. What
-needs a note's context stays source: `[[page links]]`, `![[embeds]]`,
-`@mentions`, web-link chips, tables and pictures (a work folder's picture
-paths are relative to the file).
+A Markdown file shares the notes' live headings, quotes, callouts, task
+boxes, lists, rules, inline marks, math and highlighted code cards. The
+file scanner also recognizes single-line Setext headings, closing hashes,
+underscore emphasis and spaced rules. It leaves YAML front matter in source.
+Page links, embeds and mentions stay in source. `markdownShortcuts.js`
+uses the notes' formatting commands and account bindings in both live and
+source views. Link insertion leaves the URL for the writer to fill in.
+
+`documents/fileMarkdown.js` gives `markdownLive` the file's widgets.
+The structure field claims tables before math, then closed HTML elements
+and inline Markdown images outside code, math and tables. A press reveals
+the source. `MarkdownPreview.jsx` mounts a portal for each visible widget
+and reuses the same Markdown parser for the full document. The live
+fragments are static. The preview adds links, diagrams and copyable code.
+`documents/markdownPreview.js` uses the notes' GFM and math plugins,
+`rehypeRaw` and `rehypeNoteSanitize`. It restricts URL attributes to
+the link and picture components. Fragment targets stay local to the
+article, including generated heading slugs and footnote references.
+
+**Preview Markdown** reads CodeMirror's current document via
+`useFileSnapshot` while the editor stays mounted and inert. It follows
+unsaved changes without opening a second session or converting the file
+to note blocks. Escape returns to the selection. A double-click uses the
+rendered block's source line. Find, comparison and incoming line or
+annotation jumps return to the editor. Preview requires the complete
+file within the same size limit as live rendering.
+
+In a work folder, both image syntaxes use `PathLinkContext` to look up
+relative paths from the file's directory under the same
+[path and sharing rules](work_folders.md#paths) as notes. Only one
+accessible image can supply the `documentFileUrl` for an `img`, including
+for SVGs. Unavailable and external images show alternative text or their
+path. No preview request goes to GitHub or a third-party image host.
 
 Rendering is on each time a file's view opens. The bar's **Render math and
 formatting** button (`TextFileBar.jsx`) turns it off for that view, as

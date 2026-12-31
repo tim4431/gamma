@@ -71,6 +71,7 @@ from .ai_protocols.base import reasoning_text, truncated_stop
 from .ai_tools.base import CHANGE_LIMIT, CHANGE_LIMIT_PREFIX, MAX_TOOL_ACTIONS, MAX_TOOL_ROUNDS, ensure_tally
 from .ai_tools.extensions import step_label
 from .ai_tools.folders import TREE_DELETES
+from .ai_tools.library import search_scope
 from .ai_tools.notes import find_selection
 from .ai_tools.organizing import listed_pages
 from .ai_tools.registry import (MUTATING_TOOLS, PERSONAL_TOOLS, STORING_TOOLS, TRACKED_TOOLS, approval_preview,
@@ -131,6 +132,8 @@ def step_event(name: str, call: dict, scope: dict | None = None) -> dict:
     in ``scope`` names it and its action (``extension``)."""
     args = call.get("arguments") if isinstance(call.get("arguments"), dict) else {}
     short = {k: str(args[k])[:120] for k in STEP_ARGS if args.get(k) not in (None, "")}
+    if name == "search_library" and search_scope(scope or {}, args) == "document":
+        short["scope"] = "document"
     listed = listed_pages(args)
     if len(listed) == 1:
         one = listed[0]
@@ -148,12 +151,16 @@ def step_event(name: str, call: dict, scope: dict | None = None) -> dict:
     return event
 
 
-def batch_step(items: list) -> dict:
+def batch_step(items: list, scope: dict | None = None) -> dict:
     """The ``{"step"}`` payload of a batch running at the same time: the one
     tool when they share it ("Fetching 4 documents…"), else how many."""
-    first = step_event(items[0].name, items[0].call)
+    first = step_event(items[0].name, items[0].call, scope)
     names = {item.name for item in items}
-    if len(names) == 1:
+    # Parallel searches can intentionally cover different places. A label
+    # for just the first one's scope would misreport the batch.
+    mixed = names == {"search_library"} and any(
+        search_scope(scope or {}, item.args) != search_scope(scope or {}, items[0].args) for item in items[1:])
+    if len(names) == 1 and not mixed:
         return {**first, "batch": len(items)}
     return {"tool": "", "args": {}, "batch": len(items), "tools": sorted(names)}
 
@@ -485,7 +492,7 @@ class AgentLoop:
             if (yield from self._run_one(group[0])) is None:
                 return None
         else:
-            yield ("step", batch_step(group))
+            yield ("step", batch_step(group, self.scope))
             self._run_batch(group)
         if self.settle:
             settled = yield from self.settle.settle(group)
@@ -734,9 +741,9 @@ class ApprovalGate:
     """The chat's Ask permissions: a call of an asking tool shows what it
     would do on an approval card and waits for the user's decision
     (``gamma/ai_permissions.py``). In Reviewing (the scope's ``reviewing``,
-    gamma/agent_changes.py) a tracked tool (``TRACKED_TOOLS``) asks nobody:
-    its change is made at once, a suggestion the person accepts or rejects
-    where it lands.
+    gamma/agent_changes.py) a tracked tool (``TRACKED_TOOLS``) usually makes
+    a suggestion the person accepts or rejects where it lands. A GPT-Live
+    change always asks once first, even in Reviewing.
 
     Once runs the call; for the chat or always also allow that permission's
     later calls of this reply; a decline, or no answer, leaves the call
@@ -757,7 +764,8 @@ class ApprovalGate:
     def asks(self, name: str) -> bool:
         # A tool that only stores a file asks nobody: the note write that
         # shows the file asks, with its picture on the card.
-        if name in STORING_TOOLS or (self.scope.get("reviewing") and name in TRACKED_TOOLS):
+        if name in STORING_TOOLS or (self.scope.get("reviewing") and name in TRACKED_TOOLS
+                                     and not self.scope.get("live_voice")):
             return False
         return self.scope["permissions"].get(tool_permission(name)) == "ask"
 
@@ -772,14 +780,16 @@ class ApprovalGate:
             return answer, settled_action(name, args, answer)
         approval_id = ai_permissions.open_approval(self.user_id)
         decision, note = "expired", ""
+        once = self.scope.get("live_voice") and name in MUTATING_TOOLS
         if approval_id:
             yield ("approval", {"id": approval_id, "call_id": call.get("id") or "", "tool": name,
-                                "perm": tool_permission(name), "args": step_event(name, call)["args"],
+                                "perm": tool_permission(name), "args": step_event(name, call, self.scope)["args"],
+                                **({"once": True} if once else {}),
                                 "preview": preview, "timeout": int(ai_permissions.APPROVAL_TIMEOUT)})
             decision, note = ai_permissions.wait_for(approval_id, self.stopped)
         if decision == "stopped":
             return None
-        if decision in ("chat", "always"):
+        if not once and decision in ("chat", "always"):
             self.scope["permissions"][tool_permission(name)] = "allow"
         if decision in ai_permissions.ALLOWING:
             if name in TREE_DELETES:

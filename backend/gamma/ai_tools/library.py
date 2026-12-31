@@ -109,6 +109,12 @@ def _run_cite(conn, ws: str, scope: dict, args: dict):
     return out, {"kind": "cite", **({"page_id": ids[0]} if len(ids) == 1 else {}), "summary": summary}
 
 
+def search_scope(scope: dict, args: dict):
+    if not isinstance(args, dict):
+        return None
+    return args.get("scope", "document" if scope.get("voice_document") else "library")
+
+
 def _run_search_library(conn, ws: str, scope: dict, args: dict):
     """FTS snippets from the in-scope pages: their notes (block_fts, current
     with every write) and the text of their documents (text_fts, the PDFs'
@@ -125,18 +131,34 @@ def _run_search_library(conn, ws: str, scope: dict, args: dict):
         limit = max(1, min(int(args.get("limit") or 12), 30))
     except (TypeError, ValueError):
         limit = 12
-    pages = _scope_pages(conn, scope)
+    target = search_scope(scope, args)
+    if target not in ("document", "library"):
+        return "error: choose document or library for scope", None
+    document = target == "document"
+    if document:
+        # Restrict before ranking, indexing and relaxing the query. A
+        # missing document must never turn into a wider search.
+        if scope.get("type") != "page" or not scope.get("page_id"):
+            return "error: no current document in this chat", None
+        pages = _scope_pages(conn, {**scope, "context_pages": [], "inside": False})
+        if not pages:
+            return "error: no current document in this chat", None
+    else:
+        pages = _scope_pages(conn, scope)
     if not pages:
         return ("No pages are reachable from this chat.",
                 {"kind": "search", "summary": f"Searched library for “{query[:60]}” — no pages"})
     docs, doc_pages, titles = search_hits.docs_of(pages)
+    if document and not docs:
+        return "error: the current page has no searchable document", None
 
     def fts(database, text):
         match = fts_query(text)
         found = []
         if not match:
             return found
-        for block_id, page_id, snippet in search_blocks(conn, match, limit, pages):
+        blocks = () if document else search_blocks(conn, match, limit, pages)
+        for block_id, page_id, snippet in blocks:
             found.append(f'- note [{block_id}] in "{pages[page_id]["title"][:80]}" '
                          f"({_where(scope, page_id, block_id=block_id)}): {snippet}")
         for hit in search_hits.build(ws, conn, database, match, docs, doc_pages, titles, limit, query=text):
@@ -178,9 +200,14 @@ def _run_search_library(conn, ws: str, scope: dict, args: dict):
         out = (f'Nothing contains all of "{query}". Closest hits for '
                f'"{relaxed}" ({len(lines)}) — verify them by reading before '
                "trusting them:\n" + "\n".join(lines))
+    elif lines and document:
+        out = f'Matches in the current document for "{query}" ({len(lines)}):\n' + "\n".join(lines)
     elif lines:
         out = (f'Matches for "{query}" ({len(lines)}; notes first, then the documents\' text, PDF pages '
                "and files' lines in rank order):\n" + "\n".join(lines))
+    elif document:
+        out = (f'No matching text found for "{query}" in the current document. '
+               "Try shorter keywords from the document or read the likely pages directly.")
     else:
         out = (f'No notes or document text match "{query}" or any part of it. Try the exact '
                "words the page would use, or read the likely pages directly. If you "
@@ -190,8 +217,10 @@ def _run_search_library(conn, ws: str, scope: dict, args: dict):
         out += (f"\n({len(missing)} document(s) not indexed yet — indexing started, "
                 "search again shortly for complete results)")
     about = "≈" if relaxed else ""
+    where = "current document" if document else "library"
     return out, {"kind": "search",
-                 "summary": f"Searched library for “{query[:60]}” — "
+                 "search_scope": target, "hits": len(lines), "indexing": bool(missing),
+                 "summary": f"Searched {where} for “{query[:60]}” — "
                             f"{about}{len(lines)} hit{'s' if len(lines) != 1 else ''}"}
 
 
@@ -236,6 +265,8 @@ TOOLS = [
                 "type": "object",
                 "properties": {
                     "query": {"type": "string"},
+                    "scope": {"type": "string", "enum": ["document", "library"],
+                              "description": "document: only the open file in a page chat. library: all reachable notes and files."},
                     "limit": {"type": "integer", "description": "max hits, default 12"},
                 },
                 "required": ["query"],

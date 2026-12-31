@@ -8,6 +8,15 @@ import { scanImageSyntax } from "./mdMarks.js";
 import { quoteMarksAt } from "./mdLines.js";
 import { codeFences, codeSpans, codeTest } from "../shared/lib/mdCode.js";
 
+// A file can start with YAML metadata. Require a key to distinguish it
+// from two rules. Preserve lines and offsets for jumps to the source.
+export function fileMarkdownBody(source) {
+  const front = /^---[ \t]*\n([\s\S]*?)\n(?:---|\.\.\.)[ \t]*(?=\n|$)/.exec(source);
+  if (!front || !/^[\w.-]+:(?:[ \t]|$)/m.test(front[1])) return { metadata: "", body: source };
+  const metadata = front[0];
+  return { metadata, body: metadata.replace(/[^\n]/g, " ") + source.slice(metadata.length) };
+}
+
 // A small subset that Markdown always renders as <p>text</p>. Start with a
 // letter (no list or indentation), keep syntax out and leave even bare www.
 // links to GFM. Anything uncertain goes through the regular renderer.

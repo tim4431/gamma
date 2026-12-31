@@ -10,10 +10,10 @@ import { dragDock } from "./dockDrag.js";
 export const tabId = (id) => "dock-tab-" + id;
 export const panelId = (id) => "dock-body-" + id;
 
-// One menu for the layout button, a right click, a long press and the
-// keyboard. The target of a tab command need not be the selected tab.
+// Right click, long press and the keyboard arrange windows. The overflow
+// count only lists tabs. A tab command can target an inactive tab.
 // Whole-pane commands always preserve the pane's current selection.
-function LayoutMenu({ pane, panes, tools, dock, move, close, fold, folded, subject, tabsFirst, dismiss, ...anchor }) {
+function LayoutMenu({ pane, panes, tools, dock, move, close, fold, folded, subject, tabsOnly, dismiss, ...anchor }) {
   const { active, side, tabs } = pane;
   const at = tabs.indexOf(subject);
   if (at < 0) return null;
@@ -34,9 +34,9 @@ function LayoutMenu({ pane, panes, tools, dock, move, close, fold, folded, subje
     <MenuItem key={id} icon={tools[id].icon} {...checked(id === active, "menuitemradio")}
       onClick={run(() => dock.activate(id))}>{tools[id].title}</MenuItem>
   ));
+  if (tabsOnly) return <ContextMenu {...anchor} onClose={dismiss} aria-label={t("Windows")}>{choices}</ContextMenu>;
   return (
     <ContextMenu {...anchor} onClose={dismiss} aria-label={t("Arrange windows")}>
-      {tabsFirst && <>{choices}<MenuDivider /></>}
       <MenuItem icon={XIcon} onClick={run(() => close(subject))}>{t("Close {title}", { title })}</MenuItem>
       <MenuItem icon={LayoutIcon} onClick={run(fold)}>{folded ? t("Expand window") : t("Collapse window")}</MenuItem>
       {grouped && <>
@@ -67,13 +67,13 @@ function LayoutMenu({ pane, panes, tools, dock, move, close, fold, folded, subje
         <MenuItem key={dest} icon={Icon} onClick={send({ side: dest, whole: true })}>{grouped ? groupLabel : label}</MenuItem>
       ))}
       <MenuItem icon={UndoIcon} onClick={run(dock.reset)}>{t("Restore default layout")}</MenuItem>
-      {grouped && !tabsFirst && <><MenuDivider />{choices}</>}
+      {grouped && <><MenuDivider />{choices}</>}
     </ContextMenu>
   );
 }
 
 // Once icons and close targets alone no longer fit, show only complete
-// tabs. The layout button lists them all, including those out of sight.
+// tabs. Give the count's space back as soon as all tabs fit without it.
 function useTabStrip(index, size, dragging) {
   const strip = useRef(null);
   const [capacity, setCapacity] = useState(size);
@@ -82,7 +82,10 @@ function useTabStrip(index, size, dragging) {
     const row = strip.current;
     const fit = () => {
       const min = parseFloat(getComputedStyle(row.firstElementChild).minWidth);
-      if (min && row.clientWidth) setCapacity(Math.min(size, Math.max(1, Math.floor(row.clientWidth / min))));
+      if (min && row.clientWidth) {
+        const fitsAll = row.closest(".dockStrip").clientWidth >= size * min;
+        setCapacity(fitsAll ? size : Math.max(1, Math.floor(row.clientWidth / min)));
+      }
     };
     fit();
     const observer = new ResizeObserver(fit);
@@ -101,7 +104,7 @@ export default function DockHeader({ pane, tools, dock, panes, move, close, onFo
   const { active, tabs } = pane;
   const grouped = tabs.length > 1;
   const { strip, capacity, overflow } = useTabStrip(tabs.indexOf(active), tabs.length, !!dock?.preview);
-  const arrange = useRef(null);
+  const overflowButton = useRef(null);
   const drag = useRef(null);
   const [menu, setMenu] = useState(null);
   const dismiss = useCallback(() => setMenu(null), []);
@@ -166,14 +169,16 @@ export default function DockHeader({ pane, tools, dock, panes, move, close, onFo
     setMenu({ subject, x: e.clientX, y: e.clientY });
   }));
 
-  function press(e, id, whole) {
+  function press(e, id) {
     if (!dock || e.button !== 0 || e.isPrimary === false) return;
     onPointerDown(e);
     drag.current?.();
-    drag.current = dragDock(e, id, panes, dock.setPreview, move, whole);
+    const whole = grouped && e.shiftKey;
+    drag.current = dragDock(e, whole ? active : id, panes, dock.setPreview, move, whole);
   }
 
   const hint = folded ? t("Click to expand · drag to move this window") : t("Drag onto a title to group tabs · double-click to collapse");
+  const dragHint = grouped ? hint + " · " + t("Shift-drag to move the group") : hint;
   return (
     <div className="dockWindowHeader" {...context}
       onClick={folded ? (e) => { if (!e.target.closest("button")) choose(active, e); } : undefined}>
@@ -188,8 +193,8 @@ export default function DockHeader({ pane, tools, dock, panes, move, close, onFo
                 <div key={id} role="presentation" className="dockTab" data-window={id} data-current={selected || undefined}>
                   <button type="button" className="dockGrip" id={tabId(id)} role="tab" aria-controls={panelId(id)}
                     aria-selected={selected} tabIndex={selected ? 0 : -1} aria-haspopup={dock ? "menu" : undefined}
-                    data-guide={guide} data-dock-tab={id} title={dock ? title + " · " + hint : title} aria-label={title}
-                    onPointerDown={(e) => press(e, id, false)} onClick={(e) => choose(id, e)}
+                    data-guide={guide} data-dock-tab={id} title={dock ? title + " · " + dragHint : title} aria-label={title}
+                    onPointerDown={(e) => press(e, id)} onClick={(e) => choose(id, e)}
                     {...doublePress(dock && !folded && ((e) => {
                       const prev = lastPress.current;
                       if (prev?.id === id && prev.opened != null && e.timeStamp - prev.opened <= 800) return;
@@ -208,17 +213,16 @@ export default function DockHeader({ pane, tools, dock, panes, move, close, onFo
           </div>
           {slotRef && <div className="dockHeaderSlot" ref={slotRef} />}
         </div>
-        {dock && (
-          <button type="button" className="ctlBtn dockArrange" ref={arrange} aria-label={t("Arrange windows")}
-            title={overflow ? t("Show all {n} tabs · Drag to move the group", { n: tabs.length })
-              : grouped ? t("Arrange windows · Drag to move the group") : t("Arrange windows")}
-            aria-haspopup="menu" aria-expanded={!!menu} onPointerDown={(e) => press(e, active, true)}
-            onClick={(e) => setMenu(menu ? null : { subject: active, tabsFirst: overflow > 0, ...menuAnchor(e.currentTarget.getBoundingClientRect()) })}>
-            {overflow ? <span className="dockOverflow">»{overflow}</span> : <LayoutIcon size={16} />}
+        {overflow > 0 && (
+          <button type="button" className="ctlBtn dockOverflow" ref={overflowButton}
+            aria-label={t("Show all {n} tabs", { n: tabs.length })} title={t("Show all {n} tabs", { n: tabs.length })}
+            aria-haspopup="menu" aria-expanded={!!menu?.tabsOnly}
+            onClick={(e) => setMenu(menu?.tabsOnly ? null : { subject: active, tabsOnly: true, ...menuAnchor(e.currentTarget.getBoundingClientRect()) })}>
+            »{overflow}
           </button>
         )}
       </div>
-      {menu && <LayoutMenu {...menu} ignoreRef={arrange} dismiss={dismiss} pane={pane} panes={panes} tools={tools}
+      {menu && <LayoutMenu {...menu} ignoreRef={menu.tabsOnly ? overflowButton : undefined} dismiss={dismiss} pane={pane} panes={panes} tools={tools}
         dock={dock} move={move} close={remove} fold={fold} folded={folded} />}
     </div>
   );

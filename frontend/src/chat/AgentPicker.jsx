@@ -1,8 +1,7 @@
 // Who answers in the chat (docs/dev/ai.md "The picker"): with more than one
 // agent to talk to (chat/agents.js chatAgents), the chat window's header
-// leads its buttons with a pill naming the one picked, its icon before its
-// name ("Codex on TIM-PC"). Its menu lists them, each by its icon
-// (chat/agentIcons.js) and
+// leads its buttons with the selected agent's icon. The tooltip names it
+// ("Codex on TIM-PC"). Its menu lists each by its icon (chat/agentIcons.js) and
 // where it runs, with a hint on one that cannot answer now ("offline",
 // "not ready": computerChat.js agentHint), and ends with Manage agents…
 // (Settings → AI → Local agents). Picking another agent is the chat's to
@@ -33,7 +32,7 @@ export default function AgentPicker({ agents, agent, onAgent, onManage = null })
   }] : [];
   return (
     <span className="chatAgentPicker" data-guide="chat.agent">
-      <MenuSelect ghost names label={t("Agent: {agent}", { agent: agentChoice(agent) })} heading={t("Agent")}
+      <MenuSelect ghost iconOnly names label={t("Agent: {agent}", { agent: agentChoice(agent) })} heading={t("Agent")}
         value={agent.id} onChange={onAgent} options={agents.map(agentOption)} actions={manage} />
     </span>
   );

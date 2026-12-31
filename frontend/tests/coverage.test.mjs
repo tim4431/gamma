@@ -25,6 +25,16 @@ test("the pages a reply's tools read merge into spans per page", () => {
   assert.deepEqual(unseenSpans(0, 10, [[-3, 2], [4, 6], [5, 7], [9, 40]]), [[3, 3], [8, 8]]);
 });
 
+test("a distant reader page counts together with the opening excerpt and pages read by tools", () => {
+  const entry = { page_id: "a", partial: true, pages_shown: 2, pages: 10, voice_page: 10, chars: 1000 };
+  const note = coverageNote(entry, { actions: reads });
+  assert.match(note.short, /pages 1–2 of 10 · text from page 10 · read 3–6, 9 with tools/);
+  assert.match(note.long, /Pages 7–8 were not seen/);
+  const tiny = coverageNote({ ...entry, pages_shown: 0 });
+  assert.match(tiny.short, /text from page 10/);
+  assert.match(tiny.long, /Pages 1–9 were not seen/);
+});
+
 test("a text file's read_page chips are read in lines, apart from a PDF's pages", () => {
   const actions = [
     { kind: "read", tool: "read_page", page_id: "f", lines: [401, 800] },

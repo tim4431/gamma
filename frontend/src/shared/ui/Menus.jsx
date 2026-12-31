@@ -401,7 +401,8 @@ function actionRows(items, close) {
 // catalog key of the same spelling would translate).
 // `icon` collapses the trigger to that fixed glyph + chevron (no value label) —
 // the current choice rides in the tooltip instead. `iconOnly` also removes the
-// chevron for especially tight toolbars. `display` replaces the trigger's
+// chevron and uses the current option's icon if no fixed icon is given.
+// A ghost icon-only trigger uses the standard toolbar button. `display` replaces the trigger's
 // text (the current label by default) and may be a node, for a label that
 // carries a glyph of its own. A menu holding more than one choice
 // gives the main options a `heading` and lists the others as `sections`,
@@ -430,6 +431,7 @@ function MenuSelect({ value, onChange, options, label, block, icon: TriggerIcon,
   const say = names ? String : t;
   const current = options.find(([v]) => v === value) || options[0];
   const CurrentIcon = current?.[2];
+  const ButtonIcon = TriggerIcon || (iconOnly && CurrentIcon);
   const title = TriggerIcon ? `${say(current?.[1])} — ${label}` : label;
   // `off` a locked row's {title}.
   const choice = ([val, lab, OptIcon, trailing, tip], selected, pick, off = null, words = t) => (
@@ -463,10 +465,11 @@ function MenuSelect({ value, onChange, options, label, block, icon: TriggerIcon,
   return (
     <>
       <button type="button" id={id} aria-haspopup={listbox ? popup : "menu"} aria-expanded={!!menu}
-        className={`uiBtn sm uiSelectBtn ${block ? "block" : ""} ${ghost ? "ghost" : ""} ${TriggerIcon && iconOnly ? "iconSq" : ""}`}
+        className={ghost && iconOnly ? `ctlBtn uiSelectBtn${menu ? " modeActive" : ""}`
+          : `uiBtn sm uiSelectBtn ${block ? "block" : ""} ${ghost ? "ghost" : ""} ${ButtonIcon && iconOnly ? "iconSq" : ""}`}
         aria-label={title} title={title} disabled={disabled} {...triggerProps}>
-        {TriggerIcon ? (
-          <TriggerIcon size={16} />
+        {ButtonIcon ? (
+          <ButtonIcon size={16} />
         ) : (
           <>
             {CurrentIcon ? <CurrentIcon size={14} /> : null}

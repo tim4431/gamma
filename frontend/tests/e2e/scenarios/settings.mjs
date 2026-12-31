@@ -3956,6 +3956,31 @@ export async function settingsScenarios(env) {
     } finally { await ctx.close(); }
   });
 
+  await step("settings: voice chat model follows Chat or uses an independent account pick", async () => {
+    const models = async () => (await user.api("/api/ai/models")).roles;
+    const { ctx, page } = await setup();
+    try {
+      await openSettings(page);
+      await nav(page, "Models").click();
+      const button = page.getByRole("button", { name: "Voice chat model", exact: true });
+      const choices = page.getByRole("listbox", { name: "Voice chat model", exact: true });
+      const chat = (await models()).chat.model;
+      const name = chat.endsWith(":test-model-a") ? "test-model-b" : "test-model-a";
+      await button.click();
+      await choices.getByRole("option", { name: new RegExp("^" + name) }).click();
+      await until(async () => (await models()).voice.pick.endsWith(":" + name), { what: "the voice task saved" });
+      assertEq((await models()).chat.model, chat);
+      assertEq((await button.innerText()).trim(), name);
+      await button.click();
+      await choices.getByRole("option", { name: /^Use chat model/ }).click();
+      await until(async () => (await models()).voice.model === chat, { what: "the voice task follows Chat again" });
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      await user.api("/api/ai/models/roles", { method: "PUT", body: { voice: "" } });
+    }
+  });
+
   await step("settings: spoken language starts on Auto-detect and remembers Chinese even without a speech connection", async () => {
     await server.manage("create-user", "settings-voice", "voice-pw");
     const account = await new Account(server, "settings-voice", "voice-pw").login();
@@ -3970,7 +3995,11 @@ export async function settingsScenarios(env) {
       const model = page.getByRole("button", { name: "Speech to text", exact: true });
       const language = page.getByRole("button", { name: "Spoken language", exact: true });
       const choice = (name) => page.getByRole("menuitemradio", { name, exact: true });
-      await row(page, "Voice mode").getByText("OpenAI Realtime requires your own OpenAI API key").waitFor();
+      await row(page, "Voice mode").getByText("Voice mode requires your own OpenAI API key").waitFor();
+      const engine = page.getByRole("button", { name: "Voice engine", exact: true });
+      await engine.click();
+      assertEq(await choice("Realtime API").getAttribute("aria-checked"), "true", "Realtime is the default");
+      await choice("GPT-Live").click();
       await model.click();
       await choice("whisper-1").click();
       await language.click();
@@ -3978,6 +4007,7 @@ export async function settingsScenarios(env) {
       await choice("中文").click();
       await until(() => page.evaluate(() => localStorage.getItem("gamma-dictation-lang") === "zh"), { what: "the spoken language saved in this browser" });
       await page.goto(models);
+      assertEq((await engine.innerText()).trim(), "GPT-Live", "the voice engine survives a reload");
       assertEq((await model.innerText()).trim(), "whisper-1", "the speech model survives a reload");
       await language.click();
       assertEq(await choice("中文").getAttribute("aria-checked"), "true", "the shared preference survives a reload");

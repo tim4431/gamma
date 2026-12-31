@@ -16,6 +16,34 @@ METHOD = ["\\section{Method}", "We fit a small network to the training set by gr
           *[f"filler line {n}" for n in range(3, 60)], "The step size is tuned by gradient clipping."]
 
 
+def test_document_search_never_expands_to_notes_or_references(org, indexed_pdf):
+    c, ids = org
+    note = c.post("/api/blocks", json={"parent_id": ids["a"], "content": "cat qubits with zebra"}).json()["id"]
+    scope = {"type": "page", "page_id": ids["a"], "context_pages": [ids["b"]], "voice_document": True}
+
+    def search(where, **args):
+        return run_agent_tool(ids["ws"], where, "search_library", args)
+
+    try:
+        text, action = search(scope, query="cat qubits")
+        assert "p.3" in text and note not in text
+        assert action["search_scope"] == "document" and action["hits"] == 1 and not action["indexing"]
+        text, action = search(scope, query="zebra")
+        assert "No matching text" in text and not action["hits"] and note not in text
+        text, action = search(scope, query="cat qubits", scope="library")
+        assert note in text and action["search_scope"] == "library"
+        other = {"type": "page", "page_id": ids["b"], "context_pages": [ids["a"]]}
+        assert "p.3" in search(other, query="cat qubits")[0]
+        for target in (other, folder(ids["readout"])):
+            text, action = search(target, query="cat qubits", scope="document")
+            assert action["error"] and "p.3" not in text
+        assert search(scope, query="zebra", scope="any")[1]["error"]
+        names = [s["name"] for s in agent_tools("page", {"search": "off"})]
+        assert "search_library" not in names
+    finally:
+        c.delete(f"/api/blocks/{note}")
+
+
 def test_search_library_scoped_snippets(org, indexed_pdf):
     c, ids = org
     text, action = run_agent_tool(ids["ws"], folder(ids["readout"]), "search_library",

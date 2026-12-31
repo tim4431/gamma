@@ -127,7 +127,7 @@ def _state_of(perms, tool: dict) -> str:
     return permission_state(perms, tool["perm"], tool["mutating"])
 
 
-def tool_states(perms, *, granted=(), can_ask: bool = True) -> dict:
+def tool_states(perms, *, granted=(), can_ask: bool = True, confirm_changes: bool = False) -> dict:
     """``{permission: "allow" | "ask" | "off"}`` for every permission of the
     registry, read from a request's map (ai_permissions.permission_state:
     a permission left out allows reading and asks before a change). The
@@ -139,6 +139,10 @@ def tool_states(perms, *, granted=(), can_ask: bool = True) -> dict:
         state = _state_of(perms, t)
         if state == "ask" and t["perm"] in granted:
             state = "allow"
+        # Live captions have no final-transcript event. Even a standing
+        # grant must not turn a misheard fragment into an unreviewed edit.
+        if confirm_changes and t["mutating"] and state != "off":
+            state = "ask"
         if state == "ask" and not can_ask:
             state = "off"
         states[t["perm"]] = state

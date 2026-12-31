@@ -88,6 +88,15 @@ test("a permission prompt cannot outlive its turn and selection text respects th
   assert.deepEqual(c.commands, []);
 });
 
+test("consent cannot override a permission restricted while a prompt was open", async () => {
+  const c = host({ permission: (key) => key === "show" ? "ask" : "allow", confirm: async () => true });
+  const invoke = (name, args, permission) => runVoiceTool(c.context, { name, arguments: JSON.stringify(args) },
+    new AbortController().signal, () => ({ ...c.context, permission }));
+  assert.deepEqual(await invoke("highlight_selection", {}, () => "off"), { error: "unavailable" });
+  assert.deepEqual(await invoke("find_in_pdf", { query: "proof" }, () => "ask"), { error: "denied" });
+  assert.deepEqual(c.commands, []);
+});
+
 test("a new utterance cancels async reader work and a chat handoff uses only the original words", async () => {
   const sent = [], asked = [];
   let finish, readerSignal;

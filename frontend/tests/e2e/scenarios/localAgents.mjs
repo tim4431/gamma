@@ -1244,12 +1244,20 @@ export async function localAgentScenarios(env) {
         await dock.locator(".computerStrip").waitFor();
         await dock.locator(".chatEmpty", { hasText: "Ask Codex anything" }).waitFor();
         // Gamma AI picked shows the setup card, which offers Codex beside the AI services
-        await dock.locator(".chatAgentPicker .uiSelectBtn").click();
+        const picker = dock.locator(".chatAgentPicker .ctlBtn");
+        const glyph = () => picker.locator("svg").evaluate((icon) => icon.innerHTML);
+        assertEq(await picker.getAttribute("aria-label"), "Agent: Codex");
+        assertEq(await picker.innerText(), "", "the toolbar shows only the agent icon");
+        const codexIcon = await glyph();
+        await picker.click();
         await page.getByRole("menuitemradio", { name: "Gamma AI", exact: true }).click();
         const card = dock.locator(".chatSetup");
         await card.waitFor();
+        assertEq(await picker.getAttribute("title"), "Agent: Gamma AI");
+        assert(await glyph() !== codexIcon, "Gamma AI and the computer agent have different icons");
         await card.getByRole("button", { name: /^Codex/ }).click();
         await dock.locator(".computerStrip").waitFor();
+        assertEq(await glyph(), codexIcon, "the icon follows a selection outside the menu too");
         // the header keeps what applies to Codex's conversation
         await dock.getByRole("button", { name: "Chat history", exact: true }).waitFor();
         // where it works: the folder chip at the bar's start, a directory of its own while none was used

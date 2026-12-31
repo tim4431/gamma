@@ -8,6 +8,7 @@
 // the editor adapts the results.
 import { T } from "../shared/i18n/locales.js";
 import { codeSpans } from "../shared/lib/mdCode.js";
+import { escapedAt } from "./latexInput.js";
 
 // A colored run: the text color and/or a background tint, as inline CSS. Its
 // opening tag varies with the style, so the table's `marker` names the kind.
@@ -39,6 +40,25 @@ export const INLINE_MARKS = [
 const MARK_OF = new Map(INLINE_MARKS.map((m) => [m.marker, m]));
 const closeOf = (marker) => MARK_OF.get(marker)?.close ?? marker;
 
+// Markdown files also use _ and __. Keep a possible opener per run length
+// on this line. Unlike stars, underscores inside a word stay literal,
+// including in identifiers such as load_user_data and non-Latin names.
+const BOUNDARY = /[\s\p{P}\p{S}]/u;
+function* underscoreMarks(text) {
+  const starts = [];
+  for (const m of text.matchAll(/_+|\n/g)) {
+    const marker = m[0], n = marker.length, from = m.index, to = from + n;
+    if (marker === "\n") { starts.length = 0; continue; }
+    if (n > 3 || escapedAt(text, from)) continue;
+    const before = text[from - 1] || " ", after = text[to] || " ";
+    if (starts[n] != null && /\S/.test(before) && BOUNDARY.test(after)) {
+      const cls = n === 1 ? "cmEm" : n === 2 ? "cmStrong" : "cmStrong cmEm";
+      yield { marker, cls, from: starts[n], to, openLen: n, closeLen: n };
+      starts[n] = null;
+    } else if (BOUNDARY.test(before) && /\S/.test(after)) starts[n] = from;
+  }
+}
+
 // Every inline-mark span in text, outer spans before the spans nested in
 // them: [{marker, cls, layers, from, to, openLen, closeLen, style}], from/to
 // including the delimiters, `style` a colored run's CSS. `claimed`
@@ -47,19 +67,23 @@ const closeOf = (marker) => MARK_OF.get(marker)?.close ?? marker;
 // accepted spans are pushed onto it, so the caller's later scans (links)
 // see them too. Two inline spans may overlap only by proper nesting — one
 // sits inside the other's content — and nothing nests inside inline code.
-export function scanMarks(text, claimed = []) {
+export function scanMarks(text, claimed = [], file = false) {
   const spans = [];
   const overlaps = (from, to) => claimed.some(([a, b]) => from < b && to > a);
   const inside = (s, t) => t.marker !== "`" && s.from >= t.from + t.openLen && s.to <= t.to - t.closeLen;
   const nests = (s, t) => !(t.from < s.to && t.to > s.from) || inside(s, t) || inside(t, s);
+  const add = (span) => {
+    if (!overlaps(span.from, span.to) && spans.every((s) => nests(s, span))) spans.push(span);
+  };
   for (const mark of INLINE_MARKS) {
     for (const found of markMatches(text, mark)) {
+      if (file && mark.marker !== "`" && (escapedAt(text, found.from) || escapedAt(text, found.to - found.closeLen))) continue;
       const span = { marker: mark.marker, cls: mark.cls, layers: mark.layers, ...found };
       if (mark.marker === COLOR_MARK) span.style = text.slice(span.from + SPAN_OPEN.length, span.from + span.openLen - 2).trim();
-      if (overlaps(span.from, span.to) || !spans.every((s) => nests(s, span))) continue;
-      spans.push(span);
+      add(span);
     }
   }
+  if (file && text.includes("_")) for (const span of underscoreMarks(text)) add(span);
   for (const s of spans) claimed.push([s.from, s.to]);
   return spans.sort((a, b) => a.from - b.from || b.to - a.to);
 }

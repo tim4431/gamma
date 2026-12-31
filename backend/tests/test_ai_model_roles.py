@@ -90,6 +90,23 @@ def _roles(c):
     return c.get("/api/ai/models").json()["roles"]
 
 
+def test_voice_model_is_independent_and_never_falls_back_when_removed(two):
+    c, _, first, second = two
+    assert _roles(c)["voice"] == {"pick": "", "model": f"{first}:a1", "state": "follows"}
+    voice = f"{second}:b1"
+    assert c.put("/api/ai/models/roles", json={"voice": voice}).status_code == 200
+    assert _roles(c)["voice"] == {"pick": voice, "model": voice, "state": "ok"}
+    assert _roles(c)["chat"]["model"] == f"{first}:a1"
+    c.delete(f"/api/ai/providers/{second}")
+    assert _roles(c)["voice"] == {"pick": voice, "model": "", "state": "missing"}
+    notices = {n["id"]: n for n in c.get("/api/notices").json()["notices"]}
+    assert notices["ai-model-voice"]["fingerprint"] == voice
+    response = c.post("/api/ai/chat", json={"prompt": "why?", "voice": True})
+    assert response.status_code == 400 and response.json()["kind"] == "model_unavailable"
+    assert c.put("/api/ai/models/roles", json={"voice": ""}).status_code == 200
+    assert _roles(c)["voice"]["model"] == f"{first}:a1"
+
+
 def test_a_task_s_pick_is_ok_follows_or_missing_and_is_kept(two):
     c, ids, a, b = two
     r = c.put("/api/ai/models/roles", json={"metadata": f"{b}:b1", "ink": f"{a}:a2"})

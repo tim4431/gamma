@@ -155,7 +155,9 @@ export const RULES = [
   // tab group's pane reads one, a share's visitor sees one (the share steps are notes-pdf-share's);
   // text-search: a line link marks its line in the code view; text-anchors: the ranges drawn in it,
   // its selection's popup and its comment column
-  ["frontend/src/documents/viewers/**", ["viewers", "work-folders", "tab-groups", "notes-pdf-share", "text-search", "text-anchors"]],
+  ["frontend/src/documents/fileMarkdown.js", ["viewers", "github"]],
+  ["frontend/src/documents/markdownPreview.js", ["viewers", "github"]],
+  ["frontend/src/documents/viewers/**", ["viewers", "work-folders", "tab-groups", "notes-pdf-share", "text-search", "text-anchors", "github"]],
   ["frontend/src/documents/**", ALL], // the document a page carries decides its layout
   // the tab groups' pure model and the read view of a page in a group that is not live
   // (viewers: a code view read in a pane)
@@ -237,7 +239,8 @@ export const RULES = [
   ["frontend/src/editor/useMentionMenu.js", ["note-mentions", "notes-pdf-share", "comments", "inbox"]],
   // a note's link by path, opened through the work folder it is in (the e2e explorer group)
   ["frontend/src/editor/PathLink.jsx", ["sub-pages", "notes-pdf-share", "explorer"]],
-  ["frontend/src/editor/pathLinkContext.js", ["sub-pages", "notes-pdf-share", "explorer"]],
+  ["frontend/src/editor/pathLinkContext.js", ["sub-pages", "notes-pdf-share", "explorer", "github"]],
+  ["frontend/src/editor/liveMarkdown.js", [...EDITOR, "viewers", "github"]],
   // the page header's Editing / Reviewing button and a suggestion's ✓ and ✗, which draw the chat's
   // and an MCP connection's changes
   ["frontend/src/editor/ReviewMode.jsx", [...EDITOR, "chat-navigation", "review"]],
@@ -362,6 +365,10 @@ export const RULES = [
   ["frontend/src/explorer/workFolderActions.js", ["work-folders", "vaults", "explorer", "remote-work"]],
   ["frontend/src/explorer/FolderTree.jsx", ["work-folders", "vaults", "explorer", "remote-work", "viewers"]],
   ["frontend/src/explorer/useFolderTree.js", ["work-folders", "vaults", "explorer", "remote-work", "viewers"]],
+  // The backup destination picker and the GitHub import preview share the folder browser.
+  ["frontend/src/explorer/FolderBrowser.jsx", ["settings", "github"]],
+  ["frontend/src/explorer/folderBrowser.js", ["settings", "github"]],
+  ["frontend/src/explorer/folderBrowser.css", ["settings", "github"]],
   ["frontend/src/explorer/TreeRow.jsx", ["work-folders", "vaults", "explorer", "remote-work", "viewers"]],
   ["frontend/src/explorer/useTree.js", ["work-folders", "vaults", "explorer", "remote-work", "viewers"]],
   ["frontend/src/explorer/tree.css", ["work-folders", "vaults", "explorer", "remote-work", "viewers"]],

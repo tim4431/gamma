@@ -520,7 +520,8 @@ export function aiModelsAnswer(models, picks = {}) {
     : offered(pick) ? { pick, model: pick, state: "ok" } : { pick, model: fallback, state: "missing" });
   const chat = role(picks.chat, models[0]?.id || "");
   const roles = { chat, ...Object.fromEntries(["metadata", "translate", "ink"].map((r) => [r, role(picks[r], chat.model)])),
-    decision: role(picks.decision, picks.decision ? "" : chat.model) };
+    decision: role(picks.decision, picks.decision ? "" : chat.model),
+    voice: role(picks.voice, picks.voice ? "" : chat.model) };
   return { enabled: models.length > 0, default: chat.model, efforts: ["low", "medium", "high"], models, roles,
     favorites: [], chat_migrated: false };
 }

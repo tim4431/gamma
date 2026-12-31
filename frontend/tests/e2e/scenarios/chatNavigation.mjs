@@ -2180,7 +2180,8 @@ export async function chatNavigationScenarios(env) {
       await model.close();
     };
     try {
-      if (voice) await voiceContext({ agent: { ctx, models: await me.api("/api/ai/models") } });
+      if (voice) await voiceContext({ live: voice === "live", agent: { ctx, models: await me.api("/api/ai/models") } });
+      if (voice === "live") await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
       await ctx.addInitScript(() => localStorage.setItem("gamma-ai-login-check", "off"));
       const page = await openPage(ctx, `${server.base}/?ws=${me.ws}&page=${pageId}`);
       await page.locator(ready).first().waitFor();
@@ -3059,17 +3060,18 @@ export async function chatNavigationScenarios(env) {
   }
   const push = (page, ...events) => page.evaluate((list) => list.forEach((event) => window.chatStream.push(event)), events);
 
-  // Drive the Realtime data channel from the test. The tracks are real Web
+  // Drive each voice data channel from the test. The tracks are real Web
   // Audio streams so muting, audio analysis and releasing the mic still run.
-  async function voiceContext({ realtime = true, language, denied = false, agent } = {}) {
+  async function voiceContext({ realtime = true, language, denied = false, agent, live = false, registry = FAKE_AI_MODELS } = {}) {
     // The drawing case keeps the chat route and its approval server live.
-    const models = { ...(agent?.models || FAKE_AI_MODELS), transcribe: true, realtime };
+    const models = { ...(agent?.models || registry), transcribe: true, realtime,
+      ...(live && { voice_engines: ["realtime", "live"] }) };
     const ctx = agent?.ctx || await streamingContext({}, models);
     if (agent) await fakeAiModels(ctx, models);
     const offers = [];
     await ctx.route("**/api/ai/realtime", (route) => {
       offers.push(route.request().postDataJSON());
-      return route.fulfill({ json: { sdp: "answer" } });
+      return route.fulfill({ json: { sdp: offers.at(-1).voice_engine === "live" ? "live-answer" : "answer" } });
     });
     await ctx.addInitScript(({ language, denied }) => {
       if (language) localStorage.setItem("gamma-dictation-lang", language);
@@ -3098,6 +3100,7 @@ export async function chatNavigationScenarios(env) {
         send(data) {
           if (this.readyState !== "open") throw new Error("Data channel is closed");
           rt.sent.push(JSON.parse(data));
+          if (!rt.dropClose && rt.sent.at(-1).type === "session.close") queueMicrotask(() => this.receive("session.closed"));
         }
         receive(type, fields) { this.emit("message", { data: JSON.stringify({ type, ...fields }) }); }
         close() {
@@ -3115,9 +3118,18 @@ export async function chatNavigationScenarios(env) {
         addTrack(track) { this.track = track; }
         createDataChannel() { this.channel = new Channel(); return this.channel; }
         async createOffer() { return { type: "offer", sdp: "offer" }; }
-        async setLocalDescription(offer) { this.localDescription = offer || await this.createOffer(); }
+        async setLocalDescription(offer) {
+          this.localDescription = offer || await this.createOffer();
+          this.iceGatheringState = "gathering";
+          setTimeout(() => {
+            this.localDescription = { type: "offer", sdp: "complete-offer" };
+            this.iceGatheringState = "complete";
+            this.emit("icegatheringstatechange");
+          }, 10);
+        }
         async setRemoteDescription(answer) {
-          if (answer.sdp !== "answer" || this.track !== rt.mic) throw new Error("Invalid voice negotiation");
+          const live = answer.sdp === "live-answer";
+          if ((!live && answer.sdp !== "answer") || this.track !== rt.mic) throw new Error("Invalid voice negotiation");
           this.connectionState = "connected";
           this.emit("connectionstatechange");
           const stream = audio.createMediaStreamDestination().stream;
@@ -3125,11 +3137,19 @@ export async function chatNavigationScenarios(env) {
           this.channel.readyState = "open";
           this.channel.emit("open");
           this.channel.receive("session.created", { session: { id: "session" } });
+          if (live) {
+            rt.micBeforeLive = rt.mic.enabled;
+            this.channel.receive("session.started", { session: { id: "session", model: "gpt-live-1.2" } });
+          }
         }
         close() { this.connectionState = "closed"; this.channel?.close(); }
       };
       rt.event = (type, fields) => rt.peer.channel.receive(type, fields);
       rt.count = (type) => rt.sent.filter((event) => event.type === type).length;
+      rt.delegate = (id, words, at) => {
+        rt.event("session.input_transcript.delta", { delta: words, start_ms: at - 300, end_ms: at - 100 });
+        rt.event("session.delegation.created", { offset_ms: at, delegation: { id, target: "client" } });
+      };
       rt.say = (transcript, draft = transcript) => {
         const item_id = "item-" + ++rt.turns;
         rt.event("input_audio_buffer.speech_started", { item_id });
@@ -3224,13 +3244,16 @@ export async function chatNavigationScenarios(env) {
       const asked = await page.evaluate(() => window.chatStream.body);
       assertEq(asked.prompt, "能不能独立推导");
       assertEq(asked.selections[0]?.text, "Proof by induction", "the selected passage goes with the question");
-      await push(page, { delta: "Start with" });
+      await push(page, { delta: "Let me check this. " },
+        { action: { kind: "read", tool: "read_page", summary: "Read the proof", pdf_pages: [3, 3] } },
+        { delta: "Start with" });
       await page.locator(".chatBubble.ai", { hasText: "Start with" }).waitFor();
       assertEq(await page.evaluate(() => window.rt.count("response.create")), 0, "no partial answer read aloud");
       await push(page, { delta: " the base case." }, { limit: { kind: "rounds", rounds: 2, changes: 0 } });
       await page.evaluate(() => window.chatStream.finish());
       await reply(page, 1, "Start with the base case.");
       assert(await page.evaluate(() => JSON.stringify(window.rt.sent).includes("Start with the base case.")), "Realtime reads the chat answer");
+      assert(!await page.evaluate(() => JSON.stringify(window.rt.sent).includes("Let me check this.")), "earlier status stays in chat");
       await button("Stop reading aloud").click();
       await page.waitForFunction(() => window.rt.count("output_audio_buffer.clear") === 1);
       assertEq(await page.evaluate(() => window.rt.count("response.cancel")), 1, "stop cancels generation as well as playout");
@@ -3576,6 +3599,412 @@ export async function chatNavigationScenarios(env) {
       await button("Start voice mode").waitFor();
       assert(await page.evaluate(() => !window.chatStream && window.rt.requests === 1), "no duplicate text chat or second capture");
       assertEq(offers.length, 1);
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  await step("chat navigation: voice mode switches to GPT-Live, listens during a chat lookup and steers it once", async () => {
+    const file = makePdf([["First"], ["Proof by induction"]]);
+    const up = await alice.upload("/api/uploads", file, "voice-live.pdf", "application/pdf");
+    const paper = await alice.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Live", source_url: up.source_url } });
+    const voiceModel = { ...FAKE_AI_MODELS.models[0], id: "demo:voice", model: "voice" };
+    const registry = aiModelsAnswer([...FAKE_AI_MODELS.models, voiceModel], { voice: voiceModel.id });
+    const { ctx, offers } = await voiceContext({ live: true, language: "zh", registry });
+    const steers = [];
+    await ctx.route("**/api/ai/chat/steer/live-reply", (route) => {
+      steers.push(route.request().postDataJSON());
+      return route.fulfill({ json: {} });
+    });
+    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${paper.id}`);
+    try {
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      const choose = async (name) => {
+        await page.keyboard.press("ControlOrMeta+Comma");
+        await page.getByRole("navigation", { name: "Settings categories" }).getByRole("button", { name: "Models", exact: true }).click();
+        await button("Voice engine").click();
+        await page.getByRole("menuitemradio", { name, exact: true }).click();
+        await button("Close settings").click();
+      };
+      await waitForPdf(page);
+      await button("Start dictation").waitFor();
+      await choose("GPT-Live");
+      await button("Start voice mode").click();
+      await page.locator(".chatVoiceIntro", { hasText: "GPT-Live" }).waitFor();
+      assertEq(await page.evaluate(() => window.rt.requests), 0);
+      await button("Start listening").click();
+      await listening(page);
+      assertEq(offers[0].voice_engine, "live");
+      assertEq(offers[0].language, "zh");
+      assertEq(offers[0].sdp, "complete-offer");
+      assertEq(offers[0].model_hint, registry.roles.chat.model, "audio still uses the usual key hint");
+      assert(await page.evaluate(() => window.rt.sent.some((e) => e.type === "session.thinking.append"
+        && e.delegation_id === null && e.content.includes("read_pdf_page") && !e.content.includes("parameters"))));
+      assertEq(await page.evaluate(() => window.rt.micBeforeLive), false, "Live waits for session.started");
+      await page.evaluate(() => window.rt.delegate("move", "下一页", 700));
+      await until(async () => (await page.locator('input[aria-label="Current page"]:visible').inputValue()) === "2");
+      await waitForPdf(page, 2);
+      await dragSelectPdfText(page, 2, "Proof by induction", { moveOn: false });
+      await page.evaluate(() => window.rt.delegate("highlight", "Highlight this", 2000));
+      const dialog = page.getByRole("alertdialog", { name: "Voice mode" });
+      await dialog.waitFor();
+      assert(await dialog.getByRole("button", { name: "Cancel", exact: true }).evaluate((el) => document.activeElement === el),
+        "the confirmation keeps keyboard focus as well as the selected passage");
+      assertEq(await page.locator('[data-page="2"] [data-hl-id]').count(), 0);
+      await page.evaluate(() => window.getSelection().removeAllRanges());
+      await dialog.getByRole("button", { name: "OK", exact: true }).click();
+      await page.waitForFunction(() => window.rt.sent.some((e) => e.delegation_id === "highlight" && e.content.includes("denied")));
+      const activity = page.locator(".chatVoiceActivity");
+      await activity.locator("summary", { hasText: /Reader · highlight_selection.*selection changed/ }).waitFor();
+      assertEq(await page.locator('[data-page="2"] [data-hl-id]').count(), 0, "an approval cannot follow a changed selection");
+      await dragSelectPdfText(page, 2, "Proof by induction", { moveOn: false });
+      await page.evaluate(() => window.rt.delegate("again", "Highlight this", 2800));
+      await dialog.getByRole("button", { name: "OK", exact: true }).click();
+      await page.locator('[data-page="2"] [data-hl-id]').first().waitFor();
+      await page.evaluate(() => {
+        window.rt.delegate("explain", "Explain this proof", 4500);
+        window.rt.event("session.output_transcript.delta", { delta: "Let me check", start_ms: 4420, end_ms: 4690 });
+      });
+      await page.waitForFunction(() => !!window.chatStream);
+      const body = await page.evaluate(() => window.chatStream.body);
+      assertEq(body.prompt, "Explain this proof");
+      assertEq(body.model, voiceModel.id, "the delegated turn uses the voice chat pick");
+      assertEq(body.effort, "", "the normal chat model's effort stays with that model");
+      assert(body.voice && body.voice_engine === "live" && body.selections[0]?.text === "Proof by induction");
+      // The server announces the steer target on the stream. Its Stop
+      // button can be visible before the browser has read that first event.
+      await push(page, { steer: "live-reply" }, { model: { ...voiceModel, voice_tools: { search_library: "search", read_page: "read" }, tools: true } },
+        { action: { tool: "read_page", kind: "error", error: true, summary: "Page lookup failed", result: "private-failure-detail" } },
+        { step: { tool: "search_library", args: { scope: "document", query: "private-query" } } },
+        { action: { tool: "search_library", search_scope: "document", kind: "search", hits: 2, summary: "Found two passages", result: "private-result" } },
+        { delta: "Checking the proof…" });
+      await page.locator(".chatBubble.ai", { hasText: "Checking the proof…" }).waitFor();
+      await activity.locator("summary", { hasText: /AI Chat · search_library.*2 failed/ }).click();
+      await activity.locator("li", { hasText: /read_page.*Page lookup failed.*private-failure-detail/ }).waitFor();
+      await activity.locator("summary").click();
+      const updates = await page.evaluate(() => window.rt.sent.filter((e) => e.delegation_id === "explain"));
+      assert(updates.some((e) => e.content.includes("Matches: 2")) && updates.every((e) =>
+        e.type === "session.thinking.append" && !e.content.includes("private-")), "only compact tool progress reaches Live");
+      await button("Stop generating").waitFor();
+      assert(await page.evaluate(() => window.rt.mic.enabled), "Live keeps listening during the lookup");
+      await button("Mute microphone").click();
+      assert(!await page.evaluate(() => window.rt.mic.enabled));
+      await button("Unmute microphone").click();
+      await listening(page);
+      // The synthetic timestamp must be after the actual mute interval on
+      // slower browsers too.
+      await page.evaluate(() => window.rt.delegate("correction", "Just the last step", Math.max(5400, Math.ceil(performance.now()) + 500)));
+      await until(() => steers.length === 1, { what: "spoken follow-up reaches the running reply" });
+      assertEq(steers[0].text, "Just the last step");
+      await push(page, { steered: { ids: [steers[0].id] } }, { delta: "I will try again. " },
+        { action: { kind: "read", tool: "read_page", summary: "Read page two", pdf_pages: [2, 2] } },
+        { delta: "**Induction.** $a+b$" });
+      await page.evaluate(() => window.chatStream.finish());
+      await page.waitForFunction(() => window.rt.sent.some((e) => e.type === "session.commentary.append" && e.delegation_id === "correction"));
+      const result = await page.evaluate(() => window.rt.sent.filter((e) => e.type === "session.commentary.append" && e.delegation_id === "correction"));
+      assertEq(result.length, 1);
+      assertEq(result[0].content, "Induction.", "only the answer after the correction is spoken");
+      await page.evaluate(() => window.rt.event("session.output_transcript.delta", { delta: "Induction.", start_ms: 5500, end_ms: 5800 }));
+      await button("Stop reading aloud").click();
+      assert(await page.evaluate(() => window.rt.count("session.instructions.append") === 1 && !window.rt.count("response.create")));
+      await until(async () => {
+        const { messages } = await alice.api(`/api/chats/${paper.id}`);
+        return messages.length === 4 && messages[1].text === "Checking the proof…"
+          && messages[2].text === "Just the last step" && messages.at(-1).text === "I will try again. **Induction.** $a+b$";
+      }, { what: "chat saves the question, correction and full answer once" });
+      await choose("Realtime API");
+      await released(page);
+      assertEq(await page.evaluate(() => window.rt.count("session.close")), 1);
+      await button("Start voice mode").click();
+      await button("Start listening").waitFor();
+      assertEq(offers.length, 1, "switching engines waits for consent again");
+      await button("End voice mode").click();
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  await step("chat navigation: voice mode uses Live reader shortcuts and searches the current paper for a related passage", async () => {
+    const me = await reviewAccount();
+    const pages = Array.from({ length: 10 }, (_, i) => ["Section " + (i + 1)]);
+    pages[1] = ["Sliding window method"];
+    pages[9] = ["Sliding window error 1.4%, global error 1.18%"];
+    const up = await me.upload("/api/uploads", makePdf(pages), "voice-paper.pdf", "application/pdf");
+    const paper = (await me.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST",
+      body: { default_title: "Voice document search", source_url: up.source_url } })).id;
+    // The note is in scope for a library search, but not for a search of the PDF.
+    await me.api("/api/blocks", { method: "POST", body: { parent_id: paper, content: "Sliding window note" } });
+    await until(async () => (await me.api("/api/search?q=sliding")).results.length >= 3, { what: "the note and both PDF hits indexed" });
+    const chat = await reviewChat(paper, '.pdfViewer [data-page="1"] .textLayer span', { voice: "live" });
+    const { page } = chat;
+    const requests = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/api/ai/chat")) requests.push(request.postDataJSON());
+    });
+    try {
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      const current = page.locator('input[aria-label="Current page"]:visible');
+      const delegate = async (id, words) => {
+        await page.evaluate(([id, words]) => window.rt.delegate(id, words, Math.ceil(performance.now()) + 500), [id, words]);
+        const result = await page.waitForFunction((id) => window.rt.sent.find((e) =>
+          e.type === "session.commentary.append" && e.delegation_id === id)?.content, id);
+        return result.jsonValue();
+      };
+      await button("Start voice mode").click();
+      await button("Start listening").click();
+      await listening(page);
+      assert((await delegate("status", "What page am I on?")).includes("pages=10"));
+      assert((await delegate("read", "Read the second page.")).includes("Sliding window method"));
+      assertEq(await current.inputValue(), "1", "reading a page leaves the reader in place");
+      assert((await delegate("find", "Find the phrase sliding window.")).includes("page=2"));
+      assert((await delegate("next", "Next match")).includes("page=10"));
+      await until(async () => await current.inputValue() === "10", { what: "the second match on page ten" });
+      await waitForPdf(page, 10);
+      assertEq(requests.length, 0, "reader shortcuts never start a chat");
+
+      const answer = "**滑动窗口法的平均错误率为 1.4%，全局法为 1.18%。**";
+      const cited = `${answer} [结果](/?page=${paper}&pdf_page=10) [方法](/?page=${paper}&pdf_page=2)`;
+      chat.model.turn([["search_library", { query: "sliding" }]], cited);
+      const spoken = await delegate("related", "找相关内容");
+      assertEq(requests[0]?.voice_page, 10, "the agent gets the page from the start of the utterance");
+      assertEq(requests[0].prompt, "找相关内容");
+      const updates = await page.evaluate(() => window.rt.sent.filter((e) => e.delegation_id === "related"));
+      assert(updates.some((e) => e.content.includes("searched this document. Matches: 2.")),
+        "the real search defaults to this document and excludes the note");
+      assert(updates.every((e) => !/sliding|pdf_page=|window note/i.test(e.content)), "raw calls and citation URLs stay out of Live");
+      assert(spoken.includes("1.4%") && spoken.includes("1.18%"), "both error rates reach playback");
+      assert((await delegate("sources", "List citations")).includes("#2 p.2"));
+      assert((await delegate("open", "Open the second citation")).includes("opened=2"));
+      await until(async () => await current.inputValue() === "2", { what: "Live opens the second citation" });
+      assertEq(requests.length, 1, "only the related-content question needed the agent");
+      await button("End voice mode").click();
+      await released(page);
+      assertNoProblems(page);
+    } finally { await chat.close(); }
+  });
+
+  await step("chat navigation: voice mode requires one-time approval for a Live edit even in Reviewing", async () => {
+    const me = await reviewAccount();
+    const notes = await me.api("/api/pages", { method: "POST", body: { title: "Review a Live edit" } });
+    const note = await me.api("/api/blocks", { method: "POST", body: { parent_id: notes.id, content: "First draft" } });
+    await me.api("/api/prefs/ai-review", { method: "PUT", body: { value: true } });
+    const chat = await reviewChat(notes.id, `.blockRowWrap[data-block-id="${note.id}"]`, { voice: "live" });
+    const { page } = chat;
+    try {
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      await button("Start voice mode").click();
+      await button("Start listening").click();
+      await listening(page);
+      chat.model.turn([["edit_block", { block_id: note.id, mode: "patch", find: "First", content: "Second" }]], "Updated the draft.");
+      await page.evaluate(() => window.rt.delegate("edit", "Change first to second in the note", 800));
+      const card = page.locator(".chatApproval");
+      await card.getByRole("button", { name: "Allow once", exact: true }).waitFor({ timeout: 15000 });
+      assertEq(await chat.text(note.id), "First draft");
+      assertEq(await card.getByRole("button", { name: /Allow in this chat|Always allow/ }).count(), 0);
+      await card.getByRole("button", { name: "Allow once", exact: true }).click();
+      await chat.answered("Updated the draft.");
+      await page.waitForFunction(() => window.rt.sent.some((e) => e.delegation_id === "edit" && e.content === "Updated the draft."));
+      assertEq(await chat.text(note.id), "Second draft");
+      await button("End voice mode").click();
+      await released(page);
+      assertNoProblems(page);
+    } finally { await chat.close(); }
+  });
+
+  await step("chat navigation: voice mode keeps GPT-Live connected while rearranging windows and stops when Chat closes", async () => {
+    const up = await alice.upload("/api/uploads", makePdf([["Voice across dock layouts"]]), "voice-layout.pdf", "application/pdf");
+    const paper = await alice.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST",
+      body: { default_title: "Voice across dock layouts", source_url: up.source_url } });
+    const { ctx, offers } = await voiceContext({ live: true });
+    await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
+    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${paper.id}`);
+    try {
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      const tab = (name) => page.getByRole("tab", { name, exact: true });
+      const arrange = async (name) => {
+        await tab("Chat").click({ button: "right" });
+        await page.getByRole("menuitem", { name, exact: true }).click();
+      };
+      await waitForPdf(page);
+      await button("Start voice mode").click();
+      await button("Start listening").click();
+      await listening(page);
+      const peer = await page.evaluateHandle(() => window.rt.peer);
+      await tab("Chat").click({ button: "right" });
+      await page.keyboard.press("Escape");
+      await page.getByRole("menu", { name: "Arrange windows" }).waitFor({ state: "hidden" });
+      await arrange("Dock left");
+      await page.locator('[data-panel-id="slot-left"] .chatVoiceLive').waitFor();
+      await arrange("Notes");
+      await tab("Notes").click();
+      assertEq(await tab("Notes").getAttribute("aria-selected"), "true");
+      await button("End voice mode").waitFor();
+      await button("Mute microphone").click();
+      assert(!await page.evaluate(() => window.rt.mic.enabled), "mute works while Notes covers Chat");
+      await tab("Chat").click();
+      await button("Unmute microphone").waitFor();
+      await arrange("Collapse window");
+      await page.locator('.collapsedBar [data-dock-tab="chat"]').waitFor();
+      await button("End voice mode").waitFor();
+      await button("Unmute microphone").waitFor();
+      await page.locator(".chatVoiceFloat").getByTitle("Open chat").click();
+      await page.locator(".chatComposer").getByRole("button", { name: "Unmute microphone" }).waitFor();
+      const desktop = page.viewportSize();
+      await page.setViewportSize({ width: 620, height: 760 });
+      await page.locator(".phoneBottomBar").waitFor();
+      await page.locator(".chatVoiceFloat").getByRole("button", { name: "Unmute microphone" }).waitFor();
+      await page.setViewportSize(desktop);
+      await page.locator(".chatComposer").getByRole("button", { name: "Unmute microphone" }).waitFor();
+      assert(await page.evaluate((original) => window.rt.peer === original && window.rt.requests === 1
+        && !window.rt.mic.enabled && window.rt.mic.readyState === "live" && !window.rt.count("session.close"), peer),
+        "moving, grouping, folding and resizing preserve the muted call");
+      await button("Unmute microphone").click();
+      await listening(page);
+      assertEq(offers.length, 1);
+      await button("Close Chat").click();
+      await released(page);
+      assertEq(await page.evaluate(() => window.rt.count("session.close")), 1);
+      await page.setViewportSize({ width: 620, height: 760 });
+      await page.locator(".phoneBottomBar").getByText("Chat", { exact: true }).click();
+      await button("Start voice mode").click();
+      await listening(page);
+      await page.setViewportSize(desktop);
+      await page.locator(".phoneBottomBar").waitFor({ state: "hidden" });
+      await button("End voice mode").waitFor();
+      await page.setViewportSize({ width: 620, height: 760 });
+      await page.locator(".phoneBottomBar").waitFor();
+      assertEq(offers.length, 2, "the compact call survives a layout with Chat previously closed");
+      await button("Close Chat").click();
+      await released(page);
+      assertEq(await page.evaluate(() => window.rt.count("session.close")), 2);
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      await alice.api(`/api/blocks/${paper.id}`, { method: "DELETE" });
+    }
+  });
+
+  await step("chat navigation: voice mode recovers a Live source question and keeps its follow-up in context", async () => {
+    const { ctx } = await voiceContext({ live: true });
+    await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
+    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}`);
+    try {
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      await button("Start voice mode").click();
+      await button("Start listening").click();
+      await listening(page);
+      const activity = page.locator(".chatVoiceActivity");
+      const question = "SDB beam 的出处在哪儿？";
+      await page.evaluate((delta) => {
+        window.rt.event("session.input_transcript.delta", { delta, start_ms: 600, end_ms: 4200 });
+        window.rt.event("session.output_transcript.delta", { delta: "我再查一下正文。", start_ms: 4600, end_ms: 5600 });
+      }, question);
+      await page.getByText("Not sent to chat", { exact: true }).waitFor();
+      assert(!await page.evaluate(() => !!window.chatStream), "Live speech alone cannot run a tool");
+      await button("Send to AI Chat").click();
+      await page.waitForFunction(() => !!window.chatStream);
+      assertEq(await page.evaluate(() => window.chatStream.body.prompt), question);
+      await push(page, { model: { ...FAKE_AI_MODELS.models[0], voice_tools: {} } }, { delta: "正文第二页。" });
+      await page.evaluate(() => window.chatStream.finish());
+      await activity.locator("summary", { hasText: "No tools used" }).waitFor();
+      await page.evaluate(() => {
+        window.chatStream = null;
+        window.rt.event("session.delegation.created", { offset_ms: 7000, delegation: { id: "extra", target: "client" } });
+      });
+      await activity.locator("summary").click();
+      await activity.locator("li", { hasText: "Skipped a duplicate handoff" }).waitFor();
+      assert(!await page.evaluate(() => !!window.chatStream || window.rt.sent.some((e) =>
+        e.type === "session.commentary.append" && e.delegation_id === "extra")), "no replay or request to repeat");
+      await page.evaluate(() => {
+        window.rt.event("session.output_transcript.delta", { delta: "第2页定义了 SDB。", start_ms: 8000, end_ms: 9000 });
+        window.rt.event("session.delegation.created", { offset_ms: 12400, delegation: { id: "cite", target: "client" } });
+        window.rt.event("session.input_transcript.delta", { delta: "？", start_ms: 12200, end_ms: 12400 });
+      });
+      await page.waitForTimeout(550);
+      await page.evaluate(() => window.rt.event("session.input_transcript.delta", {
+        delta: "它引用的是哪篇论文", start_ms: 11000, end_ms: 12200,
+      }));
+      await page.waitForFunction(() => !!window.chatStream);
+      const body = await page.evaluate(() => window.chatStream.body);
+      assertEq(body.prompt, "它引用的是哪篇论文？");
+      assertEq(body.voice_recent, "User: " + question + "\nVoice: 第2页定义了 SDB。");
+      await push(page, { delta: "没有单独的引文。" });
+      await page.evaluate(() => window.chatStream.finish());
+      await page.waitForFunction(() => window.rt.sent.some((e) => e.type === "session.commentary.append" && e.delegation_id === "cite"));
+      await button("End voice mode").click();
+      await released(page);
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  await step("chat navigation: voice mode shows Live session failure details and clears them on retry", async () => {
+    const { ctx } = await voiceContext({ live: true });
+    await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
+    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}`);
+    try {
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      await button("Start voice mode").click();
+      await button("Start listening").click();
+      await listening(page);
+      await page.evaluate(() => window.rt.event("error", { error: { message: "private session failure" } }));
+      await released(page);
+      const intro = page.locator(".chatVoiceIntro");
+      await intro.getByText("Details", { exact: true }).click();
+      await intro.getByText("private session failure").waitFor();
+      await button("Try again").click();
+      await listening(page);
+      assertEq(await page.getByText("private session failure").count(), 0);
+      assert(!await page.evaluate(() => JSON.stringify(window.rt.sent).includes("private session failure")));
+      await button("End voice mode").click();
+      await released(page);
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  await step("chat navigation: voice mode drops missed Live corrections and closes even without an acknowledgement", async () => {
+    const made = await alice.api("/api/pages", { method: "POST", body: { title: "Pending voice request" } });
+    const { ctx } = await voiceContext({ live: true });
+    await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
+    await ctx.route("**/api/ai/chat/steer/missed", (route) => route.fulfill({ json: {} }));
+    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${made.id}`);
+    try {
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      await button("Start voice mode").click();
+      await button("Start listening").click();
+      await listening(page);
+      await page.evaluate(() => window.rt.delegate("question", "Explain the first step", 600));
+      await page.waitForFunction(() => !!window.chatStream);
+      await push(page, { steer: "missed" });
+      await button("Stop generating").waitFor();
+      const request = page.waitForRequest("**/api/ai/chat/steer/missed");
+      await page.evaluate(() => window.rt.delegate("correct", "The second step instead", 1500));
+      await request;
+      await push(page, { delta: "Stale answer" });
+      await page.evaluate(() => window.chatStream.finish());
+      await page.waitForFunction(() => window.rt.sent.some((e) => e.type === "session.commentary.append" && e.delegation_id === "correct"));
+      assert(!await page.evaluate(() => JSON.stringify(window.rt.sent).includes("Stale answer")));
+      await page.locator(".chatVoiceActivity summary", { hasText: "The reply ended before your correction arrived" }).waitFor();
+      await page.evaluate(() => { window.rt.dropClose = true; });
+      await button("End voice mode").click();
+      assertEq(await page.evaluate(() => window.rt.mic.readyState), "ended", "the microphone stops before the close timeout");
+      await released(page);
+      assertEq(await page.evaluate(() => window.chatStream.body.prompt), "Explain the first step",
+        "a missed correction never starts another reply");
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      await alice.api(`/api/blocks/${made.id}`, { method: "DELETE" });
+    }
+  });
+
+  await step("chat navigation: voice mode refuses a saved Live preference on an old server before capture", async () => {
+    const { ctx, offers } = await voiceContext();
+    await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
+    const page = await openPage(ctx, server.base + "/?ws=" + alice.ws);
+    try {
+      await page.getByRole("button", { name: "Start dictation" }).waitFor();
+      await page.getByRole("button", { name: "Start voice mode" }).click();
+      await page.locator(".chatVoiceIntro", { hasText: "Update your Gamma server" }).waitFor();
+      assertEq(await page.evaluate(() => window.rt.requests), 0);
+      assertEq(offers.length, 0);
       assertNoProblems(page);
     } finally { await ctx.close(); }
   });

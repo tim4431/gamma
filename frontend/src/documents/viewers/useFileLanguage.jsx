@@ -1,14 +1,18 @@
 // The file's optional language extensions. Grammar loading is independent
 // of presentation so switching Wrap or Render never reloads a language,
 // and a missing chunk leaves editing and math available.
-import React, { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import React, { useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { Compartment } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { LanguageDescription, indentUnit } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { LIVE_MAX, liveRender } from "../../editor/liveRender.js";
+import { KeybindingsContext } from "../../app/commands.js";
 import { editorProfile } from "../editorProfiles.js";
+import { fileMarkdown } from "../fileMarkdown.js";
 import FileMathPreview from "./FileMathPreview.jsx";
+import { useMarkdownWidgets } from "./MarkdownPreview.jsx";
+import { markdownShortcuts } from "./markdownShortcuts.js";
 import { showLine, topLine } from "./useLineMark.js";
 
 const plain = [];
@@ -27,9 +31,14 @@ export function useFileLanguage({ cm, updates, doc, phone, hidden, source, lengt
   const size = source.size ?? (source.whole ? length : Infinity);
   const available = render && Math.max(size, length) <= LIVE_MAX;
   const drawing = available && rendered ? render : null;
+  const bindings = useContext(KeybindingsContext);
+  const markdown = render === fileMarkdown;
+  const { mount, widgets, picture } = useMarkdownWidgets();
+  const language = useMemo(() => drawing === fileMarkdown ? fileMarkdown(mount) : drawing, [drawing, mount]);
   const display = useMemo(() => [
-    indentUnit.of(indent), wrap ? EditorView.lineWrapping : [], drawing ? liveRender(drawing) : [],
-  ], [indent, wrap, drawing]);
+    indentUnit.of(indent), wrap ? EditorView.lineWrapping : [], language ? liveRender(language) : [],
+    markdown ? markdownShortcuts(bindings) : [],
+  ], [indent, wrap, language, markdown, bindings]);
 
   useLayoutEffect(() => {
     if (!cm || presentation.get(cm.state) === display) return;
@@ -54,6 +63,7 @@ export function useFileLanguage({ cm, updates, doc, phone, hidden, source, lengt
 
   return {
     extensions: [syntax.of(plain), presentation.of(display)],
+    markdown: markdown && available, widgets, picture,
     controls: { wrap, onWrap: () => setWrap(!wrap), rendered: available ? rendered : null, onRendered: () => setRendered(!rendered) },
     preview: cm && drawing && source.editable && !hidden ? <FileMathPreview view={cm} updates={updates} /> : null,
   };

@@ -25,7 +25,19 @@ export async function githubScenarios(env) {
         await dialog.getByText("Use a token for this repository only", { exact: true }).click();
         await dialog.locator("input[type=password]").fill("github_pat_example");
         await button("Preview files").click();
-        await dialog.getByText("sections/summary.tex", { exact: true }).waitFor();
+        const tree = dialog.getByRole("tree", { name: "Folders and files" });
+        const sections = tree.getByRole("treeitem", { name: /^sections/ });
+        const summary = tree.getByRole("treeitem", { name: "summary.tex", exact: true });
+        await sections.waitFor();
+        assertEq(await summary.count(), 0, "preview starts with folders collapsed");
+        await sections.click();
+        await summary.waitFor();
+        assertEq(await summary.getAttribute("title"), "sections/summary.tex", "file keeps its full path");
+        await summary.press("ArrowLeft");
+        await page.keyboard.press("Enter");
+        await summary.waitFor({ state: "hidden" });
+        assertEq(await sections.getAttribute("aria-expanded"), "false", "Enter toggles a folder without importing");
+        assertEq(await tree.getByRole("button").count(), 0, "preview has no edit actions");
         await dialog.getByText("1 excluded file").waitFor();
         await button("Add synced folder").click();
         await page.locator(".folderTree .fileTreeRow", { hasText: "main.tex" }).dblclick();
@@ -96,6 +108,105 @@ export async function githubScenarios(env) {
         assertNoProblems(page);
       } finally { await ctx.close(); }
     });
+    await step("github: a synced README renders HTML and relative images, previews Markdown and returns to source", async () => {
+      const body = { repo: "lab/paper", directory: "docs" };
+      const { repo_id, head } = await account.api("/api/github/preview", { method: "POST", body });
+      const { files } = await account.api("/api/github/folders", { method: "POST", body: { ...body, repo_id, head } });
+      const id = files.find((f) => f.path === "guide/README.md").page;
+      const ctx = await account.context(browser, { permissions: ["clipboard-read", "clipboard-write"] });
+      try {
+        const page = await openPage(ctx);
+        let probed = false;
+        page.on("request", (r) => { if (r.url().endsWith("/readme-probe.png")) probed = true; });
+        await page.goto(server.base + "/?page=" + id + "&ws=" + account.ws);
+        const editor = page.locator(".ghEditor");
+        const source = editor.locator(".cm-content[contenteditable=true]");
+        const preview = source.locator(".cmFileHtml");
+        const logo = preview.locator('p img[alt="Logo"]');
+        const title = preview.locator("h1", { hasText: "Plot guide" });
+        assert(await title.evaluate((el) => getComputedStyle(el).textAlign.endsWith("center")), "centered heading");
+        await preview.locator("b br").waitFor({ state: "attached" });
+        await until(() => preview.locator("img").evaluateAll((imgs) =>
+          imgs.length === 3 && imgs.every((img) => img.naturalWidth && new URL(img.src).pathname.startsWith("/api/uploads/"))),
+          { what: "HTML and Markdown load the synced SVG and PNG from the parent directory" });
+        assertEq(await logo.evaluate((img) => img.width), 96, "logo size");
+        assert(await preview.locator('img[alt="Plot"]').evaluate((img) => img.width > img.naturalWidth), "percentage width");
+        assertEq(await preview.locator("[onload], [srcset], a[href]").count(), 0, "active attributes stripped");
+        assert(!probed && !await page.evaluate(() => window.readmeUnsafe), "no requests or events from stripped attributes");
+        await logo.click();
+        await source.locator(".cm-line", { hasText: 'src="../images/logo.svg"' }).waitFor();
+        await page.keyboard.press("Control+End");
+        await logo.waitFor();
+
+        const table = source.locator(".cmFileTable table");
+        await table.getByText("Stars", { exact: true }).click();
+        await source.locator(".cm-line", { hasText: "| Series | Count |" }).waitFor();
+        await source.locator(".cm-line", { hasText: /^End$/ }).click();
+        await table.waitFor();
+        await page.keyboard.press("Home");
+        await page.keyboard.press("Shift+End");
+        await page.keyboard.insertText("Revised ending");
+        await source.locator(".cm-activeLine", { hasText: "Revised ending" }).waitFor();
+        await page.keyboard.press("Shift+Home");
+        await page.keyboard.press("Control+b");
+        const active = source.locator(".cm-activeLine");
+        assertEq(await active.textContent(), "**Revised ending**", "the file editor applies the bold shortcut");
+
+        // Keep the heading below the fold so a fragment link has to scroll.
+        await page.setViewportSize({ width: 1280, height: 480 });
+        const toggle = editor.getByRole("button", { name: "Preview Markdown", exact: true });
+        const article = editor.locator(".docMarkdownPreview article");
+        await toggle.click();
+        await article.locator("strong", { hasText: "Revised ending" }).waitFor();
+        assertEq(await toggle.getAttribute("aria-pressed"), "true", "preview is on");
+        const metadata = article.locator("details", { hasText: "title: Plot guide" });
+        assertEq(await metadata.evaluate((el) => el.open), false, "front matter starts folded");
+        await metadata.locator("summary").click();
+        await metadata.locator("code", { hasText: "title: Plot guide" }).waitFor();
+        await article.locator("table td", { hasText: "Stars" }).waitFor();
+        await article.locator(".callout-tip", { hasText: "Compare the axes." }).waitFor();
+        await article.locator("[data-footnotes]", { hasText: "Use the same units" }).waitFor();
+        await article.locator(".katex").waitFor();
+        await until(() => article.locator('img[alt="Reference"]').evaluateAll((imgs) =>
+          imgs.length === 1 && imgs[0].naturalWidth && new URL(imgs[0].src).pathname.startsWith("/api/uploads/")),
+          { what: "reference image from the synced folder" });
+        assertEq(await article.locator('[onload], [srcset], a[href^="javascript:"]').count(), 0, "preview strips active attributes");
+        assert(!probed && !await page.evaluate(() => window.readmeUnsafe), "preview never loads the probe or runs the handler");
+        const code = article.locator(".codeBlock");
+        await code.hover();
+        await code.getByRole("button").click();
+        await until(async () => await page.evaluate(() => navigator.clipboard.readText()) === 'print("stars")',
+          { what: "copy the original fenced code without its language or backticks" });
+
+        const heading = article.getByRole("heading", { name: "The idea", exact: true });
+        const hash = new URL(page.url()).hash;
+        await article.locator('a[href="#the-idea"]').click();
+        await until(() => heading.evaluate((el) => {
+          const box = el.getBoundingClientRect(), pane = el.closest(".docMarkdownPreview").getBoundingClientRect();
+          return box.top >= pane.top - 1 && box.bottom <= Math.min(innerHeight, pane.bottom) + 1;
+        }), { what: "the fragment brings the heading into view" });
+        assertEq(new URL(page.url()).hash, hash, "the fragment stays inside the article");
+        await page.keyboard.press("Escape");
+        await article.waitFor({ state: "hidden" });
+        assertEq(await toggle.getAttribute("aria-pressed"), "false", "Escape returns to editing");
+        assertEq(await active.textContent(), "**Revised ending**", "source and selection survived preview");
+        await source.press("Control+z");
+        assertEq(await active.textContent(), "Revised ending", "undo removes only the formatting");
+        await source.press("Control+z");
+        assertEq(await active.textContent(), "End", "the earlier edit is still undoable");
+        await toggle.click();
+        await heading.dblclick();
+        await article.waitFor({ state: "hidden" });
+        await source.locator(".cm-activeLine", { hasText: "## The idea" }).waitFor();
+        await toggle.click();
+        await article.press("Control+f");
+        await article.waitFor({ state: "hidden" });
+        await editor.locator(".ec-find input:focus").waitFor();
+        await page.keyboard.press("Escape");
+        await toggle.waitFor();
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
     await step("github: paste a public URL, connect one directory and manage files without publishing", async () => {
       await server.manage("create-user", "contributor", "contributor-password");
       const contributor = await new Account(server, "contributor", "contributor-password").login();
@@ -136,7 +247,7 @@ export async function githubScenarios(env) {
         await button("Preview files").click();
         await alert.waitFor({ state: "hidden" });
         await dialog.getByText("summary.tex", { exact: true }).waitFor();
-        assertEq(await dialog.locator(".ghPathList > div").count(), 1, "only the selected directory");
+        assertEq(await dialog.getByRole("treeitem").count(), 1, "only the selected directory");
         await page.setViewportSize({ width: 1280, height: 900 });
         await button("Add synced folder").click();
         await page.locator(".folderTree .fileTreeRow", { hasText: "summary.tex" }).dblclick();

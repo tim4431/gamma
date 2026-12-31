@@ -13,13 +13,14 @@ import { decisionMethod } from "./modelMenu.js";
 
 // The tasks, in the order Settings lists them. Dictation is no task model:
 // it keeps its own transcription pick.
-export const ROLES = ["chat", "metadata", "translate", "ink", "decision"];
+export const ROLES = ["chat", "metadata", "translate", "ink", "decision", "voice"];
 const ROLE_LABELS = {
   chat: T("Chat"),
   metadata: T("Metadata & citations"),
   translate: T("Translation"),
   ink: T("Handwriting"),
   decision: T("Decisions"),
+  voice: T("Voice chat model"),
 };
 const roleLabel = (role) => t(ROLE_LABELS[role] || role);
 
@@ -33,7 +34,7 @@ const roleLabel = (role) => t(ROLE_LABELS[role] || role);
 // a service too, and with no model offered at all it falls to the free
 // service when that is set up. Only Decisions can pick a dedicated model.
 // Its first dedicated model is the default when there is no chat model.
-// A missing decision pick stops requests until a new choice is made.
+// Missing decision or voice picks stop requests until a new choice is made.
 export function resolveRoles(models, picks, engines = [], decisionModels = []) {
   const offered = new Set((models || []).map((m) => m.id));
   const services = new Set(engines || []);
@@ -45,6 +46,7 @@ export function resolveRoles(models, picks, engines = [], decisionModels = []) {
     let model = state === "ok" ? pick : fallback;
     if (role === "translate" && state !== "ok" && !offered.size) model = services.has(FREE_TRANSLATE_ENGINE) ? FREE_TRANSLATE_ENGINE : "";
     if (role === "decision") model = state === "missing" ? "" : model || decisionModels[0]?.id || "";
+    if (role === "voice" && state === "missing") model = "";
     return { pick, model, state };
   };
   const roles = { chat: resolved("chat", models?.[0]?.id || "") };
@@ -173,6 +175,7 @@ export function roleStatus(role, info) {
     }
     const words = { model: modelName(info, r.pick), connection: connectionName(info, r.pick) || t("a removed connection"), fallback };
     if (role === "decision") return { state: "missing", text: t("{model} ({connection}) is unavailable. Choose another model to resume decisions.", words) };
+    if (role === "voice") return { state: "missing", text: t("{model} ({connection}) is unavailable. Choose another model for voice questions.", words) };
     return { state: "missing", text: fallback ? t("{model} ({connection}) is no longer available. Using {fallback} instead.", words)
       : t("{model} ({connection}) is no longer available.", words) };
   }
@@ -205,6 +208,7 @@ export function removalNotice(connectionId, info) {
   else {
     if (affected.some((a) => a.role === "chat" && !a.to)) lines.push(t("Only decision models will remain. Chat will be unavailable."));
     if (affected.some((a) => a.role === "decision" && !a.to)) lines.push(t("Decisions will stop until you choose another model."));
+    if (affected.some((a) => a.role === "voice" && !a.to)) lines.push(t("Voice questions will stop until you choose another model."));
   }
   return lines;
 }

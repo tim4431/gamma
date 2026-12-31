@@ -248,6 +248,28 @@ function ChatSetupCard({ info, isAdmin, onConnect, openSettings, intent, agents 
   );
 }
 
+// A DOM Range moves when the document changes. Remember its actual
+// endpoints and text so a new selection cannot inherit voice consent.
+function voiceSelection() {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed) return null;
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+  const passage = selection.toString();
+  const unchanged = () => selection.anchorNode === anchorNode && selection.anchorOffset === anchorOffset
+    && selection.focusNode === focusNode && selection.focusOffset === focusOffset && selection.toString() === passage;
+  // WebKit clears the PDF selection when Cancel takes focus. Restore it
+  // only across that synchronous focus change, never at approval time.
+  function focusCancel(button) {
+    if (!button) return;
+    const keep = unchanged();
+    button.focus({ preventScroll: true });
+    if (keep && !selection.rangeCount && anchorNode.isConnected && focusNode.isConnected) {
+      selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+    }
+  }
+  return { unchanged, focusCancel };
+}
+
 // The stored file of a page's PDF (a copy's is its original's), "" for one
 // read from an address alone, null for a page without a PDF.
 function pdfFileOf(page) {
@@ -292,7 +314,7 @@ export default function ChatDock({
   // What a message sent while a reply runs does: "steer" or "queue"
   // (Settings → AI → Chat › Sending; chat/enterKey.js followUpSteers).
   chatFollowUpMode = "steer",
-  voiceModeEnabled = true, dictationModel, dictationLang,
+  voiceModeEnabled = true, voiceEngine = "realtime", dictationModel, dictationLang,
   chatContextChars, setChatContextChars, multiContextChars,
   // openAiKeysEditor({service, entry}?) opens Settings → AI → Models: with
   // `service` the connect dialog set to it (the setup card), with `entry`
@@ -356,7 +378,7 @@ export default function ChatDock({
   // turn on). A computer's agent picked, the chat talks to it
   // through chat/computer/.
   agents = null, localAgents = null,
-  active,
+  active, setLiveCall, reveal,
 }) {
   const [loadedMessages, setChatMessages] = useState(NO_MESSAGES);
   const [shownFor, setShownFor] = useState(null); // the bucket loadedMessages are of
@@ -696,12 +718,18 @@ export default function ChatDock({
   // into the input via /api/ai/transcribe, ↑ transcribes and sends, × discards.
   const [dictation, setDictation] = useState(""); // "" | "starting" | "rec" | "busy"
   const [voice, setVoice] = useState(false);
-  const voiceSettings = { dictationModel, dictationLang, chatModel };
-  // A hidden dock must never keep listening, nor carry a result to the
-  // next page, agent, or someone else's conversation.
+  const voiceRole = !onComputer && aiInfo?.roles?.voice;
+  const voiceModel = voiceRole?.pick || chatModel;
+  // The voice connection uses the same personal key hint as dictation.
+  // Only Gamma Chat's delegated turns use the optional task model.
+  const voiceSettings = { voiceEngine, dictationModel, dictationLang, chatModel };
+  const supportsLive = !!aiInfo?.voice_engines?.includes("live");
+  // Live moves its controls out of a folded or covered dock. A closed
+  // window or a different conversation still ends it.
+  const voiceVisible = active || voiceEngine === "live";
   useLayoutEffect(() => {
     setVoice(false);
-  }, [session, chatKey, pdfFile, agent.id, active, readOnly, shownChat, closed, dictationLang, voiceModeEnabled, aiInfo?.realtime]);
+  }, [session, chatKey, pdfFile, agent.id, voiceVisible, readOnly, shownChat, closed, dictationLang, voiceModeEnabled, voiceEngine, voiceModel, aiInfo?.realtime, supportsLive]);
   const [recSecs, setRecSecs] = useState(0);
   const recRef = useRef(null); // {recorder, blob, canceled, autoSend, baseText, analyser, amps}
   const waveCanvasRef = useRef(null);
@@ -1575,6 +1603,10 @@ export default function ChatDock({
     };
     const sendKey = chatKey;
     const replyQueue = chatQueue.keyFor(sendKey, GAMMA, userMsg.id);
+    if (voice?.live) {
+      voice.queue = replyQueue;
+      voice.steers = new Set();
+    }
     // What the reply streamed before messages the user steered into it, and
     // those messages (chat/chatQueue.js): each steer closes the reply's
     // message so far, puts the user's after it, and the reply goes on in a
@@ -1603,6 +1635,9 @@ export default function ChatDock({
         title: (chatTitle || deriveTitle([...prevMessages, userMsg]) || t("Untitled")).slice(0, 48) }),
     }) : null;
     let acc = ""; // streamed reply so far — kept on Stop
+    // The transcript includes the agent's earlier attempts. Speak only
+    // the answer after the last tool round, once the stream finishes.
+    let voiceAnswerStart = 0;
     let actions = []; // organizer mutations streamed for this reply's message
     const allActions = []; // ... and for every message of it (a steer starts another)
     let ended = false; // the reply ended on its own (not stopped, not failed): the queue goes on
@@ -1649,7 +1684,11 @@ export default function ChatDock({
         signal: ctrl.signal,
         body: JSON.stringify({
           ...chatRequest(text, prevMessages, { parts: taken, selectedDocs, extensions, includeNotes, attach: sendingPdf, model, key: sendKey }),
-          ...(voice && { voice: true, voice_page: voice.page, voice_language: transcriptionLanguage(dictationLang) }),
+          ...(voice && { voice: true, voice_engine: voice.live ? "live" : "realtime",
+            voice_page: voice.page, voice_language: transcriptionLanguage(dictationLang),
+            ...(voice.recent && { voice_recent: voice.recent }),
+            // Effort and service tier choices belong to the typed chat model.
+            ...(voiceModel !== chatModel && { model: voiceModel, effort: "", speed: "" }) }),
           stream: true,
         }),
       });
@@ -1664,6 +1703,11 @@ export default function ChatDock({
       await readNdjson(res, (events) => {
         for (const ev of events) {
           if (ev.error) throw chatFailure(ev.error, ev);
+          if (voice) {
+            if (ev.action || ev.plan) voiceAnswerStart = acc.length;
+            if (ev.steered) voiceAnswerStart = 0;
+            if (ev.step || ev.action || ev.approval || ev.model) voice.progress?.(ev, !!voice.steers?.size);
+          }
           if (ev.steer) {
             // The reply takes queued messages in under this id (Steer).
             chatQueue.steerTo(replyQueue, ev.steer);
@@ -1674,6 +1718,7 @@ export default function ChatDock({
             // goes (App's handleAgentEvent).
             onAgentEvent?.({ type: "done", key: sendKey });
             const took = chatQueue.landed(replyQueue, ev.steered.ids || []);
+            for (const item of took) voice?.steers?.delete(item.id);
             // The plan goes on with the reply's newest part: no stale copy above the steer.
             if (acc || actions.length) before.push(aiMsg({ plan: undefined }));
             if (took.length) before.push(steeredMessage(took, makeId()));
@@ -1783,6 +1828,7 @@ export default function ChatDock({
       // that the provider failed — the server says that in-band.
       const reason = err?.name === "TypeError"
         ? t("lost the connection to the server ({message})", { message: err.message }) : err.message;
+      if (voice?.live) voice.problem = stopped ? t("Stopped") : reason;
       // A reply that never started is an error (`error: true`): shown as a
       // card and saved so the failure is visible after a reload, but never
       // replayed to the model as an answer. A reply cut off mid-stream keeps
@@ -1806,6 +1852,9 @@ export default function ChatDock({
       }
     } finally {
       if (taskId) removeTask?.(taskId);
+      // A spoken correction is for this reply only. An unaccepted steer
+      // must never become a fresh, unattended request after the call ends.
+      for (const id of voice?.steers || []) chatQueue.remove(replyQueue, id);
       // What the reply did not take in is queued again; the queue goes on
       // after a reply that ended on its own, and waits after Stop or a failure.
       chatQueue.ended(replyQueue, ended);
@@ -1824,6 +1873,10 @@ export default function ChatDock({
         .flatMap((a) => [a.page_id, a.src_page_id].filter(Boolean)))];
       if (notePages.length) onNotesChange?.(notePages);
     }
+    // Use this request's own answer, even if a different message is now
+    // last in the transcript. Don't read an answer that missed a correction.
+    if (voice?.steers?.size && ended) voice.problem = t("The reply ended before your correction arrived. Please ask again.");
+    if (voice) return ended && !voice.steers?.size ? { text: acc.slice(voiceAnswerStart) } : false;
     return ended;
   }
 
@@ -1899,13 +1952,15 @@ export default function ChatDock({
       links: recentSources(transcriptMessages),
       selected: [...pdfSelections, cursorChip?.sel]
         .filter((s) => s?.text && s.kind !== "ink").map((s) => s.text).join("\n"),
-      chat: !onComputer && canTakeQueued,
+      chat: !onComputer && canTakeQueued && voiceRole?.state !== "missing",
       document: !!focusedBlockId && !folderChat,
       agentHistory: transcriptMessages.some((m) => m.role === "ai" && m.actions?.length && !m.error),
       customPrompt: !!(chatSystem?.trim() || (toolsEnabled && agentSystem?.trim())),
       readLimit: agentReadChars,
       permission: (key) => !toolsEnabled ? "off" : grantedHere.includes(key) ? "allow" : permState(chatToolPerms, key),
-      confirm: (key, signal) => new Promise((resolve) => {
+      confirm: (key, signal, text) => new Promise((resolve) => {
+        const selection = key === "comment" ? voiceSelection() : null;
+        if ((key === "comment" && !selection) || signal.aborted) { resolve(false); return; }
         const abort = () => {
           askConfirm((box) => box === prompt ? null : box);
           resolve(false);
@@ -1913,11 +1968,12 @@ export default function ChatDock({
         const done = (ok) => { signal.removeEventListener("abort", abort); resolve(ok); };
         const prompt = {
           title: t("Voice mode"),
-          keepSelection: key === "comment",
-          message: key === "comment" ? t("Highlight the selected text in this PDF?")
+          keepSelection: !!selection, focusCancel: selection?.focusCancel,
+          message: key === "computer" ? t("Send this spoken request to {agent}? “{text}”", { agent: agent.label, text })
+            : key === "comment" ? t("Highlight the selected text in this PDF?")
             : key === "show" ? t("Allow voice mode to change your reading position or zoom?")
             : t("Allow voice mode to send the requested reading context to OpenAI?"),
-          onConfirm: () => done(true), onCancel: () => done(false),
+          onConfirm: () => done(!selection || selection.unchanged()), onCancel: () => done(false),
         };
         signal.addEventListener("abort", abort, { once: true });
         askConfirm(prompt);
@@ -2581,20 +2637,18 @@ export default function ChatDock({
   const queueOnly = draft ? steerNote(draft) : "";
   // The header leads its buttons with who answers, while there is more
   // than one agent to talk to (AgentPicker).
-  const headerContent = readOnly ? <span className="uiTag">{t("Read only")}</span> : <>
-    {agentList.length > 1 ? (
-      <AgentPicker agents={agentList} agent={agent} onAgent={chooseAgent} onManage={openSettings ? () => openSettings("agents") : null} />
-    ) : null}
-    {actions.length > 0 && !canSave && !onComputer ? (
-      <span className="uiTag" title={t("You can view this workspace: this conversation stays in this tab and isn't saved")}>
-        {t("Not saved")}
-      </span>
-    ) : null}
-  </>;
+  const agentPicker = !readOnly && agentList.length > 1 ? (
+    <AgentPicker agents={agentList} agent={agent} onAgent={chooseAgent} onManage={openSettings ? () => openSettings("agents") : null} />
+  ) : null;
+  const headerContent = readOnly ? <span className="uiTag">{t("Read only")}</span> : actions.length > 0 && !canSave && !onComputer ? (
+    <span className="uiTag" title={t("You can view this workspace: this conversation stays in this tab and isn't saved")}>
+      {t("Not saved")}
+    </span>
+  ) : null;
 
   return (
     <>
-    <InWindowHeader actions={actions}>{headerContent}</InWindowHeader>
+    <InWindowHeader actions={actions} leadingAction={agentPicker}>{headerContent}</InWindowHeader>
     <div className="chatPanel chatWindow">
       {onComputer ? <ComputerStrip side={side} bucket={chatKey} page={!!focusedBlockId} /> : <>
         {!readOnly && aiHealth && !aiHealth.ok ? (
@@ -2884,21 +2938,38 @@ export default function ChatDock({
           </div>
         ) : null}
         {voice && voiceModeEnabled ? (
-          <VoiceMode settings={voiceSettings} available={!!aiInfo?.realtime} onPdf={onVoicePdf}
+          <VoiceMode settings={voiceSettings} available={!!aiInfo?.realtime} supportsLive={supportsLive}
+            setLiveCall={setLiveCall} reveal={!active && voiceVisible ? reveal : null}
+            computer={onComputer} chatAvailable={!!(onComputer || (canTakeQueued && voiceRole?.state !== "missing"))} onPdf={onVoicePdf}
             openSettings={openSettings} onSave={saveVoiceTurn}
             context={voiceContext}
             needsChat={onComputer || !!(chatImages.length || chatFiles.length || chatQuotes.length
               || chatDocs.length || chatIncludeNotes || chatExtensions.length || chatNotes?.length)}
             conversation={dictationChat} last={transcriptMessages.at(-1)} busy={replying}
             failed={onComputer && lastTurn !== "done"} stop={stop} onEnd={() => setVoice(false)}
-            onAsk={(text, page) => {
+            onSteer={(text, request) => {
+              if (onComputer || !replying || !queue.reply || queueKey !== request.queue || chatInput.trim()) return false;
+              const item = { id: makeId(), text };
+              if (!canSteer(item)) return false;
+              request.steers.add(item.id);
+              chatQueue.enqueue(queueKey, item);
+              steerQueued(item.id);
+              return true;
+            }}
+            onAsk={(text, request) => {
               // Never enqueue an utterance behind a different turn or
               // replace a draft put in the composer while listening.
-              if (replying || chatInput.trim() || !(onComputer ? side.ready(text) : canTakeQueued)) {
-                setStatus(t("Voice message not sent. Check the chat and try again."));
+              if (voiceRole?.state === "missing") {
+                request.problem = t("Choose a voice chat model in Settings → AI → Models.");
+                setStatus(request.problem);
                 return false;
               }
-              return sendChatMessage({ text, voice: { page } });
+              if (replying || chatInput.trim() || !(onComputer ? side.ready(text) : canTakeQueued)) {
+                request.problem = t("Voice message not sent. Check the chat and try again.");
+                setStatus(request.problem);
+                return false;
+              }
+              return sendChatMessage({ text, voice: request });
             }} />
         ) : dictation === "rec" ? (
           <div className="chatComposerBar chatRecBar">

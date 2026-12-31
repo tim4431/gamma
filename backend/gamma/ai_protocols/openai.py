@@ -8,7 +8,7 @@ import json
 import re
 from urllib.request import Request as URLRequest
 
-from ..ai_voice import realtime_instructions
+from ..ai_voice import live_instructions, realtime_instructions
 from .base import (EMPTY_REPLY_HINT, OPENAI_PICTURE_TOKENS, TOOL_IMAGES_NOTE, EmptyReply, Protocol, api_url, as_int,
                    attach_target, bearer, multipart_body, note_speed, parse_tool_args, served_speed_name,
                    tool_image_turns, turn_attachments)
@@ -19,7 +19,7 @@ from .services import service_of
 CLIENT_AGENT = "Gamma"
 
 # Listings include models the chat endpoint can't use.
-_NOT_CHAT = re.compile(r"embed|whisper|tts|audio|image|dall-e|moderation|transcribe|realtime|search")
+_NOT_CHAT = re.compile(r"embed|whisper|tts|audio|image|dall-e|moderation|transcribe|realtime|gpt-live(?:-|$)|search")
 _OPENAI_CHAT_FAMILIES = re.compile(r"^(gpt-|o\d|chatgpt-)")
 
 
@@ -289,7 +289,23 @@ class OpenAIChat(Protocol):
     def realtime(self, conf):
         return bool(conf.get("api_key")) and is_openai_platform(conf["base_url"])
 
-    def realtime_request(self, conf, sdp, language):
+    def voice_request(self, conf, engine, sdp, language):
+        if engine == "live":
+            # Live owns turn timing. Gamma handles client delegations through the
+            # selected chat agent, without registering a second Responses model.
+            body = {
+                "session": {
+                    "model": "gpt-live-1.2",
+                    "instructions": live_instructions(language),
+                    "audio": {"output": {"voice": "marin"}},
+                    # Leave time to silence an empty handoff while waiting for late captions.
+                    "delegation": {"type": "client", "acknowledgement_delay_ms": 800},
+                },
+                "transport": {"type": "webrtc", "sdp": sdp},
+            }
+            return URLRequest("https://api.openai.com/v1/live/sessions", data=json.dumps(body).encode(),
+                              headers={**bearer(conf["api_key"]), "Content-Type": "application/json"})
+
         # The client uses the transcript to intercept PDF commands before
         # asking for a spoken response to the original audio.
         # WebRTC needs semantic VAD. gpt-live-transcribe disables it and
@@ -318,6 +334,15 @@ class OpenAIChat(Protocol):
         return URLRequest("https://api.openai.com/v1/realtime/calls", data=body, headers={
             **bearer(conf["api_key"]), "Content-Type": mime,
         })
+
+    def voice_answer(self, engine, body):
+        if engine == "live":
+            data = json.loads(body)
+            transport = data.get("transport") if isinstance(data, dict) else None
+            if isinstance(transport, dict) and transport.get("type") == "webrtc" and isinstance(transport.get("sdp"), str):
+                return transport["sdp"]
+            return ""
+        return body.decode()
 
     def transcription(self, conf):
         # OpenAI surely transcribes; a compatible server (DeepSeek) may not.

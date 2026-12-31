@@ -21,7 +21,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 from fastapi.testclient import TestClient
 
-from gamma import cloud_auth, cloud_sync, migrations, server_settings, version
+from gamma import cloud_auth, cloud_sync, logbuf, migrations, server_settings, version
 from gamma.db import connect_users_db, get_profile, set_profile
 from gamma.integrations import create_token
 from gamma.server_settings import _set_raw
@@ -795,7 +795,9 @@ def test_revoked_grant_ends_cloud_sessions_only(cloud):
     token = create_token(account_of("ca_kim"), workspace_of("ca_kim"), "script", 1)["id"]
     # the person signs this server out on the Devices page
     cloud.live.clear()
+    before = logbuf.last_seq("warning")
     assert cloud_sync.check_all() == {account_of("ca_kim"): ""}
+    assert any("ca_kim (invalid_grant)" in e["msg"] for e in logbuf.tail(before))
     assert cloud_session.get("/api/session").json()["user"] is None
     assert password_session.get("/api/session").json()["user"] == "ca_kim"
     with connect_users_db() as conn:   # not a share host: what the account made here stays
@@ -810,6 +812,30 @@ def test_revoked_grant_ends_cloud_sessions_only(cloud):
     assert callback(c, start(c)).headers["location"] == "/"
     assert c.get("/api/session").json()["user"] == "ca_kim"
     assert cloud_auth.status_of(account_of("ca_kim"))["revoked_at"] == "" and cloud_auth.refresh_token_of(account_of("ca_kim")) == "rt-1"
+
+
+def test_lost_refresh_reply_then_reuse_is_reported_as_such(cloud, monkeypatch):
+    c = link_account(cloud, "ca_retry")
+    user = account_of("ca_retry")
+
+    def lost_then_refused(url, *args, **kwargs):
+        if url.endswith("/token"):
+            if "rt-1" in cloud.live:
+                cloud.http(url, *args, **kwargs)  # rotation committed, but the reply never arrived
+                raise cloud_auth.CloudAuthError("timed out")
+            # The hourly check is past Gamma Cloud's 60-second retry window.
+            raise cloud_auth.CloudAuthError("this refresh token was already used; the device is signed out",
+                                            status=400, error="invalid_grant")
+        return cloud.http(url, *args, **kwargs)
+
+    monkeypatch.setattr(cloud_auth, "_http", lost_then_refused)
+    assert cloud_sync.check(user) == ""
+    assert "rt-1+" in cloud.live and cloud_auth.refresh_token_of(user) == "rt-1"
+    assert c.get("/api/session").json()["user"] == "ca_retry"
+    before = logbuf.last_seq("warning")
+    assert cloud_sync.check(user) == ""
+    assert c.get("/api/session").json()["user"] is None
+    assert any("ca_retry (refresh token reuse detected)" in e["msg"] for e in logbuf.tail(before))
 
 
 def test_a_share_host_ends_the_integration_tokens_of_a_refused_grant(cloud, monkeypatch):
@@ -842,7 +868,10 @@ def test_offline_check_changes_nothing(cloud, monkeypatch):
         return cloud.http(url, *a, **kw)
 
     monkeypatch.setattr(cloud_auth, "_http", unavailable)
+    before = logbuf.last_seq("warning")
     assert cloud_sync.check_all() == {account_of("ca_lee"): ""}
+    assert any("sessions kept" in e["msg"] and "account server busy (HTTP 503)" in e["msg"]
+               for e in logbuf.tail(before))
     assert c.get("/api/session").json()["user"] == "ca_lee" and cloud_auth.refresh_token_of(account_of("ca_lee")) == "rt-1"
     # back online: the check refreshes, syncs and checks in
     monkeypatch.setattr(cloud_auth, "_http", cloud.http)

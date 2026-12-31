@@ -155,7 +155,9 @@ export function runningLabel(step, titleOf = () => "") {
       case "read_page": return tn("Reading {n} page…", "Reading {n} pages…", n);
       case "search_papers": return tn("Searching papers, {n} query…", "Searching papers, {n} queries…", n);
       case "search_web": return tn("Searching the web, {n} query…", "Searching the web, {n} queries…", n);
-      case "search_library": return tn("Searching your library, {n} query…", "Searching your library, {n} queries…", n);
+      case "search_library": return args.scope === "document"
+        ? tn("Searching this document, {n} query…", "Searching this document, {n} queries…", n)
+        : tn("Searching your library, {n} query…", "Searching your library, {n} queries…", n);
       default: return t("Running {n} steps at once…", { n });
     }
   }
@@ -197,6 +199,7 @@ export function runningLabel(step, titleOf = () => "") {
         : t("Clipping a picture…");
     case "cite": return t("Looking up citation records…");
     case "search_library":
+      if (args.scope === "document") return args.query ? t("Searching this document for “{query}”…", { query: args.query }) : t("Searching this document…");
       return args.query ? t("Searching library for “{query}”…", { query: args.query }) : t("Searching your library…");
     // the tools only an agent connected over MCP has (gamma/mcp_server.py)
     case "list_workspaces": return t("Listing the workspaces…");

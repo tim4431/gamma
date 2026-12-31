@@ -1,6 +1,6 @@
 // Whether the window takes the compact layout ("phone" in the code), which
 // App draws as `.phoneUI` (docs/dev/ipad.md "Layout by orientation").
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { isTextField } from "../shared/lib/hotkeys.js";
 
 // Below 700px the desktop dock system is unusable, so the workspace switches
@@ -54,4 +54,16 @@ export function useIsPhone() {
     };
   }, []);
   return UA_MOBILE || mqPhone;
+}
+
+// Keep a visited overlay mounted for its scroll position and draft. A
+// call can also arrive from the desktop when the window gets narrower.
+// A phone's explicit Close still hangs up even though the overlay stays.
+export function usePhonePanels(isPhone) {
+  const [phonePanel, setPhonePanel] = useState(null);
+  const seen = useRef({});
+  const [liveCall, setLiveCall] = useState(null);
+  if (isPhone && phonePanel) seen.current[phonePanel] = true;
+  if (isPhone && liveCall) seen.current.chat = true;
+  return { phonePanel, setPhonePanel, phoneSeen: seen.current, liveCall, setLiveCall };
 }
