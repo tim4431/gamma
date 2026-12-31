@@ -338,15 +338,22 @@ export function AiSettings({ value, admin = false, confirm, setStatus }) {
         </Section>
       ) : null}
 
-      {/* The voice button and language can be set before adding a connection. */}
+      {/* Voice preferences can be set before adding a connection. */}
       <Section title={t("Voice")} scope="browser">
         <Toggle icon={VoiceIcon} label={t("Voice mode")}
-          hint={info && !info.realtime ? t("OpenAI Realtime requires your own OpenAI API key") : t("Talk with OpenAI Realtime in chat")}
+          hint={info && !info.realtime ? t("Voice mode requires your own OpenAI API key") : t("Talk with OpenAI in chat")}
           title={t("Turning this off ends the voice session and hides the voice button in chat. You can still dictate and record.")}
           checked={value.voiceModeEnabled} onChange={value.setVoiceModeEnabled} />
+        <Row icon={VoiceIcon} label={t("Voice engine")}
+          hint={value.voiceEngine === "live" ? t("Keep talking while your chat agent works. Billed by time.")
+            : t("Wait for complete commands before acting. Billed by tokens.")}
+          title={t("Changing engines ends the current call. Your chat model stays the same.")}>
+          <MenuSelect label={t("Voice engine")} value={value.voiceEngine} onChange={value.setVoiceEngine}
+            options={[["realtime", "Realtime API"], ["live", "GPT-Live"]]} />
+        </Row>
         <Row icon={MicIcon} label={t("Speech to text")} hint={speechHint(info)}
           className={info && !info.transcribe ? "aiTaskMissing" : ""}
-          title={t("This model transcribes dictation and recordings. Voice mode uses OpenAI Realtime.")}>
+          title={t("This model transcribes dictation and recordings only.")}>
           <MenuSelect
             label={t("Speech to text")} value={value.dictationModel} onChange={value.setDictationModel}
             options={[

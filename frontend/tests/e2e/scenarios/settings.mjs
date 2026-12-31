@@ -3970,7 +3970,11 @@ export async function settingsScenarios(env) {
       const model = page.getByRole("button", { name: "Speech to text", exact: true });
       const language = page.getByRole("button", { name: "Spoken language", exact: true });
       const choice = (name) => page.getByRole("menuitemradio", { name, exact: true });
-      await row(page, "Voice mode").getByText("OpenAI Realtime requires your own OpenAI API key").waitFor();
+      await row(page, "Voice mode").getByText("Voice mode requires your own OpenAI API key").waitFor();
+      const engine = page.getByRole("button", { name: "Voice engine", exact: true });
+      await engine.click();
+      assertEq(await choice("Realtime API").getAttribute("aria-checked"), "true", "Realtime is the default");
+      await choice("GPT-Live").click();
       await model.click();
       await choice("whisper-1").click();
       await language.click();
@@ -3978,6 +3982,7 @@ export async function settingsScenarios(env) {
       await choice("中文").click();
       await until(() => page.evaluate(() => localStorage.getItem("gamma-dictation-lang") === "zh"), { what: "the spoken language saved in this browser" });
       await page.goto(models);
+      assertEq((await engine.innerText()).trim(), "GPT-Live", "the voice engine survives a reload");
       assertEq((await model.innerText()).trim(), "whisper-1", "the speech model survives a reload");
       await language.click();
       assertEq(await choice("中文").getAttribute("aria-checked"), "true", "the shared preference survives a reload");

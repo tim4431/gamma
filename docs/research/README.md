@@ -73,6 +73,7 @@ the dev doc named there describes how it works now.
 
 | Note | Question it answers | Still open |
 |---|---|---|
+| [voice-engines.md](voice-engines.md) | When to use Realtime or GPT-Live for PDF reading, how to let people choose and how to keep Gamma Chat in charge of document work. | Built [voice engine selection and client delegation](../dev/ai.md#voice-mode). Comparing live calls and migrating Realtime input transcription remain open. |
 | [decision-models.md](decision-models.md) | Which connections can answer typed questions and how their scores and prices differ. | Live testing with an account on each gateway. [Implementation](../dev/ai.md#decisions). |
 | [ai-model-settings.md](ai-model-settings.md) | How OpenClaw, OpenCode, Cherry Studio, LobeHub, Open WebUI and Zed let a user mix providers, give each task a model, flag a model that went away, and show what calls cost; the models.dev and OpenRouter price fields; subscription quota against metered spend; the shape Gamma took. | Automatic fallback chains on a failed call, per-model price overrides, an admin-wide usage meter, per-task reasoning effort. Built: [dev/ai.md](../dev/ai.md). |
 | [ai-context.md](ai-context.md) | What one chat request carries and why it cost what it did, and the ordered list of changes: caching breakpoints, a stable document turn, in-turn elision, pre-flight trimming, compaction. | Steps 7 and 9, most of 11, and part of 12; compaction is not built. Built steps: [dev/ai.md](../dev/ai.md), [dev/ai_context.md](../dev/ai_context.md). |

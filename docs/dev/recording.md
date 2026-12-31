@@ -69,7 +69,7 @@ tests `backend/tests/test_recordings.py`, `frontend/tests/replay.test.mjs`,
   is searchable, exportable, shaded and tappable during playback, and
   readable by the AI like any note. The switch links to Settings → AI →
   Models → Voice. Recording transcripts share the transcription model
-  with dictation. [Voice mode](ai.md#voice-mode) uses OpenAI Realtime.
+  with dictation. [Voice mode](ai.md#voice-mode) uses Realtime API or GPT-Live.
   All three share **Spoken language**. Auto-detect sends an empty language
   to the job. The server requests timestamps and can fall back to `whisper-1`.
 - Constraints: the microphone needs a secure context (HTTPS, localhost,

@@ -1,14 +1,5 @@
-import { parseVoiceCommand } from "./voiceCommands.js";
+import { hasWords, parseVoiceCommand } from "./voiceCommands.js";
 import { spokenAnswer } from "./spokenAnswer.js";
-
-// Keep short commands ("停", "上", "no") even when the room is quiet.
-// Silence, punctuation and transcriber sound labels aren't interruptions.
-function hasWords(text, interrupting) {
-  const phrase = text.normalize("NFKC").toLowerCase();
-  if (!/[\p{L}\p{N}]/u.test(phrase)) return false;
-  if (/^[[<(【]\s*(?:(?:background )?(?:noise|music|silence|breathing|inaudible)|背景音|底噪|噪音|噪声|杂音|音乐|静音|无声|听不清)\s*[\])>】][.。]*$/.test(phrase)) return false;
-  return !interrupting || !/^(?:u+h+|u+m+|h+m+|[嗯呃唔]+)[\s\p{P}]*$/u.test(phrase);
-}
 
 // VAD only nominates possible speech. Transcripts can finish out of order,
 // so a new sound must not replace an earlier question awaiting its text.

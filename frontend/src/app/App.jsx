@@ -3537,7 +3537,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     inboxSystemNotifications, setInboxSystemNotifications, commentSendTo, setCommentSendTo,
     highlighterColor, highlightPresets, setHighlightPresets,
     chatEffort, setChatEffort, chatSpeed, setChatSpeed, chatFollowUpMode, setChatFollowUpMode, aiLoginCheck, setAiLoginCheck,
-    voiceModeEnabled, setVoiceModeEnabled, dictationModel, setDictationModel, dictationLang, setDictationLang,
+    voiceModeEnabled, setVoiceModeEnabled, voiceEngine, setVoiceEngine,
+    dictationModel, setDictationModel, dictationLang, setDictationLang,
     chatSystem, setChatSystem, agentSystem, setAgentSystem,
     metaPrompt, setMetaPrompt, citePrompt, setCitePrompt,
     chatContextChars, setChatContextChars, metaContextChars, setMetaContextChars,
@@ -12463,7 +12464,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           chatModel={chatModel} aiModels={aiModels}
           chatEffort={chatEffort} setChatEffort={setChatEffort}
           chatSpeed={chatSpeed} setChatSpeed={setChatSpeed} chatFollowUpMode={chatFollowUpMode}
-          voiceModeEnabled={voiceModeEnabled} dictationModel={dictationModel} dictationLang={dictationLang}
+          voiceModeEnabled={voiceModeEnabled} voiceEngine={voiceEngine} dictationModel={dictationModel} dictationLang={dictationLang}
           chatSystem={chatSystem} aiInfo={aiInfo} aiInfoFailed={aiInfoFailed}
           chatContextChars={chatContextChars} setChatContextChars={setChatContextChars} multiContextChars={multiContextChars}
           openAiKeysEditor={openAiKeysEditor} preloadSettings={SettingsDialog.preload}
@@ -14198,7 +14199,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               </span>
             </div>
             <div className="reportModalBtns">
-              <button className="uiBtn" onClick={cancelConfirm} autoFocus>{t("Cancel")}</button>
+              <button className="uiBtn" onClick={cancelConfirm} autoFocus={!confirmBox.focusCancel}
+                ref={confirmBox.focusCancel}>{t("Cancel")}</button>
               {confirmBox.altLabel ? (
                 <button
                   className={`uiBtn ${confirmBox.altDanger ? "danger" : ""}`}
@@ -14595,6 +14597,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           setAiLoginCheck,
           voiceModeEnabled,
           setVoiceModeEnabled,
+          voiceEngine,
+          setVoiceEngine,
           dictationModel,
           setDictationModel,
           dictationLang,

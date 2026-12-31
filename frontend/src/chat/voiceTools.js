@@ -82,7 +82,7 @@ function valid(value, schema) {
   return typeof value === "string" && value.trim().length > 0 && value.length <= schema.maxLength;
 }
 
-export async function runVoiceTool(context, call, signal) {
+export async function runVoiceTool(context, call, signal, current = () => context) {
   const entry = offered(context).find((t) => t.schema.name === call.name);
   if (!entry || signal.aborted) return { error: "unavailable" };
   const { properties, required } = entry.schema.parameters;
@@ -92,10 +92,16 @@ export async function runVoiceTool(context, call, signal) {
     || required.some((k) => !Object.hasOwn(args, k))
     || Object.entries(args).some(([k, value]) => !Object.hasOwn(properties, k) || !valid(value, properties[k]))) return { error: "invalid" };
 
+  let latest = context;
+  const approved = new Set();
   for (const permission of entry.permissions) {
-    if (permission !== "comment" && context.permission(permission) !== "ask") continue;
-    if (!await context.confirm(permission, signal) || signal.aborted) return { error: "denied" };
+    if (permission !== "comment" && latest.permission(permission) !== "ask") continue;
+    if (!await latest.confirm(permission, signal) || signal.aborted) return { error: "denied" };
+    approved.add(permission);
+    latest = current();
+    if (!offered(latest).includes(entry)) return { error: "unavailable" };
   }
+  if (entry.permissions.some((p) => latest.permission(p) === "ask" && !approved.has(p))) return { error: "denied" };
   const result = await entry.run(context, args, signal);
   if (!result || signal.aborted) return { error: "unavailable" };
   const limit = Math.min(4000, context.readLimit || 4000);

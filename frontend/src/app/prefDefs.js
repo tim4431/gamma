@@ -398,10 +398,11 @@ export const PREFS = {
 
   // --- Voice (Settings → AI → Models) ---
   // All three share the language. Dictation and recordings use the selected
-  // transcription model. Voice mode has its own Realtime connection.
+  // transcription model. Voice mode has its own WebRTC connection.
   // The old persisted default "" becomes auto. "display" now explicitly
   // follows the interface, distinct from the default.
   voiceModeEnabled: flag("gamma-voice-mode", BROWSER, true),
+  voiceEngine: pref("gamma-voice-engine", BROWSER, "realtime", oneOf(["realtime", "live"])),
   dictationModel: pref("gamma-dictation-model", BROWSER, "gpt-4o-transcribe"),
   dictationLang: pref("gamma-dictation-lang", BROWSER, "auto", { parse: (raw) => raw || undefined }),
 

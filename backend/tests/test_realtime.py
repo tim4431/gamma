@@ -1,4 +1,4 @@
-"""Realtime voice uses a personal API key for SDP negotiation only."""
+"""Both voice engines use a personal API key for SDP negotiation only."""
 
 import io
 import json
@@ -14,6 +14,7 @@ from conftest import fresh_client, login, make_user, token_for
 OFFER = "v=0\r\no=- 42 2 IN IP4 127.0.0.1\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n"
 ANSWER = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=setup:active\r\n"
 CALL = "/api/ai/realtime"
+LIVE = "https://api.openai.com/v1/live/sessions"
 
 
 @pytest.fixture(scope="module")
@@ -32,21 +33,26 @@ def calls(monkeypatch):
 
     def exchange(opener, request, timeout):
         sent.append(request)
-        assert request.full_url == "https://api.openai.com/v1/realtime/calls"
         assert request.get_method() == "POST" and 0 < timeout <= 20
         redirect = next(h for h in opener.handlers if isinstance(h, urllib.request.HTTPRedirectHandler))
         assert redirect.redirect_request(request, None, 302, "", {}, "https://elsewhere.invalid/") is None
+        if request.full_url == LIVE:
+            return io.BytesIO(json.dumps({"session": {"id": "private"},
+                                          "transport": {"type": "webrtc", "sdp": ANSWER}}).encode())
+        assert request.full_url == "https://api.openai.com/v1/realtime/calls"
         return io.BytesIO(ANSWER.encode())
 
     monkeypatch.setattr(urllib.request.OpenerDirector, "open", exchange)
     return sent
 
 
-def test_realtime_requires_a_personal_session(speaker, guest, calls):
-    assert fresh_client().post(CALL, json={"sdp": OFFER}).status_code == 401
-    assert guest.post(CALL, json={"sdp": OFFER}).status_code == 403
+@pytest.mark.parametrize("engine", ["realtime", "live"])
+def test_realtime_requires_a_personal_session(speaker, guest, calls, engine):
+    payload = {"sdp": OFFER, "voice_engine": engine}
+    assert fresh_client().post(CALL, json=payload).status_code == 401
+    assert guest.post(CALL, json=payload).status_code == 403
     headers = {"Authorization": f"Bearer {token_for(speaker)}"}
-    assert fresh_client().post(CALL, headers=headers, json={"sdp": OFFER}).status_code == 403
+    assert fresh_client().post(CALL, headers=headers, json=payload).status_code == 403
     assert not calls
 
 
@@ -62,8 +68,9 @@ def test_shared_keys_and_compatible_gateways_cannot_start_calls(client, calls, m
                                           "base_url": "https://api.openai.com.example.org/v1"})
     assert r.status_code == 200, r.text
     models = c.get("/api/ai/models").json()
-    assert models["transcribe"] and not models["realtime"]
-    assert c.post(CALL, json={"sdp": OFFER, "model_hint": "server:test:shared-chat"}).status_code == 503
+    assert models["transcribe"] and not models["realtime"] and not models["voice_engines"]
+    for engine in ("realtime", "live"):
+        assert c.post(CALL, json={"sdp": OFFER, "voice_engine": engine, "model_hint": "server:test:shared-chat"}).status_code == 503
     assert not calls
 
 
@@ -100,15 +107,51 @@ def test_realtime_negotiation_uses_the_hinted_personal_key_and_shared_language(s
     assert len(calls) == 2
 
 
+def test_live_returns_only_the_webrtc_answer_and_keeps_the_agent_in_gamma(speaker, calls):
+    assert speaker.get("/api/ai/models").json()["voice_engines"] == ["realtime", "live"]
+    second = speaker.get("/api/ai/settings").json()["providers"][1]["id"]
+    payload = {"sdp": OFFER, "voice_engine": "live", "model_hint": second + ":chat", "language": "zh",
+               "session": {"model": "override", "delegation": {"type": "responses"}},
+               "base_url": "https://elsewhere.invalid"}
+    response = speaker.post(CALL, json=payload)
+    assert response.status_code == 200 and response.json() == {"sdp": ANSWER}
+    assert response.headers["cache-control"] == "no-store"
+    req, = calls
+    assert req.full_url == LIVE and req.get_header("Content-type") == "application/json"
+    assert req.get_header("Authorization") == "Bearer sk-second"
+    body = json.loads(req.data)
+    assert body["transport"] == {"type": "webrtc", "sdp": OFFER}
+    session = body["session"]
+    assert session["model"] == "gpt-live-1.2" and session["delegation"] == {"type": "client"}
+    assert session["audio"] == {"output": {"voice": "marin"}}
+    assert "ISO 639-1 code zh" in session["instructions"] and "history" not in session
+
+
+@pytest.mark.parametrize("data", [None, [], {"transport": None}, {"transport": {"type": "webrtc", "sdp": 4}},
+                                  {"transport": {"type": "webrtc", "sdp": ANSWER + "x" * 65536}},
+                                  {"transport": {"type": "webrtc", "sdp": "invalid"}}])
+def test_live_rejects_bad_answers(speaker, monkeypatch, data):
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", lambda *a, **kw: io.BytesIO(json.dumps(data).encode()))
+    assert speaker.post(CALL, json={"sdp": OFFER, "voice_engine": "live"}).status_code == 502
+
+
+def test_voice_models_stay_out_of_text_chat():
+    from gamma.ai_protocols.openai import OpenAIChat
+    data = {"data": [{"id": mid} for mid in ("gpt-live-1.2", "gpt-realtime-2.1", "gpt-live-transcribe", "gpt-5")]}
+    assert [m["id"] for m in OpenAIChat().models(data, {"base_url": "https://api.openai.com/v1"})] == ["gpt-5"]
+
+
 def test_invalid_offers_never_open_a_connection(speaker, calls):
     for data in [{"sdp": ""}, {"sdp": "v=0\nm=video 9"}, {"sdp": OFFER + "x" * 65536},
+                 {"sdp": OFFER + "m=video 9\r\n", "voice_engine": "live"}, {"sdp": OFFER, "voice_engine": "unknown"},
                  {"sdp": OFFER, "language": "auto"}]:
         assert speaker.post(CALL, json=data).status_code in (400, 422)
     assert not calls
 
 
+@pytest.mark.parametrize("engine", ["realtime", "live"])
 @pytest.mark.parametrize("failure, status", [(401, 502), (429, 429), ("timeout", 504), ("invalid", 502)])
-def test_realtime_errors_never_echo_provider_text(speaker, monkeypatch, failure, status):
+def test_realtime_errors_never_echo_provider_text(speaker, monkeypatch, failure, status, engine):
     def fail(opener, request, timeout):
         secret = request.get_header("Authorization")
         if failure == "timeout":
@@ -118,5 +161,5 @@ def test_realtime_errors_never_echo_provider_text(speaker, monkeypatch, failure,
         raise urllib.error.HTTPError(request.full_url, failure, secret, None, io.BytesIO(secret.encode()))
 
     monkeypatch.setattr(urllib.request.OpenerDirector, "open", fail)
-    result = speaker.post(CALL, json={"sdp": OFFER})
+    result = speaker.post(CALL, json={"sdp": OFFER, "voice_engine": engine})
     assert result.status_code == status and "sk-" not in result.text

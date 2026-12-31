@@ -734,9 +734,9 @@ class ApprovalGate:
     """The chat's Ask permissions: a call of an asking tool shows what it
     would do on an approval card and waits for the user's decision
     (``gamma/ai_permissions.py``). In Reviewing (the scope's ``reviewing``,
-    gamma/agent_changes.py) a tracked tool (``TRACKED_TOOLS``) asks nobody:
-    its change is made at once, a suggestion the person accepts or rejects
-    where it lands.
+    gamma/agent_changes.py) a tracked tool (``TRACKED_TOOLS``) usually makes
+    a suggestion the person accepts or rejects where it lands. A GPT-Live
+    change always asks once first, even in Reviewing.
 
     Once runs the call; for the chat or always also allow that permission's
     later calls of this reply; a decline, or no answer, leaves the call
@@ -757,7 +757,8 @@ class ApprovalGate:
     def asks(self, name: str) -> bool:
         # A tool that only stores a file asks nobody: the note write that
         # shows the file asks, with its picture on the card.
-        if name in STORING_TOOLS or (self.scope.get("reviewing") and name in TRACKED_TOOLS):
+        if name in STORING_TOOLS or (self.scope.get("reviewing") and name in TRACKED_TOOLS
+                                     and not self.scope.get("live_voice")):
             return False
         return self.scope["permissions"].get(tool_permission(name)) == "ask"
 
@@ -772,14 +773,16 @@ class ApprovalGate:
             return answer, settled_action(name, args, answer)
         approval_id = ai_permissions.open_approval(self.user_id)
         decision, note = "expired", ""
+        once = self.scope.get("live_voice") and name in MUTATING_TOOLS
         if approval_id:
             yield ("approval", {"id": approval_id, "call_id": call.get("id") or "", "tool": name,
                                 "perm": tool_permission(name), "args": step_event(name, call)["args"],
+                                **({"once": True} if once else {}),
                                 "preview": preview, "timeout": int(ai_permissions.APPROVAL_TIMEOUT)})
             decision, note = ai_permissions.wait_for(approval_id, self.stopped)
         if decision == "stopped":
             return None
-        if decision in ("chat", "always"):
+        if not once and decision in ("chat", "always"):
             self.scope["permissions"][tool_permission(name)] = "allow"
         if decision in ai_permissions.ALLOWING:
             if name in TREE_DELETES:
