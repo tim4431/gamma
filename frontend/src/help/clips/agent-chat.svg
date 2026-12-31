@@ -8,7 +8,7 @@
        refs.bib, main.pdf, and main.tex's lines under them.
        The picker is pressed; its menu (heading Agent, Gamma AI ticked, Codex,
        Claude Code, a rule, Manage agents...) opens under it; Codex is
-       pressed and the picker shows the bot and Codex (chat/agentIcons.js).
+       pressed and the picker shows the bot (chat/agentIcons.js).
        The strip (chat/computer/ComputerStrip.jsx stripLine: Codex on this
        computer, then the synced folder's name) grows under the header, and a
        link with the agent's badge joins it to the directory: the agent works
@@ -31,24 +31,21 @@
 
   <!-- the Chat window -->
   <rect class="m-card" x="12" y="12" width="144" height="176" rx="6" />
-  <path class="m-glyph" d="M19 17h.01M22 17h.01M19 20h.01M22 20h.01M19 23h.01M22 23h.01" />
+  <path class="m-glyph" d="M21 18l1 3 3 1-3 1-1 3-1-3-3-1 3-1Z" />
   <text class="m-label" x="28" y="26">Chat</text>
-  <path class="m-glyph" d="M142 19l5 5M147 19l-5 5" />
-  <path class="m-glyph" d="M126 21l3 3 3-3" />
+  <path class="m-glyph" d="M64 19l5 5M69 19l-5 5" />
   <g class="m-leave" style="--m-at: 2.45">
-    <path class="m-glyph" d="M80 17l1.4 3.6 3.6 1.4-3.6 1.4-1.4 3.6-1.4-3.6-3.6-1.4 3.6-1.4Z" />
-    <rect class="m-line-dim" x="88" y="20" width="30" height="4" rx="2" />
+    <path class="m-glyph" d="M132 17l1.4 3.6 3.6 1.4-3.6 1.4-1.4 3.6-1.4-3.6-3.6-1.4 3.6-1.4Z" />
   </g>
   <g class="m-light" style="--m-at: 2.45">
-    <path class="m-glyph" d="M79.2 19.8V17.4H76.8M75.6 19.8h7.2a1.2 1.2 0 0 1 1.2 1.2v4.8a1.2 1.2 0 0 1-1.2 1.2h-7.2a1.2 1.2 0 0 1-1.2-1.2v-4.8a1.2 1.2 0 0 1 1.2-1.2ZM73.2 23.4h1.2M84 23.4h1.2M81 22.8v1.2M77.4 22.8v1.2" />
-    <text class="m-label" x="90" y="26">Codex</text>
+    <path class="m-glyph" d="M132 19.8V17.4H129.6M128.4 19.8h7.2a1.2 1.2 0 0 1 1.2 1.2v4.8a1.2 1.2 0 0 1-1.2 1.2h-7.2a1.2 1.2 0 0 1-1.2-1.2v-4.8a1.2 1.2 0 0 1 1.2-1.2ZM126 23.4h1.2M136.8 23.4h1.2M133.8 22.8v1.2M130.2 22.8v1.2" />
   </g>
   <path class="m-rule" d="M12 32H156" />
 
   <!-- the strip: the agent and where it works, the synced folder -->
   <rect class="m-well m-grow-y" style="--m-at: 2.6" x="16" y="35" width="136" height="16" rx="3" />
   <g class="m-appear" style="--m-at: 2.8">
-    <rect class="m-line-dim" x="22" y="41" width="56" height="4" rx="2" />
+    <text class="m-label" x="22" y="47">Codex</text>
     <text class="m-code" x="84" y="47">Thesis</text>
   </g>
 

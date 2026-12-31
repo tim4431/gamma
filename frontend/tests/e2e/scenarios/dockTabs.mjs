@@ -28,7 +28,7 @@ export async function dockTabScenarios({ server, browser, openPage, makePdf, ste
 
   async function arrange(page, source, name) {
     const pane = page.locator(".dockPane", { has: source });
-    await pane.getByRole("button", { name: "Arrange windows", exact: true }).click();
+    await pane.locator(".dockTabs").getByRole("tab", { selected: true }).click({ button: "right" });
     await page.getByRole("menuitem", { name, exact: true }).click();
   }
 
@@ -51,6 +51,7 @@ export async function dockTabScenarios({ server, browser, openPage, makePdf, ste
       const close = (id) => page.locator(`[data-window="${id}"] .uiClose`);
       const menu = page.getByRole("menu", { name: "Arrange windows" });
       await title("notes").waitFor();
+      assertEq(await page.getByRole("button", { name: "Arrange windows" }).count(), 0, "layout commands live on the tabs");
       assert(!(await title("chat").innerText()).includes("⠿"), "a single tab has the same title as a grouped tab");
       await title("notes").dragTo(title("chat"));
       await page.locator(".dockStrip.grouped").waitFor();
@@ -143,9 +144,13 @@ export async function dockTabScenarios({ server, browser, openPage, makePdf, ste
       await page.mouse.up();
       assertEq(await page.locator(".dockPane").count(), 2, "document center is not a destination");
       await chat.dragTo(notes);
-      const arrange = page.locator(".dockStrip.grouped .dockArrange");
+      const startGroup = async () => {
+        await page.keyboard.down("Shift");
+        await start(notes);
+        await page.keyboard.up("Shift");
+      };
       const order = () => page.locator(".dockStrip.grouped .dockTab").evaluateAll((tabs) => tabs.map((t) => t.dataset.window).join());
-      await arrange.waitFor();
+      await page.locator(".dockStrip.grouped").waitFor();
       const original = await order();
       await start(page.locator(".dockTab").first().getByRole("tab"));
       await point(page.locator(".dockTab").last(), 0.9, 0.5);
@@ -156,11 +161,14 @@ export async function dockTabScenarios({ server, browser, openPage, makePdf, ste
       await page.locator(".dockTab").last().getByRole("tab").click({ button: "right" });
       await page.getByRole("menuitem", { name: "Move tab left", exact: true }).click();
       assertEq(await order(), original, "right-click moves the same tab back");
-      await start(arrange);
+      const selected = await page.locator(".dockTabs").getByRole("tab", { selected: true }).getAttribute("data-dock-tab");
+      await startGroup();
       await point(main, 0.05, 0.5);
       await page.locator('.dockPreview[data-drop="dock"]').waitFor();
       await page.mouse.up();
       await page.locator('[data-panel-id="slot-left"] .dockStrip.grouped').waitFor();
+      assertEq(await page.locator(".dockTabs").getByRole("tab", { selected: true }).getAttribute("data-dock-tab"), selected,
+        "moving a whole group keeps its selected tab");
       await start(chat);
       await point(page.locator(".dockPane"), 0.5, 0.91);
       await page.locator('.dockPreview[data-drop="split"]').waitFor();
@@ -171,7 +179,7 @@ export async function dockTabScenarios({ server, browser, openPage, makePdf, ste
       assert((await notes.boundingBox()).y < (await chat.boundingBox()).y, "the tool split below");
 
       await chat.dragTo(notes);
-      await start(arrange);
+      await startGroup();
       await point(main, 0.5, 0.95);
       await page.mouse.up();
       const bottom = page.locator('[data-panel-id="slot-bottom"]');
@@ -288,9 +296,10 @@ export async function dockTabScenarios({ server, browser, openPage, makePdf, ste
       });
       await header.locator(".dockOverflow").waitFor();
       await until(complete, { what: "whole tabs at the start of the strip" });
-      await header.getByRole("button", { name: "Arrange windows" }).click();
-      const menu = page.getByRole("menu", { name: "Arrange windows" });
+      await header.getByRole("button", { name: "Show all 6 tabs" }).click();
+      const menu = page.getByRole("menu", { name: "Windows" });
       assertEq(await menu.getByRole("menuitemradio").count(), 6, "every tool is named in the menu");
+      assertEq(await menu.getByRole("menuitem").count(), 0, "the count opens only the list of tabs");
       await menu.getByRole("menuitemradio").last().click();
       const active = tabs.getByRole("tab", { selected: true });
       await until(async () => await active.getAttribute("data-dock-tab") === ids.at(-1) && await complete(),
@@ -308,6 +317,8 @@ export async function dockTabScenarios({ server, browser, openPage, makePdf, ste
       await until(async () => (await order()).at(-1) === ids[0] && await complete(),
         { what: "the first tab now follows all its neighbours" });
       await capture(page, "overflow");
+      await page.setViewportSize({ width: 1920, height: 900 });
+      await header.locator(".dockOverflow").waitFor({ state: "hidden" });
     }));
 
   await step("dock tabs: nested PDF bookmarks navigate in the dock and the compact overlay", () =>

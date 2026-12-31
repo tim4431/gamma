@@ -19,7 +19,7 @@ export default {
     { clip: "window-dock", title: T("Arrange windows"),
       steps: [
         { beat: 0, text: T("Drag a title to a document edge to dock it, or onto another title to group tabs.") },
-        { beat: 1, text: T("Drop near a window edge to split it where the preview shows. Drag **Arrange windows** to move the whole group.") },
+        { beat: 1, text: T("Drop near a window edge to split it where the preview shows. Hold **Shift** and drag a tab to move the whole group.") },
         { beat: 2, text: T("Double-click a title to fold the window. Click a tab to reopen it, right-click to arrange it or use its × to close it.") },
         { text: T("Enable a tool in **Settings › Extensions** to see its windows and layouts in **View**") },
       ] },

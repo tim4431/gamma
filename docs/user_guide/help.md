@@ -569,7 +569,7 @@ Dock windows, put pages side by side and group your tabs.
 **Arrange windows**
 
 1. Drag a title to a document edge to dock it, or onto another title to group tabs.
-2. Drop near a window edge to split it where the preview shows. Drag **Arrange windows** to move the whole group.
+2. Drop near a window edge to split it where the preview shows. Hold **Shift** and drag a tab to move the whole group.
 3. Double-click a title to fold the window. Click a tab to reopen it, right-click to arrange it or use its × to close it.
 4. Enable a tool in **Settings › Extensions** to see its windows and layouts in **View**
 
