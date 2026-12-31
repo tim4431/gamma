@@ -24,7 +24,9 @@ export function PersistentDock({ id, tool, children }) {
   return (
     <Host.Provider value={host}>
       {children}
-      {place && createPortal(
+      {/* The pane clears place in its layout cleanup. Don't render a tool
+          that just became unavailable with the new view's data first. */}
+      {tool.available && place && createPortal(
         <DockContent slot={place.slot} hidden={place.hidden}>
           <LazyBoundary>{tool.render(place.active)}</LazyBoundary>
         </DockContent>, host.body)}

@@ -95,6 +95,11 @@ export async function shareScenarios({ server, browser, alice, bob, step, until,
     // an anonymous visitor: the folder view itself — the library's own rows,
     // confined to the folder and stripped of everything that would change it
     const vctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const chats = new Set();
+    vctx.on("request", (r) => {
+      const path = new URL(r.url()).pathname;
+      if (path.startsWith("/api/chats/")) chats.add(path);
+    });
     const v = await openPage(vctx, `${server.base}/?share=${folderToken}`);
     await v.locator(".fileRow", { hasText: "Folder share paper A" }).waitFor({ timeout: 15000 });
     assertEq(await v.locator(".fileList .fileRow").count(), 2, "the folder's own pages");
@@ -123,6 +128,7 @@ export async function shareScenarios({ server, browser, alice, bob, step, until,
     await v.locator(".fileRow", { hasText: "Folder share paper B" }).waitFor();
     await v.goBack();
     await v.locator(".blockRow", { hasText: "a note inside the shared folder" }).waitFor({ timeout: 15000 });
+    assertEq([...chats].join(), `/api/chats/${paperA.id}`, "only the open page's chat is read, never the library's on returning to the folder");
     assertNoProblems(v);
     await vctx.close();
 

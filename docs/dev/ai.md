@@ -1863,8 +1863,11 @@ Audio. Muting or requesting reduced motion stops the canvas animation.
 
 The Chat window uses `PersistentDock` in `workspace/DockSlot.jsx`. Its
 portal container moves between panes, so changing the split, group or
-side preserves the same WebRTC session. While another tool covers Chat
-or the pane is folded, Live renders its controls outside the inert panel.
+side preserves the same WebRTC session. Returning from a shared page to
+its folder makes Chat unavailable immediately, so the departing pane
+never requests the library's home conversation with the share link.
+While another tool covers Chat or the pane is folded, Live renders its
+controls outside the inert panel.
 `usePhonePanels` keeps a Live call mounted across the compact breakpoint
 and handles an explicit close on a phone. Realtime ends when Chat becomes
 inactive. A drag or menu can consume Escape before the voice handler.
