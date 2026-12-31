@@ -1256,8 +1256,9 @@ AI:
       offer this shortcut. Opening it preserves the current draft and never
       submits a provider. Shared connections and edits omit the shortcut.
       The chat hint appears once the agent is ready and enabled for this account.
-  - **What each task uses**, once a connection exists: Chat, Metadata &
-    citations, Translation, Handwriting and [Decisions](ai.md#decisions).
+  - **What each task uses** lists Chat, Voice chat model, Metadata &
+    citations, Translation, Handwriting and [Decisions](ai.md#decisions)
+    once a connection exists.
     The Decisions row shows the model and whether it uses the Decisions API
     or answers via chat. A model marked **Decisions only** in a connection's
     Models step appears only in this task. **Chat** is the chat models
@@ -1290,6 +1291,10 @@ AI:
     tasks' menus go, rather than squeeze them beside it.
     While no connection has a model
     picked the task rows give way to one red row, "No model picked yet".
+  - **Voice chat model** under **What each task uses** is the account's
+    `voice` role. It follows Chat by default. Choosing another chat model
+    applies to delegated Gamma Chat questions from either voice engine.
+    A missing pick waits for a new choice. Computer agents keep their own models.
   - **Voice** groups four browser preferences, available even before
     the first AI connection. **Voice mode** (`voiceModeEnabled`, stored
     as `gamma-voice-mode`) starts on. Turning it off ends the current

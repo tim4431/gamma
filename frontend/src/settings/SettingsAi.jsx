@@ -310,6 +310,12 @@ export function AiSettings({ value, admin = false, confirm, setStatus }) {
               <Row icon={SparklesIcon} label={t("No chat model picked")} hint={t("Add a chat model to use the other AI tasks.")} />
             ) : <>
               <ChatModels ai={ai} />
+              {info.roles?.voice && (
+                <Row icon={VoiceIcon} label={t("Voice chat model")} {...taskRow(info, "voice")}
+                  title={t("Gamma Chat uses this model for voice questions and tools. Your voice engine and typed chat model stay the same.")}>
+                  <TaskModelMenu role="voice" ai={ai} label={t("Voice chat model")} />
+                </Row>
+              )}
               <Row icon={PaperIcon} label={t("Metadata & citations")} {...taskRow(info, "metadata")}
                 title={t("Metadata first tries arXiv and DOI records. This model checks which of the records the PDF's text names is this document, reads the metadata off the PDF when no registry has it, and writes the slide citation; a fast, cheap model is usually enough.")}>
                 <TaskModelMenu role="metadata" ai={ai} label={t("Metadata & citations")} />

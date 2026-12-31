@@ -380,6 +380,15 @@ read from the cut-short page on; for a text file, which lines, and
 
 ### search_library (both scopes)
 
+The optional `scope` argument selects `library` (all reachable pages)
+or `document` (only the file on the open page). A spoken request in a page
+chat with a document defaults to `document`. All other requests default to
+`library`. Both use the Search library permission. Document search narrows
+the reachable set before indexing, ranking and retrying. It excludes notes,
+children and attached pages and returns an error when the current document
+is unavailable. Actions report the effective scope, hit count and whether
+indexing is incomplete.
+
 One query over both FTS indexes for the in-scope pages: the notes index
 (`gamma/block_index.py`, in pages.db, kept current by every write — an
 edit made a moment ago is found) and the document text index

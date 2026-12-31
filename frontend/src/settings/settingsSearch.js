@@ -171,6 +171,8 @@ const entries = [
     "voice chat speech conversation realtime audio waveform microphone button show hide disable turn off on API key"),
   e("ai", t("Voice engine"), t("Voice"), "Realtime API · GPT-Live",
     "voice mode model speech gpt live realtime conversation full duplex"),
+  e("ai", t("Voice chat model"), t("What each task uses"), t("Voice questions and tools"),
+    "voice model GPT Live realtime chat agent reasoning delegation"),
   e("ai", t("Speech to text"), t("Voice"), t("Dictation and recording transcripts"),
     "dictation model speech voice mic microphone transcription transcribe recording whisper"),
   e("ai", t("Spoken language"), t("Voice"), t("Shared by dictation, voice mode and recordings"),

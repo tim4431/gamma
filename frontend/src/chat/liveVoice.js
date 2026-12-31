@@ -1,30 +1,6 @@
-import { hasWords, parseVoiceCommand } from "./voiceCommands.js";
+import { hasWords, parseVoiceCommand, readerCall } from "./voiceCommands.js";
+import { liveAnswer, liveProgress, readerResult } from "./liveContext.js";
 import { spokenAnswer } from "./spokenAnswer.js";
-
-// Live accepts 500 tokens per commentary append. A UTF-8 byte budget is
-// conservative even for non-Latin prose, without shipping a tokenizer.
-function brief(text) {
-  const bytes = new Uint8Array(500);
-  const { written } = new TextEncoder().encodeInto(text, bytes);
-  return new TextDecoder().decode(bytes.subarray(0, written));
-}
-
-// Client delegations carry no tool name, arguments or question. Only
-// recognize whole reader commands. Leave compound requests to Gamma Chat.
-function readerCall(command) {
-  const call = (name, args = {}) => ({ name, arguments: JSON.stringify(args) });
-  if (command.type === "highlight") return call("highlight_selection");
-  if (command.type === "page") return call("go_to_pdf_page", { page: command.page });
-  if (command.type === "move") return call("turn_pdf_pages", { delta: command.delta });
-  const words = command.text.normalize("NFKC").trim().replace(/[.!。]+$/, "");
-  const zoom = /^(?:zoom (?:to )?|缩放到|放大到|缩小到)(\d+)\s*(?:%|percent)$/i.exec(words);
-  if (zoom) return call("zoom_pdf", { mode: "percent", percent: Number(zoom[1]) });
-  if (/^(zoom in|放大)$/i.test(words)) return call("zoom_pdf", { mode: "in" });
-  if (/^(zoom out|缩小)$/i.test(words)) return call("zoom_pdf", { mode: "out" });
-  if (/^(go back|返回|上一处)$/i.test(words)) return call("go_back");
-  if (/^(what page am i on|第几页|现在是第几页)\??$/i.test(words)) return call("get_reader_state");
-  return null;
-}
 
 const wordsOf = (parts) => parts.map((part) => part.delta).join("").trim();
 
@@ -39,25 +15,52 @@ function latest(parts, phrases = 1) {
   return parts;
 }
 
+// A short, unsaved exchange can resolve "what about that in this paper?".
+// Keep both sides separate from the request. Never include overlapping
+// speech, an acknowledgement of this request, or old chat playback.
+function recentExchange(input, output, parts) {
+  if (!parts.length || !/\b(it|that|those|them|there|earlier|again|related|why|how about|what about|continue)\b|刚才|这个|那个|上面|之前|它|相关|继续|为什么/iu.test(wordsOf(parts))) return "";
+  const at = parts[0].start_ms;
+  const previous = latest(input.filter((p) => p.end_ms < at && at - p.start_ms < 30000));
+  if (!previous.length) return "";
+  const reply = latest(output.filter((p) => p.start_ms >= previous.at(-1).end_ms && p.end_ms <= at));
+  const clip = (items, size) => wordsOf(items).slice(0, size).replace(/[\uD800-\uDBFF]$/, "");
+  return reply.length ? "User: " + clip(previous, 180) + "\nVoice: " + clip(reply, 300) : "";
+}
+
 // Captions may arrive late and the two speakers can overlap. Grouping
 // fragments for display never grants permission to act. Only a client
 // delegation can consume an interval of user speech, and only once.
-export function liveVoice({ send, update, currentPage, invoke, ask, steer, silence, end, fail }) {
+export function liveVoice({ send, update, currentPage, tools, invoke, ask, steer, silence, end, fail }) {
   const seen = new Set(), pages = [];
   let input = [], output = [], through = -1, started;
-  let pending, settle, idle, reader, job, serial = 0;
+  let pending, settle, idle, reader, job, offered, serial = 0;
   let closed = false, muted = false;
 
   function changed() {
     if (closed) return;
     clearTimeout(idle);
     if (!job || muted) idle = setTimeout(end, 60000);
-    update({ input: wordsOf(latest(input)), output: wordsOf(output), working: !!job });
+    update({ input: wordsOf(latest(input)), output: wordsOf(latest(output)), working: !!job });
   }
 
   function append(type, id, content) {
     if (!closed) send({ type: "session." + type + ".append", event_id: "gamma_" + ++serial,
-      delegation_id: id, content: brief(content) });
+      delegation_id: id, content });
+  }
+
+  function capabilities() {
+    if (!tools) return;
+    const names = tools().map((t) => t.name).join(", ") || "none";
+    if (offered === names) return;
+    offered = names;
+    append("thinking", null, "Current app shortcuts via delegation, subject to permission: " + names
+      + ". Delegate other document tasks to the agent.");
+  }
+
+  function deliver(id, content) {
+    const packets = liveAnswer(content);
+    packets.forEach((part, i) => append(i === packets.length - 1 ? "commentary" : "thinking", id, part));
   }
 
   function pageChanged() {
@@ -75,8 +78,7 @@ export function liveVoice({ send, update, currentPage, invoke, ask, steer, silen
     if (request.signal.aborted) return;
     reader = null;
     changed();
-    append("commentary", id, result?.error ? "Reader command did not run: " + result.error
-      : "Reader result: " + JSON.stringify(result));
+    deliver(id, readerResult(result));
   }
 
   function requestParts(at) {
@@ -91,36 +93,38 @@ export function liveVoice({ send, update, currentPage, invoke, ask, steer, silen
     // Wait briefly for late words at the end of the request. Never borrow
     // words spoken *after* this delegation, or replay a previous question.
     const parts = requestParts(at);
+    const recent = recentExchange(input, output, parts);
     input = input.filter((p) => p.start_ms > at);
     through = at;
     const text = wordsOf(parts);
     if (!hasWords(text, true)) {
-      if (completed) return append("commentary", completed.id, completed.content);
+      if (completed) return deliver(completed.id, completed.content);
       append("commentary", id, "No clear request was received. Please ask the user to repeat it.");
       return;
     }
     const command = parseVoiceCommand(text);
     if (command.type === "stop") return end();
-    const call = command.type !== "ask" || command.text === text ? readerCall(command) : null;
+    capabilities();
+    const page = pages.findLast((item) => item.at <= parts[0].start_ms)?.page;
+    const call = command.type !== "ask" || command.text === text ? readerCall(command, page) : null;
     reader?.abort();
     reader = null;
     if (call) {
-      if (completed) append("commentary", completed.id, completed.content);
+      if (completed) deliver(completed.id, completed.content);
       return runReader(id, call);
     }
     if (job) {
       if (steer(command.text)) {
-        job.id = id;
+        job = { id, updates: 0, tools: job.tools };
         append("thinking", id, "A follow-up was submitted to the running chat. Wait for its result.");
       } else {
         append("commentary", id, "Chat is still working. The follow-up was not sent. Please ask again when it finishes.");
       }
       return;
     }
-    job = { id };
+    job = { id, updates: 0 };
     changed();
-    const page = pages.findLast((item) => item.at <= parts[0].start_ms)?.page;
-    ask(command.text, page);
+    ask(command.text, page, recent);
   }
 
   function schedule() {
@@ -137,6 +141,7 @@ export function liveVoice({ send, update, currentPage, invoke, ask, steer, silen
     if (e.type === "session.started") {
       started = performance.now();
       pages.push({ at: 0, page: currentPage() });
+      capabilities();
       return changed();
     }
     const user = e.type === "session.input_transcript.delta";
@@ -153,7 +158,7 @@ export function liveVoice({ send, update, currentPage, invoke, ask, steer, silen
       // Keep one previous phrase for a delayed handoff, without retaining
       // the entire conversation during a long stretch of ordinary speech.
       if (user && !pending) input = latest(parts, 2);
-      if (!user) output = latest(parts).slice(-140);
+      if (!user) output = latest(parts, 2).slice(-140);
       if (user && pending && e.start_ms <= pending.at) schedule();
       return changed();
     }
@@ -171,6 +176,18 @@ export function liveVoice({ send, update, currentPage, invoke, ask, steer, silen
 
   return {
     event, pageChanged,
+    progress(event) {
+      if (closed || !job) return;
+      // Keep long agent loops from filling the audio context. Still
+      // surface an approval or a declined action after routine updates.
+      if (event.model) job.tools = event.model.voice_tools || {};
+      const message = liveProgress(event, job.tools);
+      const approval = event.approval || event.action?.approval || event.action?.declined;
+      if (!message || job.last === message || (job.updates >= 6 && !approval)) return;
+      job.last = message;
+      if (!approval) job.updates++;
+      append("thinking", job.id, message);
+    },
     read(answer) {
       if (closed || !job) return;
       const { id } = job;
@@ -181,7 +198,7 @@ export function liveVoice({ send, update, currentPage, invoke, ask, steer, silen
       // A reply can finish while a correction is still being transcribed.
       // Keep it in chat and speak it only if the new request is independent.
       if (pending) pending.completed = { id, content };
-      else append("commentary", id, content);
+      else deliver(id, content);
     },
     interrupt() {
       silence();
@@ -195,7 +212,7 @@ export function liveVoice({ send, update, currentPage, invoke, ask, steer, silen
       if (value) {
         clearTimeout(settle);
         pending = null;
-        input = [];
+        input = output = [];
       }
       changed();
     },

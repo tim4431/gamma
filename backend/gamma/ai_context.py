@@ -28,7 +28,7 @@ from .logbuf import log
 from .net_guard import guarded_urlopen
 from .notebook import is_sheet
 from .pdf_text import (MAX_PAGES, PAGE_LABEL_RE, PDF_EXTRACT_FAILED, extract_pages, extract_text,
-                       extract_text_pages, outline, page_count, page_label, render_page)
+                       extract_text_pages, iter_page_texts, outline, page_count, page_label, render_page)
 from .picture import is_picture, markdown_of, picture_page
 from .recording import recording_label
 from .search import index as text_index, indexer
@@ -937,6 +937,8 @@ def _coverage_line(entry: dict) -> str:
         shown, pages = entry.get("pages_shown") or 0, entry.get("pages") or 0
         bits.append(f"PDF text, pages 1–{shown} of {pages}" if entry.get("partial") and shown and pages
                     else "PDF text")
+        if entry.get("voice_page"):
+            bits.append(f"reader page {entry['voice_page']}")
     if entry.get("notes"):
         bits.append("notes")
     return f"- {entry.get('title') or 'Untitled'}" + (f" ({', '.join(bits)})" if bits else "")
@@ -1071,6 +1073,43 @@ def head_context(ws: str, doc_id: str, limit: int) -> tuple[str, dict]:
     return (f"[EXCERPT — the first {limit:,} characters{where}{span_note}. {rest}. "
             f"Anything outside this excerpt has to be looked up before you can "
             f"answer about it.]\n\n{text}\n…[truncated]"), cover
+
+
+def _reader_excerpt(ws: str, doc_id: str, limit: int, page: int | None, windows: str | None) -> tuple[str, dict, str]:
+    """Reserve room within the document budget for the page at speech
+    onset. Only a partial head needs supplementing. Keep the page with
+    this turn, and never count the intervening pages as read."""
+    head, cover = head_context(ws, doc_id, limit)
+    if (not page or page == 1 or not cover["partial"] or page < cover["pages_shown"]
+            or (cover["pages"] and page > cover["pages"])):
+        return head, cover, ""
+    path = pdf_path(ws, doc_id)
+    if not path:
+        return head, cover, ""
+    try:
+        body = next(iter_page_texts(str(path), start_page=page, max_pages=max(MAX_PAGES, page)), "").strip()
+    except Exception as error:
+        log.warning(f"[ai_chat] reader page extraction error: {error}")
+        return head, cover, ""
+    if not body:
+        return head, cover, ""
+    if windows and body in windows:
+        # The selection's existing window already carries this whole page.
+        return head, {**cover, "voice_page": page}, ""
+    take = min(limit, SELECTION_WINDOW_CHARS, len(body))
+    if take < limit:
+        shorter, reduced = head_context(ws, doc_id, limit - take)
+        if not reduced["partial"] or reduced["pages_shown"] >= page:
+            return head, cover, ""  # do not repeat the same page
+        head, cover = shorter, reduced
+    else:
+        head = ""
+        cover.update(pages_shown=0, chars=0)
+    cover.update(voice_page=page, chars=cover["chars"] + take)
+    excerpt = page_label(page) + body[:take]
+    if take < len(body):
+        excerpt += "\n…[page truncated]"
+    return head, cover, excerpt
 
 
 # One line per PDF page, read from the search index (which already holds the
@@ -2571,30 +2610,34 @@ def gather_inputs(ws: str, payload, allow_native: bool,
             if doc_id and attached:
                 report(title, page_id, doc_id, True, notes=with_notes, view=view)
             elif doc_id:
-                # The head excerpt is the document part: the same text on
-                # every turn, whatever this message selects.
-                document_text, cover = head_context(ws, doc_id, limit=text_budget)
-                # The excerpt holds the whole document (nothing to add or
-                # map) — never taken for granted from the failure sentinel.
-                whole = (not cover["partial"] and bool(document_text)
-                         and document_text != PDF_EXTRACT_FAILED)
                 passages = (request_selections(payload)
                             if single or page_id == payload.page_id else [])
                 selected = {}
+                windows = None
                 if passages:
                     # A selection adds windows around the passages to THIS
                     # message — only when the excerpt doesn't already hold
                     # the whole document; the passages are located either
                     # way (their page and section label the question).
                     around = min(text_budget, SELECTION_WINDOW_CHARS * len(passages))
-                    if quoted is not None and not whole:
-                        quoted["wanted"] = max(quoted["wanted"], around)
                     windows, located = selection_context(
                         ws, doc_id, passages, min(around, quote_budget), with_head=False)
                     if crops is not None:
                         crops.extend(selection_crops(ws, doc_id, passages, located, title))
                     selected = {"selection": {"passages": located}}
-                    if windows and not whole:
+                focus = (getattr(payload, "voice_page", None)
+                         if getattr(payload, "voice", False) and page_id == payload.page_id else None)
+                document_text, cover, reader = _reader_excerpt(ws, doc_id, text_budget, focus, windows)
+                if reader:
+                    message_sections.append(f'Reader excerpt of "{title}" (Gamma page ID: {page_id}):\n{reader}')
+                # The excerpt holds the whole document (nothing to add or
+                # map) — never taken for granted from the failure sentinel.
+                whole = (not cover["partial"] and bool(document_text)
+                         and document_text != PDF_EXTRACT_FAILED)
+                if passages and not whole:
+                    if quoted is not None:
+                        quoted["wanted"] = max(quoted["wanted"], around)
+                    if windows:
                         message_sections.append(
                             f'Text around the selected passage{"s" if len(passages) > 1 else ""} of '
                             f'"{title}" (Gamma page ID: {page_id}):\n{windows}')

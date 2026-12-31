@@ -198,15 +198,16 @@ sync never copies it, and only the two writes below change it:
 
 ```json
 {"chat": "<entry>:<model>", "metadata": "", "translate": "engine:microsoft",
- "ink": "", "decision": "", "favorites": ["<entry>:<model>"], "chat_migrated": false}
+ "ink": "", "decision": "", "voice": "", "favorites": ["<entry>:<model>"], "chat_migrated": false}
 ```
 
 - **The tasks** (`ai_roles.ROLES`): `chat` (the chat, its generated
   titles and structured notes), `metadata` (the AI's pick among the records
   a paper names, its own reading of the metadata, the slide citation),
   `translate` (PDF translation: a model, or a set-up service as
-  `engine:<id>`), `ink` (Redraw as shapes and Convert to text) and
-  `decision` (typed questions from integrations and extensions).
+  `engine:<id>`), `ink` (Redraw as shapes and Convert to text),
+  `decision` (typed questions from integrations and extensions) and
+  `voice` (questions delegated to Gamma Chat from either voice engine).
   Speech to text keeps the model for dictation and recording transcripts
   in this browser. The `transcriber` field in `/api/ai/models` names its
   connection (`transcriber_of`, the chat model's connection first).
@@ -242,7 +243,7 @@ model, state}` per task. `state` is one of:
 first model offered), else `""`. Translation with no model offered at all
 resolves to the free service instead, so an account with services alone
 keeps translating. With no chat model, Decisions follows the first dedicated
-model. When a saved Decisions pick goes missing, `model` is empty and
+model. When a saved Decisions or Voice chat model pick goes missing, `model` is empty and
 requests without an override fail with `model_unavailable`. A missing pick keeps its stored value, so it comes back
 when its access does: the same entry picks the model again, or a shared
 entry admits the account again. A connection removed and made again is a
@@ -263,11 +264,12 @@ new entry, and the old pick stays missing.
 - With no model offered at all, a route answers the standard 503 "AI not
   configured" first, a named model included.
 
-The callers pass their task: the chat and `/ai/chat/context` `chat`;
-metadata's extraction, record pick and slide citation `metadata`;
-translation's chunk, brief and lookup `translate`; the ink routes `ink`.
-Chat, translation and Decisions take an optional model in the request. The chat, its
-titles and structured notes send the model the chip shows, and a
+The chat and `/ai/chat/context` use `voice` for a spoken request and `chat` otherwise.
+Metadata extraction, record selection and slide citations use `metadata`.
+Translation chunks, briefs and lookups use `translate`. Ink routes use `ink`.
+Chat, translation and Decisions take an optional model in the request.
+Typed chats, titles and structured notes send the model the chip shows.
+A spoken Gamma Chat request sends the voice task's pick when set. A
 translation job sends the translate task's model as the job started and
 keeps it ([translation.md](translation.md#the-request)). `/metadata/fetch`,
 the metadata batch job (and so the upload's lookups and the extension
@@ -1762,9 +1764,16 @@ to stop speaking. Stopping the chat task uses the chat's own Stop button.
   Ignore duplicates, consumed speech and stale phrases. Ask for a repeat
   when there are no clear words. The page at speech onset comes from the
   reader's scroll history against the session clock.
-- Whole commands for page movement, zoom, position, back and highlighting
-  use the existing `voiceTools` allowlist. A highlight requires explicit
-  approval and the same selection when the user confirms. Other delegated
+- Live receives the names of available reader shortcuts at startup and
+  when a delegation finds the list has changed. Only the Realtime API
+  needs function schemas. Whole commands for page movement, zoom, scrolling,
+  position, back, reading a page or selection, literal search, citations
+  and highlights use the same `voiceTools` allowlist and argument checks.
+  `readerCall` recognizes explicit word and phrase cues when captions
+  omit quotes, plus numbered pages and citations (“the second citation”).
+  Realtime routing checks the same shortcuts before defaulting to Chat.
+  A highlight requires explicit approval and the same selection when
+  the user confirms. Other delegated
   requests go to the selected agent. A computer agent gets the request
   only after the user confirms the words and keeps its own permissions.
 - For Gamma AI, `tool_states(confirm_changes=True)` keeps disabled tools
@@ -1774,17 +1783,39 @@ to stop speaking. Stopping the chat task uses the chat's own Stop button.
 - A follow-up can [steer](#queue-and-steer) only the active reply to the
   original voice request. Remove any unaccepted correction before the queue
   can send it as a separate turn. Suppress playback of a superseded answer.
-  Live gets short results via `session.commentary.append` under the relevant
-  delegation ID. A UTF-8 byte budget conservatively fits the 500-token limit.
+- The model event carries `voice_tools`, a map from the selected model's
+  enabled tools to permission groups. Only group names go to Live up front.
+  A status update can name a tool only if it belongs to that request.
+  `chat/liveContext.js` builds
+  short, silent `session.thinking.append` updates from those groups, tool
+  attempts, approvals and results. It sends no query, raw tool log or link.
+  Deduplicate consecutive updates and limit routine updates to six per
+  delegation. Approval requests and decisions can still get through.
+- Strip Markdown and citation links from the final answer. Estimate a
+  360-token excerpt using Gamma's multilingual heuristic. Split at sentence
+  or clause boundaries where possible, conservatively fitting each part
+  within Live's 500-token limit by bounding each packet to 500 UTF-8 bytes.
+  Send earlier parts as silent context and the last via a single
+  `session.commentary.append`, all with the matching delegation ID.
 
 #### Shared chat and session lifecycle
 
 A Gamma Chat request includes `voice`, `voice_engine`, `voice_language`
 and, when available, `voice_page` from
-the reader at speech start. The chat keeps its model, system prompt,
-context, citations, tool registry and approvals. The newest message
-gets the voice guidance and the physical page number when it matches
-the current PDF. Typed and spoken requests to point out a figure use
+the reader at speech start. **Voice chat model** follows Chat by default.
+Picking another model leaves typed chat and the voice connection alone.
+The other model uses its default effort and service tier. The chat keeps its
+system prompt, context, citations, tool registry and approvals.
+
+The newest message gets the voice guidance and physical page number.
+[The PDF budget](ai_context.md) makes room for that page. In a page chat
+with a document, spoken searches default to [the current file](ai_tools.md#search_library-both-scopes).
+For a Live follow-up with a reference to an earlier exchange, `voice_recent`
+can quote up to 180 characters of the caller and 300 of the reply from the
+past 30 seconds. Use the exchange only to resolve references. It stays
+out of saved history, typed turns, steers and computer agent requests.
+
+Typed and spoken requests to point out a figure use
 [`show_page`](ai_tools.md#show_page-both-scopes) with a temporary area
 citation. Both a region and a spoken request to save a drawing at PDF
 coordinates need that page image from `view_pdf_page` in this turn.
@@ -1793,7 +1824,9 @@ return to the same conversation, including in a library chat. With tools
 enabled, Chat replays the earlier calls, results and undo status within
 its usual context budget.
 
-Chat saves the formatted answer once. `chat/spokenAnswer.js` extracts
+Chat saves the formatted answer once. For Gamma Chat, playback starts
+after the last tool round so earlier attempts stay in the transcript.
+`chat/spokenAnswer.js` extracts
 up to 2,000 characters of prose for playback, skipping citation links,
 math, code and pictures. Playback is tied to the specific chat request
 or computer agent turn ID. Ending a call leaves submitted chat work in

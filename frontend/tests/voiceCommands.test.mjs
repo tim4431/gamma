@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { askVoiceAgent, parseVoiceCommand } from "../src/chat/voiceCommands.js";
+import { askVoiceAgent, parseVoiceCommand, readerCall } from "../src/chat/voiceCommands.js";
+import { voiceTools } from "../src/chat/voiceTools.js";
 
 test("spoken document questions and changes use the agent without a prefix, including follow-ups", () => {
   const doc = { chat: true, document: true };
@@ -8,6 +9,7 @@ test("spoken document questions and changes use the agent without a prefix, incl
     "你为什么用中文回答我？然后你给我把这个图片最重要的图片圈起来。",
     "请在第五页标出最重要的结论", "放大后把图四框出来", "为什么？", "这两个公式是怎么得到的",
     "Read page three and explain the second plot", "Go to page four, then circle the biggest image",
+    "Find related content", "找相关内容", "从这篇文章中查找相关的段落",
     "跳到第二页，把最重要的图框起来", "Find the results and point out the diagram",
     "Can you mark this part in yellow?", "Derive that independently.", "Résume ce passage.",
   ]) assert.equal(askVoiceAgent(text, doc), true, text);
@@ -27,6 +29,43 @@ test("spoken document questions and changes use the agent without a prefix, incl
   assert.equal(askVoiceAgent("Circle figure 2", { chat: false, document: true }), false);
 });
 
+test("delegated reader commands cover the tool set and leave ambiguous requests to chat", () => {
+  const context = { chat: true, document: true, pdf: true, selected: "text", links: [{}], openPage: true, back: true, permission: () => "allow" };
+  const reached = new Set();
+  for (const [text, name, args = {}] of [
+    ["Read this page", "read_pdf_page", { page: 10 }], ["朗读第十二页", "read_pdf_page", { page: 12 }],
+    ["Read the second page.", "read_pdf_page", { page: 2 }], ["Read the 12th page", "read_pdf_page", { page: 12 }],
+    ["Read my selection", "read_selection"], ["朗读选中的文字", "read_selection"],
+    ["Find “Beta”", "find_in_pdf", { query: "Beta" }], ["查找「光子」", "find_in_pdf", { query: "光子" }],
+    ["Find the word induction.", "find_in_pdf", { query: "induction" }],
+    ["Find the phrase sliding window", "find_in_pdf", { query: "sliding window" }],
+    ["查找滑动窗口这个词。", "find_in_pdf", { query: "滑动窗口" }],
+    ["下一页", "turn_pdf_pages", { delta: 1 }], ["Next match", "find_in_pdf", { direction: "next" }],
+    ["Scroll down two screens", "scroll_pdf", { direction: "down", screens: 2 }],
+    ["向上滚动", "scroll_pdf", { direction: "up", screens: 1 }],
+    ["Please fit to width.", "zoom_pdf", { mode: "fit_width" }], ["适应页面", "zoom_pdf", { mode: "fit_page" }],
+    ["List citations", "list_citations"], ["打开第二个引用", "open_citation", { index: 2 }],
+    ["打开第 2 个引用。", "open_citation", { index: 2 }], ["朗读第 10 页", "read_pdf_page", { page: 10 }],
+    ["Open the second citation", "open_citation", { index: 2 }], ["Open the 3rd source.", "open_citation", { index: 3 }],
+    ["Open source three", "open_citation", { index: 3 }], ["返回", "go_back"],
+    ["What page am I on?", "get_reader_state"], ["Go to page 5", "go_to_pdf_page", { page: 5 }],
+    ["现在是第几页？", "get_reader_state"],
+    ["Highlight this", "highlight_selection"],
+  ]) {
+    const command = parseVoiceCommand(text);
+    assert.deepEqual(readerCall(command, 10), { name, arguments: JSON.stringify(args) }, text);
+    if (command.type === "ask") assert.equal(askVoiceAgent(text, context), false, text);
+    reached.add(name);
+  }
+  assert.deepEqual(reached, new Set(voiceTools(context).map((t) => t.name).filter((name) => name !== "ask_chat")));
+  for (const text of ["Find related content", "Show me the derivation", "Read this page and explain",
+    "Find the word induction and explain it", "Find the phrase proof and highlight it",
+    "Read the tenth page and translate it", "Open the second citation and delete it",
+    "打开第二个引用然后删掉它", "Find “x” and highlight it", "What happens if I zoom in?", "查找相关内容"]) {
+    assert.equal(readerCall(parseVoiceCommand(text), 10), null, text);
+  }
+});
+
 test("spoken page turns use a signed offset, including Chinese numerals", () => {
   for (const [text, delta] of [
     ["下滑两页。", 2], ["请往上翻 ３ 页", -3], ["下一页", 1], ["向前翻十二页", -12],
@@ -38,7 +77,7 @@ test("spoken page turns use a signed offset, including Chinese numerals", () => 
 test("spoken page destinations are one-based page numbers", () => {
   for (const [text, page] of [
     ["跳到第十页", 10], ["翻到二十三页", 23], ["第一百零三页", 103], ["到第 241 页", 241],
-    ["Go to page 1.", 1], ["Jump to page twelve", 12],
+    ["Go to page 1.", 1], ["Jump to page twelve", 12], ["Go to the tenth page.", 10],
   ]) assert.deepEqual(parseVoiceCommand(text), { type: "page", page }, text);
 });
 

@@ -3956,6 +3956,31 @@ export async function settingsScenarios(env) {
     } finally { await ctx.close(); }
   });
 
+  await step("settings: voice chat model follows Chat or uses an independent account pick", async () => {
+    const models = async () => (await user.api("/api/ai/models")).roles;
+    const { ctx, page } = await setup();
+    try {
+      await openSettings(page);
+      await nav(page, "Models").click();
+      const button = page.getByRole("button", { name: "Voice chat model", exact: true });
+      const choices = page.getByRole("listbox", { name: "Voice chat model", exact: true });
+      const chat = (await models()).chat.model;
+      const name = chat.endsWith(":test-model-a") ? "test-model-b" : "test-model-a";
+      await button.click();
+      await choices.getByRole("option", { name: new RegExp("^" + name) }).click();
+      await until(async () => (await models()).voice.pick.endsWith(":" + name), { what: "the voice task saved" });
+      assertEq((await models()).chat.model, chat);
+      assertEq((await button.innerText()).trim(), name);
+      await button.click();
+      await choices.getByRole("option", { name: /^Use chat model/ }).click();
+      await until(async () => (await models()).voice.model === chat, { what: "the voice task follows Chat again" });
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      await user.api("/api/ai/models/roles", { method: "PUT", body: { voice: "" } });
+    }
+  });
+
   await step("settings: spoken language starts on Auto-detect and remembers Chinese even without a speech connection", async () => {
     await server.manage("create-user", "settings-voice", "voice-pw");
     const account = await new Account(server, "settings-voice", "voice-pw").login();

@@ -40,8 +40,8 @@ A picture's text is its `![caption](url)` line (`picture_text`,
 The picture itself is not in the context. A picture with no caption is
 listed too, and one whose value names no file reads as its caption.
 
-The head excerpt is the *document part* of the context: it goes on the
-oldest user turn and reads the same on every turn of a conversation
+The head excerpt is the *document part* of the context. It goes on the
+oldest user turn and normally reads the same throughout a conversation
 (with the PDF switch on, the file takes its place, below),
 which is what the providers' prompt caches key on ("Prompt caching" in
 [ai.md](ai.md)). What a message selects is the *message part*: windows
@@ -54,6 +54,16 @@ holds the whole document. Before, a selection swapped the head excerpt for
 its windows, so the conversation's opening changed with every selection
 and nothing could cache. Everything below is about the PDF part of a page
 and applies unchanged.
+
+A [voice question](ai.md#voice-mode) can name the physical page in view
+when speech began. For a partial PDF, `_reader_excerpt` reserves room in
+that file's own budget for text from this page, up to
+`SELECTION_WINDOW_CHARS`. It shortens the opening excerpt as needed,
+which can change the cached prefix. It leaves a native attachment, a
+complete excerpt or a complete page in a selection window alone. Blank
+or unavailable pages keep the usual head. Only the focused file can
+contribute a reader excerpt. Coverage reports `voice_page` separately
+from `pages_shown` so intervening pages remain unseen.
 
 A selection in a text file's code view is a passage too, with its lines:
 the client sends `{text, page: 0, line, end}` and `request_selections`

@@ -297,7 +297,8 @@ def ai_model_missing(user_id):
     ``ai-models`` pref: its connection removed, its model unpicked, a shared
     entry that no longer admits the account), a notice per task seen once
     per missing pick: the chat uses the first model offered meanwhile, the
-    other tasks the chat model. The pref is read first, and the registry
+    other tasks the chat model except Decisions and voice, which wait for
+    a new choice. The pref is read first, and the registry
     (built without renewing a sign-in) only when a task has a pick at
     all."""
     prefs = ai_roles.load_model_prefs(user_id)
@@ -311,6 +312,7 @@ def ai_model_missing(user_id):
         "metadata": "The metadata model {model} is no longer available; the chat model is used instead.",
         "translate": "The translation model {model} is no longer available; the chat model is used instead.",
         "decision": "The decision model {model} is no longer available. Check your model settings.",
+        "voice": "The voice chat model {model} is no longer available. Check your model settings.",
         "ink": "The handwriting model {model} is no longer available; the chat model is used instead.",
     }[role], model=ai_roles.pick_label(roles[role]["pick"]))
         for role in ai_roles.ROLES if roles[role]["state"] == "missing"]

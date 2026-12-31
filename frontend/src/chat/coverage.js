@@ -80,7 +80,7 @@ export function coverageNote(c, { actions = [], tools = false } = {}) {
   if (!refused && !c.partial) return null;
   const what = c.title ? quoted(c.title) : t("the PDF");
   const place = selectionPlace(c.selection);
-  const around = c.selection && !c.pages_shown;
+  const around = c.selection && !c.pages_shown && !c.voice_page;
   const shown = c.pages_shown && c.pages ? Math.min(c.pages_shown, c.pages) : 0;
   const read = c.page_id ? readSpans(actions, c.page_id) : [];
   const readText = read.length ? formatSpans(read) : "";
@@ -88,7 +88,12 @@ export function coverageNote(c, { actions = [], tools = false } = {}) {
   let span = shown
     ? t("pages 1–{pages} of {pages2}", { pages: shown, pages2: c.pages })
     : around ? (place ? t("text around {place}", { place }) : t("selected passages + head")) : `${(c.chars || 0).toLocaleString()} characters`;
-  if (shown && place) span += ` · ${t("around {place}", { place })}`;
+  if (c.voice_page) {
+    const reader = t("text from page {page}", { page: c.voice_page });
+    span = shown ? `${span} · ${reader}` : reader;
+  }
+  const initial = span;
+  if ((shown || c.voice_page) && place) span += ` · ${t("around {place}", { place })}`;
   if (readText) span += ` · ${t("read {pages} with tools", { pages: readText })}`;
   // Why the file went as text: the provider refused it, or it never went
   // (`native_skipped`: too large for one message, or no file to send).
@@ -115,9 +120,9 @@ export function coverageNote(c, { actions = [], tools = false } = {}) {
       { place: place ? ` (${place})` : "", what })
       + " " + (tools ? t("Its tools can read and search the rest.") : t("Turn on Tools so it can read and search the rest."));
   } else {
-    const unseen = unseenSpans(shown, c.pages, read);
+    const unseen = unseenSpans(shown, c.pages, c.voice_page ? [...read, [c.voice_page, c.voice_page]] : read);
     long += t("The context holds {span} of {what}{tokens}.", {
-      span: shown ? t("pages 1–{pages} of {pages2}", { pages: shown, pages2: c.pages }) : `${(c.chars || 0).toLocaleString()} characters`,
+      span: initial,
       what, tokens: tokens ? ` (${tokens})` : "" });
     if (place) long += " " + t("The text around your selection ({place}) went with this message.", { place });
     if (readText) long += " " + t("The assistant read pages {pages} with its tools.", { pages: readText });

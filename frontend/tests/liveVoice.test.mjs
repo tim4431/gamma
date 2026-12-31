@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { liveVoice } from "../src/chat/liveVoice.js";
+import { liveAnswer, readerResult } from "../src/chat/liveContext.js";
 
 function session(t, overrides = {}) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -68,6 +69,106 @@ test("a correction steers the same reply, then only its latest delegation gets t
   assert.equal(answer.delegation_id, "clarify");
   assert.ok(new TextEncoder().encode(answer.content).length <= 500);
   assert.ok(!answer.content.includes("�"));
+});
+
+test("a long Chinese answer keeps the evidence and both error rates with one spoken result", (t) => {
+  const c = session(t);
+  c.input("在这篇文章里找相关内容", 0);
+  c.delegate("find", 300);
+  c.tick();
+  const answer = "刚才是我理解错了搜索范围，不是 PDF 打不开。我把“找相关内容”理解成了“在文献库里找其他论文”。"
+    + "搜索其实找到了这篇文章里的段落，但我把它们当成了不需要重复的结果，没有按你的意思在同一篇文章里继续找。"
+    + "如果你说的是现在第 10 页里滑动窗口法为什么不如全局贝叶斯法准确，补充材料给出了原因："
+    + "窗口移动时，暂时离开窗口的原子会被边缘化，这会丢掉部分原子状态之间的相关性。"
+    + "因此在二维模拟里，滑动窗口法的平均错误率是 **1.4%**，略高于全局法的 **1.18%**；换来的好处是计算量随原子数线性增长。";
+  c.read(answer + "[原因](/?page=private&pdf_page=10&quote=secret%20passage)");
+  assert.equal(c.sent.filter((e) => e.type === "session.commentary.append").length, 1);
+  assert.ok(c.sent.slice(0, -1).every((e) => e.type === "session.thinking.append"));
+  assert.ok(c.sent.every((e) => e.delegation_id === "find" && Buffer.byteLength(e.content) <= 500));
+  assert.equal(c.sent.map((e) => e.content).join(""), answer.replaceAll("**", ""));
+  assert.match(c.sent.at(-1).content, /1\.4%.*1\.18%/);
+  assert.equal(c.sent.at(-1).type, "session.commentary.append");
+  for (const text of ["🪐".repeat(1200), "x".repeat(10000), "A sentence. ".repeat(1000)]) {
+    const parts = liveAnswer(text);
+    assert.ok(parts.length <= 4 && parts.every((s) => s && Buffer.byteLength(s) <= 500 && !s.includes("�")));
+    assert.ok(parts.at(-1).endsWith("…"));
+  }
+});
+
+test("Live receives names once and scoped progress, never raw arguments, links or tool logs", (t) => {
+  let names = ["find_in_pdf", "ask_chat"];
+  const c = session(t, { tools: () => names.map((name) => ({ name, description: "unsafe" })) });
+  assert.match(c.sent[0].content, /find_in_pdf, ask_chat/);
+  assert.equal(c.sent[0].delegation_id, null);
+  c.input("Explain this proof", 100);
+  c.delegate("one", 400);
+  c.tick();
+  assert.equal(c.sent.length, 1);
+  c.progress({ model: { voice_tools: { search_library: "search", read_page: "read", hidden: "unsafe" } } });
+  c.progress({ step: { tool: "search_library", args: { scope: "document", query: "unsafe" } } });
+  c.progress({ step: { tool: "search_library", args: { scope: "document" } } });
+  c.progress({ action: { tool: "search_library", search_scope: "document", hits: 2, result: "unsafe", indexing: true } });
+  assert.equal(c.sent.length, 4);
+  assert.match(c.sent[1].content, /read, search/);
+  assert.match(c.sent[2].content, /searching this document/);
+  assert.match(c.sent[3].content, /Matches: 2.*incomplete/);
+  names = ["ask_chat"];
+  c.input("What about page ten?", 600);
+  c.delegate("two", 800);
+  c.tick();
+  assert.equal(c.sent.filter((e) => e.delegation_id == null).length, 2);
+  c.progress({ step: { tool: "read_page", args: { pdf_page: "10", page_id: "unsafe" } } });
+  assert.match(c.sent.at(-1).content, /checking PDF page 10/);
+  c.progress({ approval: { tool: "read_page", preview: "unsafe" } });
+  assert.match(c.sent.at(-1).content, /read_page/);
+  assert.match(c.sent.at(-1).content, /approval/);
+  c.progress({ action: { tool: "unsafe", error: true, declined: true, summary: "unsafe" } });
+  assert.match(c.sent.at(-1).content, /declined/);
+  assert.equal(c.sent.at(-1).delegation_id, "two");
+  for (let i = 1; i <= 50; i++) c.progress({ action: { tool: "read_page", pdf_pages: [i, i] } });
+  assert.ok(c.sent.length < 15 && c.sent.every((e) => e.type === "session.thinking.append"));
+  c.progress({ approval: { tool: "draw" } });
+  assert.match(c.sent.at(-1).content, /approval/);
+  c.progress({ action: { approval: "once", change_id: "unsafe" } });
+  assert.match(c.sent.at(-1).content, /recorded a change/);
+  assert.doesNotMatch(JSON.stringify(c.sent), /unsafe/);
+  c.read("Found it.");
+  c.progress({ action: { error: true } });
+  assert.equal(c.sent.at(-1).content, "Found it.");
+  const summary = readerResult({ sources: [{ index: 1, page: 10, to: "unsafe" }] });
+  assert.match(summary, /#1 p.10/);
+  assert.match(readerResult({ page: 1, flow: "across" }), /flow=across/);
+  assert.doesNotMatch(summary + readerResult({ page: 1, flow: "unsafe", snippet: "unsafe", id: "unsafe" }), /unsafe/);
+  assert.doesNotMatch(readerResult({ text: "Proof [source](/?page=unsafe&pdf_page=2)" }), /unsafe/);
+  assert.doesNotMatch(readerResult({ error: "unsafe" }), /unsafe/);
+});
+
+test("only a relevant recent exchange is quoted separately from a delegated question", (t) => {
+  const asks = [];
+  const c = session(t, { ask: (...args) => asks.push(args) });
+  c.input("Is this a Bayesian method?", 100);
+  c.output("It is a sliding window.", 500);
+  c.input("Why is that?", 3200);
+  c.output("One moment", 3300);
+  c.delegate("follow", 3500);
+  c.tick();
+  assert.deepEqual(asks[0], ["Why is that?", 3, "User: Is this a Bayesian method?\nVoice: It is a sliding window."]);
+  c.read("Answer");
+  c.input("Private discussion", 5000);
+  c.output("Private reply", 5600);
+  c.input("Summarize chapter two.", 8500);
+  c.delegate("new", 8900);
+  c.tick();
+  assert.equal(asks[1][2], "");
+  c.read("Answer");
+  c.input("Older speech", 9300);
+  c.output("Another reply", 9700);
+  c.mute(true);
+  c.mute(false);
+  c.input("Why?", 12500);
+  c.delegate("fresh", 12700);
+  c.tick();
+  assert.equal(asks[2][2], "");
 });
 
 test("a late delegation takes the matching phrase and the page at speech onset", (t) => {

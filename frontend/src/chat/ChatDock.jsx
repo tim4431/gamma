@@ -718,13 +718,17 @@ export default function ChatDock({
   // into the input via /api/ai/transcribe, ↑ transcribes and sends, × discards.
   const [dictation, setDictation] = useState(""); // "" | "starting" | "rec" | "busy"
   const [voice, setVoice] = useState(false);
+  const voiceRole = !onComputer && aiInfo?.roles?.voice;
+  const voiceModel = voiceRole?.pick || chatModel;
+  // The voice connection uses the same personal key hint as dictation.
+  // Only Gamma Chat's delegated turns use the optional task model.
   const voiceSettings = { voiceEngine, dictationModel, dictationLang, chatModel };
   const supportsLive = !!aiInfo?.voice_engines?.includes("live");
   // A hidden dock must never keep listening, nor carry a result to the
   // next page, agent, or someone else's conversation.
   useLayoutEffect(() => {
     setVoice(false);
-  }, [session, chatKey, pdfFile, agent.id, active, readOnly, shownChat, closed, dictationLang, voiceModeEnabled, voiceEngine, aiInfo?.realtime, supportsLive]);
+  }, [session, chatKey, pdfFile, agent.id, active, readOnly, shownChat, closed, dictationLang, voiceModeEnabled, voiceEngine, voiceModel, aiInfo?.realtime, supportsLive]);
   const [recSecs, setRecSecs] = useState(0);
   const recRef = useRef(null); // {recorder, blob, canceled, autoSend, baseText, analyser, amps}
   const waveCanvasRef = useRef(null);
@@ -1630,6 +1634,9 @@ export default function ChatDock({
         title: (chatTitle || deriveTitle([...prevMessages, userMsg]) || t("Untitled")).slice(0, 48) }),
     }) : null;
     let acc = ""; // streamed reply so far — kept on Stop
+    // The transcript includes the agent's earlier attempts. Speak only
+    // the answer after the last tool round, once the stream finishes.
+    let voiceAnswerStart = 0;
     let actions = []; // organizer mutations streamed for this reply's message
     const allActions = []; // ... and for every message of it (a steer starts another)
     let ended = false; // the reply ended on its own (not stopped, not failed): the queue goes on
@@ -1677,7 +1684,10 @@ export default function ChatDock({
         body: JSON.stringify({
           ...chatRequest(text, prevMessages, { parts: taken, selectedDocs, extensions, includeNotes, attach: sendingPdf, model, key: sendKey }),
           ...(voice && { voice: true, voice_engine: voice.live ? "live" : "realtime",
-            voice_page: voice.page, voice_language: transcriptionLanguage(dictationLang) }),
+            voice_page: voice.page, voice_language: transcriptionLanguage(dictationLang),
+            ...(voice.recent && { voice_recent: voice.recent }),
+            // Effort and service tier choices belong to the typed chat model.
+            ...(voiceModel !== chatModel && { model: voiceModel, effort: "", speed: "" }) }),
           stream: true,
         }),
       });
@@ -1692,6 +1702,11 @@ export default function ChatDock({
       await readNdjson(res, (events) => {
         for (const ev of events) {
           if (ev.error) throw chatFailure(ev.error, ev);
+          if (voice) {
+            if (ev.action || ev.plan) voiceAnswerStart = acc.length;
+            if (ev.steered) voiceAnswerStart = 0;
+            if (!voice.steers?.size && (ev.step || ev.action || ev.approval || ev.model)) voice.progress?.(ev);
+          }
           if (ev.steer) {
             // The reply takes queued messages in under this id (Steer).
             chatQueue.steerTo(replyQueue, ev.steer);
@@ -1858,7 +1873,7 @@ export default function ChatDock({
     }
     // Use this request's own answer, even if a different message is now
     // last in the transcript. Don't read an answer that missed a correction.
-    if (voice) return ended && !voice.steers?.size ? { text: acc } : false;
+    if (voice) return ended && !voice.steers?.size ? { text: acc.slice(voiceAnswerStart) } : false;
     return ended;
   }
 
@@ -1934,7 +1949,7 @@ export default function ChatDock({
       links: recentSources(transcriptMessages),
       selected: [...pdfSelections, cursorChip?.sel]
         .filter((s) => s?.text && s.kind !== "ink").map((s) => s.text).join("\n"),
-      chat: !onComputer && canTakeQueued,
+      chat: !onComputer && canTakeQueued && voiceRole?.state !== "missing",
       document: !!focusedBlockId && !folderChat,
       agentHistory: transcriptMessages.some((m) => m.role === "ai" && m.actions?.length && !m.error),
       customPrompt: !!(chatSystem?.trim() || (toolsEnabled && agentSystem?.trim())),
@@ -2923,7 +2938,7 @@ export default function ChatDock({
         ) : null}
         {voice && voiceModeEnabled ? (
           <VoiceMode settings={voiceSettings} available={!!aiInfo?.realtime} supportsLive={supportsLive}
-            computer={onComputer} chatAvailable={!!(onComputer || canTakeQueued)} onPdf={onVoicePdf}
+            computer={onComputer} chatAvailable={!!(onComputer || (canTakeQueued && voiceRole?.state !== "missing"))} onPdf={onVoicePdf}
             openSettings={openSettings} onSave={saveVoiceTurn}
             context={voiceContext}
             needsChat={onComputer || !!(chatImages.length || chatFiles.length || chatQuotes.length
@@ -2942,6 +2957,10 @@ export default function ChatDock({
             onAsk={(text, request) => {
               // Never enqueue an utterance behind a different turn or
               // replace a draft put in the composer while listening.
+              if (voiceRole?.state === "missing") {
+                setStatus(t("Choose a voice chat model in Settings → AI → Models."));
+                return false;
+              }
               if (replying || chatInput.trim() || !(onComputer ? side.ready(text) : canTakeQueued)) {
                 setStatus(t("Voice message not sent. Check the chat and try again."));
                 return false;

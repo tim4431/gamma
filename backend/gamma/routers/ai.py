@@ -43,6 +43,7 @@ from ..ai_tools.registry import (
     DATED_TOOLS,
     chat_tools,
     replayed,
+    tool_permission,
     tool_states,
 )
 from ..ai_context import (
@@ -140,6 +141,7 @@ class AIChatRequest(BaseModel):
     voice_engine: VoiceEngine = "realtime"
     voice_page: int | None = Field(default=None, strict=True, ge=1, le=100000)
     voice_language: str = Field("", pattern=_VOICE_LANGUAGE)
+    voice_recent: str = Field("", max_length=512)
     # Context is PAGES from the user's knowledge base: `pages` (several — a
     # report across pages) or, when empty, the one page of `page_id` (the
     # open page; its PDF, if any, is derived server-side from its document,
@@ -651,6 +653,7 @@ class ModelRolesRequest(BaseModel):
     translate: str | None = None
     ink: str | None = None
     decision: str | None = None
+    voice: str | None = None
     favorites_add: list[str] = Field(default_factory=list, max_length=50)
     favorites_remove: list[str] = Field(default_factory=list, max_length=200)
 
@@ -1954,7 +1957,11 @@ def _chat_prompt(ws: str, payload, scope: dict, tools, allow_native: bool, drop:
     scope["coverage"] = coverage
     scope["quoted"] = quoted
     if payload.voice:
-        voice = voice_context(payload.page_id, payload.voice_page, coverage, tools, payload.voice_language)
+        scope["voice_document"] = payload.agent_scope == "page" and any(
+            c["page_id"] == payload.page_id and c["doc_id"] and c["format"] in ("pdf", "text") for c in coverage)
+        voice = voice_context(payload.page_id, payload.voice_page, coverage, tools, payload.voice_language,
+                              document_search=scope["voice_document"],
+                              recent=payload.voice_recent if payload.voice_engine == "live" else "")
         message_context = f"{message_context}\n\n{voice}" if message_context else voice
     located = next((c["selection"]["passages"] for c in coverage if c.get("selection")), None)
     budget = payload.max_pictures  # the model's field clamps it (1 … MAX_BUDGET, default DEFAULT_BUDGET)
@@ -2058,7 +2065,7 @@ def ai_chat_context(payload: AIChatContextRequest, request: Request):
     user_id = request.state.user_id
     try:  # the connection decides whether search_web rides along
         rt = require_ai_runtime(user_id)
-        entry = _resolve_model(rt, payload.model, "chat")
+        entry = _resolve_model(rt, payload.model, "voice" if payload.voice else "chat")
     except HTTPException:
         rt = entry = None
     # As the live chat sees it: a streamed chat, whose asking tools are armed.
@@ -2123,7 +2130,7 @@ def ai_chat(payload: AIChatRequest, request: Request):
         # The model the header shows, else the chat model; one no longer
         # offered is refused, never answered by another (the chat's error
         # card reads the kind: ai_client.failure_kind).
-        entry = _resolve_model(rt, payload.model, "chat")
+        entry = _resolve_model(rt, payload.model, "voice" if payload.voice else "chat")
     except HTTPException as e:
         return _failure_response(e.status_code, e.detail, _failure_info(e))
 
@@ -2205,6 +2212,10 @@ def ai_chat(payload: AIChatRequest, request: Request):
     # the one the provider says it served (_served_speed).
     answered = {"id": entry["id"], "name": entry["model"], "effort": effort,
                 "speed": _sent_speed(speed, rt, entry, tools), "tools": bool(tools)}
+    if payload.stream and scope["live_voice"]:
+        # The browser shares only the groups with Live. A streamed call can
+        # name a tool only if it belongs to this request's actual registry.
+        answered["voice_tools"] = {t["name"]: perm for t in tools or () if (perm := tool_permission(t["name"]))}
     if tools_off:
         answered["tools_off"] = tools_off
     # Each call's report is recorded with what it cost (ai_usage.recorder,

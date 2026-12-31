@@ -110,11 +110,17 @@ see what you said and interrupt the spoken answer.
   citation to bring it back. Ask to save a drawing to keep one in the notes.
 - Document questions and edits go to the selected chat with its history,
   passages and permissions. “Ask in chat” makes even a command a question.
+  **Voice chat model** follows Chat unless the account selects another
+  model. Include the physical page in view at speech onset when possible.
+  Search the current file first for related passages. A request for other
+  papers can use the wider search tools.
 - **Realtime API** waits for a final transcript, runs direct reader commands
   and pauses the mic while the agent works. Completed exchanges stay in chat.
 - **GPT-Live** shows a caption for each speaker and keeps listening during
   a lookup. A spoken correction can steer the running Gamma AI reply.
-  Keep those temporary captions separate from the saved chat. Ask for
+  Keep those temporary captions separate from the saved chat. A short
+  recent exchange can help Gamma Chat resolve a reference. Give Live only
+  available tool names or groups and confirmed progress. Ask for
   confirmation before a highlight, a Gamma AI edit or sending a request
   to a computer agent.
 - Speaking, listening and working in chat can overlap. Interrupt speech

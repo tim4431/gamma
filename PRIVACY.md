@@ -81,13 +81,17 @@ needs them. What is sent is limited to what the feature requires:
 - **Voice mode** connects your browser directly to OpenAI over WebRTC
   using your personal API key. Both Realtime API and GPT-Live receive
   microphone audio, including PDF commands. Gamma keeps the key on the
-  server and does not record the call. Realtime can receive requested
+  server and does not record the call. Either engine can receive requested
   PDF text and selections. Completed Realtime exchanges appear in chat.
   GPT-Live keeps listening while chat works unless you mute it. Its
-  captions are temporary. Requests sent to chat use your selected
-  provider or computer agent, with the usual chat context and storage.
-  Gamma sends reader results and short excerpts of chat replies to
-  OpenAI for speech. Ending voice mode stops the audio connection.
+  captions are temporary. For follow-ups, Gamma Chat can receive a short
+  excerpt of the preceding spoken exchange. Gamma does not add that
+  excerpt to saved chat history. Requests sent to chat use your selected
+  voice chat model or computer agent, with the usual chat context and storage.
+  Computer agents get the words you confirm. GPT-Live receives available
+  tool categories and brief progress updates. Both engines can receive
+  reader results and excerpts of chat replies for speech. Ending voice
+  mode stops the audio connection.
 - **Online search by the assistant**: when you ask the AI assistant to
   look for papers or read one from the web, your search words go to
   Crossref, arXiv and OpenAlex, and a general web search goes to your AI

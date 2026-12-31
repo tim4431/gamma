@@ -14,6 +14,7 @@ Read papers, keep what you learn. This guide shows each part of Gamma in a short
 | [Windows and tabs](#windows-and-tabs) | Dock, fold and resize the windows; tab groups; a paper in one pane, your notes in the other |
 | [Outline and links between pages](#outline-and-links-between-pages) | Nesting, moving notes, `[[` links, `@` mentions and reminders |
 | [AI chat](#ai-chat) | Ask about the paper or a file, with clickable citations and line links; every AI service you can connect, a model for each task, usage and estimated spend |
+| [Voice](#voice) and [assistant tools](#which-tools-can-each-assistant-use) | Choose a voice engine, try reader commands and see which assistant can access which tools |
 | [The library agent](#the-library-agent) | Let the AI organize and edit, with your approval; what each tool does |
 | [Agents on your computer](#agents-on-your-computer) | Codex, Claude Code or Antigravity on this computer, in the chat and in comments; what it may run |
 | [Library](#library) | Labels or folders and how to file a paper, flags, files of any kind and their viewers, pages inside pages, Recently deleted |
@@ -373,6 +374,7 @@ A connection is a sign-in, a subscription or an API key plus the address the cha
 Any chat model on your own or a shared connection can serve these tasks. Under the connections, **Settings → AI → Models** lists **What each task uses**:
 
 - **Chat**: the model a new chat starts with, also used for generated titles and structured notes. Picking another model on the chat's model chip changes it too.
+- **Voice chat model** answers questions and uses tools when either voice engine sends a request to Gamma Chat. It follows Chat by default. You can choose a separate model here and keep your current voice engine and typed chat model.
 - **Metadata & citations** checks which record matches a paper, reads details from the PDF when no registry has them, and writes slide citations. When several records look plausible, Gamma asks this model to pick one or reject them all. It uses the model's Decisions API if available, or asks via chat. Changing the **Decisions** setting leaves paper matching on this connection. Without AI, Gamma flags the best candidate for you to check.
 - **Translation**: a model, or a translation service. The row says which; it is picked in [Settings → Language & translation](#follow-links-and-translate), beside the services, and the row's **Language & translation** button leads there.
 - **Handwriting**: Redraw as shapes and Convert to text. Converting to text needs a model that sees pictures; the menu marks the others *can't convert to text*.
@@ -384,7 +386,9 @@ Any chat model on your own or a shared connection can serve these tasks. Under t
 
 A task left alone says **Follows Chat** and uses whatever model Chat has. Its menu searches every connection's models, grouped by connection, your favorites first, with each model's context size, whether it reads pictures and, on a connection paid per token, its price.
 
-Your picks belong to your account on this server, so every device, and the server's own work such as the metadata of a clipped paper, use them. **If a model goes away** (you remove its connection or untick the model), Decisions waits for a replacement if you picked that model explicitly. Other tasks keep working on the chat model and say so: the task's row turns red with *…is no longer available. Using … instead* and a **Choose…** button, the account menu shows a notice with **Choose model**, and a translation or metadata lookup that used the chat model instead says so in Background tasks. Your pick comes back if the model does. **Removing a connection** first says which tasks lose their model and what each will use instead; with no connection left, AI features stop until you add one.
+Your picks belong to your account on this server and apply across devices. The server also uses them for tasks such as looking up metadata for a clipped paper.
+
+**If a model goes away** because you remove its connection or untick the model, an explicit **Decisions** or **Voice chat model** pick waits for a replacement. Choose another model or switch back to **Use chat model**. Other tasks keep working on the chat model. The task's row turns red with *…is no longer available. Using … instead* and a **Choose…** button. The account menu shows a notice with **Choose model**. A translation or metadata lookup that used the chat model instead says so in Background tasks. Your pick comes back if the model does. **Removing a connection** first says which tasks lose their model and what each will use instead. With no connection left, AI features stop until you add one.
 
 ### Voice
 
@@ -397,15 +401,21 @@ Add your own OpenAI API key under **Settings → AI → Models**. Under **Voice 
 
 Your microphone audio goes directly to OpenAI, including when you give a PDF command. Gamma starts the call without sending your chat history. Check your OpenAI account for voice usage. Requests to your chat agent may cost extra.
 
-Try “next page”, “zoom to 125 percent” or “explain the selected text”. With Realtime you can also say “read the second page and find the proof” or “open the second citation”. Realtime can request text from your selection or the open PDF. Gamma sends the requested excerpts to OpenAI. **Tools & permissions** controls which tools can run. In Realtime, “highlight this” acts on the visible selection immediately. A model-proposed highlight asks first.
+Try “read this page” or “open the second citation”. Both engines can request excerpts from your selection or the open PDF. Gamma sends those excerpts to OpenAI. See [which tools each assistant can use](#which-tools-can-each-assistant-use) for examples and permissions.
 
-With GPT-Live, try “explain Figure 3”, then “just the dashed line” while Gamma AI is working. If the reply can still take your correction, it appears in the same chat. If it misses the reply, check chat and ask again. GPT-Live captions can be incomplete. Review proposed changes in Gamma AI before approving them, including “highlight this”. If you chose an agent on your computer, Gamma asks you to confirm the words before sending them. That agent uses its own permissions.
+To jump to exact words, say “find the phrase sliding window”, then “next match”. To understand a passage, ask “find related content” or “why is this method less accurate?” Gamma Chat starts with the open document and the page you were on when you started speaking. The label above the answer shows which parts of a longer paper the model received. Ask for other papers to search more widely within the chat’s permissions and attachments.
+
+To choose the model Gamma Chat uses for spoken questions, go to **Settings → AI → Models → [What each task uses](#what-each-task-uses) → Voice chat model**. It follows Chat by default. Agents on your computer keep their own model settings.
+
+With GPT-Live, try “explain Figure 3”, then “just the dashed line” while Gamma AI is working. If the reply can still take your correction, it appears in the same chat. If it misses the reply, check chat and ask again. GPT-Live receives brief tool updates. Gamma Chat can use a short excerpt of your last spoken exchange to understand a follow-up. The excerpt stays out of saved chat history.
+
+GPT-Live captions can be incomplete. Review proposed changes in Gamma AI before approving them, including “highlight this”. If you chose an agent on your computer, Gamma asks you to confirm the words before sending them. That agent uses its own permissions.
 
 With a PDF open, try “Which figure best supports that claim? Circle it.” Gamma Chat uses the page you were reading when you started speaking. A chat model that can see images and use tools can frame the figure, leaving your notes and PDF unchanged. This uses **View pages and handwriting** and **Show pages**. Like a quoted passage, the frame stays visible until you click outside it, press Escape or open another citation. Click its citation in chat to see it again. You can type the same request.
 
 To keep a drawing, ask explicitly, for example “Draw a red ellipse around Figure 4 and save it as an annotation.” If **Draw on pages** is set to **Ask**, review the proposed change in chat first.
 
-Document questions and edits use your selected chat agent and the context attached to the message. Say “ask in chat” to send a question there explicitly. The written reply stays in chat with its formatting, formulas and links. Click a citation to see the quoted passage highlighted in the document. Gamma sends the opening prose to OpenAI for a short spoken summary.
+Document questions and edits use your selected chat agent and the context attached to the message. Say “ask in chat” to send a question there explicitly. The written reply stays in chat with its formatting, formulas and links. Click a citation to see the quoted passage highlighted in the document. Gamma sends an excerpt of the final answer to OpenAI for a short spoken summary.
 
 You can ask a follow-up such as “remove the translation you just added”. Gamma Chat can use the earlier tool results in this conversation to identify the change. Check the proposed deletion in the approval card when prompted.
 
@@ -417,6 +427,40 @@ Under **Settings → AI → Models → Voice** you can change four settings for 
 - **Voice engine** selects Realtime API or GPT-Live. Your chat model stays the same.
 - **Speech to text** selects the transcription model for dictation and recordings.
 - **Spoken language** applies to all three. Leave **Auto-detect** on to switch between languages as you speak. You can also pick a language or choose **Display language** to follow Gamma’s interface.
+
+### Which tools can each assistant use?
+
+Choose the **voice engine** in Settings and the **chat agent** in the chat header. For example, GPT-Live can open a citation itself and send “explain the figure at that citation” to the agent you chose.
+
+| Assistant | Tools and limits |
+|---|---|
+| **Realtime API** | Can call the [reader tools](#voice-reader-tools) below, up to four calls per spoken turn. Gamma sends document questions and edits to the selected chat agent. Realtime can also use `ask_chat` to pass your original request to Gamma Chat. |
+| **GPT-Live** | Can use the same reader tools through short spoken commands. Live asks Gamma to handle a request, and Gamma either runs the matching command or sends the words to your chat agent. Live receives brief progress updates and the answer for playback. |
+| **Gamma Chat** (Gamma AI) | Can use [library, PDF, note, annotation, web and extension tools](#what-the-chats-tools-can-do) for typed and spoken requests. Availability depends on the model, the open page or folder, your access and **Settings → AI → Tools & permissions**. |
+| **Codex, Claude Code or Antigravity** [on your computer](#agents-on-your-computer) | Can use the [reading tools](#what-an-assistant-can-use) in the current workspace, plus `comment`, `resolve` and `highlight` where permitted. **Settings → AI → Local agents** controls Gamma access separately from the agent’s file and command permissions. |
+| **[Connected assistants](#assistants) over MCP** | Each connection gets its own workspaces and [reading, commenting and editing tools](#what-an-assistant-can-use). Check **Settings → AI → Integrations**. |
+
+Say **“ask in chat”** before a request to send it straight to the selected chat agent, even if the words sound like a reader command. With **dictation**, you choose whether to put the transcript in the message box for review or send it directly.
+
+#### Voice reader tools
+
+These are the commands available to both voice engines. The permission names match **Tools & permissions**. A command needs its target, such as an open PDF, selected text or an answer with citations.
+
+| Try saying | Reader tool | Permission |
+|---|---|---|
+| “What page am I on?” | `get_reader_state` reports the page, total pages, zoom and layout | View pages and handwriting |
+| “Read this page” or “read the second page” | `read_pdf_page` reads an excerpt without moving you | Read pages |
+| “Read my selection” | `read_selection` reads selected text from the reader or notes | Read pages |
+| “Find the word induction”, “next match” or “previous match” | `find_in_pdf` jumps between matches in this PDF | Search library and Show pages |
+| “Go to page ten” or “next page” | `go_to_pdf_page` and `turn_pdf_pages` jump to a page or move by a number of pages | Show pages |
+| “Scroll down two screens” | `scroll_pdf` moves by screenfuls | Show pages |
+| “Zoom to 125 percent” or “fit to width” | `zoom_pdf` changes magnification | Show pages |
+| “List citations” | `list_citations` numbers the sources in the most recent answer with citations | Read pages |
+| “Open the second citation” | `open_citation` follows a numbered source in that answer | Show pages |
+| “Go back” | `go_back` returns to the previous reading position | Show pages |
+| “Highlight this” | `highlight_selection` marks the current PDF text selection | Comments and highlights |
+
+**Before a change**, GPT-Live asks you to approve each Gamma AI edit, even in Reviewing or if you previously allowed that tool. A highlight needs the same text to stay selected until you confirm. With Realtime, short page commands and “highlight this” also work as direct reader shortcuts. Those shortcuts use your own reader access and act immediately. A highlight requested through a model tool always asks first.
 
 ### Usage
 
@@ -447,16 +491,20 @@ On the home page or in a folder, the chat can act on your library: list, read an
 
 ### What the chat's tools can do
 
+This list covers **Gamma AI**, including requests from [voice mode](#voice). In a PDF or notes chat, it works on the open page and the context you attach. Start a folder or library chat for the tools marked *folder chats*. Image tools require a model that can see pictures. Web tools depend on the services you connect.
+
 | Permission | Tools | What they do |
 |---|---|---|
 | **Read your library** | | |
 | List pages | `list_pages`, `list_folders`, `list_deleted` | Browse page titles, folders, metadata and Recently deleted, a synced folder's files by their paths; a long library in batches (folder chats) |
-| Read pages | `read_page`, `read_chats`, `cite`, `backlinks`, `export` | Read PDF text, a text file's lines, highlights, notes, earlier chats and citation records (metadata, BibTeX), find the notes that link to a page, and export a page or a folder to a file that downloads in the app |
+| Read pages | `read_page`, `read_chats`, `cite`, `backlinks`, `export` | Read PDF text, a text file’s lines, highlights, notes, earlier chats and citation records. Find the notes that link to a page or export a page or folder to a file in the app |
+| Read pages | `list_annotations`, `read_annotation` | Find highlights and comments and inspect a particular passage or discussion |
 | Read note blocks | `read_block` | Read individual notes and their outline |
 | View pages and handwriting | `view_pdf_page`, `view_ink`, `view_image` | Look at figures, tables, scanned pages, your handwriting and the pictures in your notes and on your pages |
-| Search library | `search_library` | Find text in your notes, PDFs and text files |
+| Search library | `search_library` | Find text in notes, PDFs and text files. Spoken searches in an open document start in that file. Ask to include notes or other attached papers to widen the search |
 | Show pages | `show_page` | Open a page for you, point out a passage or figure temporarily, or take you to a note |
 | Use skills on its own | `load_skill` | Load one of your [skills](#skills) when a request fits it (Allow or Off) |
+| Read from extensions | `extension_read` | Look up information using an extension attached to this chat |
 | **Web research** | | |
 | Search online | `search_papers`, `related_papers`, `search_web` | Find papers on Crossref, arXiv and OpenAlex and follow their citations; search the web for current facts, documentation and news, by date or on one site, through your AI connection, Brave Search, Tavily or SearXNG (Tools & permissions → Web) |
 | Fetch documents | `fetch_paper`, `fetch_url`, `read_paper` | Read a paper by DOI, arXiv id or URL, or any web page as text, without saving it; a paper behind a paywall or sign-in is handed to your browser |
@@ -473,8 +521,11 @@ On the home page or in a folder, the chat can act on your library: list, read an
 | Edit note blocks | `edit_block`, `create_block`, `move_block`, `delete_block`, `clip_region` | Create, edit, move and delete notes, transcribe handwriting, and clip a region of a PDF page into a note |
 | Comments and highlights | `comment`, `resolve`, `highlight` | Write under its own name, Gamma AI, for you: reply in a comment thread, ask about a passage with a comment on it, resolve a thread, highlight a passage or an area of a page (a figure, a table). A comment on a quote highlights it; a quote not on the page is refused with the closest passage. Viewers' chats have it too |
 | Draw on pages | `draw`, `add_text_box`, `place_picture`, `add_sheet` | Draw shapes (boxes, circles, arrows, lines, curves) on a PDF page or a page of paper, add a text box beside a passage, place a picture, add a page of paper. Each is one change you can revert from the reply, made under its own name |
+| Use extensions | `extension_act` | Run an action offered by an attached extension. Gamma cannot undo an extension’s changes |
 
-The agent never deletes a page for good: a deleted page stays in Recently deleted for 30 days, and deleting a folder or a label leaves its pages in your library. An assistant connected from outside ([Assistants](#assistants)) gets the reading tools, and the comment tools, and the note and drawing tools, only where you give its connection the Comment or Edit level.
+For a multi-step request, Gamma AI can use `update_plan` to show a checklist and mark its progress. This adds no access to your data.
+
+A deleted page stays in Recently deleted for 30 days. Deleting a folder or label leaves its pages in your library. For assistants connected from outside, see [the tools available at each access level](#what-an-assistant-can-use).
 
 ## Agents on your computer
 
@@ -1198,6 +1249,8 @@ Codex, Claude Code, DeepSeek Harness and any MCP client can search and read your
 
 ### What an assistant can use
 
+An assistant connected over MCP gets the following reading tools for workspaces you allow it to **View**. [Agents on your computer](#agents-on-your-computer) use this same list and the **Comment** tools in one workspace, subject to the settings for that agent. For Gamma AI and the two voice engines, see [which tools each assistant can use](#which-tools-can-each-assistant-use).
+
 | Tool | What it returns |
 |---|---|
 | `list_folders` | The folder tree, each folder with its path and page counts |
@@ -1217,7 +1270,17 @@ Codex, Claude Code, DeepSeek Harness and any MCP client can search and read your
 | `read_gamma_link` | A pasted page, block or share link, read in place (a line link from its line); a folder share lists its pages |
 | `export_page` | A page as Markdown, or as a PDF: the annotated paper or the notes typeset |
 
-The first thirteen are the chat's own reading tools; each takes an optional workspace. In a workspace you mark **Comment**, an assistant also gets the chat's writing tools: `comment` (a reply in a thread, or a new comment on a PDF passage, an area of a page, lines of a file, a note or the page), `resolve` and `highlight`, each written under its own name. In one you mark **Edit**, it gets those, the chat's note tools (`edit_block`, `create_block`, `move_block` and `clip_region`) its drawing tools (`draw`, `add_text_box`, `place_picture` and `add_sheet`: shapes, a text box, a picture or a page of paper on a page, each made under its own name), `create_page`, `upload_file`, which stores a picture or file for a note to show, and `list_changes` and `undo_change`, which list and take back its own changes. With **May delete notes** on, it gets `delete_block` too. It never gets the chat's other write tools, or its web tools: the assistant has web access of its own.
+The first thirteen tools also appear in [Gamma Chat](#what-the-chats-tools-can-do). A connected assistant can choose a workspace when it calls them. Higher access levels add the following tools in the workspace you selected.
+
+| Access | Additional tools | What they allow |
+|---|---|---|
+| **Comment** | `comment`, `resolve`, `highlight` | Start a comment, reply, resolve a thread or highlight a passage or area under the assistant’s name |
+| **Edit** | `create_page`, `create_block`, `edit_block`, `move_block`, `clip_region` | Create pages, edit and arrange notes, or clip a PDF region into a note |
+| **Edit** | `draw`, `add_text_box`, `place_picture`, `add_sheet` | Draw shapes, place text or pictures, or add a sheet of paper |
+| **Edit** | `upload_file`, `list_changes`, `undo_change` | Upload a file for a note, review the assistant’s changes or undo one of them |
+| **Edit** with **May delete notes** | `delete_block` | Delete a note |
+
+Gamma’s web research and library organization tools stay in Gamma Chat. A connected assistant may have separate tools of its own.
 
 ## Import and export
 

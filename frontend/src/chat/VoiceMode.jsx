@@ -100,9 +100,15 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
       }
       turns.current.read(text);
     },
-    async ask(text, page) {
+    async ask(text, page, recent) {
       const request = { page, live, controller: new AbortController(), confirming: live && computer };
       pending.current = request;
+      if (live && !computer) {
+        request.recent = recent;
+        request.progress = (event) => {
+          if (pending.current === request) turns.current?.progress(event);
+        };
+      }
       if (!live) call.current.enable(false);
       let sent;
       try {
@@ -204,10 +210,10 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
         </div>
         {error ? <div role="alert">{error}</div> : null}
         <div>{issue || (live
-          ? t("GPT-Live receives live audio and short chat answers. The mic stays on while chat works. OpenAI bills by time, even when muted.")
+          ? t("GPT-Live receives audio, requested passages, tool status and short answers. The mic stays on while chat works. OpenAI bills by time, even when muted.")
           : t("OpenAI Realtime receives live audio and chat answers for playback. API charges apply."))}</div>
         {!issue && <div>{live && !chatAvailable ? t("Choose a chat model for document questions and edits.")
-          : live ? t("Chat requests use your selected agent and may cost extra. Gamma asks before changes. Other speech stays out of chat.")
+          : live ? t("Your agent handles chat requests and may cost extra. Gamma Chat can use a short excerpt of the last spoken exchange for follow-ups. Gamma asks before changes.")
           : t("Voice mode can share requested passages with OpenAI. Document questions and edits use your chat model and its tool permissions.")}</div>}
         <div className="chatVoiceActions">
           {(issue || error || live) && openSettings ? (

@@ -1,7 +1,7 @@
 {
   "about": "The models for each task, what a reply's usage sums to, when a connection may go without a key and which service it is (docs/dev/ai.md 'Models for each task', 'Token usage', 'Other services'). Read by backend/tests/test_ai_model_roles.py (roles, keyless, services) and test_ai_usage.py (sums), and by the frontend's node tests. A registry id is opaque here: no side parses it.",
   "roles": {
-    "about": "Each task's model from the account's picks (the ai-models pref): gamma/ai_roles.py resolve_roles and frontend/src/ai/aiModels.js. models is the registry in its order ({id, provider, provider_name, model}); engines the ids of the translation services set up; picks each task's pick ('' = none). roles is {role: {pick, model, state}}: state ok (the pick is offered: for translate, a service set up counts), follows (no pick) or missing (a pick no longer offered: it is kept). model is the pick while ok, else the chat model, for chat itself the first model offered, else ''. With no model offered at all, translation goes to the free service (engine:microsoft) while it is set up. Decisions may also pick from decision_models and follows the first of these in the absence of chat. A missing decision pick stays unavailable. without, when given, is the same input with every model of that provider gone: what removing that connection leaves (the client's tasksAffectedBy).",
+    "about": "Each task's model from the account's picks (the ai-models pref): gamma/ai_roles.py resolve_roles and frontend/src/ai/aiModels.js. models is the registry in its order ({id, provider, provider_name, model}); engines the ids of the translation services set up; picks each task's pick ('' = none). roles is {role: {pick, model, state}}: state ok (the pick is offered: for translate, a service set up counts), follows (no pick) or missing (a pick no longer offered: it is kept). model is the pick while ok, else the chat model, for chat itself the first model offered, else ''. With no model offered at all, translation goes to the free service (engine:microsoft) while it is set up. Decisions may also pick from decision_models and follows the first of these in the absence of chat. Missing decision and voice chat picks stay unavailable. without, when given, is the same input with every model of that provider gone: what removing that connection leaves (the client's tasksAffectedBy).",
     "cases": [
       {
         "note": "nothing picked: chat is the first model offered and every task follows it",
@@ -14,6 +14,7 @@
         "picks": {"chat": "", "metadata": "", "translate": "", "ink": ""},
         "roles": {
           "chat": {"pick": "", "model": "work:claude-x", "state": "follows"},
+          "voice": {"pick": "", "model": "work:claude-x", "state": "follows"},
           "metadata": {"pick": "", "model": "work:claude-x", "state": "follows"},
           "translate": {"pick": "", "model": "work:claude-x", "state": "follows"},
           "ink": {"pick": "", "model": "work:claude-x", "state": "follows"},
@@ -23,6 +24,7 @@
           "provider": "work",
           "roles": {
             "chat": {"pick": "", "model": "home:qwen2.5:7b", "state": "follows"},
+            "voice": {"pick": "", "model": "home:qwen2.5:7b", "state": "follows"},
             "metadata": {"pick": "", "model": "home:qwen2.5:7b", "state": "follows"},
             "translate": {"pick": "", "model": "home:qwen2.5:7b", "state": "follows"},
             "ink": {"pick": "", "model": "home:qwen2.5:7b", "state": "follows"},
@@ -41,6 +43,7 @@
         "picks": {"chat": "home:qwen2.5:7b", "metadata": "work:claude-y", "translate": "work:gone", "ink": ""},
         "roles": {
           "chat": {"pick": "home:qwen2.5:7b", "model": "home:qwen2.5:7b", "state": "ok"},
+          "voice": {"pick": "", "model": "home:qwen2.5:7b", "state": "follows"},
           "metadata": {"pick": "work:claude-y", "model": "work:claude-y", "state": "ok"},
           "translate": {"pick": "work:gone", "model": "home:qwen2.5:7b", "state": "missing"},
           "ink": {"pick": "", "model": "home:qwen2.5:7b", "state": "follows"},
@@ -50,6 +53,7 @@
           "provider": "home",
           "roles": {
             "chat": {"pick": "home:qwen2.5:7b", "model": "work:claude-x", "state": "missing"},
+            "voice": {"pick": "", "model": "work:claude-x", "state": "follows"},
             "metadata": {"pick": "work:claude-y", "model": "work:claude-y", "state": "ok"},
             "translate": {"pick": "work:gone", "model": "work:claude-x", "state": "missing"},
             "ink": {"pick": "", "model": "work:claude-x", "state": "follows"},
@@ -64,9 +68,10 @@
           {"id": "server:lab:lab-m", "provider": "server:lab", "provider_name": "Lab", "model": "lab-m"}
         ],
         "engines": [],
-        "picks": {"chat": "", "metadata": "server:lab:lab-m", "translate": "", "ink": "server:lab:lab-m"},
+        "picks": {"chat": "", "metadata": "server:lab:lab-m", "translate": "", "ink": "server:lab:lab-m", "voice": "server:lab:lab-m"},
         "roles": {
           "chat": {"pick": "", "model": "work:claude-x", "state": "follows"},
+          "voice": {"pick": "server:lab:lab-m", "model": "server:lab:lab-m", "state": "ok"},
           "metadata": {"pick": "server:lab:lab-m", "model": "server:lab:lab-m", "state": "ok"},
           "translate": {"pick": "", "model": "work:claude-x", "state": "follows"},
           "ink": {"pick": "server:lab:lab-m", "model": "server:lab:lab-m", "state": "ok"},
@@ -76,6 +81,7 @@
           "provider": "server:lab",
           "roles": {
             "chat": {"pick": "", "model": "work:claude-x", "state": "follows"},
+            "voice": {"pick": "server:lab:lab-m", "model": "", "state": "missing"},
             "metadata": {"pick": "server:lab:lab-m", "model": "work:claude-x", "state": "missing"},
             "translate": {"pick": "", "model": "work:claude-x", "state": "follows"},
             "ink": {"pick": "server:lab:lab-m", "model": "work:claude-x", "state": "missing"},
@@ -91,6 +97,7 @@
         "picks": {"chat": "lab:rank", "decision": "lab:rank"},
         "roles": {
           "chat": {"pick": "lab:rank", "model": "work:chat", "state": "missing"},
+          "voice": {"pick": "", "model": "work:chat", "state": "follows"},
           "metadata": {"pick": "", "model": "work:chat", "state": "follows"},
           "translate": {"pick": "", "model": "work:chat", "state": "follows"},
           "ink": {"pick": "", "model": "work:chat", "state": "follows"},
@@ -100,6 +107,7 @@
           "provider": "lab",
           "roles": {
             "chat": {"pick": "lab:rank", "model": "work:chat", "state": "missing"},
+            "voice": {"pick": "", "model": "work:chat", "state": "follows"},
             "metadata": {"pick": "", "model": "work:chat", "state": "follows"},
             "translate": {"pick": "", "model": "work:chat", "state": "follows"},
             "ink": {"pick": "", "model": "work:chat", "state": "follows"},
@@ -115,6 +123,7 @@
         "picks": {},
         "roles": {
           "chat": {"pick": "", "model": "", "state": "follows"},
+          "voice": {"pick": "", "model": "", "state": "follows"},
           "metadata": {"pick": "", "model": "", "state": "follows"},
           "translate": {"pick": "", "model": "", "state": "follows"},
           "ink": {"pick": "", "model": "", "state": "follows"},
@@ -131,6 +140,7 @@
         "picks": {"chat": "", "metadata": "engine:google", "translate": "engine:google", "ink": ""},
         "roles": {
           "chat": {"pick": "", "model": "work:claude-x", "state": "follows"},
+          "voice": {"pick": "", "model": "work:claude-x", "state": "follows"},
           "metadata": {"pick": "engine:google", "model": "work:claude-x", "state": "missing"},
           "translate": {"pick": "engine:google", "model": "engine:google", "state": "ok"},
           "ink": {"pick": "", "model": "work:claude-x", "state": "follows"},
@@ -140,6 +150,7 @@
           "provider": "work",
           "roles": {
             "chat": {"pick": "", "model": "home:qwen2.5:7b", "state": "follows"},
+            "voice": {"pick": "", "model": "home:qwen2.5:7b", "state": "follows"},
             "metadata": {"pick": "engine:google", "model": "home:qwen2.5:7b", "state": "missing"},
             "translate": {"pick": "engine:google", "model": "engine:google", "state": "ok"},
             "ink": {"pick": "", "model": "home:qwen2.5:7b", "state": "follows"},
@@ -156,6 +167,7 @@
         "picks": {"chat": "work:claude-x", "metadata": "", "translate": "engine:deepl", "ink": ""},
         "roles": {
           "chat": {"pick": "work:claude-x", "model": "work:claude-x", "state": "ok"},
+          "voice": {"pick": "", "model": "work:claude-x", "state": "follows"},
           "metadata": {"pick": "", "model": "work:claude-x", "state": "follows"},
           "translate": {"pick": "engine:deepl", "model": "work:claude-x", "state": "missing"},
           "ink": {"pick": "", "model": "work:claude-x", "state": "follows"},
@@ -169,6 +181,7 @@
         "picks": {"chat": "work:claude-x", "metadata": "", "translate": "work:claude-x", "ink": "work:claude-y"},
         "roles": {
           "chat": {"pick": "work:claude-x", "model": "", "state": "missing"},
+          "voice": {"pick": "", "model": "", "state": "follows"},
           "metadata": {"pick": "", "model": "", "state": "follows"},
           "translate": {"pick": "work:claude-x", "model": "engine:microsoft", "state": "missing"},
           "ink": {"pick": "work:claude-y", "model": "", "state": "missing"},
@@ -182,6 +195,7 @@
         "picks": {"chat": "", "metadata": "", "translate": "", "ink": ""},
         "roles": {
           "chat": {"pick": "", "model": "", "state": "follows"},
+          "voice": {"pick": "", "model": "", "state": "follows"},
           "metadata": {"pick": "", "model": "", "state": "follows"},
           "translate": {"pick": "", "model": "", "state": "follows"},
           "ink": {"pick": "", "model": "", "state": "follows"},
@@ -195,6 +209,7 @@
         "picks": {"chat": "", "metadata": "", "translate": "engine:google", "ink": ""},
         "roles": {
           "chat": {"pick": "", "model": "", "state": "follows"},
+          "voice": {"pick": "", "model": "", "state": "follows"},
           "metadata": {"pick": "", "model": "", "state": "follows"},
           "translate": {"pick": "engine:google", "model": "engine:google", "state": "ok"},
           "ink": {"pick": "", "model": "", "state": "follows"},
@@ -210,6 +225,7 @@
         "picks": {"chat": "", "metadata": "", "translate": "work:claude-x", "ink": ""},
         "roles": {
           "chat": {"pick": "", "model": "work:claude-x", "state": "follows"},
+          "voice": {"pick": "", "model": "work:claude-x", "state": "follows"},
           "metadata": {"pick": "", "model": "work:claude-x", "state": "follows"},
           "translate": {"pick": "work:claude-x", "model": "work:claude-x", "state": "ok"},
           "ink": {"pick": "", "model": "work:claude-x", "state": "follows"},
@@ -219,6 +235,7 @@
           "provider": "work",
           "roles": {
             "chat": {"pick": "", "model": "", "state": "follows"},
+            "voice": {"pick": "", "model": "", "state": "follows"},
             "metadata": {"pick": "", "model": "", "state": "follows"},
             "translate": {"pick": "work:claude-x", "model": "engine:microsoft", "state": "missing"},
             "ink": {"pick": "", "model": "", "state": "follows"},
@@ -235,6 +252,7 @@
         "picks": {"chat": "", "metadata": "", "translate": "", "ink": ""},
         "roles": {
           "chat": {"pick": "", "model": "work:claude-x", "state": "follows"},
+          "voice": {"pick": "", "model": "work:claude-x", "state": "follows"},
           "metadata": {"pick": "", "model": "work:claude-x", "state": "follows"},
           "translate": {"pick": "", "model": "work:claude-x", "state": "follows"},
           "ink": {"pick": "", "model": "work:claude-x", "state": "follows"},
@@ -244,6 +262,7 @@
           "provider": "work",
           "roles": {
             "chat": {"pick": "", "model": "", "state": "follows"},
+            "voice": {"pick": "", "model": "", "state": "follows"},
             "metadata": {"pick": "", "model": "", "state": "follows"},
             "translate": {"pick": "", "model": "engine:microsoft", "state": "follows"},
             "ink": {"pick": "", "model": "", "state": "follows"},
