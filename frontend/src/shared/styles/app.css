@@ -55,6 +55,12 @@
   [data-scrollbar="room"] ::-webkit-scrollbar-thumb:hover { background-color: var(--scrollbar-thumb-hover); }
 }
 
+/* Keep text wrapping and row actions in place as a pane starts or stops
+   scrolling. Overlay scrollbars leave the full width available. */
+:is(.blockList, .chatMessages, .commentsPanel, .filesPanel, .folderBrowserTree, .highlightList, .pdfOutline) {
+  scrollbar-gutter: stable;
+}
+
 /* Shared visual primitives. Components keep their layout and sizing rules,
    while these groups own the recurring surface, field, and hover language. */
 :is(.plainTip, .popover, .ctxMenu, .refPopup, .pdfNoteTip, .hlReviewCard, .linkPreview, .mathPreviewTip, .latexAcPopup, .slashMenu, .chatMentionPicker, .citePreview, .selTools) {
@@ -465,10 +471,6 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
-  /* Reserve the scrollbar's space even while nothing scrolls, so the layout
-     (the home library's right-aligned toolbar especially) doesn't shift when
-     the scrollbar appears. */
-  scrollbar-gutter: stable;
   min-height: 0;
   padding: var(--space-5) var(--space-5) calc(var(--space-7) + var(--space-5));
   /* a row scrolled into view keeps the list's own margin over it */
@@ -4371,10 +4373,6 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 .chatMessages {
   flex: 1;
   overflow-y: auto;
-  /* The scrollbar's room is kept while nothing scrolls yet, so a reply
-     growing past the window does not narrow and rewrap the whole
-     transcript the moment the bar appears (as .blockList). */
-  scrollbar-gutter: stable;
   min-height: 0;
   padding: 4px 2px 0;
 }

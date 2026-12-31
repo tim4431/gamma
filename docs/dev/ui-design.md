@@ -1929,13 +1929,18 @@ the outline and the highlight list uses the viewer's marks and actions
   width. For a coarse pointer, `SASH_MARGINS` in App.jsx adds 6 px on
   each side. The library's default 15 px covered the header grip and close
   button.
-- **Scrollbars.** The Library and Notes share a full-width `.blockList`.
+- **Scrollbars.** The main lists in Files, Comments, Highlights, Table of
+  contents, Chat, Library and Notes share `scrollbar-gutter: stable` in
+  app.css, as does the folder browser. Opening a folder or adding a row
+  keeps the text width and the positions of counts and menus unchanged.
+  Overlay scrollbars take no space. Apply the rule to the scrolling list
+  itself so the window header keeps its full width.
+  The Library and Notes share a full-width `.blockList`.
   Its scrollbar sits at the pane edge like the PDF viewer's, even after
   resizing. The list pads its content by 12 px on every side, inside the
   scroller, so a row scrolls on to the bar above and below rather than
   end short of it (`scroll-padding-block` keeps the 12 px over a row
-  scrolled into view, and a landing on a row leaves them too), and reserves
-  the scrollbar gutter so the rows stay put as the list grows. The title
+  scrolled into view, and a landing on a row leaves them too). The title
   has its own 12 px margins. The notes follow the pane's width even
   in a narrow tab group. Page actions wrap below the title when the two
   no longer fit together, and row tools can wrap below the text.

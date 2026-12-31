@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Account, Server, makePdf, sleep, wanted } from "../harness.mjs";
+import { Account, Server, launchBrowser, makePdf, sleep, wanted } from "../harness.mjs";
 
 // The explorer (docs/research/file-explorer.md step 5; docs/dev/work_folders.md
 // "The Files window", "Files by name", "Paths"): a work folder of a paper,
@@ -35,7 +35,7 @@ export async function explorerScenarios(env) {
     const user = await new Account(server, "explorer-user", "explorer-pw").login();
     const home = `${server.base}/?ws=${user.ws}`;
     const at = (id) => `${server.base}/?page=${id}&ws=${user.ws}`;
-    const desktop = () => user.context(browser, { userAgent: DESKTOP_UA });
+    const desktop = (target = browser) => user.context(target, { userAgent: DESKTOP_UA });
     // written as an editor that finished a while ago, so a round takes it at once
     const write = (file, bytes) => {
       fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -288,22 +288,42 @@ export async function explorerScenarios(env) {
       } finally { await ctx.close(); }
     });
 
-    await step("explorer: a library folder stands in the tree with its page count, opens to its pages, and a press opens one", async () => {
+    await step("explorer: expanding a library folder keeps its count and menu in place when the tree starts scrolling, and a press opens its page", async () => {
       const shelf = await user.folder("Shelf");
       const filed = await user.api("/api/pages", { method: "POST", body: { title: "Shelf reading", folders: [shelf] } });
-      const ctx = await desktop();
-      const page = await openPage(ctx, at(ids.main));
+      const shown = await launchBrowser({ scrollbars: true });
+      const ctx = await desktop(shown);
       try {
+        const page = await openPage(ctx, at(ids.main));
         await openFiles(page);
+        await treeRow(page, "main.tex").waitFor({ timeout: 15000 });
         const row = treeRow(page, "Shelf");
         await row.waitFor({ timeout: 15000 });
         await until(async () => ((await row.locator(".fileTreeCount").textContent().catch(() => "")) || "").trim() === "1", { what: "Shelf counts its page" });
+        // Fit exactly the closed tree so the next row brings up the scrollbar.
+        await page.locator(".filesPanel").evaluate((panel) => {
+          panel.style.maxHeight = `${panel.querySelector(".fileTree").offsetHeight}px`;
+        });
+        const layout = () => row.evaluate((el) => {
+          const panel = el.closest(".filesPanel");
+          return {
+            scrolls: panel.scrollHeight > panel.clientHeight,
+            count: el.querySelector(".fileTreeCount").offsetLeft,
+            menu: el.querySelector(".fileTreeMenu").offsetLeft,
+          };
+        });
+        const closed = await layout();
+        assert(!closed.scrolls, "the closed tree fits");
         await row.click();
         await treeRow(page, "Shelf reading").waitFor({ timeout: 10000 });
+        const open = await layout();
+        assert(open.scrolls, "the expanded tree scrolls");
+        assertEq(open.count, closed.count, "the page count stays put");
+        assertEq(open.menu, closed.menu, "the row menu stays put");
         await treeRow(page, "Shelf reading").click();
         await until(() => opened(page) === filed.id, { timeout: 15000, what: "the library page opens" });
         assertNoProblems(page);
-      } finally { await ctx.close(); }
+      } finally { await ctx.close(); await shown.close(); }
     });
 
     await step("explorer: a file's crumbs are its work folder and directories, and one opens that directory, Back returning to the file", async () => {
