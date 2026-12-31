@@ -3,15 +3,16 @@ import { t } from "../shared/i18n/i18n.js";
 import { useStableActions } from "../shared/lib/stableActions.js";
 import { MicIcon, MicOffIcon, StopIcon, XIcon } from "../shared/ui/Icons";
 import { keepSelection } from "../shared/ui/press.js";
-import { canCall, openRealtime } from "./realtimeVoice.js";
+import { canCall, openVoice } from "./realtimeVoice.js";
+import { liveVoice } from "./liveVoice.js";
 import { askVoiceAgent } from "./voiceCommands.js";
 import { voiceTurns } from "./voiceTurns.js";
 import { runVoiceTool, voiceTools } from "./voiceTools.js";
 import VoiceOrb from "./VoiceOrb.jsx";
 import "./voice.css";
 
-// An explicit first tap for the paid audio destination, once per tab.
-let explained = false;
+// Changing engines changes the billing and microphone behavior.
+let explained = "";
 
 function pdfFeedback(result) {
   if (result?.page) return t("Page {page}", { page: result.page });
@@ -30,12 +31,20 @@ function Control({ label, onClick, children, className = "" }) {
   );
 }
 
-export default function VoiceMode({ settings, available, openSettings, onPdf, onAsk, onSave, needsChat, context,
-  onEnd, conversation, stop, busy, last, failed }) {
+export default function VoiceMode({ settings, available, supportsLive, openSettings, onPdf, onAsk, onSteer, onSave,
+  needsChat, context, computer, chatAvailable, onEnd, conversation, stop, busy, last, failed }) {
+  const live = settings.voiceEngine === "live";
+  const engine = live ? "GPT-Live" : "Realtime API";
+  const issue = !available ? t("Connect a personal OpenAI API key in Settings → Models to use voice mode.")
+    : live && !supportsLive ? t("Update your Gamma server or choose Realtime API in Settings → AI → Models.")
+    : !canCall() ? t("Voice mode needs WebRTC and microphone access over HTTPS or localhost.") : "";
   const [phase, setPhase] = useState("intro");
   const [caption, setCaption] = useState("");
   const [error, setError] = useState("");
   const [muted, setMuted] = useState(false);
+  const [captions, setCaptions] = useState({});
+  const [playing, setPlaying] = useState(false);
+  const [turnId, setTurnId] = useState("");
   const call = useRef(null);
   const turns = useRef(null);
   const timer = useRef(null);
@@ -45,6 +54,7 @@ export default function VoiceMode({ settings, available, openSettings, onPdf, on
 
   function release() {
     clearTimeout(timer.current);
+    pending.current?.controller.abort();
     turns.current?.dispose();
     call.current?.close();
     call.current = turns.current = pending.current = null;
@@ -52,7 +62,7 @@ export default function VoiceMode({ settings, available, openSettings, onPdf, on
 
   const actions = useStableActions({
     end() { release(); onEnd(); },
-    fail(message = t("Realtime couldn't complete this turn. Try again.")) {
+    fail(message = t("The voice session failed. Try again.")) {
       release();
       setError(message);
       setPhase("intro");
@@ -65,33 +75,58 @@ export default function VoiceMode({ settings, available, openSettings, onPdf, on
       setCaption(text);
     },
     send: (event) => call.current?.send(event),
+    silence: () => call.current?.silence(),
+    onSpeaking: setPlaying,
+    update: (state) => { setCaptions(state); setPhase("listening"); },
     pdf: (command) => pdfFeedback(onPdf?.(command)),
     currentPage: () => onPdf?.({ type: "status" })?.page,
     needsChat: (text) => needsChat || askVoiceAgent(text, context()),
     tools: () => voiceTools(context()),
-    invoke: (item, signal) => runVoiceTool(context(), item, signal),
+    context,
+    invoke: (item, signal) => pending.current?.confirming ? { error: "awaitingConfirmation" }
+      : runVoiceTool(context(), item, signal, actions.context),
     save(question, answer) {
       firstMessage.current = !conversation;
       onSave(question, answer);
     },
-    async ask(text, page) {
-      // An agent owns its turn until the answer is complete. In particular
-      // a second utterance cannot be queued behind an outstanding tool call.
-      const request = { previous: last?.id };
-      pending.current = request;
-      firstMessage.current = !conversation;
-      call.current.enable(false);
-      let sent;
-      try { sent = await onAsk(text, page); } catch {
-        if (pending.current === request) actions.fail();
-        return;
+    steer: (text) => !!pending.current && onSteer(text, pending.current),
+    submit: (text, request) => onAsk(text, request),
+    answer(text) {
+      pending.current = null;
+      setTurnId("");
+      if (!live) {
+        if (text == null) return actions.end();
+        call.current.enable(!muted);
       }
+      turns.current.read(text);
+    },
+    async ask(text, page) {
+      const request = { page, live, controller: new AbortController(), confirming: live && computer };
+      pending.current = request;
+      if (!live) call.current.enable(false);
+      let sent;
+      try {
+        // A computer agent has its own permission system. Confirm the
+        // reconstructed request before giving it to that agent.
+        if (request.confirming) {
+          const approved = await context().confirm("computer", request.controller.signal, text);
+          request.confirming = false;
+          if (!approved) {
+            if (pending.current === request) actions.answer(null);
+            return;
+          }
+        }
+        if (pending.current !== request) return;
+        firstMessage.current = !conversation;
+        sent = await actions.submit(text, request);
+      } catch { sent = false; }
       if (pending.current !== request) return;
-      if (!sent) return actions.end();
-      setPhase("answer");
+      if (!sent) firstMessage.current = false;
+      if (sent?.turnId) setTurnId(sent.turnId);
+      else actions.answer(sent?.text);
     },
     onEvent(event) {
-      if (event.type === "session.created") explained = true;
+      if (event.type === (live ? "session.started" : "session.created")) explained = engine;
       turns.current?.event(event);
     },
     onError(message) { actions.fail(message); },
@@ -99,13 +134,17 @@ export default function VoiceMode({ settings, available, openSettings, onPdf, on
   });
 
   function start() {
-    if (call.current || !available || !canCall()) return;
+    if (call.current || issue) return;
+    firstMessage.current = false;
     setMuted(false);
     setError("");
     setCaption("");
+    setTurnId("");
+    setPlaying(false);
+    setCaptions({});
     setPhase("connecting");
-    turns.current = voiceTurns(actions);
-    call.current = openRealtime(settings, actions);
+    turns.current = live ? liveVoice(actions) : voiceTurns(actions);
+    call.current = openVoice(settings, actions);
   }
 
   useLayoutEffect(() => {
@@ -126,12 +165,15 @@ export default function VoiceMode({ settings, available, openSettings, onPdf, on
       actions.end();
     };
     document.addEventListener("visibilitychange", hide);
+    const scroll = () => turns.current?.pageChanged?.();
+    if (live && onPdf) document.addEventListener("scroll", scroll, true);
     window.addEventListener("pagehide", actions.end);
     window.addEventListener("keydown", key, true);
-    if (explained) start();
+    if (explained === engine) start();
     return () => {
       release();
       document.removeEventListener("visibilitychange", hide);
+      document.removeEventListener("scroll", scroll, true);
       window.removeEventListener("pagehide", actions.end);
       window.removeEventListener("keydown", key, true);
     };
@@ -139,13 +181,9 @@ export default function VoiceMode({ settings, available, openSettings, onPdf, on
 
   // Computer agents accept a message before their answer arrives by poll.
   useEffect(() => {
-    if (phase !== "answer" || busy || !pending.current) return;
-    const { previous } = pending.current;
-    pending.current = null;
-    if (failed || last?.id === previous || last?.role !== "ai" || last.error || last.partial) return actions.end();
-    call.current.enable(!muted);
-    turns.current.read(last.text);
-  }, [actions, busy, phase, last, failed, muted]);
+    if (!turnId || busy || !pending.current) return;
+    actions.answer(!failed && last?.turnId === turnId && last.role === "ai" && !last.error && !last.partial ? last.text : null);
+  }, [actions, busy, turnId, last, failed]);
 
   function toggleMute() {
     call.current.enable(muted);
@@ -156,21 +194,23 @@ export default function VoiceMode({ settings, available, openSettings, onPdf, on
 
   const close = <Control label={t("End voice mode")} className="chatVoiceEnd" onClick={actions.end}><XIcon size={16} /></Control>;
   if (phase === "intro") {
-    const issue = !available ? t("Connect a personal OpenAI API key in Settings → Models to use voice mode.")
-      : !canCall() ? t("Voice mode needs WebRTC and microphone access over HTTPS or localhost.") : "";
     return (
       <div className="chatVoiceIntro">
         <div className="chatComposerBar">
           <VoiceOrb still />
-          <strong>{t("Voice mode")}</strong>
+          <strong>{engine}</strong>
           <span className="chatComposerSpacer" />
           {close}
         </div>
         {error ? <div role="alert">{error}</div> : null}
-        <div>{issue || t("OpenAI Realtime receives live audio and chat answers for playback. API charges apply.")}</div>
-        {!issue && <div>{t("Voice mode can share requested passages with OpenAI. Document questions and edits use your chat model and its tool permissions.")}</div>}
+        <div>{issue || (live
+          ? t("GPT-Live receives live audio and short chat answers. The mic stays on while chat works. OpenAI bills by time, even when muted.")
+          : t("OpenAI Realtime receives live audio and chat answers for playback. API charges apply."))}</div>
+        {!issue && <div>{live && !chatAvailable ? t("Choose a chat model for document questions and edits.")
+          : live ? t("Chat requests use your selected agent and may cost extra. Gamma asks before changes. Other speech stays out of chat.")
+          : t("Voice mode can share requested passages with OpenAI. Document questions and edits use your chat model and its tool permissions.")}</div>}
         <div className="chatVoiceActions">
-          {!available && openSettings ? (
+          {(issue || error || live) && openSettings ? (
             <button type="button" className="uiBtn sm" onClick={() => { actions.end(); openSettings("ai"); }}>{t("Open settings")}</button>
           ) : null}
           {!issue && <button type="button" className="uiBtn primary sm" onMouseDown={keepSelection} onClick={start}>
@@ -181,11 +221,34 @@ export default function VoiceMode({ settings, available, openSettings, onPdf, on
     );
   }
 
-  const speaking = phase === "speaking";
-  const waiting = phase === "chat" || phase === "answer";
+  const speaking = live ? playing : phase === "speaking";
+  const waiting = phase === "chat";
   const connecting = phase === "connecting";
-  const label = connecting ? t("Connecting…") : speaking ? t("Speaking…")
-    : waiting || phase === "thinking" ? t("Thinking…") : muted ? t("Microphone muted") : t("Listening…");
+  const label = connecting ? t("Connecting…") : muted ? t("Microphone muted") : speaking ? t("Speaking…")
+    : waiting || phase === "thinking" ? t("Thinking…") : t("Listening…");
+  const mic = <Control label={muted ? t("Unmute microphone") : t("Mute microphone")} className={muted ? "danger" : "chatMicBtn"}
+    onClick={toggleMute}>{muted ? <MicOffIcon /> : <MicIcon />}</Control>;
+  const interrupt = <Control label={t("Stop reading aloud")} className="chatMicBtn"
+    onClick={() => turns.current?.interrupt()}><StopIcon size={16} /></Control>;
+  if (live && !connecting) return (
+    <div className="chatVoiceLive">
+      <div className={"chatComposerBar chatVoice" + (muted ? " muted" : "")}>
+        <VoiceOrb level={actions.level} still={muted} />
+        <div className="chatVoiceText"><strong>{engine}</strong><div role="status">{label}</div></div>
+        {speaking && interrupt}
+        {mic}
+        {close}
+      </div>
+      <div className="chatVoiceCaptions">
+        {captions.input && <><b>{t("You")}</b><span>{captions.input.slice(-140)}</span></>}
+        {captions.output && <><b>{engine}</b><span>{captions.output.slice(-140)}</span></>}
+      </div>
+      {captions.working && <div className="chatVoiceTask">
+        <span role="status">{t("Working in chat…")}</span>
+        {stop && <button type="button" className="uiBtn sm" onClick={stop.onClick}>{stop.label}</button>}
+      </div>}
+    </div>
+  );
   return (
     <div className={"chatComposerBar chatVoice " + phase + (muted ? " muted" : "")}>
       <VoiceOrb level={actions.level} still={muted || waiting || connecting} />
@@ -194,12 +257,7 @@ export default function VoiceMode({ settings, available, openSettings, onPdf, on
         <div>{speaking ? t("Tap to interrupt") : caption || (onPdf ? t("Try “next page” or “highlight this”") : t("Ask a question"))}</div>
       </div>
       {waiting ? stop && <Control label={stop.label} className="chatStopBtn" onClick={stop.onClick}><StopIcon size={16} /></Control>
-        : speaking ? <Control label={t("Stop reading aloud")} className="chatMicBtn"
-            onClick={() => turns.current?.interrupt()}><StopIcon size={16} /></Control>
-        : !connecting && <Control label={muted ? t("Unmute microphone") : t("Mute microphone")} className={muted ? "danger" : "chatMicBtn"}
-            onClick={toggleMute}>
-            {muted ? <MicOffIcon /> : <MicIcon />}
-          </Control>}
+        : speaking ? interrupt : !connecting && mic}
       {close}
     </div>
   );

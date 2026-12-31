@@ -98,20 +98,28 @@ Typing brings Send back. The microphone beside it still takes dictation.
 The voice controls stay in the composer so you can keep reading the PDF,
 see what you said and interrupt the spoken answer.
 
+- **Settings → AI → Models → Voice → Voice engine** offers **Realtime API**
+  by default and **GPT-Live** for continuous conversation. Changing the
+  engine ends the call. Show where audio goes and how billing works before
+  the first call with each engine.
 - Say “next page”, “scroll down two pages” or “go to page five” to move
   in the open PDF. Select text on a single visible page and say “highlight
   this” to mark it with the usual highlight permissions and undo.
 - A figure citation frames the area until you click outside it, press
   Escape or open another citation, just like a text citation. Click the
   citation to bring it back. Ask to save a drawing to keep one in the notes.
-- Only a complete command operates the reader. Document questions and
-  edits go to the selected chat with its history, passages and permissions.
-  “Ask in chat” makes even a command a question.
-- The microphone pauses while the chat agent works. During playback,
-  speak a new request or tap Stop to interrupt. The app waits for
-  transcribed words so a burst of noise leaves the answer playing.
-  Mute to pause the microphone. Say “stop listening”, press Escape or
-  use the close button to end voice mode.
+- Document questions and edits go to the selected chat with its history,
+  passages and permissions. “Ask in chat” makes even a command a question.
+- **Realtime API** waits for a final transcript, runs direct reader commands
+  and pauses the mic while the agent works. Completed exchanges stay in chat.
+- **GPT-Live** shows a caption for each speaker and keeps listening during
+  a lookup. A spoken correction can steer the running Gamma AI reply.
+  Keep those temporary captions separate from the saved chat. Ask for
+  confirmation before a highlight, a Gamma AI edit or sending a request
+  to a computer agent.
+- Speaking, listening and working in chat can overlap. Interrupt speech
+  and stop the task independently. Mute to pause the microphone. Press
+  Escape or use the close button to end voice mode.
 
 ## What the library agent may reach
 

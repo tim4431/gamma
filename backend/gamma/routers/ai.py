@@ -129,6 +129,7 @@ FALLBACK_EFFORTS = ["low", "medium", "high"]
 # /ai/model-info) and sends nothing unless the user picked one.
 SPEED_LEVELS = set(ai_protocols.SPEED_ORDER)
 _VOICE_LANGUAGE = r"^([a-z]{2})?$"
+VoiceEngine = Literal["realtime", "live"]
 
 
 class AIChatRequest(BaseModel):
@@ -136,6 +137,7 @@ class AIChatRequest(BaseModel):
     # A spoken question routed to this same chat. Physical page in the
     # focused PDF at speech onset, never a document id or a grant of access.
     voice: bool = False
+    voice_engine: VoiceEngine = "realtime"
     voice_page: int | None = Field(default=None, strict=True, ge=1, le=100000)
     voice_language: str = Field("", pattern=_VOICE_LANGUAGE)
     # Context is PAGES from the user's knowledge base: `pages` (several — a
@@ -596,6 +598,7 @@ def _transcriber(rt: dict) -> dict | None:
 def ai_models(request: Request):
     user_id = require_user_id(request)
     rt = ai_runtime(user_id)
+    voice = not request.state.is_guest and realtime_connection(rt) is not None
     return {
         "enabled": rt["enabled"],
         # [{id: "<pid>:<model>", provider, provider_name, model, native_pdf, shared, billing,
@@ -622,7 +625,10 @@ def ai_models(request: Request):
         # an OpenAI-protocol key; the chat's mic shows only then). The same
         # entries /ai/transcribe picks from, models picked or not.
         "transcribe": any(ai_protocols.of(conf).transcription(conf) for conf in rt["providers"].values()),
-        "realtime": not request.state.is_guest and realtime_connection(rt) is not None,
+        # Older clients read only realtime. Older servers ignore voice_engine,
+        # so a new client needs an explicit signal before it can start Live.
+        "realtime": voice,
+        "voice_engines": ["realtime", "live"] if voice else [],
         # The connection dictation goes through with the chat model as the
         # hint (ai_settings.transcriber_of), null when none can take it:
         # the Speech to text row of Settings → AI → Models names it.
@@ -1482,6 +1488,7 @@ _SDP_LIMIT = 64 * 1024
 
 class RealtimeRequest(BaseModel):
     sdp: str = Field(max_length=_SDP_LIMIT)
+    voice_engine: VoiceEngine = "realtime"
     language: str = Field("", pattern=_VOICE_LANGUAGE)
     model_hint: str = Field("", max_length=MAX_PICK_LEN)
 
@@ -1492,7 +1499,8 @@ class _NoVoiceRedirects(HTTPRedirectHandler):
 
 
 def _audio_sdp(sdp: str) -> bool:
-    return sdp.startswith(("v=0\r\n", "v=0\n")) and "\nm=audio " in sdp and "\0" not in sdp
+    return (sdp.startswith(("v=0\r\n", "v=0\n")) and "\nm=audio " in sdp and "\0" not in sdp
+            and "\nm=video " not in sdp and len(sdp.encode()) <= _SDP_LIMIT)
 
 
 @router.post("/ai/realtime")
@@ -1505,24 +1513,28 @@ def ai_realtime(payload: RealtimeRequest, request: Request):
     conf = realtime_connection(ai_runtime(user_id, refresh=False), payload.model_hint)
     if not conf:
         raise HTTPException(503, "Voice mode needs a personal OpenAI API key in Settings → AI → Models.")
-    req = ai_protocols.of(conf).realtime_request(conf, payload.sdp, payload.language)
+    protocol = ai_protocols.of(conf)
+    req = protocol.voice_request(conf, payload.voice_engine, payload.sdp, payload.language)
+    # The Live JSON envelope escapes the SDP's line breaks. Validate the
+    # extracted answer against the same byte limit as the bare Realtime SDP.
+    limit = 2 * _SDP_LIMIT if payload.voice_engine == "live" else _SDP_LIMIT
     try:
         with net_proxy.build_opener(_NoVoiceRedirects()).open(req, timeout=15) as response:
-            answer = response.read(_SDP_LIMIT + 1)
-        if len(answer) > _SDP_LIMIT or not _audio_sdp(sdp := answer.decode()):
+            answer = response.read(limit + 1)
+        if len(answer) > limit or not _audio_sdp(sdp := protocol.voice_answer(payload.voice_engine, answer)):
             raise HTTPException(502, "OpenAI returned an invalid voice session answer.")
     except urllib.error.HTTPError as error:
         # The provider's error text may echo credentials or network addresses.
         error.close()
         if error.code == 429:
-            raise HTTPException(429, "OpenAI Realtime has reached a rate or usage limit.")
+            raise HTTPException(429, "OpenAI has reached a voice rate or usage limit.")
         if error.code in (401, 403):
-            raise HTTPException(502, "Check the OpenAI API key and its access to Realtime.")
+            raise HTTPException(502, "Check the OpenAI API key and its access to the voice engine.")
         raise HTTPException(502, f"OpenAI could not start a voice session (HTTP {error.code}).")
     except (OSError, ValueError, http.client.HTTPException) as error:
         if isinstance(getattr(error, "reason", error), TimeoutError):
-            raise HTTPException(504, "OpenAI Realtime did not respond in time.")
-        raise HTTPException(502, "Could not connect to OpenAI Realtime.")
+            raise HTTPException(504, "OpenAI did not respond in time.")
+        raise HTTPException(502, "Could not connect to OpenAI.")
     return JSONResponse({"sdp": sdp}, headers={"Cache-Control": "no-store"})
 
 
@@ -1797,7 +1809,9 @@ def _chat_scope(request: Request, ws: str, user_id: str, payload, runtime=None, 
             names = folder_path(conn, payload.folder)
         if not names:
             raise HTTPException(404, "That folder no longer exists")
-    states = tool_states(payload.permissions, granted=payload.granted, can_ask=can_ask and bool(user_id))
+    live_voice = payload.voice and payload.voice_engine == "live"
+    states = tool_states(payload.permissions, granted=payload.granted, can_ask=can_ask and bool(user_id),
+                         confirm_changes=live_voice)
     web = {}
     if states.get("web_search") != "off":
         engine = search_services.web_engine(user_id, runtime, entry)
@@ -1815,6 +1829,7 @@ def _chat_scope(request: Request, ws: str, user_id: str, payload, runtime=None, 
     return {**web, "type": payload.agent_scope, "folder": payload.folder, "folder_path": PATH_SEP.join(names),
             "page_id": payload.page_id, "read_chars": payload.read_char_limit,
             "permissions": states,
+            "live_voice": live_voice,
             # The agent prompt's approvals sentence stays once the conversation
             # allowed a tool, so it reads the same (ai_tools.agent_system).
             "granted": list(payload.granted),

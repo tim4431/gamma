@@ -336,6 +336,19 @@ def test_a_change_asks_first_and_runs_once_allowed(org, monkeypatch):
     assert opened[1]["messages"][-1]["content"].startswith("ok")
 
 
+def test_live_voice_requires_confirmation_even_for_previously_allowed_changes(org, monkeypatch):
+    c, ids = org
+    opened = _agent(monkeypatch, ("one", "rename_page", {"page_id": ids["a"], "title": "Approved"}),
+                    ("two", "rename_page", {"page_id": ids["b"], "title": "Declined"}))
+    _answers(monkeypatch, ids["user"], "once", "deny")
+    lines, _ = _chat(c, voice=True, voice_engine="live", permissions={**ALLOW_ALL, "delete": "off"},
+                     granted=["rename", "delete"])
+    assert [line["approval"]["once"] for line in lines if "approval" in line] == [True, True]
+    assert "delete_page" not in opened[0]["tools"]
+    assert props(c, ids["a"])["content"] == "Approved"
+    assert props(c, ids["b"])["content"] != "Declined"
+
+
 def test_a_paper_is_saved_only_once_the_user_allows_it(org, monkeypatch):
     """Save papers asks by default: the card names the paper, the folder and
     the source, and the ingest runs only after the user allowed it."""

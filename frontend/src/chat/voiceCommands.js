@@ -1,6 +1,15 @@
 const numbers = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen"
   + " fifteen sixteen seventeen eighteen nineteen twenty").split(" ");
 
+// Keep short commands ("停", "上", "no") even when the room is quiet.
+// Silence, punctuation and transcriber sound labels aren't interruptions.
+export function hasWords(text, interrupting) {
+  const phrase = text.normalize("NFKC").toLowerCase();
+  if (!/[\p{L}\p{N}]/u.test(phrase)) return false;
+  if (/^[[<(【]\s*(?:(?:background )?(?:noise|music|silence|breathing|inaudible)|背景音|底噪|噪音|噪声|杂音|音乐|静音|无声|听不清)\s*[\])>】][.。]*$/.test(phrase)) return false;
+  return !interrupting || !/^(?:u+h+|u+m+|h+m+|[嗯呃唔]+)[\s\p{P}]*$/u.test(phrase);
+}
+
 // This chooses who answers, never an action to execute. In a document,
 // leave questions (including "why?" and follow-ups) with the agent that
 // has the page, tools and conversation. Keep short reader controls fast.

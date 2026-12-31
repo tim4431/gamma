@@ -685,8 +685,12 @@ class Protocol:
         """Whether this connection supports voice conversations over WebRTC."""
         return False
 
-    def realtime_request(self, conf, sdp: str, language: str) -> URLRequest:
+    def voice_request(self, conf, engine: str, sdp: str, language: str) -> URLRequest:
         """Exchange a browser's SDP offer for an answer from the voice service."""
+        raise NotImplementedError
+
+    def voice_answer(self, engine: str, body: bytes) -> str:
+        """Extract the remote SDP, leaving provider session details on the server."""
         raise NotImplementedError
 
     def transcription(self, conf) -> int:

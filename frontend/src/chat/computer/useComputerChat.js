@@ -119,7 +119,7 @@ export const computerExportPath = (id) => `${API}/local-agents/chat/history/${en
 //   error         why it could not be read, "" once it was; reload()
 //                 reads it again
 //   busy          an action is on its way
-//   send(text, selections, choice, skills) → whether the turn was made,
+//   send(text, selections, choice, skills) → {turnId} on success, false otherwise,
 //   `choice` the conversation's {model, effort} (computerChat.modelChoice)
 //   and, for a conversation that begins, `dir` where it works (computerChat
 //   workPlace), `skills` the ones the message runs ([{id, name, args}];
@@ -240,8 +240,7 @@ export function useComputerChat(pageId, agent, setStatus, shown = null) {
     if (!key) return false;
     setBusy(true);
     try {
-      await run(bucketOf(key), key);
-      return true;
+      return (await run(bucketOf(key), key)) ?? true;
     } catch (err) {
       status.current?.(failed(err.message || String(err)));
       return false;
@@ -263,6 +262,7 @@ export function useComputerChat(pageId, agent, setStatus, shown = null) {
     });
     if (attempted.current?.id === body.id) attempted.current = null;
     keep(key, answer.conversation || null);
+    return { turnId: answer.turn?.id };
   }, (message) => t("Couldn't send to {agent}: {message}", { agent: label, message })), [act, keep, label]);
 
   // The person's answer to what the turn asks. One taken is left to the
