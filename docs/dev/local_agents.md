@@ -2380,9 +2380,9 @@ nobody else learns it exists), 403 for a token or the guest
 - **The picker.** App passes the list to ChatDock (`agents`, with this
   computer's listing as `localAgents`: the offered directories, and the
   agents found that the setup card offers, each tile led by its agent's
-  icon). The chat header's agent picker (`chat/AgentPicker.jsx`, a
-  `MenuSelect` pill before the header's buttons, reading "Codex on
-  TIM-PC") lists the agents by their icon and where they run ("Codex",
+  icon). The chat header's agent picker (`chat/AgentPicker.jsx`) is an
+  icon-only `MenuSelect` button with the selected agent's name in its
+  tooltip. Its menu lists agents by icon and where they run ("Codex",
   "Codex on TIM-PC"), a muted "offline" after another computer that is
   away and an amber "not ready" after one with a problem
   (`computerChat.agentHint`, the sentence the row's title; still

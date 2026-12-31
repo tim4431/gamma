@@ -3820,8 +3820,7 @@ export async function chatNavigationScenarios(env) {
       const button = (name) => page.getByRole("button", { name, exact: true });
       const tab = (name) => page.getByRole("tab", { name, exact: true });
       const arrange = async (name) => {
-        const pane = page.locator(".dockPane", { has: tab("Chat") });
-        await pane.getByRole("button", { name: "Arrange windows", exact: true }).click();
+        await tab("Chat").click({ button: "right" });
         await page.getByRole("menuitem", { name, exact: true }).click();
       };
       await waitForPdf(page);
@@ -3829,7 +3828,7 @@ export async function chatNavigationScenarios(env) {
       await button("Start listening").click();
       await listening(page);
       const peer = await page.evaluateHandle(() => window.rt.peer);
-      await page.locator(".dockPane", { has: tab("Chat") }).getByRole("button", { name: "Arrange windows", exact: true }).click();
+      await tab("Chat").click({ button: "right" });
       await page.keyboard.press("Escape");
       await page.getByRole("menu", { name: "Arrange windows" }).waitFor({ state: "hidden" });
       await arrange("Dock left");

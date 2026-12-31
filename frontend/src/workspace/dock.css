@@ -31,15 +31,13 @@
 }
 .dockBand { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; }
 .dockStrip.grouped .dockBand, .dockHeaderSlot { display: contents; }
-.dockStrip .dockArrange {
+.dockStrip .dockOverflow {
   grid-area: 1 / 2;
   align-self: center;
   margin: 0 var(--space-2);
-  color: var(--text-secondary);
-  cursor: grab;
-  touch-action: none;
+  font-size: var(--fs-xs);
+  font-weight: 600;
 }
-.dockStrip:not(.grouped) .dockArrange { align-self: start; margin-top: calc((var(--ctl-btn) - var(--ctl-icon-btn)) / 2); }
 .dockTabs {
   display: flex;
   min-width: 0;
@@ -76,7 +74,6 @@
   flex: 0 0 calc(100% / var(--dock-capacity));
   scroll-snap-align: start;
 }
-.dockOverflow { font-size: var(--fs-xs); font-weight: 600; }
 .dockGrip {
   display: flex;
   align-items: center;
@@ -97,7 +94,7 @@
   touch-action: none;
 }
 .dockGrip[aria-selected="true"] { font-weight: 600; }
-.dockGrip:active, .dockStrip .dockArrange:active { cursor: grabbing; }
+.dockGrip:active { cursor: grabbing; }
 .dockGrip:focus-visible, .dockTab .uiClose:focus-visible { outline-offset: -3px; }
 .dockGrip svg, .dockHeaderActions > button { flex: none; }
 .dockGripTitle { overflow: hidden; text-overflow: ellipsis; }
@@ -138,6 +135,9 @@
   width: var(--ctl-icon-btn);
   min-width: var(--ctl-icon-btn);
   justify-content: flex-end;
+}
+.dockHeaderActions[data-leading] {
+  min-width: calc(2 * var(--ctl-icon-btn) + var(--space-1));
 }
 @container dockHeader (max-width: 34rem) {
   .dockHeaderTools > .segGroup > .uiBtn > .segLabel { display: none; }

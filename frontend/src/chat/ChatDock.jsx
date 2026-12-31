@@ -2637,20 +2637,18 @@ export default function ChatDock({
   const queueOnly = draft ? steerNote(draft) : "";
   // The header leads its buttons with who answers, while there is more
   // than one agent to talk to (AgentPicker).
-  const headerContent = readOnly ? <span className="uiTag">{t("Read only")}</span> : <>
-    {agentList.length > 1 ? (
-      <AgentPicker agents={agentList} agent={agent} onAgent={chooseAgent} onManage={openSettings ? () => openSettings("agents") : null} />
-    ) : null}
-    {actions.length > 0 && !canSave && !onComputer ? (
-      <span className="uiTag" title={t("You can view this workspace: this conversation stays in this tab and isn't saved")}>
-        {t("Not saved")}
-      </span>
-    ) : null}
-  </>;
+  const agentPicker = !readOnly && agentList.length > 1 ? (
+    <AgentPicker agents={agentList} agent={agent} onAgent={chooseAgent} onManage={openSettings ? () => openSettings("agents") : null} />
+  ) : null;
+  const headerContent = readOnly ? <span className="uiTag">{t("Read only")}</span> : actions.length > 0 && !canSave && !onComputer ? (
+    <span className="uiTag" title={t("You can view this workspace: this conversation stays in this tab and isn't saved")}>
+      {t("Not saved")}
+    </span>
+  ) : null;
 
   return (
     <>
-    <InWindowHeader actions={actions}>{headerContent}</InWindowHeader>
+    <InWindowHeader actions={actions} leadingAction={agentPicker}>{headerContent}</InWindowHeader>
     <div className="chatPanel chatWindow">
       {onComputer ? <ComputerStrip side={side} bucket={chatKey} page={!!focusedBlockId} /> : <>
         {!readOnly && aiHealth && !aiHealth.ok ? (

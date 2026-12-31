@@ -1492,12 +1492,11 @@ runs, Codex, Claude Code and Antigravity, that the account turned on in
 Settings → AI → Local agents, and each agent on of each of the account's other computers shown
 to the server, "Codex on TIM-PC", one entry per computer, those that keep
 the page's work folder first, an offline one's listed offline). With more
-than one, the chat window's header leads its buttons with the agent
-picker (`chat/AgentPicker.jsx`, `data-guide="chat.agent"`): a frameless
-`MenuSelect` pill naming the one picked by its icon and `agentChoice`
-("Codex on TIM-PC"); in a header narrower than 27rem it is the icon and
-its chevron alone, the name its tooltip, so the window's buttons keep
-their place. Its menu lists the agents, each by its icon, and ends with
+than one agent, the chat header shows an icon-only `MenuSelect` button
+(`chat/AgentPicker.jsx`, `data-guide="chat.agent"`). Sparkles indicate
+Gamma AI and a bot indicates a computer agent. The tooltip and accessible
+name identify the selection using `agentChoice` ("Codex on TIM-PC").
+Its menu lists the agents, each by its icon, and ends with
 Manage agents… (Settings → AI → Local agents). A row of an agent that
 cannot answer now ends in a hint (`computerChat.agentHint`, a
 `MenuSelect` option's `trailing`): a muted "offline" for another computer

@@ -20,22 +20,23 @@ export function DockContent({ hidden, slot, children }) {
   );
 }
 
-export function InWindowHeader({ children, actions = [], help }) {
+// A leading action stays beside the other buttons even when they fold into More.
+export function InWindowHeader({ children, actions = [], leadingAction, help }) {
   const header = useContext(HeaderSlot);
-  if (header === undefined) return children;
+  if (header === undefined) return <>{children}{leadingAction}</>;
   if (!header) return null;
   return createPortal(
     <div className="dockHeaderTools">
       {children}
       <HelpFor help={help} />
-      {!!actions.length && <DockActions actions={actions} guideAnchor={header.guideAnchor} />}
+      {actions.length ? <DockActions actions={actions} leadingAction={leadingAction} guideAnchor={header.guideAnchor} /> : leadingAction}
     </div>, header.el);
 }
 
 // CSS gives the row the room left after the title and custom controls,
 // independently of the number of buttons in it. Measure the actual cell
 // (including touch sizing) so folding cannot feed back into the width.
-function useActionCount(count) {
+function useActionCount(count, hasLeading) {
   const rowRef = useRef(null);
   const [visible, setVisible] = useState(0);
   useLayoutEffect(() => {
@@ -44,14 +45,15 @@ function useActionCount(count) {
     const fit = () => {
       const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
       const width = row.firstElementChild.getBoundingClientRect().width;
-      if (width) setVisible(visibleActionCount(count, row.clientWidth, header.clientWidth, width, gap));
+      const room = row.clientWidth - (hasLeading ? width + gap : 0);
+      if (width) setVisible(visibleActionCount(count, room, header.clientWidth, width, gap));
     };
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(row);
     observer.observe(header);
     return () => observer.disconnect();
-  }, [count]);
+  }, [count, hasLeading]);
   return [visible, rowRef];
 }
 
@@ -81,8 +83,8 @@ function itemRows(items, done) {
 // Actions follow the visual order of the toolbar. Keep the trailing
 // buttons in place and move the leading ones to More, preserving their
 // toggles, choices, submenus, popovers and disabled states.
-function DockActions({ actions, guideAnchor }) {
-  const [count, rowRef] = useActionCount(actions.length);
+function DockActions({ actions, leadingAction, guideAnchor }) {
+  const [count, rowRef] = useActionCount(actions.length, !!leadingAction);
   // A tour must be able to point at and operate its actual button.
   const guided = guideAnchor && actions.find((a) => a.guide === guideAnchor);
   const visible = actions.slice(Math.max(0, actions.length - count));
@@ -132,7 +134,8 @@ function DockActions({ actions, guideAnchor }) {
     );
   };
   return (
-    <div className="ctlBtnRow dockHeaderActions" ref={rowRef}>
+    <div className="ctlBtnRow dockHeaderActions" data-leading={leadingAction ? true : undefined} ref={rowRef}>
+      {leadingAction}
       {!!away.length && (
         <button type="button" className={kind === "fold" || away.some((a) => a.open) ? "ctlBtn modeActive" : "ctlBtn"}
           data-popover={away.find((a) => a.open && a.popover)?.popover.name}
