@@ -194,8 +194,8 @@ Write in Markdown, move notes around and add tables.
 **Move and nest notes**
 
 1. Point at a note, then drag its **⋮⋮** handle
-2. The line shows where the note will land
-3. Drag further right to nest it under the note above
+2. Drag to a note’s top or bottom edge to place it at the same level
+3. Move over the middle of the text to nest, or left into the margin to move up a level
 4. Let go. <kbd>Tab</kbd> nests the note you are typing in, too
 
 **Edit a table**

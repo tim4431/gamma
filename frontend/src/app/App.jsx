@@ -45,7 +45,6 @@ import { pageHostUser, publicPath } from "../shared/lib/slug.js";
 import { API, apiJson, jsonInit, assetUrl, getShareToken, setShareView, withShare, withWorkspace, blockLinkUrl, setCurrentWorkspace, getCurrentWorkspace, setLinkName, makeId, fmtBytes, getDocIdForUrl, metaSourceInfo, resolvePdfUrl, probePdfUrl, setExpectedUser, getExpectedUser, usePersistedState, usePersistedFlag, copyFlavours, copyText, copyRich, escapeHtml } from "../shared/lib/utils";
 import {
   AutoGrowTextarea,
-  BlockDropIndicator,
   GammaNavContext,
   PopoverAnchor,
   useCopied,
@@ -53,7 +52,8 @@ import {
 } from "../shared/ui/Widgets";
 import { OpenTabs } from "../workspace/OpenTabs.jsx";
 import { BlockTree, _dragState } from "../editor/BlockTree";
-import { blockDrop, useBlockDrop } from "../editor/blockDrop.js";
+import { blockDrop, moveDroppedBlocks, rowDropTarget } from "../editor/blockDrop.js";
+import { BlockDropIndicator } from "../editor/BlockDropIndicator";
 import { ReviewMode } from "../editor/ReviewMode";
 import { noteReview } from "../chat/noteReview.js";
 import { decisionLog } from "../chat/decisionLog.js";
@@ -149,11 +149,7 @@ import {
   flattenBlocks,
   blockPosition,
   blockQuote,
-  isDescendant,
-  findBlockContext,
-  extractBlock,
   insertSibling,
-  insertChild,
   addHighlightAsBlock,
   blocksToHighlights,
   acceptedPosition,
@@ -651,10 +647,6 @@ configureTextSessions({
 // The account's Editing / Reviewing switched in another tab or on another
 // device (the account's nudge, collaboration/usePageCollab.js): read again.
 editingModes.listen(window);
-
-// The drop line over the notes, the one reader of its store
-// (editor/blockDrop.js): a dragover that moves the line renders this alone.
-const BlockDropLine = () => <BlockDropIndicator target={useBlockDrop()} />;
 
 // The share popover's invite box: the account directory as a picker, fetched
 // only while the popover is open (the box mounts with it).
@@ -4584,7 +4576,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const pendingJumpRef = useRef(null);
   const [pdfJumpReq, setPdfJumpReq] = useState(0);
   // The drop line over the notes: editor/blockDrop.js's store, which only
-  // the line reads (BlockDropLine), and BlockTree.jsx's rows and editor
+  // the line reads (BlockDropIndicator), and BlockTree.jsx's rows and editor
   // reach through window._gammaSetDropTarget.
   useEffect(() => {
     window._gammaSetDropTarget = blockDrop.show;
@@ -4595,7 +4587,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     // handle's onDragStart marks it, and a drop only hides the line —
     // onBlockDrop still reads _dragState.dropTarget.
     const reset = () => {
-      _dragState.draggingId = null;
       _dragState.draggingIds = null;
       _dragState.fragment = null;
       _dragState.dropTarget = null;
@@ -11251,6 +11242,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // started; highlights keep theirs. A page whose document is no PDF has no
   // notes file: its notes are Gamma's own.
   const notesLocked = vaultNotesLocked(vaultState, doc);
+  // Rows handle their own drops. Only a note grip can land in the gaps
+  // between them, in the indents or on the blank canvas below the tree.
+  const inNoteGap = (e) => !homeMode && !readOnly && !notesLocked && _dragState.draggingIds &&
+    (e.target === e.currentTarget || e.target.matches(".blockChildren, .notesTail"));
   const notesTail = !homeMode && !readOnly && !notesLocked && focusedBlockId ? (
     <div className={"notesTail" + (noteBlocks.length ? "" : " isEmpty")} data-motion-key="tail"
       onMouseDown={(e) => { e.preventDefault(); editTail(); }}>
@@ -11838,7 +11833,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             </div>
           </div>}
 
-          <div className={`blockList${aiScan ? " aiPageRead" : ""}`} ref={notesTextScale.ref} style={notesTextScale.style}>
+          <div className={`blockList${aiScan ? " aiPageRead" : ""}`} ref={notesTextScale.ref} style={notesTextScale.style}
+            onDragOver={(e) => { if (inNoteGap(e)) rowPropsRef.current?.onBlockDragOver(e, null); }}
+            onDragLeave={(e) => { if (inNoteGap(e)) blockDrop.hideSoon(); }}
+            onDrop={(e) => { if (inNoteGap(e)) rowPropsRef.current?.onBlockDrop(e); }}>
             {notesTextScale.badge}
             {/* Over the library's root: the pages viewed lately, then what is pinned. */}
             {homeReady && homeAtRoot && lib.history && recentItems.length ? (
@@ -11948,6 +11946,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   onSelectAll: readOnly ? undefined : blockSel.selectEvery,
                   onHandleSelect: blockSel.handleSelect,
                   dragSelection: blockSel.dragSelection,
+                  notesLocked,
                   onSelectionAction: blockSel.run,
                   view,
                   foldMoving: foldMovesRef.current.get(view),
@@ -12268,100 +12267,41 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   },
                   onStatus: (msg) => setStatus(msg),
                   onBlockDragOver: (e, block) => {
+                    const { draggingIds, fragment } = _dragState;
+                    if (!draggingIds && !fragment) return;
                     e.preventDefault();
-                    e.dataTransfer.dropEffect = "move";
-                    // Only a block's ⋮⋮ drag or an object frame's drag shows
-                    // where it lands: a link or text selection dragged over
-                    // the notes has no dragend to take the line away again.
-                    // A line moves only when the target, side, depth or
-                    // rectangle changed (blockDrop.show), so a dragover that
-                    // changes none of them renders nothing.
-                    const frag = _dragState.fragment;
-                    if (!_dragState.draggingId && !frag) return;
-                    const wrap = e.currentTarget.closest(".sortableBlockWrap");
-                    const r = wrap ? wrap.getBoundingClientRect() : e.currentTarget.getBoundingClientRect();
-                    const px = e.clientX;
-                    const py = e.clientY;
-                    if (frag) {
-                      // An object: over the row's middle it goes INTO the
-                      // block, at the gap nearest the pointer; near the top
-                      // or bottom edge it becomes a block of its own.
-                      const edge = Math.min(14, Math.max(6, r.height * 0.3));
-                      const rendered = e.currentTarget.querySelector(".blockRendered");
-                      if (rendered && py - r.top > edge && r.bottom - py > edge) {
-                        const gap = dropGapAtPoint(rendered, block.content || "", py);
-                        if (gap) {
-                          const rr = rendered.getBoundingClientRect();
-                          const dt = { targetId: block.id, inside: true, offset: gap.offset, rect: { top: gap.y, left: rr.left, width: rr.width } };
-                          _dragState.dropTarget = dt;
-                          blockDrop.show(dt);
-                          return;
-                        }
-                      }
-                    }
-                    const above = frag ? py < r.top + r.height / 2 : (py - r.top) <= 16;
-                    const td = parseInt((wrap || e.currentTarget).getAttribute("data-depth") || "0", 10);
-                    const nested = (px - r.left) > 62;
-                    const dt = { targetId: block.id, above, depth: nested ? td + 1 : td, rect: { top: r.top, left: r.left, width: r.width, bottom: r.bottom } };
+                    const dt = readOnly || notesLocked ? null
+                      : rowDropTarget(e, block, treeById, draggingIds, fragment && dropGapAtPoint);
+                    e.dataTransfer.dropEffect = dt ? "move" : "none";
                     _dragState.dropTarget = dt;
                     blockDrop.show(dt);
                   },
-                  // Hides the line, deferred (blockDrop.hideSoon). The
-                  // computed target stays — a drop right after a leave still
-                  // lands where the line was; a drop elsewhere goes through
-                  // the window's drop/dragend reset instead.
                   onBlockDragLeave: () => blockDrop.hideSoon(),
-                  onBlockDrop: (e, block) => {
+                  onBlockDrop: (e) => {
+                    const { dropTarget: dt, draggingIds, fragment: frag } = _dragState;
+                    if (!draggingIds && !frag) return;
                     e.preventDefault();
-                    const dt = _dragState.dropTarget;
                     blockDrop.show(null);
                     _dragState.dropTarget = null;
-                    _dragState.draggingId = null;
-                    const frag = _dragState.fragment;
-                    _dragState.fragment = null;
-                    const many = _dragState.draggingIds;
                     _dragState.draggingIds = null;
-                    // A locked page's notes stay where its file has them.
+                    _dragState.fragment = null;
                     if (!dt || readOnly || notesLocked) return;
-                    // Where the indicator's depth puts a dropped block: under
-                    // the target, beside it, or beside one of its ancestors.
-                    const placement = (tree) => {
-                      const ctx = findBlockContext(tree, dt.targetId);
-                      if (!ctx) return null;
-                      if (dt.depth === ctx.depth + 1) return { type: "child", id: dt.targetId };
-                      if (dt.depth === ctx.depth) return { type: "sibling", id: dt.targetId, above: dt.above };
-                      if (dt.depth < ctx.depth && ctx.ancestors[dt.depth]) return { type: "sibling", id: ctx.ancestors[dt.depth], above: dt.above };
-                      return null;
-                    };
+                    const target = dt.inside ? { type: "inside", id: dt.targetId, offset: dt.offset } : dt.placement;
+                    if (!treeById.has(target.id)) return;
                     if (frag) {
                       const found = objectAt(frag.blockId, frag.kind, frag.idx);
-                      const target = dt.inside ? { type: "inside", id: dt.targetId, offset: dt.offset } : placement(blocks);
-                      const next = found && target ? moveObjectInTree(blocks, { sourceId: frag.blockId, obj: found.obj, target }) : null;
-                      if (next) setBlocks(next);
+                      const next = found && moveObjectInTree(blocks, { sourceId: frag.blockId, obj: found.obj, target });
+                      if (next) {
+                        setBlocks(next);
+                        if (target.type === "child") setView((v) => revealUnder(next, v, target.id));
+                      }
                       return;
                     }
-                    // The selection's notes, dragged by one of their handles:
-                    // taken out together, put back one after another.
-                    if (many) {
-                      if (many.some((id) => isDescendant(blocks, id, dt.targetId))) return;
-                      const moved = many.map((id) => findBlock(blocks, id)).filter(Boolean);
-                      const remaining = removeBlocks(blocks, many);
-                      const where = placement(remaining);
-                      if (where) setBlocks(insertBlocks(remaining, where, moved));
-                      return;
-                    }
-                    const sourceId = e.dataTransfer.getData("text/plain");
-                    if (!sourceId || sourceId === dt.targetId) return;
-                    if (isDescendant(blocks, sourceId, dt.targetId)) return;
-                    const extracted = extractBlock(blocks, sourceId);
-                    if (!extracted) return;
-                    const { extracted: sourceBlock, remaining } = extracted;
-                    const where = placement(remaining);
-                    if (!where) return;
-                    const next = where.type === "child"
-                      ? insertChild(remaining, where.id, sourceBlock, false)
-                      : insertSibling(remaining, where.id, sourceBlock, !where.above);
-                    if (next) setBlocks(next);
+                    const next = moveDroppedBlocks(blocks, draggingIds, target);
+                    if (next === blocks) return;
+                    for (const id of draggingIds) keepOpenEditor(id);
+                    setBlocks(next);
+                    if (target.type === "child") setView((v) => revealUnder(next, v, target.id));
                   },
                 };
                 rowPropsRef.current = rowProps;
@@ -12390,7 +12330,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                       {notesTail}
                     </ListMotion>
                     {notesReplayDock}
-                    <BlockDropLine />
+                    <BlockDropIndicator />
                   </>
                 );
               })()

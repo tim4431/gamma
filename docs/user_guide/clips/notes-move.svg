@@ -196,6 +196,9 @@ svg { --accent: #92620e; --accent-bg: #f4e8cf; --accent-fill: #80530a; --accent-
       <path class="m-glyph" d="M270 94h9v6.5h-5l-2.5 2.2v-2.2h-1.5zM288 95.5l5 5M293 95.5l-5 5" />
     </g>
   </g>
+  <g class="m-leave" style="--m-at: 3.6">
+    <rect class="m-halo m-light" style="--m-at: 2.8" x="48" y="40" width="252" height="20" rx="4" />
+  </g>
   <rect class="m-line-dim" x="64" y="48" width="164" height="4" rx="2" />
   <rect class="m-line-dim" x="64" y="120" width="144" height="4" rx="2" />
   <g class="m-move" style="--m-at: 3.6; --m-dx: 0; --m-dy: -24">
@@ -212,21 +215,25 @@ svg { --accent: #92620e; --accent-bg: #f4e8cf; --accent-fill: #80530a; --accent-
   </g>
   <g class="m-leave" style="--m-at: 3.6">
     <g class="m-light" style="--m-at: 1.95">
-      <g class="m-move" style="--m-at: 2.85; --m-dx: -16; --m-dy: 0">
-        <path class="m-link" d="M62 62H300" />
+      <path class="m-link m-light" style="--m-at: 2.8" d="M56 53V58Q56 62 60 62H72" />
+      <path class="m-link" d="M72 62H300" />
+      <g class="m-move" style="--m-at: 2.8; --m-dx: -16; --m-dy: 0">
+        <path class="m-link" d="M72 62H88" />
+        <circle class="m-chip-on" cx="72" cy="62" r="3" />
       </g>
     </g>
   </g>
   <circle class="m-ripple m-press" style="--m-at: 1.35" cx="43" cy="103" r="7" />
-  <g class="m-move" style="--m-at: 4.2; --m-dx: -72; --m-dy: -108">
+  <g class="m-move" style="--m-at: 4.2; --m-dx: -72; --m-dy: -112">
     <g class="m-move" style="--m-at: 2.6; --m-dx: -102; --m-dy: 0">
-      <g class="m-move" style="--m-at: 1.5; --m-dx: 13; --m-dy: 47">
+      <g class="m-move" style="--m-at: 1.5; --m-dx: 13; --m-dy: 51">
         <g class="m-move" style="--m-at: 0.3; --m-dx: 157; --m-dy: 93">
           <g class="m-leave" style="--m-at: 3.6">
             <g class="m-light" style="--m-at: 1.4">
-              <rect class="m-shadow" x="195" y="153" width="14" height="16" rx="3" />
-              <rect class="m-chip" x="194" y="151" width="14" height="16" rx="3" />
-              <path class="m-glyph" d="M199 155h.01M203 155h.01M199 159h.01M203 159h.01M199 163h.01M203 163h.01" />
+              <rect class="m-shadow" x="220" y="181" width="66" height="16" rx="4" />
+              <rect class="m-card" x="218" y="179" width="66" height="16" rx="4" />
+              <path class="m-link" d="M219 182V192" />
+              <rect class="m-line-dim" x="226" y="185" width="50" height="4" rx="2" />
             </g>
           </g>
           <g transform="translate(202.4 162.4) scale(0.8)">

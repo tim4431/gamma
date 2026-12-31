@@ -440,9 +440,9 @@ sign-in live in the settings feature (`useProviderEditor`,
 results and the login check.
 
 Split `shared/ui/Widgets.jsx` by ownership: generic controls stay shared;
-workspace docks (`DockPane`) and chat/editor rendering
-(`ChatMarkdown`, `GammaLinkCard`, `BlockDropIndicator`) belong with their
-feature. The transfer dialogs already live in `transfers/`, and the tab
+workspace docks (`DockPane`) and chat rendering
+(`ChatMarkdown`, `GammaLinkCard`) belong with their feature.
+`BlockDropIndicator` already lives in `editor/`, the transfer dialogs in `transfers/`, and the tab
 strip (`OpenTabs`) in `workspace/`.
 The colour palette is `shared/model/palette.js` (its React context
 `shared/ui/paletteContext.js`) and the zoom limits are

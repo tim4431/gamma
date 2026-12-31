@@ -467,6 +467,9 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   min-width: 0;
 }
 
+.blockChildren, .blockDropPreview {
+  --note-indent: calc(var(--space-7) + var(--space-1));
+}
 .blockList {
   flex: 1;
   overflow-y: auto;
@@ -2298,7 +2301,46 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
 /* a page dragged over it, which a drop moves to the library */
 .topbar .homeBtn.dragOver:not(:disabled) { color: var(--accent); background: var(--accent-bg); box-shadow: inset 0 0 0 1px var(--accent-fill); }
 
-/* --- drag-and-drop (Phase A: bigger, whiter, in-row, tight to dot column) --- */
+/* The native drag image. Only the snapshot follows the pointer. */
+.blockDragCard {
+  position: fixed;
+  top: 0;
+  left: -100vw;
+  max-width: min(16rem, 42vw);
+  padding: var(--space-2) var(--space-4);
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-1);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* Clip the proposed parent and the guide to the notes pane. The overlay
+   never changes the geometry of the rows under the pointer. */
+.blockDropPreview {
+  position: fixed;
+  overflow: hidden;
+  z-index: var(--z-popover);
+  pointer-events: none;
+}
+/* During native drag, :hover can stay on the first row the grip passed.
+   Keep that row's tools and hover fill out of the preview. */
+.blockList[data-block-drop] .blockRow:hover:not(.selected, .focused) { background-color: transparent; }
+.blockList[data-block-drop] .sortableBlockWrap:is(:hover, :active) :is(.rowHandles, .rowTools) { opacity: 0; }
+.blockList[data-block-drop] .rowHandles:has(> .dragHandle:active) + .blockRowWrap { opacity: 0.45; }
+.blockDropParent {
+  position: absolute;
+  /* Some themes have opaque accent backgrounds. The note stays legible
+     through this overlay in every theme. */
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+}
 .dropIndicator {
   position: fixed;
   height: 2px;
@@ -2306,7 +2348,44 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
   pointer-events: none;
   z-index: var(--z-popover);
   transform: translateY(-1px);
-  transition: left 25ms var(--ease-out); /* ds-allow: follows the pointer */
+}
+.blockDropLine {
+  position: absolute;
+  border-radius: var(--radius-full);
+}
+.blockDropLine.child,
+.blockDropLine.child + .blockDropEdge { margin-left: var(--note-indent); }
+/* Start the line at the future fold caret. Reinforce the parent's own
+   vertical guide and turn the last few pixels towards the new row. */
+.blockDropBranch {
+  position: absolute;
+  box-sizing: border-box;
+  right: 100%;
+  bottom: 0;
+  width: var(--note-indent);
+  border: solid var(--accent);
+  border-width: 0 0 2px 2px;
+  border-bottom-left-radius: var(--radius-sm);
+}
+.blockDropLine::after {
+  content: "";
+  position: absolute;
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-full);
+  background: var(--bg-surface);
+}
+.blockDropEdge {
+  position: absolute;
+  z-index: var(--z-popover);
+  transform: translateX(-50%);
+  color: var(--accent-text);
+  background: var(--bg-surface);
+  border-radius: var(--radius-full);
 }
 .sortableBlockWrap {
   position: relative;
@@ -2319,8 +2398,7 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
    and get a rounded pill background when hovered themselves. They stand 6px
    left of the row's box, in the indent at depth and in .blockList's padding
    at the top level. Further left is the sash's 6px touch margin, where a
-   press would resize the pane. The drop rule in
-   App's onBlockDragOver counts the 30px that stay inside the box. */
+   press would resize the pane. The whole gutter accepts a block drop. */
 .sortableBlockWrap > .rowHandles {
   flex: 0 0 auto;
   display: flex;
@@ -2333,8 +2411,7 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
 /* Shown, they cover the guide of the notes they are among (.blockChildren),
    which runs under them. */
 .sortableBlockWrap:hover > .rowHandles { background: var(--bg-surface); }
-/* Both handles: a flat 18px-wide hit box that appears on row hover, and
-   takes no press while it is out of sight. */
+/* The two 18px icons appear on row hover and take no press while hidden. */
 .rowHandles > .addHandle,
 .rowHandles > .dragHandle {
   flex: 0 0 18px;
@@ -2356,10 +2433,27 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
   cursor: pointer;
 }
 .rowHandles > .dragHandle {
+  position: relative;
+  z-index: 1; /* keep the extra grip area above the row during fade-in */
   margin-right: 0;
   cursor: grab;
   -webkit-user-drag: element;
 }
+/* The whole first line takes a grip press. Extend into the empty fold
+   space on a leaf, keeping the + and any fold button fully reachable. */
+.rowHandles > .dragHandle::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  height: calc(var(--row-line) + 6px);
+  left: 0;
+  right: calc(-1 * var(--space-1));
+}
+.rowHandles > .dragHandle[data-leaf]::before { right: calc(-1 * var(--space-4)); }
+/* Keep the pressed grip hit-testable when the first mouse move leaves
+   the row before the browser has dispatched dragstart. */
+.rowHandles > .dragHandle:active,
 .sortableBlockWrap:is(:hover, :focus-within, :has(:hover)) > .rowHandles > :is(.dragHandle, .addHandle),
 .rowHandles > :is(.dragHandle, .addHandle)[data-guide-active] {
   opacity: 1;
@@ -2400,7 +2494,7 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
    middle of its fold caret. */
 .blockChildren {
   --guide-x: calc(var(--notes-gutter) - var(--space-7) - 1px);
-  padding-left: calc(var(--space-7) + var(--space-1));
+  padding-left: var(--note-indent);
   background: linear-gradient(var(--border-subtle), var(--border-subtle)) var(--guide-x) 0 / 1px 100% no-repeat;
 }
 

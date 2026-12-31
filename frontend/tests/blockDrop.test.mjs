@@ -3,9 +3,63 @@
 // the next row's dragover comes first.
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { blockDrop } from "../src/editor/blockDrop.js";
+import { blockDestination, blockDrop, blockDropZone, moveDroppedBlocks } from "../src/editor/blockDrop.js";
+import { flattenBlocks } from "../src/shared/model/blockModel.js";
 
-const beside = (top, above = true, depth = 0) => ({ targetId: "b1", above, depth, rect: { top, left: 10, width: 300, bottom: top + 24 } });
+const beside = (top, above = true, depth = 0, id = "b1") => ({
+  placement: { type: "sibling", id, above }, depth, rect: { top, left: 10, right: 12 },
+});
+
+test("the middle of the text nests, both edges and the handle reorder", () => {
+  const zone = (x, y, height = 28) => blockDropZone(x, y, 120, height);
+  assert.equal(zone(210, 3), "before");
+  assert.equal(zone(210, 25), "after");
+  assert.equal(zone(128, 14), "child");
+  assert.equal(zone(121, 14), "after", "moving only as far as the first letter still sorts");
+  assert.equal(zone(210, 8), "before");
+  assert.equal(zone(210, 20), "after");
+  assert.equal(zone(110, 10), "before");
+  assert.equal(zone(110, 18), "after");
+  assert.equal(zone(210, 20, 600), "child", "the edges of a tall block stay small");
+});
+
+test("nesting holds through a small wobble but releases back into the gutter or either edge", () => {
+  const zone = (x, y) => blockDropZone(x, y, 120, 28, true);
+  assert.equal(zone(125, 8), "child");
+  assert.equal(zone(125, 20), "child");
+  assert.equal(zone(125, 5), "before");
+  assert.equal(zone(125, 23), "after");
+  assert.equal(zone(122, 14), "after");
+});
+
+const note = (id, ...children) => ({ id, children });
+const tree = [note("a", note("b", note("c"))), note("d", note("e")), note("f")];
+const byId = new Map(flattenBlocks(tree).map((b) => [b.id, b]));
+
+test("the advertised parent and level match the moved roots, including a first child and an outdent", () => {
+  for (const [ids, id, zone, want] of [
+    [["d", "f"], "b", "child", [note("a", note("b", tree[1], tree[2], note("c")))]],
+    [["d"], "b", "after", [note("a", tree[0].children[0], tree[1]), tree[2]]],
+    [["c"], "a", "after", [note("a", note("b")), note("c"), tree[1], tree[2]]],
+  ]) {
+    const preview = blockDestination(byId, ids, id, zone);
+    const moved = moveDroppedBlocks(tree, ids, preview.placement);
+    assert.deepEqual(moved, want);
+    for (const b of flattenBlocks(moved).filter((b) => ids.includes(b.id))) {
+      assert.equal(b.parentId, preview.parentId);
+      assert.equal(b.depth, preview.depth);
+    }
+  }
+});
+
+test("invalid targets, a stale selection and a move to the same gap leave the tree alone", () => {
+  for (const id of ["a", "c", "d", "e", "gone"]) {
+    assert.equal(blockDestination(byId, ["a", "d"], id, "child"), null);
+  }
+  for (const [ids, id] of [[["a"], "c"], [["d"], "gone"], [["c", "gone"], "a"], [["a", "b"], "f"], [["b"], "a"]]) {
+    assert.equal(moveDroppedBlocks(tree, ids, { type: "child", id }), tree);
+  }
+});
 
 test("a dragover measuring the same line tells no one; another side, depth, row or place does", () => {
   let renders = 0;
@@ -16,7 +70,7 @@ test("a dragover measuring the same line tells no one; another side, depth, row 
     blockDrop.show(beside(100));
     blockDrop.show(beside(100));
     assert.equal(renders, 1, "the pointer moved within the same half of the same row");
-    for (const next of [beside(100, false), beside(100, false, 1), { ...beside(100, false, 1), targetId: "b2" }, beside(140)]) blockDrop.show(next);
+    for (const next of [beside(100, false), beside(100, false, 1), beside(100, false, 1, "b2"), beside(140)]) blockDrop.show(next);
     assert.equal(renders, 5);
     blockDrop.show({ targetId: "b1", inside: true, offset: 4, rect: { top: 120, left: 10, width: 300 } });
     blockDrop.show({ targetId: "b1", inside: true, offset: 9, rect: { top: 120, left: 10, width: 300 } });

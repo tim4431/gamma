@@ -550,26 +550,52 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     assertNoProblems(page);
   });
 
-  await step("notes: dragging a block's handle moves it; the drop line steps in where a drop nests, in step with the row's text, and never outlives the drag (#88)", async () => {
-    const handle = (text) => page.locator(".sortableBlockWrap", { hasText: text }).first().locator(".dragHandle").first().elementHandle();
+  await step("notes: dragging a block previews the exact level and gap, and the line never outlives the drag (#88)", async () => {
+    const wrap = (text) => page.locator(".sortableBlockWrap", { hasText: text }).first();
+    const handle = (text) => wrap(text).locator(".dragHandle").first().elementHandle();
     const line = page.locator(".dropIndicator");
-    // A drop nests once the pointer passes the start of the row's text, and the
-    // line says so: it steps in by one indent, clear of the handles' gutter.
+    const preview = page.locator(".blockDropPreview");
+    const caretX = async (text) => {
+      const box = await wrap(text).locator(".blockRow > :first-child").first().boundingBox();
+      return box.x + box.width / 2;
+    };
+    const at = (x, y, what) => until(async () => {
+      const box = await line.boundingBox();
+      return box && Math.abs(box.x - x) < 1 && Math.abs(box.y + box.height / 2 - y) < 1;
+    }, { what });
+    const over = (text, fraction) => wrap(text).evaluate((el, fraction) => {
+      const r = el.getBoundingClientRect();
+      el.querySelector(".blockBody").dispatchEvent(new DragEvent("dragover", {
+        bubbles: true, cancelable: true, dataTransfer: window.__e2eDrag.dt,
+        clientX: r.right - 60, clientY: r.top + fraction * r.height,
+      }));
+    }, fraction);
     let drag = await startDrag(page, await handle("third"), "first");
     await line.waitFor({ timeout: 5000 });
-    const dragOverText = (text, dx) => page.locator(".sortableBlockWrap", { hasText: text }).last().evaluate((wrap, dx) => {
-      const textLeft = wrap.querySelector(".blockRendered").getBoundingClientRect().left;
-      const row = wrap.querySelector(".blockRow");
-      row.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: window.__e2eDrag.dt, clientX: textLeft + dx, clientY: row.getBoundingClientRect().top + 4 }));
-      return { textLeft, rowLeft: row.getBoundingClientRect().left };
-    }, dx);
-    for (const [text, sibling, nested] of [["first", -22, -8], ["second", -8, 6]]) {
-      for (const [dx, want, what] of [[-2, sibling, "a sibling"], [2, nested, "nested"]]) {
-        const { textLeft, rowLeft } = await dragOverText(text, dx);
-        await until(async () => Math.abs((await line.boundingBox()).x - (textLeft + want)) < 1, { what: `the line for ${what} on "${text}", ${want}px from its text` });
-        assert((await line.boundingBox()).x >= rowLeft, `the line for ${what} on "${text}" starts in the row, not over the handles`);
-      }
-    }
+    const a = await wrap("first").boundingBox(), b = await wrap("second").boundingBox();
+    const first = await caretX("first"), second = await caretX("second");
+    await at(first, a.y, "before first at the top level");
+    assertEq(await preview.locator(".blockDropParent, .blockDropBranch").count(), 0, "a top-level drop has no parent guide");
+    await over("first", 0.9);
+    await at(first, b.y + b.height, "after the entire first branch");
+    await over("first", 0.5);
+    await at(second, a.y + a.height, "first child, ahead of the old children");
+    const checkBranch = async (row, from, to) => {
+      const parent = await preview.locator(".blockDropParent").boundingBox();
+      const guide = await preview.locator(".blockDropBranch").boundingBox();
+      assert(Math.abs(parent.y - row.y) < 1, "the receiving parent lights up");
+      assert(Math.abs(guide.x - from) < 1 && Math.abs(guide.x + guide.width - to) < 1,
+        "the guide connects the parent caret to the future child column");
+      assertEq(await preview.textContent(), "", "the preview shows the relationship without text");
+    };
+    await checkBranch(a, first, second);
+    await over("second", 0.1);
+    await at(second, b.y, "a sibling of second lines up with it");
+    await over("second", 0.5);
+    await at(second + (second - first), b.y + b.height, "one more real indent at depth");
+    await checkBranch(b, second, second + (second - first));
+    await over("third", 0.5);
+    await line.waitFor({ state: "detached", timeout: 5000 });
     await drag.finish("elsewhere");
     await line.waitFor({ state: "detached", timeout: 5000 });
     // A handle drag shows the line and the drop moves the block.
@@ -594,7 +620,73 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     await drag.finish("drop");
     await saved([{ content: "first", children: [{ content: "second", children: [] }] }, { content: "third", children: [] }], "moved back");
     assertEq(await line.count(), 0, "no drop line after the drop");
+    // The native hit areas include the handles and the blank indent.
+    // Nesting opens a folded parent, then a move straight left promotes
+    // the same note to the gap beyond that parent's last descendant.
+    const carry = async (x, y) => {
+      await wrap("third").hover();
+      const grip = await (await handle("third")).boundingBox();
+      await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+      await page.mouse.down();
+      // A quick drag can leave the handle's row in one mouse move.
+      await page.mouse.move(x, y);
+      await page.mouse.move(x + 1, y);
+      await page.mouse.move(x + 2, y);
+    };
+    await wrap("first").locator(".collapseBtn").first().click();
+    await wrap("second").waitFor({ state: "detached" });
+    const folded = await wrap("first").boundingBox();
+    await carry(first + 50, folded.y + folded.height / 2);
+    await at(second, folded.y + folded.height, "a nested slot under a folded row");
+    await page.mouse.up();
+    await saved([{ content: "first", children: [{ content: "third", children: [] }, { content: "second", children: [] }] }], "nested first");
+    await wrap("second").waitFor();
+    const nested = await wrap("third").boundingBox(), last = await wrap("second").boundingBox();
+    await carry(folded.x + 10, nested.y + nested.height / 2);
+    await at(first, last.y + last.height, "left in the indent, after the parent");
+    await page.mouse.up();
+    await saved([{ content: "first", children: [{ content: "second", children: [] }] }, { content: "third", children: [] }], "promoted");
+    await preview.waitFor({ state: "detached" });
+    assertEq(await page.locator(".blockList[data-block-drop]").count(), 0, "the release restores the hover controls");
     assertNoProblems(page);
+  });
+
+  await step("notes: dragging a block from the grip edge into heading gaps and the blank below the tree", async () => {
+    const src = await alice2.api("/api/pages", { method: "POST", body: { title: "Drop gaps" } });
+    const ops = [
+      ["carry", src.id, "carry"], ["outer", src.id, "outer"], ["intro", "outer", "intro"],
+      ["inner", "outer", "## Inside"], ["end", src.id, "## End"], ["last", "end", "last"],
+    ].map(([id, parent, content], i) => ({ op: "insert", id, parent, content, position: "a" + i }));
+    await alice2.api(`/api/pages/${src.id}/ops`, { method: "POST", body: { client: "e2e", ops } });
+    const p = await openPage(ctx, `${server.base}/?ws=${second.id}&page=${src.id}`);
+    try {
+      const wrap = (id) => p.locator(`.sortableBlockWrap[data-block-id="${id}"]`);
+      await wrap("carry").hover();
+      const grip = await wrap("carry").locator(".dragHandle").boundingBox();
+      // The empty space to the right of the dots at the top of a leaf.
+      await p.mouse.move(grip.x + grip.width + 3, (await wrap("carry").boundingBox()).y + 1);
+      await p.mouse.down();
+      const last = await wrap("last").boundingBox();
+      const checkGap = async (id, below = false) => {
+        const r = await wrap(id).boundingBox();
+        const caret = await wrap(id).locator(".blockRow > :first-child").first().boundingBox();
+        const y = below ? last.y + last.height : r.y;
+        const pointerY = y + (below ? 28 : -6);
+        await p.mouse.move(r.x + 105, pointerY, { steps: 5 });
+        await p.mouse.move(r.x + 106, pointerY);
+        await until(async () => {
+          const line = await p.locator(".blockDropLine").boundingBox({ timeout: 500 });
+          return line && Math.abs(line.x - caret.x - caret.width / 2) < 1 && Math.abs(line.y + 1 - y) < 1;
+        }, { what: "drop in the whitespace by " + id });
+      };
+      await checkGap("inner");
+      await checkGap("end");
+      await checkGap("end", true);
+      await p.mouse.up();
+      await until(async () => (await tree(alice2, src.id)).at(-1)?.content === "carry", { what: "moved past the last branch" });
+      await p.locator(".blockDropPreview").waitFor({ state: "detached" });
+      assertNoProblems(p);
+    } finally { await p.close(); }
   });
 
   await step("notes: a drag across notes selects their text and copies each note's part; whole notes are selected as in Notion — Esc on that text, a box from the blank, Shift+click, Esc in a note — and their keys, menu and handle act on them all, each one undo step", async () => {
@@ -716,6 +808,19 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       await savedHere([n("bravo", [n("bravo kid")]), n("alpha"), n("echo"), n("charlie"), n("delta")], "both moved above charlie, in order");
       await p2.keyboard.press("ControlOrMeta+z");
       await savedHere(start, "one undo for the drop");
+
+      // Two selected rows can be just one subtree. Even a drag from
+      // the child's handle carries that entire selection.
+      await p2.keyboard.press("Escape");
+      await arrived(p2.locator(".blockList"));
+      await row(p2, "bravo").locator(".blockBody").click();
+      await p2.waitForSelector(".blockEditorCm .cm-content", { timeout: 5000 });
+      await row(p2, "bravo kid").locator(".blockBody").click({ modifiers: ["Shift"] });
+      await isPicked(["bravo", "bravo kid"], "both rows of the branch selected");
+      const childHandle = await p2.locator('.sortableBlockWrap[data-block-id="selBk"] .dragHandle').elementHandle();
+      const branch = await startDrag(p2, childHandle, "alpha");
+      await branch.finish("drop");
+      await savedHere([n("bravo", [n("bravo kid")]), n("alpha"), n("charlie"), n("delta"), n("echo")], "the selected root and its child moved together");
       assertNoProblems(p2);
     } finally {
       await p2.close();

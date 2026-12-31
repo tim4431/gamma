@@ -86,7 +86,7 @@ export const notes = {
   requires: { onPage: true, editable: true, notebookView: false, touch: false },
   trigger: { event: "block.created", count: 8 },
   steps: [{ id: "notes", anchor: "notes.handle", placement: "left",
-    title: T("Drag ⋮⋮ to move a note, a step to the right to nest it; click ⋮⋮ for its menu.") }],
+    title: T("Drag ⋮⋮ to move a note, drop it over the middle of another note’s text to nest it, or click ⋮⋮ for its menu.") }],
 };
 
 // The first recording stopped, its card in the notes (docs/dev/recording.md).

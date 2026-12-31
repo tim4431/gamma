@@ -325,31 +325,6 @@ function PopoverAnchor({ name, children, className = "" }) {
   );
 }
 
-function BlockDropIndicator({ target }) {
-  if (!target) return null;
-  // An object (image / table / diagram) dropped INSIDE a block: the line
-  // sits in the gap between two of its rendered constructs.
-  if (target.inside) {
-    return (
-      <div className="dropIndicator dropIndicatorInside"
-        style={{ top: target.rect.top, left: target.rect.left, width: target.rect.width }} />
-    );
-  }
-  const indentStep = 14;
-  const baseOffset = 40; // 22px short of a row's text, where App's onBlockDragOver starts to nest
-  const left = target.rect.left + baseOffset + target.depth * indentStep;
-  return (
-    <div
-      className="dropIndicator"
-      style={{
-        top: target.above ? target.rect.top : target.rect.bottom,
-        left,
-        width: Math.max(40, target.rect.width - (baseOffset + target.depth * indentStep)),
-      }}
-    />
-  );
-}
-
 // Ctrl+scroll text size for a scrolling text panel (the notes list, the chat
 // transcript): a session-only scale — nothing is stored — applied as the
 // `--text-scale` custom property on the panel, which app.css multiplies into
@@ -405,7 +380,6 @@ export {
   CopyBox,
   GammaLinkCard,
   GammaNavContext,
-  BlockDropIndicator,
   ChatMarkdown,
   linePlace,
   PopoverAnchor,

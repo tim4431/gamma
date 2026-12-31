@@ -102,11 +102,10 @@ import {
 } from "./MdTools";
 
 // Module-level ref for native HTML5 drag-and-drop (shared with App's drop handlers)
-// draggingId: the block a ⋮⋮ handle drags; draggingIds: the selection's
-// roots when it is one of several notes selected (useBlockSelection.js),
-// which go with it; fragment: {blockId, kind, idx}, an image / table /
+// draggingIds: the block a ⋮⋮ handle drags, or the roots of the selection
+// it belongs to. fragment: {blockId, kind, idx}, an image / table /
 // diagram dragged out of a block's rendered view.
-const _dragState = { draggingId: null, draggingIds: null, dropTarget: null, fragment: null };
+const _dragState = { draggingIds: null, dropTarget: null, fragment: null };
 // Embed-card writes per source block, counted: only the latest one's answer
 // may replace what the card shows (BlockRow's embedEditRef).
 const _embedWrites = new Map();
@@ -854,9 +853,6 @@ const BlockRow = React.memo(function BlockRow({
   onFetchRefs,
   onCacheRef,
   highlightColors,
-  onBlockDragOver,
-  onBlockDragLeave,
-  onBlockDrop,
   captureArea,
   docNonce,
   docKey,
@@ -1412,7 +1408,7 @@ const BlockRow = React.memo(function BlockRow({
   // Every dropped file lands in this block, one line each: images inline,
   // the rest as file chips (uploaded in order; a refused one is skipped).
   async function handleFileDrop(e) {
-    if (preview) return;
+    if (preview || !Array.from(e.dataTransfer?.types || []).includes("Files")) return;
     e.preventDefault();
     e.stopPropagation();
     setFileDragOver(false);
@@ -1749,25 +1745,9 @@ const BlockRow = React.memo(function BlockRow({
     <div ref={wrapRef} className={`blockRowWrap${fileDragOver ? " fileDragOver" : ""}`} data-block-id={block.id}
       data-line={readOnly ? firstLine(block, onSheet) : undefined}
       {...(shown ? shownMark(aiChange) : null)}
-      onDragOver={(e) => {
-        if (Array.from(e.dataTransfer?.types || []).includes("Files")) {
-          handleFileDragOver(e);
-          return;
-        }
-        onBlockDragOver?.(e, block);
-      }}
-      onDragLeave={(e) => {
-        if (e.currentTarget.contains(e.relatedTarget)) return;
-        handleFileDragLeave(e);
-        onBlockDragLeave?.();
-      }}
-      onDrop={(e) => {
-        if (Array.from(e.dataTransfer?.types || []).includes("Files")) {
-          handleFileDrop(e);
-          return;
-        }
-        onBlockDrop?.(e, block);
-      }}
+      onDragOver={handleFileDragOver}
+      onDragLeave={handleFileDragLeave}
+      onDrop={handleFileDrop}
     >
       {rowPeers?.length ? <PeerChips peers={rowPeers} /> : null}
       {readonlyHere ? <ZoteroReadonlyBadge props={block.properties} besideChip={Boolean(merges?.get(block.id))} /> : null}
@@ -2261,6 +2241,20 @@ const BlockRow = React.memo(function BlockRow({
   );
 });
 
+// The browser snapshots this card on dragstart. Keep it small even when
+// the note contains a sheet, a large image or several pages of text.
+function dragCard(e, first, count) {
+  if (!e.dataTransfer.setDragImage) return;
+  const card = document.createElement("div");
+  card.className = "blockDragCard";
+  card.textContent = count > 1 ? t("{n} selected", { n: count })
+    : plainSnippet((first.content || blockQuote(first)).slice(0, 256)) || t("Block");
+  card.setAttribute("aria-hidden", "true");
+  document.body.append(card);
+  e.dataTransfer.setDragImage(card, -12, -12);
+  requestAnimationFrame(() => card.remove());
+}
+
 function SortableBlockRow({ block, ...rowProps }) {
   const depth = rowProps.depth || 0;
   // Notion-style handle: drag moves the block, a plain click opens the block
@@ -2273,17 +2267,17 @@ function SortableBlockRow({ block, ...rowProps }) {
   const handleRef = useRef(null);
 
   function onDragStart(e) {
-    if (rowProps.preview) { e.preventDefault(); return; }
+    if (rowProps.preview || rowProps.notesLocked) { e.preventDefault(); return; }
     e.dataTransfer.setData("text/plain", block.id);
     e.dataTransfer.effectAllowed = "move";
-    _dragState.draggingId = block.id;
-    const ids = rowProps.dragSelection?.(block.id);
-    _dragState.draggingIds = ids?.length > 1 ? ids : null;
+    const ids = rowProps.dragSelection?.(block.id) || [block.id];
+    _dragState.draggingIds = ids;
+    const first = rowProps.lookupBlock?.(ids[0]) || block;
+    dragCard(e, first, ids.length);
     draggedRef.current = true;
   }
 
   function onDragEnd() {
-    _dragState.draggingId = null;
     _dragState.draggingIds = null;
     _dragState.dropTarget = null;
     window._gammaSetDropTarget?.(null);
@@ -2324,7 +2318,12 @@ function SortableBlockRow({ block, ...rowProps }) {
 
   return (
     <div className="sortableBlockWrap" data-block-id={block.id} data-motion-key={block.id} data-depth={depth}
-      data-line={firstLine(block, rowProps.onSheet)}>
+      data-line={firstLine(block, rowProps.onSheet)}
+      onDragOver={(e) => rowProps.onBlockDragOver?.(e, block)}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) rowProps.onBlockDragLeave?.();
+      }}
+      onDrop={rowProps.onBlockDrop}>
       {/* Side by side on the row's first line, as in Notion: the "+" (add a
           block), then ⋮⋮ (drag / menu), shown only while the row is hovered. */}
       <span className="rowHandles">
@@ -2342,8 +2341,9 @@ function SortableBlockRow({ block, ...rowProps }) {
         <span
           ref={handleRef}
           className="dragHandle"
+          data-leaf={!block.children?.length || undefined}
           data-guide="notes.handle"
-          draggable={rowProps.preview ? "false" : "true"}
+          draggable={rowProps.preview || rowProps.notesLocked ? "false" : "true"}
           onPointerEnter={rowProps.onPropertiesPreload}
           onDragStart={onDragStart}
           onDragEnd={onDragEnd}

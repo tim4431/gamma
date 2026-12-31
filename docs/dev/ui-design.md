@@ -2957,9 +2957,28 @@ the parent's guide line, which they cover while they show. At the top level it
 sits over the left padding of `.blockList`, which keeps the "+" visible and
 clear of the adjacent sash's 6 px touch margin. A row's text therefore
 stands 12 px further right than the drag/menu handle alone needed.
-A read-only row has no handles. `onBlockDragOver` counts
-in the same 12 px: a drop nests past the row's text edge, 62 px from the row's
-box, and `BlockDropIndicator`'s line starts 40 px in, 22 px short of that edge.
+The grip takes a press along the full height of the first line. On a
+leaf it also reaches into the unused caret space. A read-only row has
+no handles.
+
+Dragging the grip carries a compact preview of the note or a selection
+count. In [blockDrop.js](../../frontend/src/editor/blockDrop.js) the top
+and bottom 30% of a row (up to 18 px each) place the note before or after
+the entire branch. Moving 8 px into the middle of the text makes it the
+first child. The target tolerates 2 px of vertical drift and 4 px back
+towards the gutter. The grip column reorders at the row's own level.
+Moving left into a branch's indent places the note after that branch.
+The space above a heading accepts a sibling before it. The blank area
+below the tree puts the note after the last top-level branch. A selected
+subtree cannot receive itself. The preview and the move share one placement.
+
+[BlockDropIndicator](../../frontend/src/editor/BlockDropIndicator.jsx)
+draws the line at the future fold caret, using the same `--note-indent`
+as the tree. A guide runs from the tinted parent to the ring at the start
+of the line. If the gap falls outside the pane, a small arrow points to
+it from the destination column at the edge of the pane. The overlay
+is clipped to Notes and leaves row geometry unchanged. A drop into a
+folded parent reveals its children in the current view.
 
 The comment button and the × (`.rowTools`) stand after the end of the row's
 first line, in a place of their own that is kept while they are out of sight, so
