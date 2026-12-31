@@ -235,13 +235,13 @@ test("a request settling as a chat reply finishes supersedes its playback", (t) 
   c.tick();
   c.delegate("correction", 1100);
   c.read("The old answer");
-  assert.deepEqual(c.sent, []);
+  assert.deepEqual(c.sent.map((e) => [e.type, e.content]), [["session.thinking.append", ""]]);
   c.input("Actually figure three", 700);
   c.tick();
   assert.equal(c.asked[1].text, "Actually figure three");
   c.read("The new answer");
-  assert.deepEqual(c.sent.map((e) => e.content), ["The new answer"]);
-  assert.equal(c.sent[0].delegation_id, "correction");
+  assert.deepEqual(c.sent.filter((e) => e.type === "session.commentary.append").map((e) => e.content), ["The new answer"]);
+  assert.equal(c.sent.at(-1).delegation_id, "correction");
 });
 
 test("stale, malformed and pre-mute captions cannot trigger work after unmute", (t) => {
@@ -250,8 +250,8 @@ test("stale, malformed and pre-mute captions cannot trigger work after unmute", 
   const c = session(t);
   c.input("Highlight this", 100);
   c.delegate("late", 4100);
-  c.tick(2000);
-  assert.match(c.sent[0].content, /repeat/);
+  c.tick(2500);
+  assert.match(c.sent.at(-1).content, /repeat/);
   now = 5200;
   c.mute(true);
   now = 5600;
@@ -268,7 +268,7 @@ test("stale, malformed and pre-mute captions cannot trigger work after unmute", 
   assert.equal(c.commands[0].name, "zoom_pdf");
 });
 
-test("only a delegation acts, waits for late words, and cannot reuse a previous command", async (t) => {
+test("only a delegation acts automatically, waits for late words, and cannot reuse a previous command", async (t) => {
   const c = session(t);
   c.input("Highlight this", 50);
   c.output("next page", 100);
@@ -292,6 +292,148 @@ test("only a delegation acts, waits for late words, and cannot reuse a previous 
   c.delegate("explicit", 2400);
   c.tick();
   assert.equal(c.asked[0].text, "next page");
+});
+
+test("a source question survives late captions and a second delegation without new caller speech", (t) => {
+  const rows = [];
+  const c = session(t, { activity: (event) => rows.push(event) });
+  c.input("嗯", 600);
+  c.input("。", 800);
+  c.delegate("reference", 4400);
+  c.tick(650);
+  assert.deepEqual(rows, []);
+  c.input("SDB beam 的出处在哪儿", 4200);
+  c.tick();
+  assert.deepEqual(c.asked, [{ text: "SDB beam 的出处在哪儿", page: 3 }]);
+  c.progress({ model: { voice_tools: { search_library: "search" } } });
+  c.progress({ action: { tool: "search_library", hits: 3 } });
+  c.read("第二页给出了定义。");
+  c.output("我再查一下参考文献。", 6500);
+  c.delegate("another-id", 7600);
+  c.tick(2500);
+  assert.deepEqual(rows.at(-1), { source: "live", ignored: true });
+  assert.equal(c.asked.length, 1);
+  assert.deepEqual(c.sent.filter((e) => e.type === "session.commentary.append").map((e) => e.content),
+    ["第二页给出了定义。"]);
+  assert.equal(c.sent.at(-1).content, "");
+  assert.equal(c.sent.at(-1).delegation_id, "another-id");
+});
+
+test("noise and punctuation next to the handoff don't consume the request before the words arrive", (t) => {
+  const rows = [];
+  const c = session(t, { activity: (event) => rows.push(event) });
+  c.input("。", 4200);
+  c.delegate("q", 4400);
+  c.tick(600);
+  c.input("SDB 在哪里定义", 3900);
+  c.tick();
+  assert.deepEqual(c.asked, [{ text: "SDB 在哪里定义。", page: 3 }]);
+  c.read("正文第2页。");
+  c.input("[inaudible]", 5100);
+  c.input("嗯", 5400);
+  c.delegate("noise", 5700);
+  c.tick(2500);
+  assert.equal(rows.at(-1).reason, "noise");
+  c.delegate("missing", 17500);
+  c.tick(2500);
+  assert.equal(rows.at(-1).reason, "missing");
+  c.input("Highlight this", 18000);
+  c.delegate("late", 22000);
+  c.tick(2500);
+  assert.equal(rows.at(-1).reason, "stale");
+  assert.equal(c.asked.length, 1);
+  assert.deepEqual(c.commands, []);
+});
+
+test("a citation follow-up retains the consumed question and its trailing phrase without replaying either", (t) => {
+  const calls = [];
+  const c = session(t, { ask: (...args) => calls.push(args) });
+  c.input("这篇论文里的SDB具体是在哪里定义的", 4200);
+  c.delegate("define", 4400);
+  c.tick();
+  c.input(" 请查一下正文", 5600);
+  c.read("第二页。");
+  c.output("正文第2页把SDB定义为 state detection beam。", 7900);
+  c.input("它引用的是哪篇论文", 12600);
+  c.input(" 请查一下参考文献", 14000);
+  c.delegate("cite", 14200);
+  c.tick();
+  assert.deepEqual(calls[1], ["它引用的是哪篇论文 请查一下参考文献", 3,
+    "User: 这篇论文里的SDB具体是在哪里定义的 请查一下正文\nVoice: 正文第2页把SDB定义为 state detection beam。"]);
+  c.read("没有单独引文。");
+  c.input("请用 AI Chat 帮我查一下文中贝叶斯推断的出处", 18200);
+  c.delegate("independent", 18500);
+  c.tick();
+  assert.equal(calls[2][2], "");
+  c.read("见 [22]。");
+  c.input("出处在哪儿", 51000);
+  c.delegate("old", 51200);
+  c.tick();
+  assert.equal(calls[3][2], "");
+});
+
+test("a spelling correction can use a preceding question even when Live said nothing", (t) => {
+  const asks = [];
+  const c = session(t, { ask: (...args) => asks.push(args) });
+  c.input("STB 的出处是哪里？", 100);
+  c.delegate("one", 300);
+  c.tick();
+  c.read(null);
+  c.input("我说的是 S D B，state detection beam", 3100);
+  c.delegate("two", 3300);
+  c.tick();
+  assert.equal(asks[1][2], "User: STB 的出处是哪里？");
+});
+
+test("a visible unsent caption goes to chat only on click, never to the reader or a second handoff", (t) => {
+  const rows = [];
+  const c = session(t, { activity: (row) => rows.push(row) });
+  c.input("下一页", 900);
+  c.output("我再查一下正文和参考文献里的具体出处。", 1400);
+  c.tick(2500);
+  const offer = c.state().offer;
+  assert.equal(offer, "下一页");
+  assert.deepEqual(c.asked, []);
+  c.sendToChat("edited");
+  assert.deepEqual(c.asked, []);
+  c.sendToChat(offer);
+  c.sendToChat(offer);
+  assert.deepEqual(c.asked, [{ text: "下一页", page: 3 }]);
+  c.progress({ model: { voice_tools: {} } });
+  c.read("OK");
+  assert.ok(rows.at(-1).noTools);
+  assert.equal(c.sent.at(-1).delegation_id, null);
+  c.delegate("late", 1400);
+  c.tick(2500);
+  assert.deepEqual(c.commands, []);
+  assert.equal(c.asked.length, 1);
+});
+
+test("a changed, delegated, muted or expired caption can't be submitted from a stale offer", (t) => {
+  const c = session(t);
+  c.input("Which paper?", 100);
+  c.tick(2500);
+  const offer = c.state().offer;
+  c.input(" For this term.", 400);
+  c.sendToChat(offer);
+  c.tick(2500);
+  const next = c.state().offer;
+  c.delegate("normal", 600);
+  c.sendToChat(next);
+  assert.deepEqual(c.asked, []);
+  c.tick();
+  assert.equal(c.asked[0].text, "Which paper? For this term.");
+  c.read("Answer");
+  c.input("First", 3000);
+  c.tick(2500);
+  c.mute(true);
+  c.mute(false);
+  c.sendToChat("First");
+  c.input("Second", 8000);
+  c.tick(2500);
+  c.tick(15001);
+  c.sendToChat("Second");
+  assert.equal(c.asked.length, 1);
 });
 
 test("mute clears uncommitted input, close invalidates pending approvals and late answers", async (t) => {

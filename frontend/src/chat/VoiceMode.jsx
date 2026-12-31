@@ -9,7 +9,7 @@ import { liveVoice } from "./liveVoice.js";
 import { askVoiceAgent } from "./voiceCommands.js";
 import { voiceTurns } from "./voiceTurns.js";
 import { runVoiceTool, voiceTools } from "./voiceTools.js";
-import { activityRow, VoiceActivity } from "./VoiceActivity.jsx";
+import { activityRow, latestActivity, VoiceActivity } from "./VoiceActivity.jsx";
 import VoiceOrb from "./VoiceOrb.jsx";
 import "./voice.css";
 
@@ -247,6 +247,7 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
   const speaking = live ? playing : phase === "speaking";
   const waiting = phase === "chat";
   const connecting = phase === "connecting";
+  const offer = live && chatAvailable && !muted && captions.offer;
   const label = connecting ? t("Connecting…") : muted ? t("Microphone muted") : speaking ? t("Speaking…")
     : waiting || phase === "thinking" ? t("Thinking…") : t("Listening…");
   const mic = <Control label={muted ? t("Unmute microphone") : t("Mute microphone")} className={muted ? "danger" : "chatMicBtn"}
@@ -256,8 +257,8 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
   if (live && reveal) {
     const notice = error ? t("The voice session failed. Try again.")
       : captions.working && last?.approval ? t("Waiting for your approval")
-      : activity[0]?.failed ? t("Voice activity") + " · " + t("Failed")
-      : captions.working ? t("Working in chat…") : "";
+      : latestActivity(activity)?.failed ? t("Voice activity") + " · " + t("Failed")
+      : captions.working ? t("Working in chat…") : offer ? t("Not sent to chat") : "";
     return createPortal(
       <div className={"chatComposerBar chatVoice chatVoiceFloat" + (muted ? " muted" : "")}>
         <button type="button" className="uiBtn sm chatVoiceText" onClick={reveal} title={t("Open chat")}>
@@ -279,9 +280,15 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
         {close}
       </div>
       <div className="chatVoiceCaptions">
-        {captions.input && <><b>{t("You")}</b><span>{captions.input.slice(-140)}</span></>}
+        {(offer || captions.input) && <><b>{t("You")}</b>
+          <span className={offer ? "chatVoiceOffer" : ""}>{offer || captions.input.slice(-140)}</span></>}
         {captions.output && <><b>{engine}</b><span>{captions.output.slice(-140)}</span></>}
       </div>
+      {offer && <div className="chatVoiceTask">
+        <span role="status">{t("Not sent to chat")}</span>
+        <button type="button" className="uiBtn sm" onMouseDown={keepSelection}
+          onClick={() => turns.current?.sendToChat(captions.offer)}>{t("Send to AI Chat")}</button>
+      </div>}
       {captions.reader && <div className="chatVoiceTask" role="status">{t("Reader")} · {captions.reader}</div>}
       {captions.working && <div className="chatVoiceTask">
         <span role="status">{t("Working in chat…")}</span>

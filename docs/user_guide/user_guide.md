@@ -407,9 +407,11 @@ To jump to exact words, say “find the phrase sliding window”, then “next m
 
 To choose the model Gamma Chat uses for spoken questions, go to **Settings → AI → Models → [What each task uses](#what-each-task-uses) → Voice chat model**. It follows Chat by default. Agents on your computer keep their own model settings.
 
-With GPT-Live, try “explain Figure 3”, then “just the dashed line” while Gamma AI is working. If the reply can still take your correction, it appears in the same chat. If it misses the reply, check chat and ask again. GPT-Live receives brief tool updates. Gamma Chat can use a short excerpt of your last spoken exchange to understand a follow-up. The excerpt stays out of saved chat history.
+With GPT-Live, try “explain Figure 3”, then “just the dashed line” while Gamma AI is working. If the reply can still take your correction, it appears in the same chat. If it misses the reply, check chat and ask again. GPT-Live receives brief tool updates. For a follow-up such as “which paper does it cite?”, Gamma Chat can receive a short excerpt of your previous question and the spoken reply from the last 30 seconds. This excerpt stays out of saved history. Muting clears it.
 
 GPT-Live normally answers casual questions itself. It asks Gamma to handle reader commands, questions about your document and changes to your workspace. Expand **Voice activity** below the captions to see which reader command or chat tool ran and why an action failed. The list lasts for the call. For a request sent to AI Chat, you can also expand the steps above its written answer and select a tool to inspect its inputs and output.
+
+If GPT-Live says it will check something and you see **Not sent to chat**, review the caption and choose **Send to AI Chat**. This button appears briefly for short requests. If a name or acronym looks wrong, say the full question again and spell the term. **No tools used** means AI Chat answered without calling a tool. It may already have the relevant page. For a source, ask it to verify both the passage and the bibliography entry.
 
 GPT-Live captions can be incomplete. Review proposed changes in Gamma AI before approving them, including “highlight this”. If you chose an agent on your computer, Gamma asks you to confirm the words before sending them. That agent uses its own permissions.
 

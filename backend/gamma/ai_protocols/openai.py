@@ -298,7 +298,8 @@ class OpenAIChat(Protocol):
                     "model": "gpt-live-1.2",
                     "instructions": live_instructions(language),
                     "audio": {"output": {"voice": "marin"}},
-                    "delegation": {"type": "client"},
+                    # Leave time to silence an empty handoff while waiting for late captions.
+                    "delegation": {"type": "client", "acknowledgement_delay_ms": 800},
                 },
                 "transport": {"type": "webrtc", "sdp": sdp},
             }

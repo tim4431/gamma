@@ -122,7 +122,10 @@ def test_live_returns_only_the_webrtc_answer_and_keeps_the_agent_in_gamma(speake
     body = json.loads(req.data)
     assert body["transport"] == {"type": "webrtc", "sdp": OFFER}
     session = body["session"]
-    assert session["model"] == "gpt-live-1.2" and session["delegation"] == {"type": "client"}
+    assert session["model"] == "gpt-live-1.2"
+    assert session["delegation"] == {"type": "client", "acknowledgement_delay_ms": 800}
+    assert "Delegation policy:" in session["instructions"]
+    assert "which paper does it cite?" in session["instructions"]
     assert session["audio"] == {"output": {"voice": "marin"}}
     assert "ISO 639-1 code zh" in session["instructions"] and "history" not in session
 

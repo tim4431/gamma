@@ -63,6 +63,13 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
+/* Let the caller review the entire request before sending it to Chat. */
+.chatVoiceCaptions .chatVoiceOffer {
+  display: block;
+  max-height: 6lh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
 .chatVoiceTask {
   display: flex;
   align-items: center;

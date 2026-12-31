@@ -1761,13 +1761,21 @@ playback. Muting disables the outbound track and discards pending input.
 Stopping speech silences the speaker immediately and appends an instruction
 to stop speaking. Stopping the chat task uses the chat's own Stop button.
 
-- Only a `session.delegation.created` targeting `client` authorizes a
-  handoff. It supplies a delegation ID and time offset. Match the latest
-  contiguous caller phrase up to that offset, accepting late fragments
-  for 300 ms after a match and waiting up to 1.8 seconds in total.
-  Ignore duplicates, consumed speech and stale phrases. Ask for a repeat
-  when there are no clear words. The page at speech onset comes from the
-  reader's scroll history against the session clock.
+- Only a `session.delegation.created` targeting `client` authorizes an
+  automatic handoff. Match the latest caller phrase up to the event's
+  offset with a 1.8 second gap limit on the audio timeline. Allow 300 ms
+  for late fragments once clear words arrive, up to 2.4 seconds total.
+  With only filler, punctuation or missing captions, send an empty thinking
+  update during the 800 ms acknowledgement delay and keep waiting. Live
+  can delegate again under a new ID while speaking. If there is no new
+  input after the wait, skip the extra handoff during a job or within
+  ten seconds of the last request. Otherwise explain missing, stale or
+  unclear captions and ask for a repeat.
+- If the current caption remains unsent for 2.4 seconds, show **Send to
+  AI Chat** for 15 seconds for a complete preview of up to 140 characters.
+  A click consumes that exact phrase once through the usual chat approval
+  path, bypassing reader shortcuts. Use a null delegation ID for this
+  caller-initiated request. Both paths use the page at speech onset.
 - Live receives the names of available reader shortcuts at startup and
   when a delegation finds the list has changed. Only the Realtime API
   needs function schemas. Whole commands for page movement, zoom, scrolling,
@@ -1796,7 +1804,9 @@ to stop speaking. Stopping the chat task uses the chat's own Stop button.
   Deduplicate consecutive updates and limit routine updates to six per
   delegation. Approval requests and decisions can still get through.
 - **Voice activity** shows reader commands, chat actions and handoff
-  outcomes in this call. Record local results before filtering audio
+  outcomes in this call. A completed Gamma Chat request without actions
+  shows **No tools used**. A skipped handoff or request to repeat does
+  not count as a failed tool. Record local results before filtering audio
   updates so a failed tool stays visible during a correction and after
   the six routine updates. The list keeps tool names and failure details
   in component state. It clears on retry or exit. Local error text never
@@ -1807,7 +1817,7 @@ to stop speaking. Stopping the chat task uses the chat's own Stop button.
   or clause boundaries where possible, conservatively fitting each part
   within Live's 500-token limit by bounding each packet to 500 UTF-8 bytes.
   Send earlier parts as silent context and the last via a single
-  `session.commentary.append`, all with the matching delegation ID.
+  `session.commentary.append`, using the handoff ID when present.
 
 #### Shared chat and session lifecycle
 
@@ -1823,8 +1833,13 @@ The newest message gets the voice guidance and physical page number.
 with a document, spoken searches default to [the current file](ai_tools.md#search_library-both-scopes).
 For a Live follow-up with a reference to an earlier exchange, `voice_recent`
 can quote up to 180 characters of the caller and 300 of the reply from the
-past 30 seconds. Use the exchange only to resolve references. It stays
+past 30 seconds. Keep the last consumed question separate from actionable
+captions so a follow-up or spelling correction can refer to it even with
+no spoken answer. Use the quoted text only to resolve references. It stays
 out of saved history, typed turns, steers and computer agent requests.
+For source questions, ask Chat to verify terminology, the passage and its
+bibliography entry before attributing a claim. The voice prompt alone
+does not guarantee that a model will call a tool.
 
 Typed and spoken requests to point out a figure use
 [`show_page`](ai_tools.md#show_page-both-scopes) with a temporary area

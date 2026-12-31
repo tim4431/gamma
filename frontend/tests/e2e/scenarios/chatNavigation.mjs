@@ -3882,6 +3882,59 @@ export async function chatNavigationScenarios(env) {
     }
   });
 
+  await step("chat navigation: voice mode recovers a Live source question and keeps its follow-up in context", async () => {
+    const { ctx } = await voiceContext({ live: true });
+    await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
+    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}`);
+    try {
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      await button("Start voice mode").click();
+      await button("Start listening").click();
+      await listening(page);
+      const activity = page.locator(".chatVoiceActivity");
+      const question = "SDB beam 的出处在哪儿？";
+      await page.evaluate((delta) => {
+        window.rt.event("session.input_transcript.delta", { delta, start_ms: 600, end_ms: 4200 });
+        window.rt.event("session.output_transcript.delta", { delta: "我再查一下正文。", start_ms: 4600, end_ms: 5600 });
+      }, question);
+      await page.getByText("Not sent to chat", { exact: true }).waitFor();
+      assert(!await page.evaluate(() => !!window.chatStream), "Live speech alone cannot run a tool");
+      await button("Send to AI Chat").click();
+      await page.waitForFunction(() => !!window.chatStream);
+      assertEq(await page.evaluate(() => window.chatStream.body.prompt), question);
+      await push(page, { model: { ...FAKE_AI_MODELS.models[0], voice_tools: {} } }, { delta: "正文第二页。" });
+      await page.evaluate(() => window.chatStream.finish());
+      await activity.locator("summary", { hasText: "No tools used" }).waitFor();
+      await page.evaluate(() => {
+        window.chatStream = null;
+        window.rt.event("session.delegation.created", { offset_ms: 7000, delegation: { id: "extra", target: "client" } });
+      });
+      await activity.locator("summary").click();
+      await activity.locator("li", { hasText: "Skipped a duplicate handoff" }).waitFor();
+      assert(!await page.evaluate(() => !!window.chatStream || window.rt.sent.some((e) =>
+        e.type === "session.commentary.append" && e.delegation_id === "extra")), "no replay or request to repeat");
+      await page.evaluate(() => {
+        window.rt.event("session.output_transcript.delta", { delta: "第2页定义了 SDB。", start_ms: 8000, end_ms: 9000 });
+        window.rt.event("session.delegation.created", { offset_ms: 12400, delegation: { id: "cite", target: "client" } });
+        window.rt.event("session.input_transcript.delta", { delta: "？", start_ms: 12200, end_ms: 12400 });
+      });
+      await page.waitForTimeout(550);
+      await page.evaluate(() => window.rt.event("session.input_transcript.delta", {
+        delta: "它引用的是哪篇论文", start_ms: 11000, end_ms: 12200,
+      }));
+      await page.waitForFunction(() => !!window.chatStream);
+      const body = await page.evaluate(() => window.chatStream.body);
+      assertEq(body.prompt, "它引用的是哪篇论文？");
+      assertEq(body.voice_recent, "User: " + question + "\nVoice: 第2页定义了 SDB。");
+      await push(page, { delta: "没有单独的引文。" });
+      await page.evaluate(() => window.chatStream.finish());
+      await page.waitForFunction(() => window.rt.sent.some((e) => e.type === "session.commentary.append" && e.delegation_id === "cite"));
+      await button("End voice mode").click();
+      await released(page);
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
   await step("chat navigation: voice mode shows Live session failure details and clears them on retry", async () => {
     const { ctx } = await voiceContext({ live: true });
     await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
