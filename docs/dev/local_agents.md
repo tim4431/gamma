@@ -2084,7 +2084,9 @@ note [gemini-subscription.md](../research/gemini-subscription.md).
   `<data>/antigravity/start/<hash of the work folder's path>/`
   (`start_dir`: the same one each time, since a session goes on where it
   began), emptied before every turn and holding a bare `.git`, since the
-  search for `.agents` climbs to a repository's root.
+  search for `.agents` climbs to a repository's root. If Windows still
+  holds that directory when a missing session starts afresh, Gamma reuses
+  it only after checking that nothing from the last turn remains.
 - **Its settings** are Gamma's, in `<data>/antigravity/.gemini/`
   (`profile_dir`, given as `--gemini-dir`; `prepare` writes them at every
   turn): `antigravity-cli/settings.json` with `ask` for every
