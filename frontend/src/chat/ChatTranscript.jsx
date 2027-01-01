@@ -33,6 +33,7 @@ import { areaPicturesNote, canContinueAfterLimit, continueAfterLimitPrompt, cove
 import { failureCopy } from "./chatErrors";
 import { actionSummary, chipNote, helperStatus, runningLabel, splitActions, stepsSummary, workedTime } from "./agentSteps";
 import { skillMentions, skillsOf, skillText } from "./skills.js";
+import { voiceTaskOf } from "./liveDialogue.js";
 import { pageMentions, sentChips } from "./paperMentions.js";
 import { extensionIcon } from "../extensions/ExtensionButton";
 import { sendsOnEnter } from "./enterKey.js";
@@ -42,7 +43,7 @@ import ChipPreview from "./ChipPreview.jsx";
 import { composing } from "../shared/lib/hotkeys.js";
 import { openReport } from "../support/reportContent.js";
 import { AlertCircleIcon, ArrowDownIcon, ArrowUpIcon, BookIcon, CheckIcon, ClockIcon, CopyIcon, FileIcon, FlagIcon, FolderIcon,
-  CornerDownRightIcon, InfoIcon, PencilIcon, QuoteMarkIcon, XIcon, ZapIcon } from "../shared/ui/Icons";
+  CornerDownRightIcon, InfoIcon, PencilIcon, QuoteMarkIcon, VoiceIcon, XIcon, ZapIcon } from "../shared/ui/Icons";
 import { T, t } from "../shared/i18n/i18n.js";
 
 // What the model was given for a reply, per document — streamed by
@@ -293,6 +294,25 @@ function UserText({ text, skills = [], pages = [], extensions = [], onOpenPage, 
   ) : <div key={i} className="chatUserText">{words(p.text)}</div>));
 }
 
+// The task is plain text from the voice coordinator. It cannot add a
+// mention, run a skill or supply the user's words for Edit and re-send.
+function LiveRequest({ task, findOriginal, children }) {
+  const [open, setOpen] = useState(findOriginal);
+  useLayoutEffect(() => { if (findOriginal) setOpen(true); }, [findOriginal]);
+  return <>
+    <div className="chatLiveRequest" data-markdown-copy-ignore="">
+      <span><VoiceIcon size={14} />{t("GPT-Live task")}</span>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {t("Original words")}<Chevron open={open} size={13} />
+      </button>
+    </div>
+    <div className="chatUserText">{task}</div>
+    <Collapse open={open} still={findOriginal}>
+      <div className="chatLiveOriginal">{children}</div>
+    </Collapse>
+  </>;
+}
+
 // A page or an extension a user message mentions (@“title”), drawn in its
 // words without the quotes: one that went with it opens with a press
 // (`onOpen`).
@@ -354,7 +374,7 @@ const OPEN_ROWS = 2;
 // start if it came `late` (a message back from being edited); always while
 // it replies or holds Find's match. A row let go holds nothing and stands
 // at the height it was drawn at.
-const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, findHit, titleOf, errors, rows, opening, late, props }) {
+const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, findHit, findOriginal, titleOf, errors, rows, opening, late, props }) {
   const {
     replying, onOpenPage, onOpenExtension, openActions, toggleAction, onEdit, copiedIdx, onCopy, canReport, approvals, onAnswer,
     changes, handoffs, papers,
@@ -384,6 +404,9 @@ const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, f
     );
   }
   const chips = sentChips(m);
+  const task = voiceTaskOf(m);
+  const userText = isUser && <UserText {...skillsOf(m)} pages={m.contextPages} extensions={m.contextExtensions}
+    onOpenPage={onOpenPage} onOpenExtension={onOpenExtension} />;
   // What the running call waits for: the user's answer on its card, or a
   // paper from their browser; a computer's turn says it in its pill.
   const waiting = !responding ? ""
@@ -499,9 +522,8 @@ const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, f
               <CornerDownRightIcon size={14} />{t("Steered")}
             </div>
           ) : null}
-          {isUser
-            ? <UserText {...skillsOf(m)} pages={m.contextPages} extensions={m.contextExtensions}
-                onOpenPage={onOpenPage} onOpenExtension={onOpenExtension} />
+          {task ? <LiveRequest key={m.id} task={task} findOriginal={findOriginal}>{userText}</LiveRequest>
+            : isUser ? userText
             : m.text && !(m.error && m.errorKind) ? <ChatMarkdown text={m.text} copyBlocks /> : null}
           {responding && m.approval ? (
             <ApprovalCard key={m.approval.id} approval={m.approval} kindLabel={approvals.kindLabel}
@@ -550,7 +572,7 @@ const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, f
           {!isUser ? <UsageLine usage={m.usage} /> : null}
           <div className="chatMsgActions">
           <button type="button" className="chatMsgActionBtn" title={t("Copy message")}
-            onClick={() => onCopy(i, isUser ? skillText(m) : m.text)}>
+            onClick={() => onCopy(i, task || (isUser ? skillText(m) : m.text))}>
             <IconSwap swap={copiedIdx === i} from={<CopyIcon size={14} />} to={<CheckIcon size={14} />} />
           </button>
           {canReport && !isUser && m.text && !(m.error && m.errorKind) ? (
@@ -562,7 +584,8 @@ const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, f
             </button>
           ) : null}
           {onEdit && isUser && !replying ? (
-            <button type="button" className="chatMsgActionBtn" title={t("Edit and re-send (removes later messages)")}
+            <button type="button" className="chatMsgActionBtn"
+              title={task ? t("Edit original words and re-send (removes later messages)") : t("Edit and re-send (removes later messages)")}
               onClick={() => onEdit({ idx: i, ...skillsOf(m) })}>
               <PencilIcon size={14} />
             </button>
@@ -616,7 +639,7 @@ const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, f
 // in. `titleOf` reads data and is passed as it is: a new one draws the
 // rows again. An error card's buttons are worked out here, for the rows
 // that have one.
-export default function ChatTranscript({ messages, scope, box, keepEnd, replying, still, findHit = -1, editing = null, onResend,
+export default function ChatTranscript({ messages, scope, box, keepEnd, replying, still, findHit = -1, findText = "", editing = null, onResend,
   titleOf, errorActions, approvals, changes, handoffs, papers, ...props }) {
   // The messages' keys for ListMotion: their places, as React keys them (a
   // reply takes its placeholder's place, so it does not come in twice).
@@ -668,6 +691,7 @@ export default function ChatTranscript({ messages, scope, box, keepEnd, replying
         const responding = replying && m.role !== "user" && !!m.partial && i === last;
         return (
           <MessageRow key={`${shows}:${i}`} m={m} i={i} isLast={i === last} still={still} findHit={findHit === i}
+            findOriginal={findHit === i && !!findText && (m.text || "").toLowerCase().includes(findText)}
             titleOf={titleOf} props={all} responding={responding} rows={rows} opening={i >= from} late={shown.current === shows}
             errors={m.role !== "user" && m.errorKind && !responding ? errorActions(m, i) : null} />
         );

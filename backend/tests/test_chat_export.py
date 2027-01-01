@@ -85,6 +85,18 @@ def test_a_conversation_without_pictures_is_a_bare_markdown_file(chatted):
     assert "AI chat of the library · 0 messages" in _export(c, [], "x", "home").text
 
 
+def test_voice_task_and_callers_words_are_labelled_separately(chatted):
+    c, _ = chatted
+    messages = [{"role": "user", "text": "哪一篇？", "voiceTask": "Find the reference for SDB."},
+                {"role": "user", "text": "Check the figure", "steered": True, "voiceTask": "stale task"},
+                {"role": "user", "text": "Again", "voiceTask": "Again"},
+                {"role": "ai", "text": "A reply", "voiceTask": "not a request"}]
+    md = _export(c, messages, "Live").text
+    assert "**GPT-Live task**\n\n`Find the reference for SDB.`\n\n**Original words**\n\n哪一篇？" in md
+    assert md.count("GPT-Live task") == 1
+    assert "stale task" not in md and "not a request" not in md
+
+
 @pytest.mark.parametrize("case", json.loads((Path(__file__).resolve().parents[2] / "tests/shared/explored.json")
                                              .read_text(encoding="utf-8")), ids=lambda case: case["why"])
 def test_a_command_that_only_explored_is_worded_as_the_chat_words_it(case):

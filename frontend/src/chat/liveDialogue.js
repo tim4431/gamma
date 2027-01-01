@@ -2,6 +2,14 @@ import { spokenAnswer } from "./spokenAnswer.js";
 
 const clip = (text, n) => text.slice(0, n).replace(/[\uD800-\uDBFF]$/, "");
 
+// Only the server's interpretation of this request belongs in the bubble.
+// Keep text as the caller's own words for history, corrections and retries.
+export function voiceTaskOf(message, task = message.voiceTask) {
+  if (message.role !== "user" || message.steered || typeof task !== "string") return "";
+  const value = task.trim();
+  return value !== message.text && [...value].length <= 600 ? value : "";
+}
+
 // Only completed prose in this Gamma conversation can seed Live. Never
 // serialize message objects (tool arguments, reasoning, images or source IDs).
 export function chatExcerpt(messages) {

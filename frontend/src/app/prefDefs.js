@@ -122,7 +122,7 @@ export const TRANSLATE_PARALLEL_MAX = 4;
 // KIND: "folder" (the home/folder chat), "pdf" (a page with a PDF attached)
 // and "notes" (a page without one), each holding a state per permission
 // ("allow" / "ask" / "off", chat/chatSettings.js). The chat picks its kind's
-// map (chat/ChatDock.jsx) and sends it as the request's `permissions`.
+// map as the base for its conversation policy (chat/chatPermissions.js).
 // A permission left out takes its default (reading allowed, changes ask),
 // a stored boolean is read as chatSettings.normalizePerm says, and a
 // pre-kind flat map ({list, read, …}) is applied to every kind.

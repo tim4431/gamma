@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { liveVoice } from "../src/chat/liveVoice.js";
+import { chatExcerpt, voiceTaskOf } from "../src/chat/liveDialogue.js";
+import { chatPolicy } from "../src/chat/chatPermissions.js";
 import { liveAnswer, readerResult } from "../src/chat/liveContext.js";
 
 function session(t, overrides = {}) {
@@ -28,6 +30,19 @@ function session(t, overrides = {}) {
   return { ...live, input, output, delegate, commands, steered, sent, asked, state: () => state,
     ended: () => ended, tick: (ms = 400) => t.mock.timers.tick(ms) };
 }
+
+test("the server's delegated task is display-only and never becomes the caller's words", () => {
+  const original = { role: "user", text: "它引用的是哪篇论文？" };
+  const task = "核对 SDB 的定义和引文";
+  const saved = { ...original, voiceTask: voiceTaskOf(original, task) };
+  assert.equal(voiceTaskOf(saved), task);
+  assert.deepEqual(chatExcerpt([saved]), [{ speaker: "caller", text: original.text }]);
+  for (const value of [undefined, 9, null, {}, "  ", original.text, "x".repeat(601)]) {
+    assert.equal(voiceTaskOf(original, value), "");
+  }
+  assert.equal(voiceTaskOf({ ...saved, role: "ai" }), "");
+  assert.equal(voiceTaskOf({ ...saved, steered: true }), "");
+});
 
 test("overlapping speech, out-of-order captions and duplicate events yield one caller-only question", (t) => {
   const c = session(t);
@@ -69,6 +84,35 @@ test("a correction steers the same reply, then only its latest delegation gets t
   assert.equal(answer.delegation_id, "clarify");
   assert.ok(new TextEncoder().encode(answer.content).length <= 500);
   assert.ok(!answer.content.includes("�"));
+});
+
+test("the caller can scroll either panel during a reply without steering or losing the task", async (t) => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const c = session(t, { context: () => ({ chat: true, document: true, scrollChat: true, pdf: true }) });
+  const say = async (phrase, ms, delegate = true) => {
+    now = ms;
+    c.input(phrase, ms);
+    if (delegate) c.delegate("d" + ms, ms + 200);
+    c.tick(2000);
+    await Promise.resolve();
+  };
+  await say("总结补充材料", 100);
+  c.progress({ model: { voice_task: "概括补充材料" } });
+  await say("这个AI Chat刚刚说了啥,往上一点", 2400);
+  await say("再往上滑", 5000, false);
+  await say("继续", 7600);
+  await say("PDF往下滑", 9900);
+  await say("往下滑。继续", 12100);
+  assert.deepEqual(c.commands.map((e) => e.name), ["scroll_chat", "scroll_chat", "scroll_chat", "scroll_pdf", "scroll_pdf"]);
+  assert.deepEqual(JSON.parse(c.commands[0].arguments), { direction: "up", screens: 0.3 });
+  assert.deepEqual(c.steered, []);
+  assert.equal(c.state().working, true);
+  await say("继续", 30000);
+  assert.deepEqual(c.steered, ["继续"]);
+  await say("在聊天里问：往下滑", 33000);
+  assert.deepEqual(c.steered, ["继续", "往下滑"]);
+  assert.equal(c.asked.length, 1);
 });
 
 test("a long Chinese answer keeps the evidence and both error rates with one spoken result", (t) => {
@@ -402,7 +446,7 @@ test("Live recovers an unhandled source lookup exactly once and leaves small tal
   c.tick(2000);
   assert.deepEqual(c.asked, [{ text: "SDB 的出处在哪儿", page: 3 }]);
   c.progress({ model: { voice_tools: {}, voice_task: "核对参考文献" } });
-  assert.equal(c.state().task, "核对参考文献");
+  assert.equal(c.state().task, undefined, "the Live captions don't repeat the chat bubble's task");
   c.read("OK");
   assert.ok(rows.at(-1).noTools);
   assert.equal(c.sent.at(-1).delegation_id, null);
@@ -453,6 +497,237 @@ test("ambiguous speech cannot approve the remaining card if another prompt close
   close();
   c.tick(2200);
   assert.deepEqual(actions, []);
+});
+
+function permissionSession(t) {
+  const calls = [], changes = [], blocked = new Set();
+  const policy = { id: "account/chat", rules: {},
+    prepare: chatPolicy("pdf", {}, {}, "account", "chat").prepare,
+    accepts: (key) => !blocked.has(key),
+    apply(rule) {
+      changes.push(rule);
+      if (rule.mode === "reset") policy.rules = {};
+      else for (const part of rule.changes ?? [rule]) for (const key of part.keys) policy.rules[key] = part.mode;
+      return true;
+    },
+  };
+  const tools = { edit_block: "block_edit", delete_block: "block_edit", draw: "draw" };
+  const c = session(t, {
+    context: () => ({ chat: true, policy, permission: (key) => blocked.has(key) ? "off" : policy.rules[key] || "ask" }),
+    decideApproval: async (...decision) => { calls.push(decision); return true; },
+  });
+  let at = 0;
+  const say = async (text, delegate = true) => {
+    at += 2550;
+    c.input(text, at);
+    if (delegate) c.delegate("d" + at, at + 300);
+    c.tick(2000);
+    await Promise.resolve();
+    await Promise.resolve();
+  };
+  const begin = async () => {
+    await say("请修改这条笔记");
+    c.progress({ model: { voice_tools: tools } });
+  };
+  const show = async (id, tool = "edit_block", perm = tools[tool]) => {
+    c.progress({ approval: { id, tool, perm, timeout: 600, preview: { text: "secret" } } });
+    await c.cardShown(id);
+  };
+  return { ...c, policy, changes, calls, blocked, say, begin, show };
+}
+
+test("a spoken count consumes only matching real cards, including the current card", async (t) => {
+  const c = permissionSession(t);
+  await c.begin();
+  await c.show("one");
+  await c.say("批准这两项");
+  assert.match(c.state().permissionPrompt, /2 approvals/);
+  c.output("确认设置", 7400);
+  c.tick(2500);
+  assert.deepEqual(c.calls, []);
+  await c.say("确认设置", false);
+  assert.deepEqual(c.calls, [["one", "once"]]);
+  assert.ok(!c.state().permissionPrompt);
+  assert.deepEqual(c.changes, []);
+  c.progress({ action: { tool: "edit_block" } });
+  await c.show("delete", "delete_block");
+  assert.equal(c.calls.length, 1, "a different tool sharing a permission still asks");
+  await c.say("拒绝");
+  c.progress({ action: { tool: "delete_block", declined: true } });
+  await c.show("two");
+  await c.cardShown("two");
+  c.progress({ action: { tool: "edit_block" } });
+  await c.show("three");
+  assert.deepEqual(c.calls, [["one", "once"], ["delete", "deny"], ["two", "once"]]);
+  assert.deepEqual(c.steered, []);
+  assert.doesNotMatch(JSON.stringify(c.sent), /secret/);
+});
+
+test("chat rules apply across replies, can be set before a request, changed and revoked by voice", async (t) => {
+  const c = permissionSession(t);
+  await c.say("这个聊天里允许编辑笔记和画图", false);
+  assert.match(c.state().permissionPrompt, /deleting.*Draw on pages/);
+  assert.deepEqual(c.changes, []);
+  await c.say("确认授权");
+  assert.deepEqual(c.policy.rules, { block_edit: "allow", draw: "allow" });
+  await c.begin();
+  c.progress({ approval: { id: "one", tool: "edit_block", perm: "block_edit" } });
+  await c.cardShown("wrong");
+  assert.deepEqual(c.calls, []);
+  await c.cardShown("one");
+  c.progress({ action: { tool: "edit_block" } });
+  await c.show("two", "draw");
+  assert.deepEqual(c.calls, [["one", "once"], ["two", "once"]]);
+  c.read("Finished.");
+  await c.say("这个聊天里编辑笔记和画图都设为询问");
+  await c.say("confirm settings");
+  await c.begin();
+  await c.show("three");
+  assert.equal(c.calls.length, 2);
+  await c.say("允许这个聊天里的这类操作");
+  await c.say("确认设置");
+  assert.deepEqual(c.calls.at(-1), ["three", "once"]);
+  c.read("Updated.");
+  await c.say("撤销这个聊天的授权");
+  await c.say("确认设置");
+  assert.deepEqual(c.policy.rules, {});
+  await c.begin();
+  await c.show("four");
+  assert.equal(c.calls.length, 3);
+  assert.deepEqual(c.steered, []);
+  assert.equal(c.asked.length, 3);
+});
+
+test("Auto review uses the server's classification and a changed picker cancels an older voice proposal", async (t) => {
+  const c = permissionSession(t);
+  await c.begin();
+  c.progress({ approval: { id: "add", tool: "edit_block", perm: "block_edit", addition: true } });
+  await c.say("这个聊天改成自动审核");
+  assert.match(c.state().permissionPrompt, /Auto review.*additions.*confirm settings/);
+  assert.deepEqual(c.calls, []);
+  await c.say("确认设置");
+  assert.deepEqual(c.calls, [["add", "once"]]);
+  c.progress({ action: { tool: "edit_block" } });
+  await c.show("replace");
+  assert.deepEqual(c.calls, [["add", "once"]]);
+  await c.say("当前聊天改成完全访问");
+  assert.match(c.state().permissionPrompt, /Full access.*deletions/);
+  c.policy.revision = "changed";
+  c.permissionsChanged(c.policy.revision);
+  assert.ok(!c.state().permissionPrompt);
+  await c.say("确认设置");
+  assert.equal(c.changes.length, 1);
+  assert.equal(c.calls.length, 1);
+  await c.say("当前聊天改成完全访问");
+  await c.say("确认设置");
+  assert.deepEqual(c.calls.at(-1), ["replace", "once"]);
+  assert.equal(c.steered.length, 0);
+  assert.equal(c.asked.length, 1);
+});
+
+test("permissions fail closed across card, chat and capability changes, mute, expiry or a split correction", async (t) => {
+  const c = permissionSession(t);
+  await c.begin();
+  await c.show("one");
+  const offer = () => c.say("这个聊天里允许编辑笔记和画图");
+  await offer();
+  await c.say("取消设置");
+  assert.ok(!c.state().permissionPrompt);
+  await offer();
+  await c.show("swap");
+  await c.say("确认设置");
+  await offer();
+  c.blocked.add("draw");
+  await c.say("确认设置");
+  await offer();
+  assert.ok(!c.state().permissionPrompt);
+  c.blocked.clear();
+  await offer();
+  c.policy.id = "different";
+  await c.say("确认设置");
+  await offer();
+  c.policy.waiting = () => false;
+  await c.say("确认设置");
+  c.policy.waiting = () => true;
+  await offer();
+  c.mute(true);
+  c.mute(false);
+  await c.say("确认设置");
+  await offer();
+  c.tick(31000);
+  assert.ok(!c.state().permissionPrompt);
+  await c.say("确认设置");
+  await offer();
+  c.input("确认设置", 60000);
+  c.delegate("change", 60200);
+  c.tick(200);
+  c.input("，等等，先不要", 60400);
+  c.tick(2100);
+  assert.deepEqual(c.changes, []);
+  assert.deepEqual(c.calls, []);
+  assert.deepEqual(c.steered, []);
+});
+
+test("a mixed permission change is atomic, and applies only the matching state to the pending card", async (t) => {
+  const c = permissionSession(t);
+  await c.say("这个聊天里允许画图，关闭未知工具");
+  assert.equal(c.asked.length, 0);
+  assert.ok(!c.state().permissionPrompt);
+  const phrase = "这个聊天里允许画图，编辑笔记每次询问，关闭联网搜索";
+  await c.begin();
+  await c.show("edit");
+  await c.say(phrase);
+  assert.match(c.state().permissionPrompt, /Ask each time/);
+  c.blocked.add("web_search");
+  await c.say("确认设置");
+  assert.deepEqual(c.policy.rules, {});
+  c.blocked.clear();
+  await c.say(phrase);
+  await c.say("确认设置");
+  assert.deepEqual(c.policy.rules, { draw: "allow", block_edit: "ask", web_search: "off" });
+  assert.deepEqual(c.calls, []);
+  await c.say("批准这次笔记修改");
+  c.progress({ action: { tool: "edit_block" } });
+  await c.show("draw", "draw");
+  assert.deepEqual(c.calls, [["edit", "once"], ["draw", "once"]]);
+});
+
+test("a batch stays in its reply and cannot authorize a reader or a mismatched tool", async (t) => {
+  const c = permissionSession(t);
+  await c.begin();
+  await c.show("one");
+  await c.say("这次任务里的笔记修改都允许");
+  await c.say("确认设置");
+  c.progress({ action: { tool: "edit_block" } });
+  await c.show("inconsistent", "draw", "block_edit");
+  assert.deepEqual(c.calls, [["one", "once"]]);
+  c.read("Done.");
+  await c.begin();
+  await c.show("next");
+  const close = c.readerApproval({ key: "translate_pdf_document", decide: () => assert.fail("reader grant") });
+  await c.say("这个聊天里允许编辑笔记和画图");
+  close();
+  await c.say("确认设置");
+  assert.deepEqual(c.changes, []);
+  assert.deepEqual(c.calls, [["one", "once"]]);
+});
+
+test("stopping a batch leaves the current request and ordinary chat permissions alone", async (t) => {
+  const c = permissionSession(t);
+  await c.begin();
+  await c.show("one");
+  await c.say("这次任务里的笔记修改都允许");
+  await c.say("确认设置");
+  c.progress({ action: { tool: "edit_block" } });
+  c.input("停止批量", 10000);
+  await c.show("two");
+  c.input("批准", 10300);
+  c.tick(2000);
+  await c.cardShown("two");
+  assert.deepEqual(c.calls, [["one", "once"]]);
+  assert.equal(c.state().working, true);
+  assert.deepEqual(c.changes, []);
+  assert.deepEqual(c.steered, []);
 });
 
 test("Live can stop an active agent and operate the reader without a delegated event", async (t) => {

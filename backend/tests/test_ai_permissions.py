@@ -349,6 +349,57 @@ def test_live_voice_requires_confirmation_even_for_previously_allowed_changes(or
     assert props(c, ids["b"])["content"] != "Declined"
 
 
+def test_auto_review_only_passes_known_additions():
+    allowed = {t["spec"]["name"] for t in TOOLS if ai_permissions.is_addition(t["spec"]["name"], {})}
+    assert allowed == {"create_block", "highlight", "draw", "add_text_box"}
+    for mode in ("append", "prepend"):
+        assert ai_permissions.is_addition("edit_block", {"mode": mode})
+    for mode in (None, "replace", "patch", "selection", "overwrite", [], "append and replace"):
+        assert not ai_permissions.is_addition("edit_block", {"mode": mode})
+    assert not ai_permissions.is_addition("delete_block", {"mode": "append"})
+    assert not ai_permissions.is_addition("unknown", {"description": "draw"})
+
+
+def test_auto_review_checks_each_call_of_the_same_permission(notes, monkeypatch):
+    c, ids = notes
+    note = c.post("/api/blocks", json={"parent_id": ids["page"], "content": "draft"}).json()["id"]
+    _agent(monkeypatch, ("add", "edit_block", {"block_id": note, "mode": "append", "content": "extra"}),
+           ("replace", "edit_block", {"block_id": note, "mode": "patch", "find": "draft", "content": "lost"}),
+           ("remove", "delete_block", {"block_id": ids["child"]}))
+    _answers(monkeypatch, ids["user"], "deny", "deny")
+    lines, actions = _chat(c, agent_scope="page", page_id=ids["page"], permissions={"block_edit": "ask"},
+                           chat_review={"block_edit": "auto"})
+    assert [line["approval"]["tool"] for line in lines if "approval" in line] == ["edit_block", "delete_block"]
+    assert [a["approval"] for a in actions] == ["auto", "deny", "deny"]
+    assert props(c, note)["content"] == "draft\nextra"
+    assert props(c, ids["child"])["content"] == "supporting detail"
+
+
+def test_live_auto_review_keeps_the_clients_last_check(notes, monkeypatch):
+    c, ids = notes
+    _agent(monkeypatch, ("add", "edit_block", {"block_id": ids["other"], "mode": "append", "content": "extra"}),
+           ("cut", "edit_block", {"block_id": ids["other"], "mode": "patch", "find": "second", "content": ""}))
+    _answers(monkeypatch, ids["user"], "deny", "deny")
+    lines, _ = _chat(c, agent_scope="page", page_id=ids["page"], voice=True, voice_engine="live",
+                     permissions={"block_edit": "ask"}, chat_review={"block_edit": "auto"})
+    cards = [line["approval"] for line in lines if "approval" in line]
+    assert [a["once"] for a in cards] == [True, True]
+    assert [a.get("addition", False) for a in cards] == [True, False]
+    assert props(c, ids["other"])["content"] == "second thread"
+
+
+def test_explicit_chat_ask_precedes_reviewing_but_cannot_arm_a_disabled_tool(notes, monkeypatch):
+    c, ids = notes
+    monkeypatch.setattr("gamma.agent_changes.reviewing", lambda user: True)
+    opened = _agent(monkeypatch, ("add", "edit_block", {"block_id": ids["other"], "mode": "append", "content": "extra"}))
+    _answers(monkeypatch, ids["user"], "deny")
+    lines, _ = _chat(c, agent_scope="page", page_id=ids["page"], permissions={"block_edit": "ask", "draw": "off"},
+                     chat_review={"block_edit": "ask", "draw": "auto"})
+    assert "draw" not in opened[0]["tools"]
+    assert [line["approval"]["tool"] for line in lines if "approval" in line] == ["edit_block"]
+    assert props(c, ids["other"])["content"] == "second thread"
+
+
 def test_a_paper_is_saved_only_once_the_user_allows_it(org, monkeypatch):
     """Save papers asks by default: the card names the paper, the folder and
     the source, and the ingest runs only after the user allowed it."""

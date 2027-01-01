@@ -1788,12 +1788,23 @@ to stop speaking. “Stop generating” uses the active Gamma reply's Stop handl
   the user confirms. Other delegated
   requests go to the selected agent. A computer agent gets the request
   only after the user confirms the words and keeps its own permissions.
-- Live adds two client tools. `translate_pdf` uses the viewer's existing
+- Live adds four client tools. `scroll_chat` moves the transcript and uses
+  the same bottom-follow flag as a wheel gesture. `show_panel` reveals Chat
+  or Notes. Both require Show pages. A specific recent note must be the
+  unique successful block created, edited or highlighted in the last completed
+  reply on this page. Recheck its identity and membership before opening it.
+  Other named notes go to Chat for lookup and `show_page`. A scroll can
+  interrupt a running reply without steering it. An explicit panel wins,
+  then the last successful scroll within 15 seconds, then the PDF if open.
+  A bare “continue” can repeat only that recent scroll.
+- `translate_pdf` uses the viewer's existing
   translation controller with read and show permissions. It defaults to the
   page at speech onset. A whole document needs explicit confirmation.
   `open_library_paper` matches accessible PDF titles in the current workspace
-  with search and show permissions. Keep up to three candidates for 30
-  seconds. Recheck the chosen item and file before navigation.
+  with search and show permissions, separately from the page agent's search
+  scope. Keep a request for the title or up to three candidates for 30
+  seconds. Recheck the chosen item and file before navigation. With search
+  allowed, “open” plus an exact PDF title also works without a paper cue.
 - For Gamma AI, `tool_states(confirm_changes=True)` keeps disabled tools
   off and makes enabled edits ask even with a prior grant. `ApprovalGate`
   asks once per change, including tracked edits in Reviewing. A request
@@ -1804,6 +1815,29 @@ to stop speaking. “Stop generating” uses the active Gamma reply's Stop handl
   current permissions and reply before applying the decision. Chat uses
   the same endpoint as a click. Never pass a decision through task
   rewriting, steering or the computer agent confirmation.
+- `voicePermissions.js` parses the caller's scope, count, named permission
+  groups and states into a proposal. Reject the whole proposal on an
+  unknown, repeated or unavailable group in a mixed request. Read back the
+  concrete settings, including the reach of `block_edit`. A separate
+  “confirm settings” utterance within
+  30 seconds must still match the proposal, conversation, job and pending
+  card. A count includes the current card. With no named group a reply
+  batch is bound to the current tool. Pause automatic approval while caller
+  speech is unsettled. End the batch on “stop batch approvals”, mute, stop,
+  steer, document switch, reply completion or disconnect. Conversation settings
+  share the [conversation permission picker](#conversation-permissions)
+  and its per-account, first-message storage. Ask, Auto review and Full
+  access expand to the same rules whether spoken or picked. Changing a
+  setting invalidates a pending voice proposal or batch. Keep these
+  explicit settings separate from
+  ordinary “Allow in this chat” grants. An empty conversation reserves the
+  first message ID. Rotate it even when New chat replaces another empty
+  conversation. Global Off wins. Reset removes both
+  kinds of permission decisions and preserves the paper-wait preference.
+  The server still asks for each Live change. On the rendered card, check
+  the current permission, the request's `voice_tools` mapping and the exact
+  approval ID before posting `once` or `deny`. A confirmed setting alone
+  never implies that an action succeeded.
 - A follow-up can [steer](#queue-and-steer) only the active reply to the
   original voice request. Hold an early correction until the reply ID
   arrives. Remove any unaccepted correction before the queue
@@ -1815,14 +1849,16 @@ to stop speaking. “Stop generating” uses the active Gamma reply's Stop handl
   short, silent `session.thinking.append` updates from those groups, tool
   attempts, approvals and results. It sends no query, raw tool log or link.
   Deduplicate consecutive updates and limit routine updates to six per
-  delegation. A waiting card prompts the caller via `session.commentary.append`.
+  delegation. A waiting card without a matching rule prompts the caller
+  via `session.commentary.append`.
 - **Voice activity** shows reader commands, chat actions and handoff
   outcomes in this call. A completed Gamma Chat request without actions
   shows **No tools used**. A skipped handoff or request to repeat does
   not count as a failed tool. Record local results before filtering audio
   updates so a failed tool stays visible during a correction and after
   the six routine updates. The list keeps tool names and failure details
-  in component state. It clears on retry or exit. Local error text never
+  in component state. The summary distinguishes earlier failures from
+  the latest result. It clears on retry or exit. Local error text never
   goes into the audio updates. A chat action's regular step still has
   its arguments and output in the saved conversation.
 - Strip Markdown and citation links from the final answer. Estimate a
@@ -1856,11 +1892,18 @@ requests. Older clients can still send `voice_recent`.
 
 When there is prior dialogue or chat history, `plan_handoff` uses a
 short, metered call on the selected voice chat model without tools or
-attachments. It resolves the current request into a task. The draft
-appears while Chat works and goes into the current turn as an untrusted
-interpretation. The caller's original question takes precedence. A
-malformed or unavailable draft falls back to the dialogue itself.
-Corrections go straight to the active reply with the same context.
+attachments. It resolves the current request into a task. The same draft
+goes into the current turn as an untrusted interpretation and into the
+stream's `model.voice_task`. The caller's original question takes precedence.
+ChatDock keeps a distinct task as `voiceTask` on the opening user message,
+even when a correction is already in flight. ChatTranscript shows it as
+plain text in the bubble, with the original `text` in a disclosure.
+Only `text` is replayed as user speech or used for editing and retries.
+A malformed or unavailable draft falls back to the dialogue itself and
+the bubble shows the original question.
+Corrections go straight to the active reply with that context and a new
+`voice_page` captured at the start of the correction. This avoids using
+the original page after the user scrolls during a long reply.
 For source questions, ask Chat to verify terminology, the passage and its
 bibliography entry before attributing a claim. The voice prompt alone
 does not guarantee that a model will call a tool.
@@ -2409,9 +2452,10 @@ What it can reach depends on where the chat is opened — every chat declares an
   reading only, and every tool reaches the pages attached with @
   ([ai_tools.md](ai_tools.md)).
 
-The request also carries `permissions`, the tool map of the chat's KIND with
-one state per permission (see below), and `granted`, the permissions this
-conversation allowed on an approval card. Optional `agent_system` is a custom base
+The request also carries `permissions`, the effective tool map for this
+conversation, `granted`, the permissions this conversation allowed on an
+approval card, and optional `chat_review` for [explicit checks](#conversation-permissions).
+Optional `agent_system` is a custom base
 prompt (Settings → AI → Chat › Prompts' "With tools" entry, default
 `ai_tools.AGENT_PROMPT` via `/api/ai/models`). The scope and permission lines
 are always appended mechanically to the base prompt, so a custom prompt can
@@ -2521,8 +2565,8 @@ is opened in: `AgentToolPicker` in `settings/AssistantTools.jsx`, grouped
 rows with the same state menus and presets. It is bound to the same map, so
 a change in either place is the same change.
 `ChatDock` derives its kind from its props (`organizeFolder` set → folder;
-else a PDF document, `isPdf(doc)` → pdf; else notes) and sends that kind's map as the
-request's `permissions`.
+else a PDF document, `isPdf(doc)` → pdf, else notes). The account map for
+that kind supplies the defaults for the conversation.
 
 One permission per capability: List pages (`list_pages`, the folder tree
 `list_folders` and Recently deleted `list_deleted`), Read pages (`read_page`, the page and folder chats
@@ -2675,6 +2719,45 @@ A test of the gate puts the real `_checked_tools` back with monkeypatch and
 clears `_tool_check_locks` and `_tool_check_retry`, as that file's
 `_real_gate` fixture does.
 
+### Conversation permissions
+
+The shield in the composer, GPT-Live and **Chat settings → Permissions in
+this chat** opens `ChatPermissionChip.jsx`. The account picker below it
+edits defaults for a kind of chat. Computer agents keep their own approval
+system. `useChatPermissions.js` owns the conversation id, storage writes
+and notifications across docks and browser tabs. `chatPermissions.js`
+resolves the same policy for the UI, chat payload and GPT-Live. Replacing
+the first message starts with defaults. An empty chat reserves its first
+message id so the user can choose before typing.
+
+The three modes expand to a snapshot of enabled permission keys. Picking
+one replaces existing grants and overrides. Off in Settings always wins.
+The picker can also override one group or restore its default. The card's
+**Allow in this chat** remains a separate grant for ordinary chat requests.
+Full access takes an extra confirmation in the picker. A spoken mode
+change uses the usual separate voice confirmation.
+
+- **Ask** sets change permissions to `ask`, even in Reviewing.
+- **Auto review** keeps the ordinary wire state `ask` and sets
+  `chat_review[key]` to `auto` for notes, drawings and comments. Other
+  changes still ask. `ai_permissions.is_addition` checks the actual tool
+  and arguments for `create_block`, `edit_block` in `append` or `prepend`
+  mode, `highlight`, `draw` and `add_text_box`. An eligible ordinary call
+  runs through normal dispatch and records `approval: "auto"`. No model
+  sees a separate review request.
+- **Full access** allows the enabled built-in tools, including deletions.
+  It grants no additional extension or journal sign-in access. Existing
+  workspace, page mode, scope and tool availability checks still apply.
+
+`chat_review` is a map of explicit `ask` and `auto` choices. The server
+keeps only entries whose effective state is Ask. For these keys,
+`ApprovalGate` runs the check even when a tracked edit will appear as a
+suggestion. A typed reply takes its settings at send time. A Live change
+always produces a one-time card first, with `addition: true` only for
+eligible additions. The Live client also checks any current proposal,
+the active card, caller speech, mute and current permissions before answering.
+Changing the picker can thus cover a matching pending Live approval.
+
 ### Asking before a call (approvals)
 
 A call of a tool whose permission is Ask waits for the user
@@ -2795,10 +2878,10 @@ The two grants:
 - **Allow in this chat** is kept per account and conversation in this
   browser: localStorage `gamma-ai-chat-grants`, keyed by the conversation's
   first message id, the 100 most recent conversations. It is sent as
-  `granted` with every request of that conversation, and the composer shows
-  an **Allowed in this chat** chip (a shield; its tooltip lists the grants);
-  **Ask again** removes these tool grants and keeps the separate choice
-  about waiting for blocked papers. Each chat has its own grants.
+  `granted` with requests of that conversation. The shield shows **Custom**.
+  **Each tool** identifies those grants as **Allow typed requests**.
+  **Use defaults** clears both explicit overrides and card grants and keeps
+  the separate choice about waiting for blocked papers.
 - **Always allow** sets the permission to Allow for the chat's kind in the
   account preference, the same change as in Settings.
 
@@ -3164,9 +3247,9 @@ every suggestion, whoever made it. See the
   - Every change the person makes to a page from their own session is
     written at once and journaled open, authored by them ("A person's
     changes", below).
-  - A tracked tool's change is written at once, without asking. The chat
-    shows no card, and MCP sends no question. A permission set to Off still
-    blocks the tool: it is not armed.
+  - By default, a tracked tool's change is written at once. MCP sends no
+    question. GPT-Live and explicit [conversation permissions](#conversation-permissions)
+    can still require a card before the suggestion. Off still blocks the tool.
   - Both are suggestions, drawn where they landed until someone who edits
     the page accepts or rejects them.
   - So is each hunk a turn of an agent on this computer changes in a work

@@ -5998,8 +5998,14 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   function landAgentShow(decided) {
     if (decided?.kind !== "now") return;
     const to = landing(decided.show);
-    if (to.block) openBlockLink(to.block, to.page);
-    else openPageLink(to.page, to.target);
+    if (!to.block) return openPageLink(to.page, to.target);
+    if (to.page === focusedBlockId) {
+      // A request to show a note must also make its row visible. On a
+      // phone, jumping to the PDF anchor would cover the notes again.
+      if (isPhone) return showInNotes(to.block);
+      revealNotes();
+    }
+    openBlockLink(to.block, to.page);
   }
   function handleAgentEvent(ev) {
     // The conversation the dock shows (ChatDock's chatKey).
@@ -8666,9 +8672,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     // A thread can open without its row. Leave a folded pane (including
     // a group of tabs) folded and let the scroll wait for it to reopen.
     if (keepFold && panes.some((p) => p.tabs.includes("notes") && collapsedWins[p.active])) return;
+    revealNotes();
+  }
+  function revealNotes() {
     // The compact shell brings the notes over the page: their panel, or a
     // page with sheets switches to its notes view.
-    if (isPhone && !centerNotes && hasSheets) setNotebookView(focusedBlockId, false);
+    if (centerNotes) { if (isPhone) setPhonePanel(null); }
+    else if (isPhone && hasSheets) setNotebookView(focusedBlockId, false);
     else revealDock("notes");
   }
 
@@ -12392,6 +12402,16 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           doc={doc} focusedBlockId={focusedBlockId} homeBlocks={knownBlocks} pickerPages={pickerPages} libraryTree={libTree} pageTitle={pageTitle}
           openTabs={documentTabs} recentViews={recentViews}
           onOpenPage={openPageLink}
+          onVoiceNotes={(id) => {
+            if (focusedBlockId !== focusedBlockIdRef.current) return { error: "unavailable" };
+            if (id && !treeById.has(id)) return { error: "notFound" };
+            if (id && separateMark(treeById.get(id), separateKey)) {
+              if (readOnly) return { error: "notFound" };
+              openHighlightNote(id);
+            } else if (id) showInNotes(id);
+            else revealNotes();
+            return { panel: "notes", focused: !!id };
+          }}
           onVoicePaper={async (id, voicePaper) => {
             if (id !== focusedBlockId && !await openBlock(id, { pushNav: true, link: true, voicePaper })) return false;
             setPdfHidden(false);

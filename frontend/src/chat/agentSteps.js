@@ -106,6 +106,7 @@ export function workedTime(ms) {
 
 export function chipNote(a) {
   const parts = [];
+  if (a?.approval === "auto") parts.push(t("Auto review"));
   if (a?.steps) parts.push(tn("{n} step", "{n} steps", a.steps));
   if (a?.version && VERSIONS[a.version]) parts.push(VERSIONS[a.version]);
   if (a?.kind === "fetch" && a.pdf_pages) {

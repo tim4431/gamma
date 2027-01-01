@@ -315,7 +315,8 @@ Open the chat from the **View menu (≡) → AI Chat**. Gamma has no AI of its o
 
 - **Citations are clickable**: point at one to preview the quote it names (hold a finger on it on a touch screen); `p. 12` jumps the PDF to the passage and marks the quoted lines, and `method.tex:12` opens the file at line 12 and marks it. When the file has changed since, the line is found again by its text, and the code view says it moved.
 - The **model chip** by the send button opens one panel. Drag or press its slider to set the reasoning effort, over the levels that model takes; the bolt turns on **Fast**, the provider's quicker, dearer route, where the model has one; the arrow on the right goes back to the model's own settings. Press the model's name in the middle to pick another: the list is your chat models, which Settings → AI → Models keeps under **Chat** (**Choose models…** adds or removes them, **Make default** picks the one new chats start with), and **All models…** searches every connection's, its star adding a model to your chat models or taking it off. The model you pick becomes your default on every device and joins your chat models. Each reply says what wrote it and what it cost in tokens, and, on a connection paid per token, its estimated cost (*· $0.021*).
-- **Chat settings** (⚙ in the chat's header or under **More** when space is tight) holds how much of a paper each message carries, the **Assistant tools** switch with what the assistant may do (read only, also search the web, ask before changes, or allow everything; **Each tool** sets them one by one), and this conversation's tokens. **All settings…** opens Settings → AI → Chat.
+- **Permissions in this chat** opens from the shield beside the model or in the voice controls. Choose [how Gamma handles changes in this conversation](#permissions-in-this-chat).
+- **Chat settings** (⚙ in the header, or under **More**) includes the current chat’s permission picker, how much of a paper each message carries and this conversation’s token use. **Account defaults** controls the **Assistant tools** switch and the settings other chats of this kind inherit. **All settings…** opens Settings → AI → Chat.
 - Select part of a note and ask for a change: the assistant rewrites only that selection.
 - **Select text in the chat itself** to talk about it: the bar under the selection has a button for each action, and a right-click on the selection offers the same as a menu. **Ask about this** quotes it into your next message, ahead of your question; **Copy** copies it as Markdown, formulas included; **Create note** (the menu's **As it is**) puts the passage at the end of the open page's notes (in a folder's or the library's chat it becomes a page of its own), and **Structured note** (the menu's **Structured by AI**) has the chat's model rewrite it into headings and bullet points first, adding nothing, without a turn in the conversation.
 - **While a reply runs**, choose **Steer** to add a correction to the current reply or **Queue** to send a separate message when it finishes. If only Queue is available, the box explains why. **Stop** leaves what you’re typing in the box.
@@ -399,7 +400,7 @@ Add your own OpenAI API key under **Settings → AI → Models**. Under **Voice 
 | **Realtime API** (default) | Best for precise PDF commands. Gamma waits for complete words before acting and pauses the microphone while your chat agent works. Completed conversations appear in chat. OpenAI bills by tokens. |
 | **GPT-Live** | Best for talking through a paper. You can keep speaking or correct yourself while the agent works. You and GPT-Live have separate captions. Only requests sent to chat and their answers stay in the conversation. OpenAI bills by time, even when muted. |
 
-Your microphone audio goes directly to OpenAI, including when you give a PDF command. Gamma starts the call without sending your chat history. Check your OpenAI account for voice usage. Requests to your chat agent may cost extra.
+Your microphone audio goes directly to OpenAI, including when you give a PDF command. When you allow reading, GPT-Live can receive up to four short excerpts from this chat after the call connects. Check your OpenAI account for voice usage. Requests to your chat agent may cost extra.
 
 Try “read this page” or “open the second citation”. Both engines can request excerpts from your selection or the open PDF. Gamma sends those excerpts to OpenAI. See [which tools each assistant can use](#which-tools-can-each-assistant-use) for examples and permissions.
 
@@ -409,7 +410,11 @@ To choose the model Gamma Chat uses for spoken questions, go to **Settings → A
 
 With GPT-Live, try “explain Figure 3”, then “just the dashed line” while Gamma AI is working. If the reply can still take your correction, it appears in the same chat. If it misses the reply, check chat and ask again.
 
-GPT-Live and Gamma Chat share recent context. With read permission, Live can pick up where your latest chat messages left off. Gamma Chat can refer to several exchanges from the call, even if you talked directly with Live. For “which paper does it cite?”, your voice chat model can make one extra paid call to identify what you mean. You can see the interpreted task while Chat works. Chat saves your original request and the answer. Muting clears the app’s temporary spoken context.
+GPT-Live and Gamma Chat share recent context. With read permission, Live can pick up where your latest chat messages left off. Gamma Chat can refer to several exchanges from the call, even if you talked directly with Live. For “which paper does it cite?”, your voice chat model can make one extra paid call to identify what you mean.
+
+When GPT-Live sends a more specific task with your question, the chat bubble shows that **GPT-Live task**. Select **Original words** to check the speech recognition. Both are saved with the message and searchable in the conversation. Copy takes the task. Edit and re-send starts from your own words, which take precedence. If there’s no separate task, the bubble shows your words directly.
+
+A correction during a reply goes straight to that reply with recent context and the PDF page you were on when you started speaking. It appears as a separate message. Muting clears the app’s temporary spoken context.
 
 GPT-Live normally answers casual questions itself. It asks Gamma to handle reader commands, questions about your document and changes to your workspace. Expand **Voice activity** below the captions to see which reader command or chat tool ran and why an action failed. The list lasts for the call. For a request sent to AI Chat, you can also expand the steps above its written answer and select a tool to inspect its inputs and output.
 
@@ -418,8 +423,14 @@ If Live misses a document question, Gamma can send it to Chat automatically afte
 Try these hands-free controls in GPT-Live.
 
 - Say “enable translation” for the current PDF page. Say “translate the entire document” to start a whole-paper translation after confirmation. Your translation settings and provider charges apply.
-- Say “open the paper” and its title to open a PDF in this workspace with Gamma Chat. If several papers match, say “the second one” or “cancel”. The call stays connected and moves to that paper’s chat.
-- When Gamma asks for approval, say “approve once” or “deny”. Your decision applies only to the current action. You can still use the buttons to inspect and approve the proposal.
+- Say “scroll the chat up a little” to look back at an answer while Chat is still writing. “Continue” repeats a recent scroll in the same panel. Say “scroll the PDF down” to switch back to the paper or “scroll the chat to the bottom” to follow new messages again.
+- Say “open notes” to reveal the notes panel, “show the last note” to jump to the one note Chat just saved, or “open chat” to switch back. Gamma Chat can look up a particular note by its contents.
+- Once the reply finishes, say “open the paper” and its title to open a PDF in this workspace with Gamma Chat. You can give the title separately when asked. If several papers match, say “the second one” or “cancel”. This title lookup needs **Search library** and **Show pages**. The call stays connected and moves to that paper’s chat.
+- When Gamma asks for approval, say “approve once” or “deny” for the current action. “Approve the next two actions” covers up to two uses of the same tool in this reply, counting the pending action. “Allow drawing and highlights for this task” covers the named permission groups for this reply. Say “stop batch approvals” to cancel the remaining approvals.
+- Say “switch this chat to auto review” or “set this chat to ask” to change the [permission mode](#permissions-in-this-chat). “Set this chat to full access” includes deletion.
+- Say “allow note edits and drawing in this chat” to set both permissions for voice and typed requests. Note editing includes creating, moving and deleting notes. You can combine settings in one request, such as “In this chat, allow drawing, ask first for note edits, disable web search.” Say “reset permissions in this chat” or choose **Use defaults** under the shield to clear this conversation’s settings.
+
+For a batch or a chat setting, check the proposed scope and permissions, then say **“confirm settings”** or **“cancel settings”**. The proposal expires after 30 seconds. Chat settings stay in this browser for your account and this conversation. They cannot enable a tool turned off in Settings. New tool settings apply to subsequent requests. A matching pending approval can also be answered immediately. Reader confirmations, such as translating an entire PDF, stay separate.
 
 GPT-Live captions can be incomplete. Review proposed changes in Gamma AI before approving them, including “highlight this”. If you chose an agent on your computer, Gamma asks you to confirm the words before sending them. That agent uses its own permissions.
 
@@ -449,7 +460,7 @@ Choose the **voice engine** in Settings and the **chat agent** in the chat heade
 | Assistant | Tools and limits |
 |---|---|
 | **Realtime API** | Can call the [reader tools](#voice-reader-tools) below, up to four calls per spoken turn. Gamma sends document questions and edits to the selected chat agent. Realtime can also use `ask_chat` to pass your original request to Gamma Chat. |
-| **GPT-Live** | Coordinates reader commands, translation, opening library papers and one-time approvals. Gamma Chat receives the current request and recent spoken context. Live receives brief progress updates and the answer for playback. |
+| **GPT-Live** | Coordinates the reader, Chat and Notes panels, translation, library papers, approvals and chat permissions. Gamma Chat receives the current request and recent spoken context. Live receives brief progress updates and the answer for playback. |
 | **Gamma Chat** (Gamma AI) | Can use [library, PDF, note, annotation, web and extension tools](#what-the-chats-tools-can-do) for typed and spoken requests. Availability depends on the model, the open page or folder, your access and **Settings → AI → Tools & permissions**. |
 | **Codex, Claude Code or Antigravity** [on your computer](#agents-on-your-computer) | Can use the [reading tools](#what-an-assistant-can-use) in the current workspace, plus `comment`, `resolve` and `highlight` where permitted. **Settings → AI → Local agents** controls Gamma access separately from the agent’s file and command permissions. |
 | **[Connected assistants](#assistants) over MCP** | Each connection gets its own workspaces and [reading, commenting and editing tools](#what-an-assistant-can-use). Check **Settings → AI → Integrations**. |
@@ -474,7 +485,7 @@ These are the commands available to both voice engines. The permission names mat
 | “Go back” | `go_back` returns to the previous reading position | Show pages |
 | “Highlight this” | `highlight_selection` marks the current PDF text selection | Comments and highlights |
 
-**Before a change**, GPT-Live asks you to approve each Gamma AI edit, even in Reviewing or if you previously allowed that tool. A highlight needs the same text to stay selected until you confirm. With Realtime, short page commands and “highlight this” also work as direct reader shortcuts. Those shortcuts use your own reader access and act immediately. A highlight requested through a model tool always asks first.
+**Before a change**, GPT-Live asks you to approve each Gamma AI edit by default, even in Reviewing or if you previously allowed that tool in ordinary chat. A confirmed voice batch or chat permission can answer matching approval cards for you. A direct highlight needs the same text to stay selected until you confirm. With Realtime, short page commands and “highlight this” also work as direct reader shortcuts. Those shortcuts use your own reader access and act immediately. A highlight requested through a model tool always asks first.
 
 ### Usage
 
@@ -488,15 +499,30 @@ These are the commands available to both voice engines. The permission names mat
 
 The first three are the chart's tabs: press one to see it in the chart, a bar per day for 7 and 30 days and per month for longer, split by how the calls were paid for. **By task** splits the period by chat, translation, metadata and the rest; press a task to narrow **By model** to it. **By model** lists each model's calls, tokens and estimated cost, sorted by any column. **Reset token usage**, in the Danger zone, forgets the counts.
 
+### Permissions in this chat
+
+In a Gamma AI chat, open the permission control beside the model, in GPT-Live or in **Chat settings**. It shows the current mode. A narrow window shows just the icon. The choice stays with this conversation in this browser, including when you reopen it from history. A new chat starts with the account defaults.
+
+| Mode | How Gamma handles a change |
+| --- | --- |
+| **Use defaults** | Follow your settings for folder, PDF or notes chats. GPT-Live asks before making changes. |
+| **Ask** | Ask before each change, including a suggestion in Reviewing. |
+| **Auto review** | Gamma checks the tool and its arguments locally. It allows new notes, text added at the beginning or end of a note, highlights, drawings and text boxes. Other changes, including replacing text, moving and deleting, still ask. This check uses no extra model call. |
+| **Full access** | After confirmation, enabled Gamma tools can run without asking, including edits and deletions. Workspace access, page restrictions and disabled tools still apply. This grants no additional access to extensions or journal sign-ins. |
+
+Choose **Each tool** to customize individual permissions. For example, allow drawing and ask before editing notes. Editing includes creating, moving and deleting notes. **Use default** on a tool restores its account setting. Choosing a mode replaces the individual choices and grants for this conversation. A tool switched off in **Settings → AI → Tools & permissions** stays off.
+
+The same choices apply to typed messages and GPT-Live. A typed reply keeps the settings it started with. GPT-Live can apply a new rule to a matching pending approval. Changing settings cancels an outstanding voice proposal. Whole-document translation, reader confirmations and [agents on your computer](#agents-on-your-computer) have separate controls.
+
 ## The library agent
 
 <img alt="Asked to file three pages, the chat asks on a card; Allow once moves them into the folder" src="clips/agent-approve.svg" width="640">
 
 On the home page or in a folder, the chat can act on your library: list, read and search the papers in view, rename them, file them into folders, move them to Recently deleted or bring them back, rename folders, make and apply labels, delete a folder or a label (never its pages), search the web for papers and save them, look things up online and read web pages, build BibTeX, and edit your notes. On a paper, the same chat reads, searches and edits that paper and its notes, and the papers you attach with **@** as well: it can highlight, comment on and edit their notes too, asking first as it does for the open paper.
 
-- **It asks first.** A change shows as a card — many pages renamed, filed or labelled together show on one card that lists them all — and nothing changes until you answer. **Allow once**, **Allow in this chat**, **Always allow**, or **Don't allow** (with a line on what to do instead). A deletion's **Allow once** is red. In **Reviewing** an edit to your notes or a drawing asks nothing: it is made as a suggestion ([Editing, Reviewing and Reading](#editing-reviewing-and-reading)). On a page you set to Reading it changes nothing, and asks nothing.
+- **When Gamma asks**, a card shows the proposed change, including every page in a batch. **Allow once** runs that call. **Allow in this chat** lets ordinary chat requests use that permission again. **Always allow** changes the account default for this kind of chat. **Don’t allow** lets you say what to do instead. For GPT-Live edits the card offers a one-time decision. Use [Permissions in this chat](#permissions-in-this-chat) for an ongoing voice rule.
 - Everything it changed is listed under the reply. A note change, a rename, move or label change (one page or many at once), deleted or restored pages, or a deleted folder or label (its chats included), can be undone there; pages you changed since are left as they are. A suggestion also has **Accept** there, and **Accept all** at the top accepts the reply's suggestions. **Undo…** lists every change of the conversation with a checkbox, to take back the ones you tick, or all of them, at once.
-- **Editing or Reviewing.** The button in the page header says how the AI's edits reach your notes ([Editing, Reviewing and Reading](#editing-reviewing-and-reading)). **Editing**, the default, makes an edit once you allow it. **Reviewing** makes it at once, without asking, as a suggestion drawn where it landed, with **✓** and **✗**. Other changes, such as renaming pages or making one, still ask. A deletion too large to put back is refused in Reviewing: delete it yourself, or switch to Editing.
+- **Editing or Reviewing.** The button in the page header says how the AI’s edits reach your notes ([Editing, Reviewing and Reading](#editing-reviewing-and-reading)). **Editing** applies an approved edit directly. **Reviewing** shows it as a suggestion with **✓** and **✗**. By default, tracked suggestions skip the approval card. GPT-Live and explicit chat permissions can still ask first. Reviewing refuses deletions too large to undo. Reading blocks changes to that page.
 - **To see a change again,** click it in the reply's list: its diff shows where it landed, with **Hide** (an eye struck through) to hide it (Esc or a click elsewhere hides it too). A picture an edit replaced is shown in one frame, before and after. Changes made by an assistant connected over MCP, such as Claude Code or Codex, show the same way, under its name.
 - A reply stops after 32 tool rounds or 200 changes (Settings → AI → Tools & permissions → Tool rounds), or when the conversation is too long for the model; **Continue** under it carries on, as it does under a reply cut off at the output limit. With **Unlimited** beside the number it runs until it is done or you press Stop, in its chat or in Background tasks; longer jobs cost more tokens. On a shared AI connection without a daily allowance the usual limits stay, unless you are an administrator.
 - For Gamma AI, Settings → AI → Tools & permissions sets each permission below to Allow, Ask or Off, for folder, PDF and notes chats separately, with presets from *Read library* to *Allow all*. Reading is allowed by default; anything that changes your library asks.

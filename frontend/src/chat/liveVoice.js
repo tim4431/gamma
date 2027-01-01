@@ -1,6 +1,9 @@
 import { voiceApprovals, voiceDecision } from "./voiceApproval.js";
+import { ruleDecision } from "./chatPermissions.js";
+import { permissionIntent, permissionRequest, permissionResponse, permissionSummary } from "./voicePermissions.js";
 import { chatExcerpt, liveDialogue } from "./liveDialogue.js";
 import { voiceLibrary } from "./voiceLibrary.js";
+import { panelCall } from "./voicePanels.js";
 import { translationCall } from "./voiceTranslation.js";
 import { askVoiceAgent, hasWords, parseVoiceCommand, readerCall } from "./voiceCommands.js";
 import { liveAnswer, liveProgress, readerResult } from "./liveContext.js";
@@ -15,6 +18,10 @@ const PHRASE_GAP = 1800;
 const TRANSCRIPT_WAIT = 2400;
 const DUPLICATE_WINDOW = 10000;
 const AUTO_WAIT = 1800;
+// A bare "continue" repeats only a recent, successful scroll. It can
+// never repeat a write, an approval or a navigation to another document.
+const SCROLL_FOLLOWUP = 15000;
+const CONFIRM_WAIT = 30000;
 const clearSpeech = (parts) => parts.some((p) => hasWords(p.delta.trim(), true)) && hasWords(wordsOf(parts), true);
 function latest(parts, phrases = 1) {
   for (let i = parts.length - 1; i > 0; i--) {
@@ -48,7 +55,8 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
   const approvals = voiceApprovals(decideApproval);
   const library = voiceLibrary(), dialogue = liveDialogue();
   let input = [], output = [], through = -1, started;
-  let pending, settle, idle, reader, job, offered, serial = 0;
+  let pending, settle, idle, reader, job, offered, scroll, serial = 0;
+  let proposal, expiry, batch;
   let lastRequest, fallback, scopeReady = true;
   let closed = false, muted = false;
   const elapsed = () => performance.now() - started;
@@ -58,7 +66,8 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     clearTimeout(idle);
     if (!job || muted) idle = setTimeout(end, 60000);
     update({ input: wordsOf(latest(input)), output: wordsOf(latest(output)), working: !!job,
-      ...(reader && { reader: reader.name }), ...(job?.task && { task: job.task }) });
+      ...(proposal && { permissionPrompt: proposal.prompt }),
+      ...(reader && { reader: reader.name }) });
   }
 
   function append(type, id, content) {
@@ -109,6 +118,9 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     reader = null;
     activity?.({ source: "reader", tool: call.name, error: result?.error, ...(detail && { detail }) });
     changed();
+    if (result && !result.error && !muted && (call.name === "scroll_chat" || call.name === "scroll_pdf")) {
+      scroll = { call, until: performance.now() + SCROLL_FOLLOWUP };
+    }
     library.remember(result);
     const summary = readerResult(result);
     if (!result?.text) dialogue.add("reader", { delta: summary, start_ms: elapsed(), end_ms: elapsed() });
@@ -123,8 +135,14 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
 
   function route(text, page) {
     const command = parseVoiceCommand(text);
-    const direct = command.type !== "ask" || text === command.text;
-    const call = direct ? library.command(text) || translationCall(text, page) || readerCall(command, page) : null;
+    if (command.type === "ask" && text !== command.text) return { command };
+    const c = context?.();
+    const navigation = {
+      last: scroll && performance.now() < scroll.until ? scroll.call : null,
+      defaultTool: !c?.pdf && c?.scrollChat ? "scroll_chat" : "scroll_pdf",
+    };
+    const call = readerCall(command, page, navigation) || panelCall(text, c?.recentNote)
+      || translationCall(text, page) || library.command(text, c);
     return { command, call };
   }
 
@@ -133,9 +151,10 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     const parts = latest(input), text = wordsOf(parts);
     if (!clearSpeech(parts)) return;
     const { command, call } = route(text);
-    if (approvals.pending() && !voiceDecision(text) && !stopChat(text) && command.type !== "stop") return;
-    if (!voiceDecision(text) && !stopChat(text) && command.type !== "stop" && !call
-      && !chatRequest(text, context?.())) return;
+    const target = approvals.target();
+    const control = voiceDecision(text, target) || permissionResponse(text) || permissionRequest(text, target) || permissionIntent(text)
+      || stopChat(text) || command.type === "stop";
+    if (!control && !proposal && (approvals.pending() || (!call && !chatRequest(text, context?.())))) return;
     pending = { id: null, at: parts.at(-1).end_ms };
     dispatch();
   }
@@ -145,24 +164,116 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     fallback = setTimeout(recover, AUTO_WAIT);
   }
 
-  async function decide(id, decision, parts) {
+  async function decide(id, decision, start) {
     try {
-      const target = approvals.target();
-      const ok = target && parts.every((p) => p.target === target)
-        && await approvals.answer(decision, parts[0].start_ms);
+      const ok = await approvals.answer(decision, start);
       if (closed) return;
       if (!ok) {
         append("commentary", id, "No matching pending approval. No decision was applied.");
-        return;
+        return false;
       }
       append("thinking", id, decision === "once"
         ? "The app received permission for this one action. Wait for its result."
         : "The app received a denial for this one action.");
+      return true;
     } catch (err) {
       if (closed) return;
       activity?.({ source: "live", error: "approval", problem: err?.message });
       append("commentary", id, "Could not submit the decision. Please check the pending action and try again.");
+      return false;
     }
+  }
+
+  function clearProposal() {
+    clearTimeout(expiry);
+    proposal = null;
+  }
+
+  // Only trust the tool → permission mapping returned for this actual
+  // Chat request. Reader dialogs and computer confirmations have no id.
+  function knownCard(card) {
+    return !!card?.id && !!card.perm && !!job?.tools && Object.hasOwn(job.tools, card.tool)
+      && job.tools[card.tool] === card.perm;
+  }
+
+  function eligible(rule, policy, card) {
+    if (!scopeReady || !policy || (approvals.pending() && (!knownCard(card) || card.busy
+      || policy.waiting?.(card.id) === false || elapsed() >= card.until))) return false;
+    if (rule.mode === "reset") return true;
+    const tools = Object.values(job?.tools || {});
+    return (rule.changes ?? [rule]).every(({ mode, keys }) => keys.every((key) =>
+      policy.accepts(key, mode) && (rule.scope === "chat" || (tools.includes(key) && context().permission(key) !== "off"))));
+  }
+
+  // A confirmed count is consumed at submission, not completion. The next
+  // card may already be waiting by the time the previous POST returns.
+  function cardDecision(card) {
+    if (closed || muted || !scopeReady || !knownCard(card) || card.busy || elapsed() >= card.until) return "";
+    const c = context?.(), policy = c?.policy;
+    if (!policy) return "";
+    if (policy.rules[card.perm] === "off") return "deny";
+    // A correction or a cancellation may be arriving in fragments. Never
+    // race the caller to approve a new card while speech is unsettled.
+    if (pending || (input.length && clearSpeech(latest(input)))) return "";
+    if (!policy.accepts(card.perm, "allow") || c.permission(card.perm) === "off") return "";
+    if (batch && batch.id === policy.id && batch.revision === policy.revision && batch.keys.includes(card.perm)
+      && (!batch.tool || batch.tool === card.tool)) return "batch";
+    return ruleDecision(policy.rules[card.perm], card);
+  }
+
+  async function applyDecision(id, decision, start) {
+    const rule = batch;
+    if (decision === "batch" && rule.count && !--rule.count) batch = null;
+    const ok = await decide(id, decision === "batch" ? "once" : decision, start);
+    if (!ok && batch === rule) batch = null;
+  }
+
+  function permissions(id, parts, rule, response) {
+    const card = approvals.target(), policy = context?.()?.policy;
+    const previous = proposal;
+    clearProposal();
+    if (response === "stopBatch") {
+      batch = null;
+      changed();
+      return append("commentary", id, "No batch approvals remain for this reply. Chat permissions are unchanged.");
+    }
+    const start = parts[0].start_ms;
+    const invalid = () => {
+      changed();
+      append("commentary", id, "No permissions changed. Check the current chat, available tools and pending action.");
+    };
+    if (response === "cancel") {
+      changed();
+      return append("commentary", id, "No permissions changed.");
+    }
+    if ((card && start < card.at) || parts.some((p) => p.target !== card)) return invalid();
+    if (rule) {
+      if (rule.preset) {
+        rule = policy?.prepare(rule);
+        if (!rule) return invalid();
+      }
+      if (!eligible(rule, policy, card)) return invalid();
+      proposal = { rule, card, job, id: policy.id, revision: policy.revision, at: elapsed(), prompt: permissionSummary(rule) };
+      expiry = setTimeout(() => { clearProposal(); changed(); }, CONFIRM_WAIT);
+      changed();
+      return deliver(id, "Read this proposed setting aloud before applying it. " + proposal.prompt);
+    }
+    if (!previous || previous.id !== policy?.id || previous.revision !== policy.revision || previous.card !== card || previous.job !== job
+      || start < previous.at || start >= previous.at + CONFIRM_WAIT || parts.some((p) => p.proposal !== previous)
+      || !eligible(previous.rule, policy, card)) return invalid();
+    const confirmed = previous.rule;
+    if (confirmed.scope === "chat") {
+      if (!policy.apply(confirmed)) return invalid();
+      batch = null;
+    } else batch = { ...confirmed, id: policy.id, revision: policy.revision };
+    changed();
+    activity?.({ source: "live", permission: confirmed });
+    const match = card && (confirmed.changes ?? [confirmed]).find(({ keys }) => keys.includes(card.perm));
+    const decision = match ? batch ? "batch" : ruleDecision(match.mode, card) : "";
+    append("commentary", id, "Permission settings applied. " + (decision
+      ? "Wait for the app to confirm the pending action separately."
+      : card ? "The current action still needs a decision." : "No action has run."));
+    if (decision) return applyDecision(id, decision, start);
   }
 
   function dispatch() {
@@ -192,25 +303,52 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     }
     const start = parts[0].start_ms;
     lastRequest = parts.at(-1).end_ms;
-    const decision = voiceDecision(text);
+    const target = approvals.target();
+    const decision = voiceDecision(text, target), response = permissionResponse(text);
+    const rule = !decision && !response && permissionRequest(text, target);
+    if (rule || response) {
+      scroll = null;
+      if (more.length || completed) {
+        clearProposal();
+        changed();
+        if (completed) deliver(completed.id, completed.content);
+        return;
+      }
+      return permissions(id, parts, rule, response);
+    }
     if (decision) {
+      scroll = null;
+      clearProposal();
       changed();
       // Never apply a prefix of a longer correction as consent.
       if (more.length) return;
       if (completed) return deliver(completed.id, completed.content);
-      return decide(id, decision, parts);
+      const matches = target && parts.every((p) => p.target === target);
+      return decide(id, decision, matches ? start : NaN);
     }
     const page = pages.findLast((item) => item.at <= start)?.page;
     const { command, call } = route(text, page);
+    scroll = null;
     if (command.type === "stop") return end();
     if (stopChat(text)) {
+      clearProposal();
+      batch = null;
       changed();
       const stopped = job && cancelChat?.();
       return append("commentary", id, stopped ? "Chat cancellation requested." : "No active chat task to stop.");
     }
-    if (approvals.pending()) {
+    if (proposal) {
+      clearProposal();
       changed();
-      return append("commentary", id, "An action is awaiting a decision. Ask the caller to say approve once or deny.");
+      return append("commentary", id, "The proposed permission change was cancelled. No action was taken.");
+    }
+    if (command.text === text && permissionIntent(text)) {
+      changed();
+      return append("commentary", id, "No permissions changed. Ask the caller to name the permissions, their settings and the scope.");
+    }
+    if (approvals.pending() && !(call?.name === "scroll_chat" && !reader && context?.()?.permission?.("show") === "allow")) {
+      changed();
+      return append("commentary", id, "An action is awaiting a decision. Ask for approval once, denial, or a specific scope and permission.");
     }
     if (!scopeReady || (job && call?.name === "open_library_paper")) {
       changed();
@@ -226,7 +364,8 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     }
     if (job) {
       changed();
-      if (steer(command.text, history)) {
+      if (steer(command.text, history, page)) {
+        batch = null;
         job = { id, updates: 0, tools: job.tools, used: job.used };
         append("thinking", id, "A follow-up was submitted to the running chat. Wait for its result.");
       } else {
@@ -246,7 +385,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     // A delegation can beat its transcript over the wire. Reordering
     // within this grace period is harmless. A missing transcript fails closed.
     const parts = requestParts(pending.at);
-    if (approvals.pending() && input.length) {
+    if ((approvals.pending() || proposal || permissionRequest(wordsOf(parts))) && input.length) {
       // An offset may split "do not" from "approve". Let the entire
       // utterance settle before interpreting either part as a decision.
       pending.at = Math.max(pending.at, input.at(-1).end_ms);
@@ -279,13 +418,13 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
       const parts = user ? input : output;
       // Bind the decision to the unique waiting card at caption arrival
       // as well as speech onset and commit. A second card invalidates it.
-      parts.push(user ? { ...e, target: approvals.target() } : e);
+      parts.push(user ? { ...e, target: approvals.target(), proposal } : e);
       parts.sort((a, b) => a.start_ms - b.start_ms);
       // Keep one previous phrase for a delayed handoff, without retaining
       // the entire conversation during a long stretch of ordinary speech.
       if (user && !pending) input = latest(parts, 2);
       if (!user) output = latest(parts, 2).slice(-140);
-      if (user && pending && (e.start_ms <= pending.at || approvals.pending())) schedule();
+      if (user && pending && (e.start_ms <= pending.at || approvals.pending() || proposal)) schedule();
       if (user && !pending) scheduleRecovery();
       return changed();
     }
@@ -307,6 +446,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
   return {
     event, pageChanged,
     readerApproval(card) {
+      if (proposal) { clearProposal(); changed(); }
       const release = approvals.reader(card, elapsed());
       const what = card.key === "translate_pdf_document" ? "Translating the entire PDF may cost money."
         : card.key === "translate_pdf" ? "PDF translation needs approval."
@@ -317,7 +457,10 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
       return release;
     },
     documentChanged(ready) {
+      clearProposal();
+      batch = null;
       scopeReady = ready;
+      scroll = null;
       clearTimeout(settle);
       clearTimeout(fallback);
       pending = lastRequest = null;
@@ -336,13 +479,23 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
       pageChanged();
       syncChat();
     },
+    permissionsChanged(revision) {
+      if (batch && batch.revision !== revision) batch = null;
+      if (proposal && proposal.revision !== revision) { clearProposal(); changed(); }
+    },
+    // ChatDock revalidates the actual rendered card and active request
+    // immediately before posting the one-time answer to the server.
+    cardShown(id) {
+      const card = approvals.target();
+      if (!id || card?.id !== id) return;
+      const decision = cardDecision(card);
+      if (decision) return applyDecision(job.id, decision, elapsed());
+    },
     progress(event, steering) {
       if (closed || !job) return;
       approvals.progress(event, elapsed());
-      if (event.model?.voice_task) {
-        job.task = event.model.voice_task;
-        changed();
-      }
+      if (proposal && proposal.card !== approvals.target()) { clearProposal(); changed(); }
+      if (event.model) job.tools = event.model.voice_tools || {};
       // The caller can inspect a failed step even if the audio summary
       // was throttled or a correction is waiting to reach the agent.
       if (event.action) {
@@ -350,14 +503,14 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
         activity?.({ source: "chat", action: event.action });
       }
       if (event.approval?.id) {
+        if (cardDecision(approvals.target())) return;
         const status = liveProgress(event, job.tools);
-        append("commentary", job.id, status + " Ask the caller to say approve once or deny. Wait for the app's confirmation.");
+        append("commentary", job.id, status + " Ask for a decision once. Wait for the app's confirmation.");
         return;
       }
       if (steering) return;
       // Keep long agent loops from filling the audio context. Still
       // surface an approval or a declined action after routine updates.
-      if (event.model) job.tools = event.model.voice_tools || {};
       const message = liveProgress(event, job.tools);
       const approval = event.approval || event.action?.approval || event.action?.declined;
       if (!message || job.last === message || (job.updates >= 6 && !approval)) return;
@@ -369,6 +522,8 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
       if (closed || !job) return;
       const { id, tools, used } = job;
       job = null;
+      clearProposal();
+      batch = null;
       approvals.finish();
       if (answer == null || !used) activity?.({ source: "chat", error: answer == null ? "failed" : null, problem,
         ...(answer != null && tools && { noTools: true }) });
@@ -391,6 +546,9 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
       // request on unmute. The disabled microphone track sends silence.
       through = Math.max(through, performance.now() - started, pending?.at ?? -1, input.at(-1)?.end_ms ?? -1);
       if (value) {
+        clearProposal();
+        batch = null;
+        scroll = null;
         clearTimeout(settle);
         clearTimeout(fallback);
         dialogue.clear();
@@ -403,6 +561,8 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     },
     dispose() {
       closed = true;
+      clearProposal();
+      batch = null;
       clearTimeout(fallback);
       library.clear();
       dialogue.clear();

@@ -199,6 +199,10 @@ def _message(message: dict, assets: _Assets) -> list[str]:
     if user and extensions:
         out += [f"*Extensions attached: {', '.join(extensions)}*", ""]
     if user:
+        task = message.get("voiceTask")
+        if (isinstance(task, str) and not message.get("steered")
+                and 0 < len(task.strip()) <= 600 and task.strip() != text):
+            out += ["**GPT-Live task**", "", _code(task.strip()), "", "**Original words**", ""]
         return out + ([text, ""] if text else [])
     crops = selection_crops(message)
     if crops:

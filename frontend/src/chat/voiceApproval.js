@@ -1,13 +1,35 @@
+// Named one-time decisions must agree with the exact waiting tool, even
+// when two tools such as editing and deleting share one permission.
+const namedActions = {
+  edit_block: /^(?:编辑笔记|修改笔记|笔记修改|笔记编辑|note edit)$/,
+  create_block: /^(?:新增笔记|添加笔记|创建笔记|新建笔记|new note)$/,
+  delete_block: /^(?:删除笔记|笔记删除|note deletion)$/,
+  draw: /^(?:绘图|画图|画画|drawing)$/,
+  highlight: /^(?:高亮|标注|highlight)$/,
+  comment: /^(?:评论|批注|comment)$/,
+};
+
 // Only classify complete caller speech. Questions, quotes, acknowledgements,
 // compound commands and requests for lasting permissions are not decisions.
-export function voiceDecision(text) {
+export function voiceDecision(text, card) {
   if (typeof text !== "string") return "";
   const phrase = text.normalize("NFKC").toLowerCase().trim().replace(/[.!。]+$/, "").trimEnd().replace(/\s+/g, " ");
-  const zh = phrase.replaceAll(" ", "");
-  if (/^(?:请|我)?(?:拒绝|不允许|不同意|不批准|不要批准|别批准)(?:它|这一?[个次条项](?:操作|请求|任务|命令)?)?$/.test(zh)
-    || /^(?:deny|reject|decline|do not (?:allow|approve)|don['’]t (?:allow|approve))(?: it| this(?: (?:request|action|command|task))?)?$/.test(phrase)) return "deny";
-  if (/^(?:请|我)?(?:批准|允许|同意)(?:它|一次|这一?[个次条项](?:操作|请求|任务|命令)?)?$/.test(zh)
-    || /^(?:approve|i approve|allow)(?: once| it| this(?: (?:request|action|command|task|time))?)?$/.test(phrase)) return "once";
+  const zh = phrase.replaceAll(" ", "").replace(/^(?:好[的吧]?,?|那就|请你?|我)/, "");
+  const en = phrase.replace(/^(?:ok(?:ay)?,? |please )/, "");
+  if (card?.id && Object.hasOwn(namedActions, card.tool)) {
+    const named = /^(?:只|就)?(批准|允许|同意|拒绝|不批准)(?:当前)?这(?:一)?(?:项|次|条|个)的?(.+)$/.exec(zh)
+      || /^(approve|allow|deny|reject) (?:just )?this (.+)$/.exec(en);
+    if (named && namedActions[card.tool].test(named[2])) {
+      return /^(?:拒绝|不批准|deny|reject)$/.test(named[1]) ? "deny" : "once";
+    }
+  }
+  if (/^(?:拒绝|不允许|不同意|不批准|不要批准|别批准)(?:它|这一?[个次条项](?:操作|请求|任务|命令|修改|改动)?)?$/.test(zh)
+    || /^(?:这|当前这?)一?[个次条项](?:操作|请求|任务|命令|修改|改动)?(?:拒绝|不允许|不同意|不批准)$/.test(zh)
+    || /^(?:deny|reject|decline|do not (?:allow|approve)|don['’]t (?:allow|approve))(?: it| this(?: (?:request|action|command|task|change))?)?$/.test(en)) return "deny";
+  if (/^(?:只|就)?(?:批准|允许|同意)(?:它|一次|(?:当前)?这一?[个次条项](?:操作|请求|任务|命令|修改|改动)?)?$/.test(zh)
+    || /^(?:只|就)批这一?[个次条项]$/.test(zh)
+    || /^(?:这|当前这?)一?[个次条项](?:操作|请求|任务|命令|修改|改动)?(?:我|可以)?(?:批准|允许|同意|通过)$/.test(zh)
+    || /^(?:approve|i approve|allow)(?: once| it| (?:just )?this(?: (?:request|action|command|task|time|change))?)?$/.test(en)) return "once";
   return "";
 }
 
@@ -22,7 +44,8 @@ export function voiceApprovals(decideApproval) {
       if (typeof approval?.id !== "string" || !approval.id || seen.has(approval.id)) return;
       seen.add(approval.id);
       const until = Number.isFinite(approval.timeout) ? at + approval.timeout * 1000 : Infinity;
-      chat = { at, until, decide: (decision) => decideApproval(approval.id, decision) };
+      const { id, perm, tool } = approval;
+      chat = { at, until, id, perm, tool, addition: approval.addition === true, decide: (decision) => decideApproval(id, decision) };
     },
     finish() { chat = null; },
     reader(card, at) {

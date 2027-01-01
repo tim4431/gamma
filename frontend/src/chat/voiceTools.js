@@ -5,6 +5,7 @@ const positive = { type: "integer", minimum: 1, maximum: 100000 };
 const range = (minimum, maximum) => ({ type: "integer", minimum, maximum });
 const choice = (...values) => ({ type: "string", enum: values });
 const query = { type: "string", minLength: 1, maxLength: 200 };
+const screens = { type: "number", minimum: 0.1, maximum: 10 };
 
 // One allowlist drives both the schemas sent to OpenAI and the client-side
 // checks. Never accept an arbitrary page id, URL, chat prompt or API route.
@@ -16,7 +17,13 @@ function tool(name, description, permission, properties, required, run) {
 }
 
 const libraryPaper = tool("open_library_paper", "Open a PDF by title in the current library. Ask the caller to choose if ambiguous.", ["search", "show"],
-  { query, cancel: choice("yes") }, [], openLibraryPaper);
+  { query, cancel: choice("yes"), ask: choice("title") }, [], openLibraryPaper);
+const chatScroll = tool("scroll_chat", "Scroll the chat transcript without changing the document or sending a message.", "show",
+  { direction: choice("up", "down", "top", "bottom"), screens }, ["direction"],
+  (c, args, signal) => c.scrollChat(args, signal));
+const panel = tool("show_panel", "Reveal Chat or this document's notes. Optionally focus the note just saved.", "show",
+  { panel: choice("notes", "chat"), focus: choice("recent") }, ["panel"],
+  (c, args) => args.panel === "chat" ? c.showChat() : c.openNotes(args.focus ? c.recentNote : null));
 const reader = [
   tool("get_reader_state", "Get the current PDF page, total pages, zoom percent and layout.", "view", {}, [],
     (c) => c.pdf({ type: "status" })),
@@ -31,7 +38,7 @@ const reader = [
   tool("turn_pdf_pages", "Move relative to the current page. Negative delta moves back.", "show",
     { delta: range(-1000, 1000) }, ["delta"], (c, { delta }, signal) => delta ? c.pdf({ type: "move", delta, signal }) : { error: "invalid" }),
   tool("scroll_pdf", "Scroll the open PDF by one or more screens.", "show",
-    { direction: choice("up", "down"), screens: range(1, 10) }, ["direction"],
+    { direction: choice("up", "down"), screens }, ["direction"],
     (c, { direction, screens = 1 }) => c.pdf({ type: "scroll", direction, screens })),
   tool("zoom_pdf", "Change magnification. Supply percent only for percent mode.", "show",
     { mode: choice("in", "out", "fit_width", "fit_page", "percent"), percent: range(20, 800) }, ["mode"],
@@ -79,6 +86,8 @@ function offered(context) {
   if (context.back) list.push(back);
   if (context.chat) list.push(chat);
   if (context.live && context.openPaper && context.papers) list.push(libraryPaper);
+  if (context.live && context.scrollChat) list.push(chatScroll);
+  if (context.live && (context.showChat || context.openNotes)) list.push(panel);
   return list.filter(({ permissions }) => permissions.every((key) => context.permission(key) !== "off"));
 }
 
@@ -87,6 +96,7 @@ export const voiceTools = (context) => offered(context).map((item) => item.schem
 function valid(value, schema) {
   if (!schema) return false;
   if (schema.type === "integer") return Number.isSafeInteger(value) && value >= schema.minimum && value <= schema.maximum;
+  if (schema.type === "number") return Number.isFinite(value) && value >= schema.minimum && value <= schema.maximum;
   if (schema.enum) return schema.enum.includes(value);
   return typeof value === "string" && value.trim().length > 0 && value.length <= schema.maxLength;
 }
@@ -102,10 +112,15 @@ export async function runVoiceTool(context, call, signal, current = () => contex
     || Object.entries(args).some(([k, value]) => !Object.hasOwn(properties, k) || !valid(value, properties[k]))) return { error: "invalid" };
 
   let latest = context;
+  const recent = entry === panel && args.focus ? context.recentNote : null;
   const approved = new Set();
+  if (entry === chatScroll && args.screens != null && ["top", "bottom"].includes(args.direction)) return { error: "invalid" };
+  if (entry === panel && (args.panel === "chat" ? !context.showChat || args.focus
+    : !context.openNotes || (args.focus && !context.recentNote))) return { error: "unavailable" };
   if (entry === libraryPaper) {
-    if (!!args.cancel === !!args.query) return { error: "invalid" };
+    if (Object.keys(args).length !== 1) return { error: "invalid" };
     if (args.cancel) return { paperCancelled: true };
+    if (args.ask) return { needsPaperTitle: true };
   }
   if (entry === translation || entry === libraryPaper) {
     if (args.mode !== "page" && args.page != null) return { error: "invalid" };
@@ -129,7 +144,9 @@ export async function runVoiceTool(context, call, signal, current = () => contex
     if (!offered(latest).includes(entry)) return { error: "unavailable" };
   }
   if (entry.permissions.some((p) => latest.permission(p) === "ask" && !approved.has(p))) return { error: "denied" };
-  const result = await entry.run(entry === libraryPaper ? latest : context, args, signal, call);
+  if (entry === panel && (args.panel === "chat" ? !latest.showChat
+    : !latest.openNotes || (args.focus && latest.recentNote !== recent))) return { error: "unavailable" };
+  const result = await entry.run(entry === libraryPaper || entry === chatScroll || entry === panel ? latest : context, args, signal, call);
   if (!result || signal.aborted) return { error: "unavailable" };
   const limit = Math.min(4000, context.readLimit || 4000);
   if (result.text?.length > limit) return { ...result, text: result.text.slice(0, limit), truncated: true };

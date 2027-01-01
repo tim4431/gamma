@@ -34,7 +34,8 @@ function Control({ label, onClick, children, className = "" }) {
 }
 
 export default function VoiceMode({ settings, available, supportsLive, openSettings, setLiveCall, reveal, onPdf, onAsk, onSteer, onSave,
-  needsChat, context, computer, chatAvailable, onEnd, conversation, stop, busy, last, failed, onVoiceApproval, scope, scopeReady }) {
+  needsChat, context, computer, chatAvailable, onEnd, conversation, stop, busy, last, failed, onVoiceApproval, approvalAnswered,
+  permissionChip, permissionRevision, scope, scopeReady }) {
   const live = settings.voiceEngine === "live";
   const engine = live ? "GPT-Live" : "Realtime API";
   const issue = !available ? t("Connect a personal OpenAI API key in Settings → Models to use voice mode.")
@@ -97,7 +98,7 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
       firstMessage.current = !conversation;
       onSave(question, answer);
     },
-    steer: (text, dialogue) => !!pending.current && onSteer(text, pending.current, dialogue),
+    steer: (text, dialogue, page) => !!pending.current && onSteer(text, pending.current, { voice_dialogue: dialogue, voice_page: page }),
     decideApproval: (id, decision) => pending.current ? onVoiceApproval(id, decision, pending.current) : false,
     cancelChat() {
       if (!pending.current || !stop || computer) return false;
@@ -190,6 +191,12 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
     }
   }, [conversation, actions, busy, live, scope, scopeReady]);
 
+  useEffect(() => {
+    if (live) turns.current?.permissionsChanged(permissionRevision);
+    const id = last?.approval?.id;
+    if (live && pending.current && id && !approvalAnswered) turns.current?.cardShown(id);
+  }, [last?.approval?.id, live, approvalAnswered, permissionRevision]);
+
   useLayoutEffect(() => {
     if (live) setLiveCall({ end: actions.end });
     const hide = () => { if (document.hidden) actions.end(); };
@@ -237,6 +244,7 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
           <VoiceOrb still />
           <strong>{engine}</strong>
           <span className="chatComposerSpacer" />
+          {permissionChip}
           {close}
         </div>
         {error && <div role="alert">{error.message}
@@ -265,7 +273,7 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
   const speaking = live ? playing : phase === "speaking";
   const waiting = phase === "chat";
   const connecting = phase === "connecting";
-  const approving = live && captions.working && last?.approval;
+  const approving = live && captions.working && last?.approval && !approvalAnswered;
   const label = connecting ? t("Connecting…") : muted ? t("Microphone muted") : speaking ? t("Speaking…")
     : waiting || phase === "thinking" ? t("Thinking…") : t("Listening…");
   const mic = <Control label={muted ? t("Unmute microphone") : t("Mute microphone")} className={muted ? "danger" : "chatMicBtn"}
@@ -274,9 +282,9 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
     onClick={() => turns.current?.interrupt()}><StopIcon size={16} /></Control>;
   if (live && reveal) {
     const notice = error ? t("The voice session failed. Try again.")
-      : approving ? t("Waiting for your approval")
+      : captions.permissionPrompt || (approving ? t("Waiting for your approval")
       : latestActivity(activity)?.failed ? t("Voice activity") + " · " + t("Failed")
-      : captions.working ? t("Working in chat…") : "";
+      : captions.working ? t("Working in chat…") : "");
     return createPortal(
       <div className={"chatComposerBar chatVoice chatVoiceFloat" + (muted ? " muted" : "")}>
         <button type="button" className="uiBtn sm chatVoiceText" onClick={reveal} title={t("Open chat")}>
@@ -290,9 +298,10 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
   }
   if (live && !connecting) return (
     <div className="chatVoiceLive">
-      <div className={"chatComposerBar chatVoice" + (muted ? " muted" : "")}>
+      <div className={"chatComposerBar chatVoice" + (muted ? " muted" : "")} data-speaking={speaking || undefined}>
         <VoiceOrb level={actions.level} still={muted} />
         <div className="chatVoiceText"><strong>{engine}</strong><div role="status">{label}</div></div>
+        {permissionChip}
         {speaking && interrupt}
         {mic}
         {close}
@@ -303,10 +312,11 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
       </div>
       {captions.reader && <div className="chatVoiceTask" role="status">{t("Reader")} · {captions.reader}</div>}
       {captions.working && <div className="chatVoiceTask">
-        <span role="status">{approving ? t("Say “approve once” or “deny”.") : t("Working in chat…")}</span>
+        <span role="status">{captions.permissionPrompt ? t("Waiting for confirmation")
+          : approving ? t("Say “approve once”, “deny” or “allow in this chat”.") : t("Working in chat…")}</span>
         {stop && <button type="button" className="uiBtn sm" onClick={stop.onClick}>{stop.label}</button>}
       </div>}
-      {captions.task && !approving && <div className="chatVoicePlan">{t("AI Chat")} · {captions.task}</div>}
+      {captions.permissionPrompt && <div className="chatVoicePlan" role="status">{captions.permissionPrompt}</div>}
       <VoiceActivity rows={activity} />
     </div>
   );
@@ -317,6 +327,7 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
         <strong role="status">{label}</strong>
         <div>{speaking ? t("Tap to interrupt") : caption || (onPdf ? t("Try “next page” or “highlight this”") : t("Ask a question"))}</div>
       </div>
+      {permissionChip}
       {waiting ? stop && <Control label={stop.label} className="chatStopBtn" onClick={stop.onClick}><StopIcon size={16} /></Control>
         : speaking ? interrupt : !connecting && mic}
       {close}

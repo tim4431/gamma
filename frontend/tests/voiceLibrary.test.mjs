@@ -13,7 +13,7 @@ function session(props = {}) {
   const context = { live: true, links: [], papers: [a, b], permission: () => "allow",
     openPaper: async (id, url) => { opened.push({ id, url }); return true; }, ...props };
   async function request(text) {
-    const call = library.command(text);
+    const call = library.command(text, context);
     assert.ok(call, text);
     const result = await runVoiceTool(context, call, new AbortController().signal);
     library.remember(result);
@@ -36,6 +36,29 @@ test("opening a library paper requires an explicit command and a PDF in the curr
   assert.equal((await c.request("打开论文《Neutral atom readout in tweezers》")).openedPaper, b.content);
   assert.equal((await c.request("Please open the paper Neutral atom readout in lattices")).openedPaper, a.content);
   assert.deepEqual(c.opened, [{ id: b.id, url: "/api/uploads/id-b-file.pdf" }, { id: a.id, url: "/api/uploads/id-a-file.pdf" }]);
+});
+
+test("a PDF title can arrive after a separate request and a repeated fragment", async () => {
+  const other = paper("transmon", "Transmon Qubits");
+  const c = session({ papers: [a, other] });
+  assert.equal(c.library.command(other.content, c.context), null);
+  assert.equal((await c.request("打开 Transmon Qubits")).openedPaper, other.content);
+  assert.ok((await c.request("打开 Library 中的另一篇 paper")).needsPaperTitle);
+  assert.ok((await c.request("那你快点打开")).needsPaperTitle);
+  assert.ok((await c.request("你打开了吗？")).needsPaperTitle);
+  assert.equal((await c.request("Transmon qubits ,transmon")).openedPaper, other.content);
+  assert.equal(c.library.command(other.content, c.context), null);
+  assert.equal(c.library.command("打开这篇论文第 2 页图 2(a) 的横纵坐标笔记", c.context), null);
+  assert.equal(c.library.command("打开一个没提到过的名字", c.context), null);
+  assert.equal(c.opened.length, 2);
+  const prompts = [];
+  c.context.permission = (p) => p === "search" ? "ask" : "allow";
+  c.context.confirm = (...args) => { prompts.push(args[2]); return true; };
+  assert.ok((await c.request("打开另一篇论文")).needsPaperTitle);
+  assert.equal(c.opened.length, 2);
+  assert.equal((await c.request("Transmon Qubits")).openedPaper, other.content);
+  assert.deepEqual(prompts, ["open_library_paper"]);
+  assert.equal(c.opened.length, 3);
 });
 
 test("a spoken ordinal opens the original match after reorder and cannot select a replacement", async () => {

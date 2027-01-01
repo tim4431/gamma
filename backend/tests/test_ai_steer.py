@@ -125,7 +125,8 @@ def test_live_correction_receives_ephemeral_context_only_on_a_live_reply(org, mo
     def steer():
         [reply] = ai_steer._open.values()
         return c.post(f"/api/ai/chat/steer/{reply.id}", json={
-            "id": "clarify", "text": "只看蓝色的", "voice_dialogue": [{"speaker": "live", "text": "figure three"}],
+            "id": "clarify", "text": "只看蓝色的", "voice_page": 5,
+            "voice_dialogue": [{"speaker": "live", "text": "figure three"}],
         })
 
     def fake_open(messages, *args, **kwargs):
@@ -141,6 +142,7 @@ def test_live_correction_receives_ephemeral_context_only_on_a_live_reply(org, mo
     for live in (True, False):
         _lines(c.post("/api/ai/chat", json={"prompt": "explain", "stream": True, "voice": live, "voice_engine": "live"}))
     assert "figure three" in turns[0] and turns[0].endswith("Caller correction: 只看蓝色的")
+    assert "physical PDF page 5" in turns[0]
     assert turns[1] == "只看蓝色的"
 
 

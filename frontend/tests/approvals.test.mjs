@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { approvalTitle, batchNotes, declinedSummary, deletionNotes, extensionNote, placeText, toolAnswers } from "../src/chat/approvals.js";
 import {
-  approvalTitle, batchNotes, conversationId, declinedSummary, deletionNotes, extensionNote, grantsIn, placeText, readGrants,
-  toolAnswers, waitsForPapers, withGrant, withoutGrants, withoutPaperWait, writeGrants,
-} from "../src/chat/approvals.js";
+  chatPermissions, chatRulesIn, conversationId, grantsIn, readGrants, waitsForPapers, withChatRules, withGrant,
+  withoutGrants, withoutPaperWait, writeGrants,
+} from "../src/chat/chatPermissions.js";
 
 test("the card's headline says what the call would do", () => {
   const card = (tool, preview = {}, args = {}) => approvalTitle({ tool, preview, args });
@@ -166,7 +167,32 @@ test("grants survive a reload through storage, and bad storage asks again", () =
   assert.deepEqual(readGrants(storage), {});
   const broken = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("full"); } };
   assert.deepEqual(readGrants(broken), {});
-  writeGrants({ x: 1 }, broken); // no throw
+  assert.equal(writeGrants({ x: 1 }, broken), false);
+});
+
+test("explicit conversation permissions respect global Off, replace old grants and reset together", () => {
+  const legacy = withGrant({}, "ada", "chat", "draw");
+  assert.deepEqual(chatRulesIn(legacy, "ada", "chat"), {});
+  const rule = { keys: ["block_edit", "draw"], mode: "allow" };
+  const store = withChatRules(legacy, "ada", "chat", rule);
+  assert.deepEqual(grantsIn(store, "ada", "chat"), []);
+  const rules = chatRulesIn(store, "ada", "chat");
+  assert.deepEqual(rules, { block_edit: "allow", draw: "allow" });
+  assert.deepEqual(chatRulesIn(store, "ada", "other"), {});
+  assert.deepEqual(chatRulesIn(store, "bob", "chat"), {});
+  const base = { block_edit: "ask", draw: "off", comment: "allow" };
+  assert.deepEqual(chatPermissions(base, rules), { ...base, block_edit: "allow" });
+  assert.equal(base.block_edit, "ask");
+  const asking = withChatRules(store, "ada", "chat", { keys: ["block_edit"], mode: "ask" });
+  assert.deepEqual(chatRulesIn(asking, "ada", "chat"), { block_edit: "ask", draw: "allow" });
+  assert.deepEqual(chatRulesIn(withGrant(asking, "ada", "chat", "block_edit"), "ada", "chat"), { draw: "allow" });
+  assert.equal(withChatRules(asking, "ada", "chat", { keys: ["draw", "unknown"], mode: "off" }), asking);
+  assert.equal(withChatRules(asking, "ada", "chat", { keys: ["skills"], mode: "ask" }), asking);
+  const changes = [{ keys: ["draw"], mode: "off" }, { keys: ["web_search"], mode: "ask" }];
+  assert.deepEqual(chatRulesIn(withChatRules(store, "ada", "chat", { changes }), "ada", "chat"),
+    { block_edit: "allow", draw: "off", web_search: "ask" });
+  assert.equal(withChatRules(asking, "ada", "chat", { changes: [...changes, { keys: ["draw"], mode: "allow" }] }), asking);
+  assert.deepEqual(withChatRules(asking, "ada", "chat", { mode: "reset" }), {});
 });
 
 test("a conversation can stop waiting for blocked papers, without losing its grants", () => {

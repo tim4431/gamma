@@ -43,24 +43,24 @@ export function askVoiceAgent(text, context) {
 
 // Recognizers produce both digits and number words. Reject fractions,
 // signs and partial numbers.
-function pageNumber(word) {
+export function spokenNumber(word) {
   word = word.trim().toLowerCase();
   const digits = word.replace(/两/g, "二").replace(/[零一二三四五六七八九]/g, (c) => "零一二三四五六七八九".indexOf(c));
   if (/^\d+$/.test(digits)) return Number.isSafeInteger(Number(digits)) ? Number(digits) : 0;
   const tens = /^([1-9]?)十([1-9]?)$/.exec(digits);
   if (tens) return Number(tens[1] || 1) * 10 + Number(tens[2]);
   const hundreds = /^([1-9])百(0[1-9]|[1-9]十[1-9]?)?$/.exec(digits);
-  if (hundreds) return Number(hundreds[1]) * 100 + (hundreds[2] ? pageNumber(hundreds[2]) : 0);
+  if (hundreds) return Number(hundreds[1]) * 100 + (hundreds[2] ? spokenNumber(hundreds[2]) : 0);
   return Math.max(0, numbers.indexOf(word));
 }
 
 // "Page two" and "the second page" use the same numbering as citations.
 function targetNumber(absolute, ordered) {
-  if (absolute) return pageNumber(absolute[1]);
+  if (absolute) return spokenNumber(absolute[1]);
   if (!ordered) return 0;
   const word = ordered[1].toLowerCase();
   const digits = /^(\d+)(?:st|nd|rd|th)$/.exec(word);
-  return digits ? pageNumber(digits[1]) : ordinals.indexOf(word) + 1;
+  return digits ? spokenNumber(digits[1]) : ordinals.indexOf(word) + 1;
 }
 
 // Only a whole utterance can act on the reader. Preserve questions (including
@@ -89,7 +89,7 @@ export function parseVoiceCommand(transcript) {
     || /^(?:page|scroll) (up|down)$/.exec(phrase)
     || /^(?:(?:scroll|move|go|skip) )?(down|up|forward|back|backward)(?: (\w+))? pages?$/.exec(phrase);
   if (relative) {
-    const count = relative[2] ? pageNumber(relative[2]) : 1;
+    const count = relative[2] ? spokenNumber(relative[2]) : 1;
     const back = /^(?:上|前|回|up|back|backward|previous)$/.test(relative[1]);
     if (count) return { type: "move", delta: back ? -count : count };
   }
@@ -110,10 +110,60 @@ function literalSearch(words) {
   return /^(?:查找|搜索) *([\p{L}\p{N}-]+) *这个词$/u.exec(words)?.[1];
 }
 
+// Speech punctuation can put "continue" on either side of a single
+// command. Match the whole request: a direction in an explanation, a
+// negation or a request to scroll AND answer isn't a navigation shortcut.
+function scrollCall(words, navigation) {
+  const text = words.toLowerCase().replace(/[.!。,，、]+/g, " ").trim().replace(/\s+/g, " ");
+  const last = navigation?.last;
+  if (last && /^(?:继续|再来一次|接着滑|继续滑|再滑一下|continue|again|keep scrolling)$/.test(text)) return last;
+
+  let direction, count, target, small;
+  if (/\p{Script=Han}/u.test(text)) {
+    let zh = text.replaceAll(" ", "").replace(/^(?:好[的吧]?|嗯)?(?:那你?|你|我想让你?|我想)?(?:请你?|麻烦你?)?(?:帮我|给我)?(?:把|让)?/, "");
+    // "这个 AI Chat 刚刚说了啥，往上一点" refers to the transcript.
+    // The recap alone is still a question for Chat.
+    const pane = /^(?:这[个篇]|右边的?|左边的?)?((?:ai)?(?:chat|聊天|对话)|pdf|论文|文档|文章)(?:面板|记录|窗口|框|栏|里面|里)?/;
+    const focus = pane.exec(zh);
+    if (focus) {
+      target = /chat|聊天|对话/.test(focus[1]) ? "chat" : "pdf";
+      zh = zh.slice(focus[0].length);
+      if (target === "chat") zh = zh.replace(/^(?:刚刚|刚才|刚)说(?:了)?(?:些)?(?:啥|什么)[?]?/, "");
+    }
+    zh = zh.replace(/^(?:请|帮我|给我)?(?:再给我|再|继续|接着)?/, "").replace(/(?:继续|谢谢|吧|就好)+$/, "");
+    const scroll = /^(?:往|向|朝)?([上下])(?:滚动?|滑动?|划动?|拉|移(?:动)?|翻)(?:一?下|一?点(?:点|儿)?|一些|([零一二两三四五六七八九十\d]+)屏)?$/.exec(zh)
+      || /^(?:往|向|朝)([上下])(?:一?点(?:点|儿)?|一些|([零一二两三四五六七八九十\d]+)屏)$/.exec(zh);
+    if (scroll) {
+      direction = scroll[1] === "上" ? "up" : "down";
+      count = scroll[2];
+      small = /点|一些/.test(zh);
+    } else if (target === "chat" && /^(?:滑|滚动?|翻|跳|回|拉)?到(?:最上面|顶部|开头|最下面|底部|末尾|最新消息)$/.test(zh)) {
+      direction = /最上面|顶部|开头/.test(zh) ? "top" : "bottom";
+    }
+  } else {
+    const en = text.replace(/^(?:(?:can|could|would) you )?(?:please )?/, "")
+      .replace(/^(?:continue (?:to )?|keep )/, "").replace(/ (?:again|continue|please)$/, "");
+    const scroll = /^(?:scroll(?:ing)?|move) (?:(?:the )?((?:ai )?chat|pdf|document)(?: panel| window| history)? )?(up|down|to (?:the )?(?:top|bottom))(?: (\w+) screens?| (a little(?: bit)?|a bit))?(?: (?:in )?(?:the )?((?:ai )?chat|pdf|document)(?: panel| window| history)?)?$/.exec(en);
+    if (!scroll || (scroll[1] && scroll[5])) return null;
+    const pane = scroll[1] || scroll[5];
+    if (pane) target = pane.endsWith("chat") ? "chat" : "pdf";
+    direction = scroll[2].split(" ").at(-1);
+    count = scroll[3];
+    small = !!scroll[4];
+  }
+  if (!direction) return null;
+  const name = target ? "scroll_" + target : last?.name || navigation?.defaultTool || "scroll_pdf";
+  if (name === "scroll_chat" && !navigation) return null;
+  const edge = direction === "top" || direction === "bottom";
+  if (edge && (name !== "scroll_chat" || count || small)) return null;
+  const screens = count ? spokenNumber(count) : small ? 0.3 : 1;
+  return screens ? { name, arguments: JSON.stringify(edge ? { direction } : { direction, screens }) } : null;
+}
+
 // A Live delegation contains no function arguments. Only whole, explicit
 // reader commands become calls to the same tools as Realtime. In particular
 // a topic search or a question about a passage belongs to the chat agent.
-export function readerCall(command, page) {
+export function readerCall(command, page, navigation) {
   const call = (name, args = {}) => ({ name, arguments: JSON.stringify(args) });
   if (command.type === "highlight") return call("highlight_selection");
   if (command.type === "page") return call("go_to_pdf_page", { page: command.page });
@@ -127,12 +177,8 @@ export function readerCall(command, page) {
   if (/^(zoom out|缩小)$/i.test(words)) return call("zoom_pdf", { mode: "out" });
   if (/^(fit (?:to )?width|适应宽度)$/i.test(words)) return call("zoom_pdf", { mode: "fit_width" });
   if (/^(fit (?:to )?page|适应页面)$/i.test(words)) return call("zoom_pdf", { mode: "fit_page" });
-  const scroll = /^scroll (up|down)(?: (\w+) screens?)?$/i.exec(words)
-    || /^(?:向|往)?([上下])(?:滑|滚动)(?:(.+)屏)?$/.exec(words);
-  if (scroll) {
-    const screens = scroll[2] ? pageNumber(scroll[2]) : 1;
-    if (screens) return call("scroll_pdf", { direction: /^(up|上)$/i.test(scroll[1]) ? "up" : "down", screens });
-  }
+  const scroll = scrollCall(words, navigation);
+  if (scroll) return scroll;
   if (/^(go back|返回|上一处)$/i.test(words)) return call("go_back");
   if (/^(what page am i on|第几页|现在是第几页)\??$/i.test(words)) return call("get_reader_state");
   if (/^(read (?:my |the )?(?:selection|selected text)|(?:朗读|读一下)(?:选区|选中的?(?:内容|文字|文本)))$/i.test(words)) return call("read_selection");

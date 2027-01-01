@@ -285,6 +285,7 @@ test("a chip says which copy was read, how it came and how long it took", () => 
   assert.equal(chipNote({ version: "submitted" }), "open-access, preprint");
   assert.equal(chipNote({ probe: true }), "front matter only");
   assert.equal(chipNote({ delivered: true }), "from your browser");
+  assert.equal(chipNote({ approval: "auto", kind: "edit" }), "Auto review");
   // Reads of one document are told apart by their pages; a page read says its own in its summary.
   assert.equal(chipNote({ kind: "fetch", version: "publisher", pdf_pages: [3, 6] }), "publisher PDF · pp. 3–6");
   assert.equal(chipNote({ kind: "fetch", pdf_pages: [7, 7], ms: 1200 }), "p. 7 · 1.2s");

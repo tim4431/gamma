@@ -233,6 +233,9 @@ class AIChatRequest(BaseModel):
     page_id: str = ""
     permissions: dict = Field(default_factory=dict)
     granted: list[str] = Field(default_factory=list, max_length=32)
+    # Explicit per-chat choices for asking tools. Ask even in Reviewing,
+    # or automatically pass only additions (ai_permissions.is_addition).
+    chat_review: dict[str, Literal["ask", "auto"]] = Field(default_factory=dict, max_length=32)
     agent_system: str = ""
     tool_rounds: int = Field(default=0, ge=0, le=100)
     tool_rounds_unlimited: bool = False
@@ -1833,6 +1836,7 @@ def _chat_scope(request: Request, ws: str, user_id: str, payload, runtime=None, 
     return {**web, "type": payload.agent_scope, "folder": payload.folder, "folder_path": PATH_SEP.join(names),
             "page_id": payload.page_id, "read_chars": payload.read_char_limit,
             "permissions": states,
+            "chat_review": {key: mode for key, mode in payload.chat_review.items() if states.get(key) == "ask"},
             "live_voice": live_voice,
             # The agent prompt's approvals sentence stays once the conversation
             # allowed a tool, so it reads the same (ai_tools.agent_system).
@@ -2037,6 +2041,7 @@ class AISteer(BaseModel):
     text: str = Field(default="", max_length=ai_steer.MAX_TEXT)
     images: list = Field(default_factory=list, max_length=ai_pictures.MAX_BUDGET)
     voice_dialogue: list[SpokenTurn] = Field(default_factory=list, max_length=20)
+    voice_page: int | None = Field(default=None, strict=True, ge=1, le=100000)
 
 
 @router.post("/ai/chat/steer/{reply_id}")
@@ -2317,8 +2322,11 @@ def ai_chat(payload: AIChatRequest, request: Request):
                 shown, _ = ai_pictures.request_pictures(ws, conn, item["images"], payload.max_pictures)
         lines = ai_pictures.label_lines(shown)
         content = f"{text}\n\n{lines}" if text and lines else text or lines
-        if scope["live_voice"] and item.get("voice_dialogue"):
+        if scope["live_voice"] and (item.get("voice_dialogue") or item.get("voice_page")):
             context = spoken_context([SpokenTurn(**turn) for turn in item["voice_dialogue"]])
+            if page := item.get("voice_page"):
+                context += (f"\nThe reader was on physical PDF page {page} when the caller gave this correction. "
+                            "Use that page for 'this page'. Check its contents if needed.")
             content = f"{context}\n\nCaller correction: {content}"
         return {"role": "user", "content": content, **({"images": ai_pictures.parts(shown)} if shown else {})}
 

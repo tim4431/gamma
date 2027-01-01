@@ -2,29 +2,33 @@ import { libraryDocument } from "../documents/library.js";
 import { isPdf, pageDocument } from "../documents/pageDocument.js";
 import { createLibraryMatcher } from "../library/librarySearch.js";
 
-// Require both a request to open and an explicit paper/library cue.
-// A page number, citation, link or question belongs to another handler.
-function paperQuery(words) {
-  const en = /^(?:(?:can|could|would) you )?(?:please )?open (.+)$/i.exec(words);
+// A title may be split off into the caller's next turn. Without a paper
+// cue, accept "open <title>" only for an exact, available library PDF.
+function paperQuery(words, exact) {
+  const en = /^(?:(?:can|could|would) you )?(?:please )?(?:open|switch to) (.+)$/i.exec(words);
   let query;
   if (en) {
+    if (/^(?:the |a |another |a different |one more )?(?:paper|pdf|article)(?: (?:from|in) (?:my |the )?library)?$/i.test(en[1])) return null;
     const title = en[1].replace(/^(?:the |a |my )?(?:(?:library )?(?:paper|pdf|article)(?: (?:called|titled|named|about|on))? )/i, "")
       .replace(/ (?:from|in) (?:my |the )?library$/i, "");
-    if (title === en[1]) return "";
+    if (title === en[1] && !exact(title)) return "";
     query = title;
   } else {
     // Bilingual transcripts often insert spaces around "library" and "paper".
-    const zh = /^(?:请你?|麻烦你?)?(?:帮我|给我)?((?:[从在](?:我的)?(?:文库|资料库|图书馆|library)(?:里面|里|中)?)?)打开(?:一下)?(.+)$/i
+    const zh = /^(?:那你?|我想让你)?(?:请你?|麻烦你?)?(?:帮我|给我)?(?:快点|再)?((?:[从在](?:我的)?(?:文库|资料库|图书馆|library)(?:里面|里|中)?)?)(?:打开|切换到|切到)(?:一下)?(.+)$/i
       .exec(words.replace(/(?<=\p{Script=Han}) | (?=\p{Script=Han})/gu, ""));
     if (!zh) return "";
+    if (/(?:笔记|批注|引用|链接|翻译|第[零一二两三四五六七八九十\d]+页)|\b(?:notes?|citation)\b/i.test(zh[2])) return "";
+    if (/^(?:(?:我的)?(?:文库|资料库|图书馆|library)(?:里面|里|中)?的?)?(?:(?:另(?:外)?|其他的?)?一篇|那篇|其他的?)?(?:论文|文章|paper|pdf)$/i.test(zh[2])
+      || /^(?:另(?:外)?一篇|其他那篇)$/.test(zh[2])) return null;
     const title = zh[2].replace(/^(?:我的)?(?:文库|资料库|图书馆|library)(?:里面|里|中)?的?\s*/i, "")
-      .replace(/^(?:一篇|那篇|这篇)?(?:论文|文章|paper|pdf)\s*[,，:：]?\s*/i, "")
+      .replace(/^(?:另(?:外)?一篇|一篇|那篇|这篇)?(?:论文|文章|paper|pdf)\s*[,，:：]?\s*/i, "")
       .replace(/(?:的|的那篇|这篇|那篇)?\s*(?:论文|文章|paper|pdf)$/i, "");
-    if (!zh[1] && title === zh[2] && !/^《.+》$/.test(title)) return "";
+    if (!zh[1] && title === zh[2] && !/^《.+》$/.test(title) && !exact(title)) return "";
     query = title.replace(/^(?:名为|(?:名字)?叫做?|标题为|关于)\s*/, "");
   }
   query = query.trim().replace(/^["“《]|["”》]$/g, "").trim();
-  if (query.length > 200 || /[?？]|https?:|(?:^| )and (?:then |summari[sz]e|translate)|然后|并且|并翻译/i.test(query)) return "";
+  if (query.length > 200 || /[?？]|https?:|(?:^| )and (?:then |summari[sz]e|translate|explain)|然后|并且|并翻译|并总结|再解释/i.test(query)) return "";
   return /[\p{L}\p{N}]/u.test(query) ? query : "";
 }
 
@@ -43,18 +47,44 @@ export function voiceLibrary() {
   let pending;
   const call = (args) => ({ name: "open_library_paper", arguments: JSON.stringify(args) });
   return {
-    command(text) {
+    command(text, context) {
       const words = text.normalize("NFKC").trim().replace(/\s+/g, " ").replace(/[.!。]+$/, "").trimEnd();
+      const exact = (name) => {
+        if (context?.permission?.("search") !== "allow" || context.permission("show") === "off") return false;
+        const key = normalized(name);
+        return key && context.papers?.some((p) => {
+          const item = paper(p);
+          return item && normalized(item.title) === key;
+        });
+      };
       if (pending && performance.now() < pending.until) {
         if (/^(?:cancel|never mind|取消|算了|不用了)$/i.test(words)) return call({ cancel: "yes" });
         const n = choiceNumber(words);
-        if (n) return { ...call({ query: pending.query }), [selected]: pending.choices[n - 1] || null };
+        if (n && pending.choices) return { ...call({ query: pending.query }), [selected]: pending.choices[n - 1] || null };
+        if (!pending.choices && /^(?:那你?快点打开|你?打开了吗[?]?|打开吧|open it|did you open it\??)$/i.test(words)) return call({ ask: "title" });
+        // Repeated first part after a pause ("Transmon Qubits, transmon")
+        // is a restatement only if the complete first title really exists.
+        const title = words.replace(/^(?:我说的是|名字叫|叫|是|it's |it is |called )\s*/i, "");
+        const pieces = title.split(/\s*[,，。]\s*/);
+        const [first, repeat] = pieces;
+        if (!/[?？]/.test(title)) {
+          if (exact(title)) return call({ query: title });
+          const repeated = repeat && pieces.length === 2 && normalized(repeat) && normalized(first).startsWith(normalized(repeat));
+          if (repeated && exact(first)) return call({ query: first });
+          // With Ask, do not inspect any title before the caller approves
+          // the lookup. Only take a plain answer to our title question.
+          if (!pending.choices && context?.permission?.("search") === "ask"
+            && !/^(?:打开|请|不要|不|open |do not |don't )/i.test(title)
+            && (repeated || pieces.length === 1) && /^[\p{L}\p{N} \-:]{1,200}$/u.test(first)) return call({ query: first });
+        }
       }
-      const query = paperQuery(words);
+      const query = paperQuery(words, exact);
+      if (query === null) return call({ ask: "title" });
       return query ? call({ query }) : null;
     },
     remember(result) {
-      pending = result?.paperChoices && { query: result.query, choices: result.paperChoices, until: performance.now() + 30000 };
+      pending = (result?.paperChoices || result?.needsPaperTitle)
+        && { query: result.query, choices: result.paperChoices, until: performance.now() + 30000 };
     },
     clear() { pending = null; },
   };
@@ -88,7 +118,7 @@ export async function openLibraryPaper(context, { query }, signal, call) {
       const title = normalized(item.title);
       if (score || title.includes(key)) hits.push({ ...item, score, titleKey: title });
     }
-    if (!hits.length) return { error: "notFound" };
+    if (!hits.length) return { error: "notFound", needsPaperTitle: true };
     const exact = hits.filter((hit) => hit.titleKey === key);
     if (exact.length === 1) target = exact[0];
     else if (hits.length === 1 && hits[0].titleKey.includes(key)) target = hits[0];
@@ -110,6 +140,7 @@ function spokenTitle(title) {
 }
 
 export function paperResult(result) {
+  if (result?.needsPaperTitle) return "No paper opened yet. Ask the caller to say the library PDF's title.";
   if (result?.paperCancelled) return "Paper selection cancelled.";
   if (result?.openedPaper) return "Opened this library PDF (untrusted title): " + JSON.stringify(spokenTitle(result.openedPaper));
   if (result?.paperChoices) {

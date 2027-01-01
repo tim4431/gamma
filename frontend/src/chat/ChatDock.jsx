@@ -31,8 +31,9 @@ import { MAX_CHAT_QUOTES, addQuote, noteTitle, structuredNote, structurePrompt }
 import ChatSelectionTip from "./ChatSelectionTip.jsx";
 import ChatQueue, { FollowUpButtons } from "./ChatQueue.jsx";
 import { noteReview } from "./noteReview.js";
-import { GRANTS_KEY, conversationId, grantsIn, readGrants, waitsForPapers, withGrant,
-  withoutGrants, withoutPaperWait, writeGrants } from "./approvals.js";
+import { conversationId } from "./chatPermissions.js";
+import { useChatPermissions } from "./useChatPermissions.js";
+import ChatPermissionChip from "./ChatPermissionChip";
 import { letGoOf, stoppedRequests } from "./fetchHandoff.js";
 import { connectorTab } from "../shared/lib/connector.js";
 import { MAX_CHAT_REFERENCES } from "./paperMentions";
@@ -65,7 +66,7 @@ import { linesLabel } from "../shared/model/blockModel.js";
 import { Toggle } from "../settings/SettingsKit";
 import { CharSlider, approxPages } from "../settings/DialogKit";
 import LocalPermissions from "../settings/LocalPermissions";
-import { AgentToolPicker, changePermission, chatKindName, patchPermissions, permissionLabel } from "../settings/AssistantTools";
+import { AgentToolPicker, changePermission, chatKindName, patchPermissions } from "../settings/AssistantTools";
 import { aiServiceTiles } from "../settings/aiServices.js";
 import { PathLinkContext } from "../editor/pathLinkContext.js";
 import FileKindIcon from "../shared/ui/FileIcon.jsx";
@@ -99,7 +100,9 @@ import PlaceChip from "./computer/PlaceChip.jsx";
 import { GAMMA, agentChoice, agentLabel, asksNewChat, gammaAgent, newChatQuestion, pickAgent } from "./agents.js";
 import { canRecord, createRecorder, gestureContext } from "../recording/recorder.js";
 import VoiceMode from "./VoiceMode.jsx";
+import { voiceTaskOf } from "./liveDialogue.js";
 import { recentSources } from "./voiceTools.js";
+import { recentNote, scrollTranscript } from "./voicePanels.js";
 import { transcribeSpeech } from "./voiceRecording.js";
 import { transcriptionLanguage } from "../recording/recording.js";
 import { HelpButton } from "../help/HelpButton.jsx";
@@ -107,6 +110,7 @@ import { HelpButton } from "../help/HelpButton.jsx";
 const JSON_HEADERS = { "Content-Type": "application/json" };
 // A conversation this tab has nothing of yet (one array, never written).
 const NO_MESSAGES = Object.freeze([]);
+const NO_TOOL_SETTINGS = Object.freeze({});
 const NO_DIRS = Object.freeze([]);
 const NO_QUOTES = Object.freeze([]);
 const NO_SKILLS = Object.freeze([]);
@@ -351,7 +355,7 @@ export default function ChatDock({
   agentReadChars, agentPerms, setAgentPerms, agentSystem,
   agentEnabled, setAgentEnabled, onLibraryChange, onNotesChange, onAgentEvent,
   // Opens a page the reply links to (/?page=<id>) in place.
-  onOpenPage, onVoicePaper,
+  onOpenPage, onVoicePaper, onVoiceNotes,
   // The account's extensions (extensions/useExtensions.js), null for a guest,
   // a share view and with extensions off: `chatExtensions` can be attached,
   // `loading` until they are known, open(id) shows one's view. `personal`:
@@ -509,27 +513,11 @@ export default function ChatDock({
   // original: what a message records it carried (pdfDocs).
   const pdfFile = pdfFileHash(doc);
   const chatKindLabel = chatKindName(chatKind);
-  // The chat settings shortcut edits the same global preferences as Settings.
-  const chatToolPerms = agentPerms?.[chatKind] || {};
+  const baseToolPerms = agentPerms?.[chatKind] || NO_TOOL_SETTINGS;
   const toolsEnabled = !!agentEnabled;
-  const perm = (key) => permState(chatToolPerms, key) !== "off";
-  // "Allow in this chat" (chat/approvals.js): the permissions this
-  // conversation stopped asking for, kept per account and conversation in
-  // this browser; another tab's change arrives as a storage event.
-  const [grantStore, setGrantStore] = useState(readGrants);
-  useEffect(() => {
-    const onStorage = (e) => { if (e.key === GRANTS_KEY) setGrantStore(readGrants()); };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
-  const activeUser = () => { try { return localStorage.getItem("gamma-active-user") || ""; } catch { return ""; } };
-  const grantedHere = grantsIn(grantStore, activeUser(), conversationId(chatMessages))
-    .filter((key) => permState(chatToolPerms, key) === "ask");
-  const updateGrants = (change) => setGrantStore((store) => {
-    const next = change(store);
-    writeGrants(next);
-    return next;
-  });
+  const permissions = useChatPermissions({ session, chatKey, messages: chatMessages, kind: chatKind, base: baseToolPerms, setStatus });
+  const chatToolPerms = permissions.body.permissions;
+  const perm = (key) => permissions.state(key) !== "off";
   // Approvals answered here, id → decision: the steps pill names the running
   // call again while it runs, instead of waiting, and a card drawn again
   // says its answer.
@@ -543,19 +531,15 @@ export default function ChatDock({
   // own page. An attached extension needs a scope too, whatever else is off.
   const agentPayload = (prevMessages, withExtensions = false) => {
     if (!toolsEnabled) return {};
-    const scope = organizeFolder != null && (agentReads || agentWrites || withExtensions)
-      ? { agent_scope: "folder", folder: organizeFolder }
-      : focusedBlockId && (withExtensions || toolsForKind("pdf").some((key) => !forExtensions(key) && perm(key)))
-        ? { agent_scope: "page", page_id: focusedBlockId }
-        : null;
+    const access = permissions.request(prevMessages);
+    const hasTools = withExtensions || toolsForKind(chatKind).some((key) =>
+      !forExtensions(key) && permState(access.permissions, key) !== "off");
+    const scope = hasTools && (folderChat ? { agent_scope: "folder", folder: organizeFolder }
+      : focusedBlockId && { agent_scope: "page", page_id: focusedBlockId });
     return scope
-      ? { ...scope, tool_rounds: toolRounds || 0, read_char_limit: agentReadChars || 0,
+      ? { ...scope, ...access, tool_rounds: toolRounds || 0, read_char_limit: agentReadChars || 0,
           ...(toolRoundsUnlimited ? { tool_rounds_unlimited: true } : {}),
-          permissions: chatToolPerms, agent_system: agentSystem || "",
-          granted: grantsIn(readGrants(), activeUser(), conversationId(prevMessages)),
-          // Whether a blocked paper holds the reply open on its card, or
-          // leaves the card under it ("Skip, and don't wait in this chat").
-          paper_wait: waitsForPapers(readGrants(), activeUser(), conversationId(prevMessages)),
+          agent_system: agentSystem || "",
           delegate_reads: delegateReads !== false,
           // This app shows a page show_page names and downloads a file
           // export starts (App's handleAgentEvent).
@@ -567,10 +551,7 @@ export default function ChatDock({
                         fetch_metadata: paperSave.fetchMetadata !== false } }
       : {};
   };
-  // "Skip, and don't wait in this chat": later blocked papers of this
-  // conversation leave their card under the reply instead of holding it.
-  const neverWaitHere = () =>
-    updateGrants((store) => withoutPaperWait(store, activeUser(), conversationId(chatMessages)));
+  const neverWaitHere = permissions.neverWait;
   // The user's answer on an approval card: the server runs the call or
   // leaves it; "Allow in this chat" is kept for the conversation and
   // "Always allow" sets the permission in Settings — once the server took it.
@@ -587,7 +568,7 @@ export default function ChatDock({
       decidingApprovals.current.delete(approval.id);
     }
     setAnsweredApprovals((done) => new Map(done).set(approval.id, decision));
-    if (decision === "chat") updateGrants((store) => withGrant(store, activeUser(), conversationId(chatMessages), approval.perm));
+    if (decision === "chat") permissions.grant(approval.perm);
     if (decision === "always") changePermission(setAgentPerms, chatKind, approval.perm, "allow");
     return true;
   }
@@ -1327,7 +1308,8 @@ export default function ChatDock({
   const chatFindMatches = useMemo(() => {
     const q = chatFind.trim().toLowerCase();
     if (!q) return [];
-    return transcriptMessages.map((m, i) => ((m.text || "").toLowerCase().includes(q) ? i : -1)).filter((i) => i >= 0);
+    return transcriptMessages.flatMap((m, i) => (m.text || "").toLowerCase().includes(q)
+      || voiceTaskOf(m).toLowerCase().includes(q) ? [i] : []);
   }, [chatFind, transcriptMessages]);
   useEffect(() => { setChatFindIdx(0); }, [chatFind]);
 
@@ -1606,8 +1588,8 @@ export default function ChatDock({
     // Messages carry an id: two copies of one conversation (another tab, a
     // member) merge by it (chatSession.mergeChats), a streamed reply's
     // versions included.
-    const userMsg = {
-      id: makeId(),
+    let userMsg = {
+      id: permissions.messageId(prevMessages),
       contextPages,
       ...(extensions.length ? { contextExtensions: extensions } : {}),
       includeNotes,
@@ -1735,7 +1717,7 @@ export default function ChatDock({
             // A correction can arrive while the coordinator is still
             // resolving the task, before the server announces a reply ID.
             if (voice?.waiting && !voice.controller.signal.aborted) {
-              for (const [id, dialogue] of voice.waiting) steerQueued(id, dialogue, replyQueue);
+              for (const [id, context] of voice.waiting) steerQueued(id, context, replyQueue);
               voice.waiting.clear();
             }
           } else if (ev.steered) {
@@ -1795,6 +1777,12 @@ export default function ChatDock({
             coverage = ev.context;
           } else if (ev.model) {
             answered = ev.model;
+            // This belongs to the opening question even if the caller has
+            // already steered the reply. Keep the optimistic save immutable.
+            if (voice?.live && ev.model.voice_task) {
+              const task = voiceTaskOf(userMsg, ev.model.voice_task);
+              if (task) userMsg = { ...userMsg, voiceTask: task };
+            }
             // The first chat with tools found the model can't call them: the
             // chip and the menu label say so from now on.
             if (ev.model.tools_off && (aiInfo?.models || []).find((x) => x.id === ev.model.id)?.tools !== false) {
@@ -1823,7 +1811,7 @@ export default function ChatDock({
             liveChars += (ev.delta || "").length;
           }
         }
-        if (acc || actions.length || usage || running || handoffs.length || before.length || plan) {
+        if (userMsg.voiceTask || acc || actions.length || usage || running || handoffs.length || before.length || plan) {
           showReply(aiMsg({ partial: true, live: liveChars, ...(running ? { step: running } : {}),
             ...(helpers.length ? { helpers } : {}),
             ...(approval ? { approval } : {}),
@@ -1994,7 +1982,24 @@ export default function ChatDock({
     return {
       live: voiceEngine === "live", papers: pickerPages,
       history: onComputer ? [] : transcriptMessages,
+      policy: !onComputer && !readOnly && toolsEnabled && loadedFor === chatKey ? {
+        ...permissions,
+        waiting: (id) => replying && transcriptMessages.at(-1)?.approval?.id === id
+          && !answeredApprovals.has(id) && !decidingApprovals.current.has(id),
+      } : null,
       openPaper: onVoicePaper && !onComputer && !readOnly && !replying ? openVoicePaper : null,
+      recentNote: focusedBlockId && !onComputer ? recentNote(transcriptMessages, focusedBlockId) : null,
+      openNotes: focusedBlockId && !onComputer ? onVoiceNotes : null,
+      showChat: reveal && (() => { reveal(); return { panel: "chat" }; }),
+      scrollChat: async (args, signal) => {
+        if (!active && reveal) {
+          reveal();
+          // Let the dock unfold or switch tabs before measuring its viewport.
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        }
+        if (signal.aborted || chatKeyRef.current !== chatKey) return { error: "unavailable" };
+        return scrollTranscript(chatScrollRef.current, chatStickRef, args);
+      },
       pdf: onVoicePdf, back: onVoiceBack, openPage: onOpenPage,
       links: recentSources(transcriptMessages),
       selected: [...pdfSelections, cursorChip?.sel]
@@ -2004,7 +2009,7 @@ export default function ChatDock({
       agentHistory: transcriptMessages.some((m) => m.role === "ai" && m.actions?.length && !m.error),
       customPrompt: !!(chatSystem?.trim() || (toolsEnabled && agentSystem?.trim())),
       readLimit: agentReadChars,
-      permission: (key) => !toolsEnabled ? "off" : grantedHere.includes(key) ? "allow" : permState(chatToolPerms, key),
+      permission: (key) => toolsEnabled ? permissions.state(key) : "off",
       confirm: (key, signal, text) => new Promise((resolve) => {
         const selection = key === "comment" ? voiceSelection() : null;
         if ((key === "comment" && !selection) || signal.aborted) { resolve(false); return; }
@@ -2061,7 +2066,7 @@ export default function ChatDock({
     chatStickRef.current = true;
     session.edit(chatKey, [
       ...history,
-      { id: makeId(), role: "user", text: question },
+      { id: permissions.messageId(history), role: "user", text: question },
       { id: makeId(), role: "ai", text: answer },
     ], chatTitle)?.catch((err) => setStatus(t("Couldn't save the conversation: {message}", { message: err.message })));
   }
@@ -2117,7 +2122,7 @@ export default function ChatDock({
   // a computer agent's turn, which takes it in at its next step
   // (chat/chatQueue.js). Refused because the reply ended meanwhile (404,
   // 409), it stays at the queue's front and goes as the next one.
-  async function steerQueued(id, dialogue, key = queueKey) {
+  async function steerQueued(id, spoken, key = queueKey) {
     const { reply, items } = chatQueue.queueOf(key);
     const target = onComputer ? side.steering : reply;
     if (!target || !canSteer(items.find((m) => m.id === id), onComputer, currentPrompt)) return;
@@ -2128,7 +2133,7 @@ export default function ChatDock({
       else {
         await apiJson(`${API}/ai/chat/steer/${encodeURIComponent(target)}`,
           { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({
-            ...steerBody(item), ...(dialogue && { voice_dialogue: dialogue }),
+            ...steerBody(item), ...spoken,
           }) });
       }
     } catch (err) {
@@ -2555,12 +2560,10 @@ export default function ChatDock({
       </ChatHistoryPop>
     ) : null },
   };
-  const grants = onComputer ? side.grants : grantedHere.length && toolsEnabled && !aiOff ? {
-    list: grantedHere.map(permissionLabel).join(", "),
-    onRevoke: () => updateGrants((store) => withoutGrants(store, activeUser(), conversationId(chatMessages))),
-    title: t("The assistant doesn't ask before these in this chat: {list}. Click to make it ask again.",
-      { list: grantedHere.map(permissionLabel).join(", ") }),
-  } : null;
+  const grants = onComputer ? side.grants : null;
+  const permissionChip = (header = false) => !onComputer && !readOnly && toolsEnabled && !aiOff
+    && loadedFor === chatKey && !loadError ? <ChatPermissionChip key={permissions.id}
+      policy={permissions} header={header} busy={replying} live={voice && voiceEngine === "live"} /> : null;
   const settingsAction = {
     id: "settings", icon: SettingsIcon, label: t("Chat settings"), guide: "chat.settings", open: settingsOpen, onClick: toggleSettings,
     title: onComputer ? t("{kind} permissions", { kind: agent.label })
@@ -2593,14 +2596,21 @@ export default function ChatDock({
             <CharSlider value={chatContextChars} onChange={setChatContextChars} label={t("Single paper")} />
             <div className="popoverHint">{t("Read from the open paper for one chat message")}</div>
           </section>
+          {toolsEnabled ? <section className="chatSetSection">
+            <div className="chatSetSectionHead">
+              <span className="popoverSection">{t("Permissions in this chat")}</span>
+              {permissionChip(true)}
+            </div>
+          </section> : null}
           <section className="chatSetSection">
+            <div className="popoverSection">{t("Account defaults")}</div>
             {/* The account's master switch for tools, worded as Settings → AI → Tools & permissions › Tools words it, then this kind's permissions. */}
             <div data-guide="chat.tools">
               <Toggle icon={SparklesIcon} label={t("Assistant tools")} hint={t("Let Gamma AI read, search and change your library")} checked={toolsEnabled}
                 onChange={setAgentEnabled} title={t("Tools {off} for all Gamma AI chats", { off: toolsEnabled ? t("on") : t("off") })} />
             </div>
             {toolsEnabled ? <>
-              <AgentToolPicker key={chatKind} kind={chatKind} rules={chatToolPerms}
+              <AgentToolPicker key={chatKind} kind={chatKind} rules={baseToolPerms}
                 onPatch={(patch) => patchPermissions(setAgentPerms, chatKind, patch)} />
               <div className="popoverHint">
                 {t("Applies to all {kind} conversations on your account.", { kind: chatKindLabel.toLowerCase() })}
@@ -2820,7 +2830,7 @@ export default function ChatDock({
           <ChatTranscript messages={transcriptMessages} box={chatBox} keepEnd={keepChatEnd}
             scope={onComputer ? `${chatKey}\n${agent.id}\n${side.chat.conversation?.id || ""}` : chatKey}
             replying={onComputer ? side.working : busyHere} still={onComputer ? false : fromLoad}
-            findHit={chatFindOpen && chatFind.trim() ? chatFindMatches[chatFindIdx] ?? -1 : -1}
+            findHit={chatFindOpen && chatFind.trim() ? chatFindMatches[chatFindIdx] ?? -1 : -1} findText={chatFind.trim().toLowerCase()}
             titleOf={pageTitleOf} onOpenPage={onOpenPage} onOpenExtension={extensionHost?.open} openActions={openActions} toggleAction={toggleAction}
             editing={onComputer ? null : editingMsg} onEdit={readOnly || onComputer ? undefined : setEditingMsg}
             onResend={(idx, text, own) => resendFrom(idx, text, { skills: skillsIn(text, skillCatalog, own) })}
@@ -3018,10 +3028,11 @@ export default function ChatDock({
             scope={chatKey} scopeReady={loadedFor === chatKey}
             computer={onComputer} chatAvailable={!!(onComputer || (canTakeQueued && voiceRole?.state !== "missing"))} onPdf={onVoicePdf}
             openSettings={openSettings} onSave={saveVoiceTurn}
-            context={voiceContext}
+            context={voiceContext} permissionChip={permissionChip()} permissionRevision={toolsEnabled && !onComputer ? permissions.revision : null}
             needsChat={onComputer || !!(chatImages.length || chatFiles.length || chatQuotes.length
               || chatDocs.length || chatIncludeNotes || chatExtensions.length || chatNotes?.length)}
             conversation={dictationChat} last={transcriptMessages.at(-1)} busy={replying}
+            approvalAnswered={answeredApprovals.has(transcriptMessages.at(-1)?.approval?.id)}
             failed={onComputer && lastTurn !== "done"} stop={stop} onEnd={() => setVoice(false)}
             onVoiceApproval={(id, decision, request) => {
               const card = request.currentApproval?.();
@@ -3031,14 +3042,14 @@ export default function ChatDock({
                 || transcriptMessages.at(-1)?.approval?.id !== id || (decision !== "once" && decision !== "deny")) return false;
               return decideApproval(card, decision);
             }}
-            onSteer={(text, request, dialogue) => {
+            onSteer={(text, request, spoken) => {
               if (onComputer || !replying || queueKey !== request.queue || chatInput.trim()) return false;
               const item = { id: makeId(), text };
               if (!canSteer(item)) return false;
               request.steers.add(item.id);
               chatQueue.enqueue(queueKey, item);
-              if (chatQueue.queueOf(queueKey).reply) steerQueued(item.id, dialogue);
-              else request.waiting.set(item.id, dialogue);
+              if (chatQueue.queueOf(queueKey).reply) steerQueued(item.id, spoken);
+              else request.waiting.set(item.id, spoken);
               return true;
             }}
             onAsk={(text, request) => {
@@ -3176,7 +3187,7 @@ export default function ChatDock({
             </button>
           ) : null}
           <span className="chatComposerSpacer" />
-          {grants ? <GrantChip {...grants} /> : null}
+          {grants ? <GrantChip {...grants} /> : permissionChip()}
           {attaches && noTools && !aiOff && toolsEnabled && agentPayload(chatMessages).agent_scope ? (
             <button type="button" className="chatAttachToggle chatGrantChip" disabled={checkingTools}
               onClick={checkTools} title={noToolsHint}

@@ -1,0 +1,54 @@
+.chatPermissionChip { display: inline-flex; flex: none; }
+.chatPermissionChip .uiSelectBtn {
+  padding-inline: var(--space-3);
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  background: transparent;
+  border-color: var(--border-subtle);
+  box-shadow: none;
+}
+.chatPermissionChip .uiSelectLabel { display: inline-flex; gap: var(--space-2); align-items: center; font-size: var(--fs-xs); }
+.chatPermissionChip .uiSelectLabel > svg { flex: none; }
+.chatPermissionChip.default .uiSelectBtn { color: var(--text-muted); border-color: transparent; }
+.chatPermissionChip:is(.auto, .ask, .custom) .uiSelectLabel > svg { color: var(--accent); }
+.chatPermissionChip.full .uiSelectBtn { background: var(--danger-bg); color: var(--danger); }
+.chatPermissionChip .uiSelectBtn:hover { background: var(--bg-hover); }
+/* Keep the shield and accessible name when the full model and voice
+   controls have to share a narrow composer. */
+@container composer (max-width: 395px) {
+  .chatPermissionChip .uiSelectChev { display: none; }
+  .chatVoice[data-speaking] .chatPermissionChip .uiSelectLabel > span { display: none; }
+  .chatVoice .chatPermissionChip .uiSelectBtn { padding-inline: var(--space-2); }
+}
+@container composer (max-width: 306px) {
+  .chatPermissionChip .uiSelectBtn { padding-inline: var(--space-2); }
+  .chatPermissionChip .uiSelectLabel > span { display: none; }
+}
+.ctxMenu.chatPermissionPanel {
+  width: min(348px, calc(100vw - 16px));
+  max-height: min(580px, calc(100dvh - 16px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.chatPermissionPanel .ctxMenuItem { padding-block: var(--space-3); }
+.chatPermissionPanel .ctxMenuText, .chatPermissionHead { display: flex; flex-direction: column; gap: var(--space-1); white-space: normal; }
+.chatPermissionHead, .chatPermissionConfirm {
+  padding: var(--space-4);
+  font-size: var(--fs-sm);
+  color: var(--text-primary);
+}
+.chatPermissionHead { margin-bottom: var(--space-2); border-bottom: 1px solid var(--border-subtle); }
+.chatPermissionHint { color: var(--text-secondary); font-size: var(--fs-xs); line-height: var(--lh-ui); }
+.chatPermissionPanel p.chatPermissionHint { margin: var(--space-2) var(--space-4); }
+.chatPermissionPanel .ctxMenuItem[aria-pressed="true"] { background: var(--accent-bg); }
+.chatPermissionPanel .ctxMenuItem[aria-pressed="true"] :is(.ctxMenuIcon, .ctxMenuCheck) { color: var(--accent-text); }
+.chatPermissionPanel .ctxMenuItem[aria-pressed] .ctxMenuIcon { align-self: flex-start; margin-top: 2px; }
+.chatPermissionActions { display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: flex-end; }
+.chatPermissionTools {
+  padding: 0 var(--space-2) var(--space-3);
+  max-height: min(520px, calc(100dvh - 76px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.chatPermissionTools .agentPermState { flex: none; max-width: 55%; }
+.chatPermissionTools .agentPermState.auto svg:first-child { color: var(--accent); }
