@@ -38,7 +38,8 @@ does not show comes in chunks of its own, through `lazySurface` and
 |---|---|---|
 | Settings dialog and its panes | on first opening, then stays mounted (`useLatch`) | nothing |
 | Chat dock | with its dock window | the window's frame (`DockPane`), body empty |
-| Voice mode (`chat/VoiceMode.jsx`) | on opening voice mode, preloaded on hover or focus of the waveform. The chat dock includes `voice.css` for the button. PDF status and navigation stay synchronous while read, search, translation and zoom load `pdf/voiceReader.js` on use. | Cancel button |
+| Voice mode (`chat/VoiceMode.jsx`) | on opening voice mode, preloaded on hover or focus of either waveform. The chat dock includes `voice.css` for the button. All panes share `pdf/voiceReader.js`, loaded with voice mode. | Cancel button |
+| PDF table of contents (`pdf/PdfOutline.jsx`) | on opening the dock or compact popup | empty panel |
 | Guide overlay (`guide.css`) | when a tour, offer or finish card first shows, then stays | nothing |
 | Ctrl+P / Ctrl+Shift+P palette | on first opening, then stays | nothing |
 | All open tabs popover (`workspace/OpenTabsMenu.jsx`) | preloaded when a tab strip overflows, mounted while open | nothing |

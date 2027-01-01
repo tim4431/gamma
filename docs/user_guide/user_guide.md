@@ -401,6 +401,12 @@ Your picks belong to your account on this server and apply across devices. The s
 
 Add your own OpenAI API key under **Settings → AI → Models**. Under **Voice → Voice engine**, pick an engine your key can access. With an empty message box, press the waveform. The first time you use an engine, choose **Start listening** to begin.
 
+For GPT-Live, you can also use the waveform in the app toolbar or press **Ctrl+Alt+V** (**⌘⌥V** on Mac). All three open the same call.
+
+Try “Open the paper Transmon Qubits on the right”, “Next page on the right” or “Zoom both panes to 150%”. Say “Show window numbers” to identify the PDFs in a complex layout, then “Window two, next page”.
+
+“Compare both papers” sends one request with the named papers and page numbers to the current chat. If three PDFs are visible, answer the follow-up with the pair you want, such as “one and three”. You can continue navigating while Chat works. Switch back to a task's original chat to approve or steer it.
+
 | Choose | How it works |
 |---|---|
 | **GPT-Live** (default for new browsers) | Keep speaking or correct yourself while the agent works. Captions are temporary. Requests sent to chat and their answers stay in the conversation. OpenAI bills by time. |
@@ -456,7 +462,7 @@ You can ask a follow-up such as “remove the translation you just added”. Gam
 
 Speak your next request or tap **Stop reading aloud** to interrupt speech. To stop the running Gamma Chat task, say “stop generating” in GPT-Live or use **Stop**. Tap the microphone to mute, or use **End voice mode** to finish the call. A chat request already sent can continue after the call ends.
 
-Moving or grouping windows keeps GPT-Live connected. If you fold Chat or switch to another panel in the group, the microphone stays on unless muted. Tap the floating blue circle or **GPT-Live** to return to Chat. You can mute or end the call from the floating controls. The circle stays still when the microphone is muted or your device requests reduced motion. Closing Chat, hiding the browser tab, manually changing the document or conversation, or switching agents or voice engines ends the call.
+Switching papers, rearranging windows and closing Chat keep GPT-Live connected. **The microphone stays on unless muted.** Recent speech stays available for follow-up questions across papers. Each conversation keeps its own permissions. Tap the floating blue circle to return to Chat, or expand the controls to see captions, activity and cost. The circle stays still when muted or when your device requests reduced motion. Press **Escape** or the red end button to hang up. Hiding the browser tab, changing workspace or voice engine, or signing out also ends the call.
 
 Under **Settings → AI → Models → Voice** you can change four settings for this browser.
 
@@ -1455,6 +1461,7 @@ A Gamma Cloud account links to your account on any Gamma server whose administra
 | Ctrl+F / Ctrl+Shift+F | Search everything (on the home page: filter the listing / the full search; in a file's code view, Ctrl+F finds in the file) |
 | Ctrl+P | Quick open: a page, a synced folder's file, a folder or a label (Ctrl+Enter searches, Shift+Enter creates a page) |
 | Ctrl+Shift+P | Command palette |
+| Ctrl+Alt+V | Open GPT-Live or return to the current call |
 | Ctrl+, | Settings |
 | F1 / Ctrl+Shift+/ | Help: short guides to everything in Gamma, and their search (again: into Help, or close it) |
 | F2 / Del | Rename / delete the selected page |

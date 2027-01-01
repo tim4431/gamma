@@ -4402,7 +4402,7 @@ export async function chatNavigationScenarios(env) {
     } finally { await ctx.close(); }
   });
 
-  await step("chat navigation: voice mode keeps GPT-Live connected while rearranging windows and stops when Chat closes", async () => {
+  await step("chat navigation: voice mode keeps GPT-Live connected while rearranging and closing Chat", async () => {
     const up = await alice.upload("/api/uploads", makePdf([["Voice across dock layouts"]]), "voice-layout.pdf", "application/pdf");
     const paper = await alice.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST",
       body: { default_title: "Voice across dock layouts", source_url: up.source_url } });
@@ -4517,6 +4517,16 @@ export async function chatNavigationScenarios(env) {
       await listening(page);
       assertEq(offers.length, 1);
       await button("Close Chat").click();
+      await floating.waitFor();
+      await listening(page);
+      await button("Expand voice controls").click();
+      await page.locator(".chatVoicePanel .chatVoiceUsage").waitFor();
+      await button("Collapse voice controls").click();
+      await floating.waitFor();
+      await page.keyboard.press("Control+Alt+v");
+      await page.locator(".chatVoicePanel").waitFor();
+      assertEq(offers.length, 1, "expanding controls does not reconnect");
+      await button("End voice mode").click();
       await released(page);
       assertEq(await page.evaluate(() => window.rt.count("session.close")), 1);
       await page.setViewportSize({ width: 620, height: 760 });
@@ -4530,12 +4540,193 @@ export async function chatNavigationScenarios(env) {
       await page.locator(".phoneBottomBar").waitFor();
       assertEq(offers.length, 2, "the compact call survives a layout with Chat previously closed");
       await button("Close Chat").click();
+      await floating.waitFor();
+      await button("End voice mode").click();
       await released(page);
       assertEq(await page.evaluate(() => window.rt.count("session.close")), 2);
       assertNoProblems(page);
     } finally {
       await ctx.close();
       await alice.api(`/api/blocks/${paper.id}`, { method: "DELETE" });
+    }
+  });
+
+  await step("chat navigation: workspace voice mode never approves an edit in another pane and restores it on return", async () => {
+    const me = await reviewAccount();
+    const makePaper = async (title) => {
+      const pdf = await me.upload("/api/uploads", makePdf([[title]]), title + ".pdf", "application/pdf");
+      return me.api(`/api/blocks/by-doc/${pdf.doc_id}`, { method: "POST",
+        body: { default_title: title, source_url: pdf.source_url } });
+    };
+    const source = await makePaper("Draft owner");
+    const other = await makePaper("Other experiment");
+    const note = await me.api("/api/blocks", { method: "POST", body: { parent_id: source.id, content: "First draft" } });
+    const chat = await reviewChat(source.id, ".pdfViewer .textLayer span", { voice: "live" });
+    const { page } = chat;
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const speak = (id, text) => page.evaluate(([i, words]) => window.rt.speak(i, words), [id, text]);
+    const decisions = [];
+    page.on("request", (req) => {
+      if (req.url().includes("/api/ai/approvals/")) decisions.push(req.postDataJSON().decision);
+    });
+    const switchPaper = async (paper, title) => {
+      await page.locator(".tabGroup.framed:not(.live) .tabGroupHead").getByText(title).first().click();
+      await until(() => new URL(page.url()).searchParams.get("block") === paper.id, { what: "switch to " + title });
+      await waitForPdf(page);
+      await listening(page);
+    };
+    try {
+      await button("Start voice mode").click();
+      await button("Start listening").click();
+      await listening(page);
+      await speak("beside-edit", "在右边打开《Other experiment》");
+      await page.locator(`.pagePane[data-page-id="${other.id}"] .pdfPageWidget input`).waitFor();
+      chat.model.turn([["edit_block", { block_id: note.id, mode: "patch", find: "First", content: "Second" }]], "Updated the draft.");
+      await speak("proposal", "Change first to second in the note");
+      const allow = page.locator(".chatApproval").getByRole("button", { name: "Allow once", exact: true });
+      await allow.waitFor({ timeout: 15000 });
+      await switchPaper(other, "Other experiment");
+      await allow.waitFor({ state: "hidden" });
+      await page.locator(".chatVoiceTarget", { hasText: "Waiting for your approval · Draft owner" }).waitFor();
+      await speak("wrong-chat", "批准");
+      await page.waitForFunction(() => window.rt.sent.some((e) => e.delegation_id === "wrong-chat"
+        && e.content.includes("No matching pending approval")));
+      assertEq(decisions.length, 0);
+      assertEq(await chat.text(note.id), "First draft");
+      await switchPaper(source, "Draft owner");
+      await allow.waitFor();
+      await speak("own-chat", "批准");
+      await chat.answered("Updated the draft.");
+      assertEq(await chat.text(note.id), "Second draft");
+      assertEq(decisions.join(), "once");
+      await button("End voice mode").click();
+      await released(page);
+      assertNoProblems(page);
+    } finally { await chat.close(); }
+  });
+
+  await step("chat navigation: workspace voice mode controls two visible papers and compares the requested pages in one chat", async () => {
+    const papers = [];
+    for (const title of ["Voice neutral atoms", "Voice transmon circuits", "Voice resonator design"]) {
+      const pdf = makePdf(Array.from({ length: 7 }, (_, i) => [title + " page " + (i + 1)]));
+      const upload = await alice.upload("/api/uploads", pdf, title + ".pdf", "application/pdf");
+      papers.push(await alice.api(`/api/blocks/by-doc/${upload.doc_id}`, { method: "POST",
+        body: { default_title: title, source_url: upload.source_url } }));
+    }
+    const [left, right, third] = papers;
+    const { ctx, offers } = await voiceContext({ live: true });
+    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${left.id}`);
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const speak = (id, text) => page.evaluate(([i, words]) => window.rt.speak(i, words), [id, text]);
+    const result = async (id) => {
+      const packet = await page.waitForFunction((key) => window.rt.sent.find((e) =>
+        e.delegation_id === key && e.type === "session.commentary.append"), id);
+      return (await packet.jsonValue()).content;
+    };
+    // The live reader is positioned over its group, outside the group DOM.
+    const positions = () => page.locator(".pdfPageWidget input:visible").evaluateAll((els) => els
+      .sort((a, b) => {
+        const x = a.getBoundingClientRect(), y = b.getBoundingClientRect();
+        return Math.abs(x.left - y.left) > 10 ? x.left - y.left : x.top - y.top;
+      }).map((el) => el.value).join());
+    try {
+      await waitForPdf(page);
+      await button("Close Chat").click();
+      await button("GPT-Live").click();
+      await page.locator(".chatVoicePanel .chatVoiceIntro").waitFor();
+      assertEq(offers.length, 0, "the toolbar brings up consent without opening a microphone");
+      await button("Start listening").click();
+      await listening(page);
+      const peer = await page.evaluateHandle(() => window.rt.peer);
+      await speak("beside", "在右边打开《Voice transmon circuits》");
+      await page.locator(`.pagePane[data-page-id="${right.id}"] .pdfPageWidget input`).waitFor();
+      await until(async () => await positions() === "1,1", { what: "two independent PDF widgets" });
+      await speak("numbers", "显示窗口编号");
+      await page.locator(".voicePaneMark").nth(1).waitFor();
+      assertEq(await page.locator(".voicePaneMark").evaluateAll((els) => els
+        .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((el) => el.textContent).join()), "1,2");
+      if (flags.keep) await page.screenshot({ path: `${server.dir}/live-workspace-panes.png`, animations: "disabled" });
+      await speak("turn", "右边翻到第 5 页");
+      await until(async () => await positions() === "1,5", { what: "only right pane turned" });
+      await speak("zoom", "两边都放大到 150%");
+      const zoomed = await result("zoom");
+      assertEq(zoomed.match(/150/g)?.length, 2, "each PDF zoomed independently");
+      await speak("invalid", "左边第 2 页，右边第 9 页");
+      assert((await result("invalid")).includes("7 pages"));
+      assertEq(await positions(), "1,5", "invalid second page cannot leave the first pane changed");
+      await speak("pair", "左边翻到第 3 页，右边翻到第 4 页");
+      await until(async () => await positions() === "3,4", { what: "both PDF pages moved" });
+      assert(!await page.evaluate(() => !!window.chatStream), "navigation, numbering and zoom bypass AI Chat");
+      await speak("compare", "比较这两篇论文的实验");
+      await page.waitForFunction(() => !!window.chatStream);
+      const body = await page.evaluate(() => window.chatStream.body);
+      assertEq(body.chat_key, left.id);
+      assertEq(body.pages.join(), [left.id, right.id].join());
+      assertEq(body.voice_windows.map((w) => w.page).join(), "3,4");
+      await speak("move", "二号窗口下一页");
+      await until(async () => await positions() === "3,5", { what: "reader works during comparison" });
+      await page.locator(".tabGroup.framed:not(.live) .tabGroupHead").getByText("Voice transmon circuits").first().click();
+      await until(() => new URL(page.url()).searchParams.get("block") === right.id, { what: "manual switch during chat" });
+      await push(page, { delta: "Comparison of the two papers." });
+      await page.evaluate(() => window.chatStream.finish());
+      assert((await result("compare")).includes("Comparison of the two papers"));
+      await page.evaluate(() => { window.chatStream = null; });
+      await speak("follow", "刚才比较的结论是什么？");
+      await page.waitForFunction(() => !!window.chatStream);
+      const follow = await page.evaluate(() => window.chatStream.body);
+      assertEq(follow.chat_key, right.id);
+      assert(!follow.pages.length, "a reference to earlier speech does not reattach earlier files");
+      assert(follow.voice_dialogue.some((row) => row.text.includes("Comparison of the two papers")));
+      await push(page, { delta: "Follow-up ready." });
+      await page.evaluate(() => window.chatStream.finish());
+      await result("follow");
+      await button("GPT-Live").click();
+      await page.locator(".chatVoicePanel").waitFor();
+      if (flags.keep) await page.screenshot({ path: `${server.dir}/live-workspace-panel.png`, animations: "disabled" });
+      await speak("chat-panel", "打开聊天面板");
+      await result("chat-panel");
+      await page.locator("form.chatComposer .chatVoiceLive").waitFor();
+      await page.locator(".chatVoicePanel").waitFor({ state: "hidden" });
+      await speak("third", "打开文库里的 Voice resonator design");
+      await until(() => new URL(page.url()).searchParams.get("block") === third.id, { what: "third paper opens in the active group" });
+      await page.locator(".tabLiveHost .pdfPageWidget input").waitFor();
+      await speak("stack", "向下分屏");
+      await page.locator(".tabGroup.framed .tabGroupHead").nth(2).waitFor();
+      await page.locator(".pdfPageWidget input:visible").nth(2).waitFor();
+      await speak("which", "右边翻到第 6 页");
+      assert((await result("which")).includes("2, 3"), "both right windows are candidates");
+      assert(!(await positions()).includes("6"), "an ambiguous direction did not move either document");
+      if (flags.keep) await page.screenshot({ path: `${server.dir}/live-workspace-choice.png`, animations: "disabled" });
+      await speak("number", "三号窗口");
+      await until(async () => (await positions()).endsWith(",6"), { what: "clarification retained the pending action" });
+      await speak("nested", "右上角翻到第 2 页，右下角翻到第 4 页");
+      await until(async () => (await positions()).endsWith(",2,4"), { what: "two positions in one stack" });
+      await page.evaluate(() => { window.chatStream = null; });
+      await speak("which-two", "比较这两篇论文的结果");
+      assert((await result("which-two")).includes("1, 2, 3"));
+      assert(await page.evaluate(() => !window.chatStream), "no paper sent before the pair is identified");
+      await speak("pair-choice", "一号和三号");
+      await page.waitForFunction(() => !!window.chatStream);
+      const picked = await page.evaluate(() => window.chatStream.body);
+      assertEq(picked.prompt, "比较这两篇论文的结果");
+      assertEq(picked.voice_windows.map((w) => w.number).join(), "1,3");
+      assert(!picked.pages.includes(right.id), "the other reference document was not attached");
+      await push(page, { delta: "Compared windows one and three." });
+      await page.evaluate(() => window.chatStream.finish());
+      await result("pair-choice");
+      await speak("together", "合并所有窗口");
+      await page.locator(".tabGroup.framed").first().waitFor({ state: "hidden" });
+      assert(await peer.evaluate((p) => p === window.rt.peer), "one workspace peer throughout");
+      assertEq(offers.length, 1);
+      await page.evaluate(() => {
+        Object.defineProperty(document, "hidden", { configurable: true, value: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await released(page);
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      for (const paper of papers) await alice.api(`/api/blocks/${paper.id}`, { method: "DELETE" });
     }
   });
 
@@ -4798,7 +4989,8 @@ export async function chatNavigationScenarios(env) {
       const body = await page.evaluate(() => window.chatStream.body);
       assertEq(body.page_id, second.id);
       assertEq(body.chat_key, second.id);
-      assert(!JSON.stringify(body).includes("第二篇"), "the previous scope is not quoted in the new chat");
+      assert(body.voice_dialogue.some((r) => r.speaker === "caller" && r.text === "第二篇"),
+        "the new task keeps the caller's reference without copying prior chat history");
       await push(page, { delta: "Readout results." });
       await page.evaluate(() => window.chatStream.finish());
       await page.waitForFunction(() => window.rt.sent.some((e) => e.type === "session.commentary.append" && e.delegation_id === "follow"));

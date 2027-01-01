@@ -1,10 +1,11 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { t } from "../shared/i18n/i18n.js";
 import { useStableActions } from "../shared/lib/stableActions.js";
-import { MicIcon, MicOffIcon, StopIcon, XIcon } from "../shared/ui/Icons";
+import { ChevronDownIcon, ChevronUpIcon, MicIcon, MicOffIcon, StopIcon, XIcon } from "../shared/ui/Icons";
 import { keepSelection } from "../shared/ui/press.js";
 import { fmtClock } from "../replay/clock.js";
+import { runVoiceReader } from "../pdf/voiceReader.js";
 import { VOICE_ENGINES } from "./voiceEngines.js";
 import { canCall, openVoice } from "./voiceSession.js";
 import { liveVoice } from "./liveVoice.js";
@@ -54,10 +55,33 @@ function LiveUsage({ usage }) {
   );
 }
 
-export default function VoiceMode({ settings, engines, openSettings, setLiveCall, reveal, onPdf, onAsk, onSteer, onSave, onReceipt,
+export function WorkspaceVoice({ call }) {
+  const adapter = useSyncExternalStore(call.subscribe, call.snapshot);
+  const [marks, setMarks] = useState(null);
+  useEffect(() => {
+    if (!marks) return;
+    const timeout = setTimeout(() => setMarks(null), marks.numbers ? 8000 : 1400);
+    return () => clearTimeout(timeout);
+  }, [marks]);
+  return adapter && <>
+    <VoiceMode {...adapter} channel={call} markPanes={(panes, numbers) => setMarks({ panes, numbers })}
+      targets={marks && !marks.numbers ? marks.panes.map((pane) => "№ " + pane.number + " " + pane.title).join(" · ") : ""} />
+    {marks?.panes.map(({ mount, group, number }) => {
+      const host = mount.viewerRef.current?.closest(".viewerWrap");
+      if (!host || adapter.workspace?.readers.mounted.get(mount.handle) !== mount) return null;
+      return createPortal(
+        <div className="voicePaneMark" aria-hidden="true"><span>{number}</span></div>, host, group);
+    })}
+  </>;
+}
+
+export default function VoiceMode({ settings, engines, openSettings, channel, slot, title, targets, reveal, pdfRef, onAsk, onSteer, onSave, onReceipt, workspace, markPanes,
   needsChat, context, computer, chatAvailable, onEnd, conversation, stop, busy, last, failed, onVoiceApproval, approvalAnswered,
   permissionChip, permissionRevision, scope, scopeReady }) {
   const live = settings.voiceEngine === "live";
+  const onPdf = pdfRef && ((command) => runVoiceReader(pdfRef, command));
+  const readers = workspace?.readers;
+  const locationLabel = targets || title;
   const engine = VOICE_ENGINES[settings.voiceEngine];
   const issue = !engines.length ? t("Connect a personal OpenAI API key in Settings → Models to use voice mode.")
     : !engines.includes(settings.voiceEngine) ? live ? t("Update your Gamma server or choose Realtime API in Settings → AI → Models.")
@@ -72,6 +96,7 @@ export default function VoiceMode({ settings, engines, openSettings, setLiveCall
   const [playing, setPlaying] = useState(false);
   const [usage, setUsage] = useState(null);
   const [turnId, setTurnId] = useState("");
+  const [expanded, setExpanded] = useState(false);
   const call = useRef(null);
   const turns = useRef(null);
   const timer = useRef(null);
@@ -113,9 +138,13 @@ export default function VoiceMode({ settings, engines, openSettings, setLiveCall
     },
     pdf: (command) => pdfFeedback(onPdf?.(command)),
     currentPage: () => onPdf?.({ type: "status" })?.page,
-    needsChat: (text) => needsChat || askVoiceAgent(text, context()),
-    tools: () => voiceTools(context()),
-    context: () => context(live ? (card) => turns.current?.readerApproval(card) : null),
+    workspace: () => workspace,
+    needsChat: (text) => needsChat || askVoiceAgent(text, actions.context()),
+    tools: () => voiceTools(actions.context()),
+    context: () => ({
+      ...context(live ? (card) => turns.current?.readerApproval(card) : null),
+      scope, scopeReady, title, markPanes, pdf: onPdf,
+    }),
     invoke: (item, signal) => pending.current?.confirming ? { error: "awaitingConfirmation" }
       : runVoiceTool(actions.context(), item, signal, actions.context),
     save(question, answer) {
@@ -140,13 +169,13 @@ export default function VoiceMode({ settings, engines, openSettings, setLiveCall
       }
       turns.current.read(text, problem);
     },
-    async ask(text, page, dialogue) {
-      const request = { page, live, controller: new AbortController(), confirming: live && computer };
+    async ask(text, page, dialogue, sources) {
+      const request = { page, live, scope, sources, controller: new AbortController(), confirming: live && computer };
       pending.current = request;
       if (live && !computer) {
         request.dialogue = dialogue;
         request.progress = (event, steering) => {
-          if (pending.current === request) turns.current?.progress(event, steering);
+          if (!request.controller.signal.aborted) turns.current?.progress(event, steering, request.scope);
         };
       }
       if (!live) call.current.enable(false);
@@ -167,7 +196,12 @@ export default function VoiceMode({ settings, engines, openSettings, setLiveCall
         firstMessage.current = !conversation;
         sent = await actions.submit(text, request);
       } catch (err) { request.problem = err?.message; sent = false; }
-      if (pending.current !== request) return;
+      if (pending.current !== request) {
+        if (live && !computer && !request.controller.signal.aborted) {
+          turns.current?.read(sent?.text, request.problem, request.scope);
+        }
+        return;
+      }
       if (!sent) firstMessage.current = false;
       if (sent?.turnId) setTurnId(sent.turnId);
       else actions.answer(sent?.text);
@@ -199,18 +233,25 @@ export default function VoiceMode({ settings, engines, openSettings, setLiveCall
   useLayoutEffect(() => {
     const previous = location.current;
     location.current = { scope, scopeReady };
-    if (busy && !pending.current) return actions.end();
     if (live && (previous.scope !== scope || !previous.scopeReady)) {
       chat.current = conversation;
       firstMessage.current = false;
       if (previous.scope !== scope) {
-        setActivity([]);
-        turns.current?.documentChanged(scopeReady);
+        pending.current = turns.current?.documentChanged(scopeReady, scope, pending.current) || null;
+        setTurnId("");
       } else if (scopeReady) turns.current?.documentReady();
       return;
     }
+    if (!live && busy && !pending.current) return actions.end();
     if (chat.current !== conversation) {
-      if (chat.current || !firstMessage.current) actions.end();
+      if (chat.current || !firstMessage.current) {
+        if (!live) actions.end();
+        else {
+          pending.current?.controller.abort();
+          pending.current = null;
+          turns.current?.documentChanged(scopeReady, scope);
+        }
+      }
       firstMessage.current = false;
       chat.current = conversation;
     }
@@ -223,7 +264,36 @@ export default function VoiceMode({ settings, engines, openSettings, setLiveCall
   }, [last?.approval?.id, live, approvalAnswered, permissionRevision]);
 
   useLayoutEffect(() => {
-    if (live) setLiveCall({ end: actions.end });
+    if (channel && issue && call.current) actions.end();
+  }, [channel, issue, actions]);
+
+  useLayoutEffect(() => {
+    if (!channel) return;
+    channel.show = () => {
+      if (reveal) setExpanded(true);
+      else slot?.firstElementChild?.scrollIntoView({ block: "nearest" });
+    };
+    if (!reveal) setExpanded(false);
+    return () => { delete channel.show; };
+  }, [channel, slot, reveal]);
+
+  // Keep the physical page and layout on the same timeline as speech,
+  // including a newly mounted reference pane that has not scrolled yet.
+  useLayoutEffect(() => {
+    if (!readers) return;
+    const observer = new ResizeObserver(() => turns.current?.pageChanged());
+    readers.observer = observer;
+    for (const { viewerRef } of readers.mounted.values()) {
+      if (viewerRef.current) observer.observe(viewerRef.current);
+    }
+    return () => { observer.disconnect(); delete readers.observer; };
+  }, [readers]);
+  useLayoutEffect(() => {
+    if (live) turns.current?.pageChanged();
+  }, [context, live]);
+
+  useLayoutEffect(() => {
+    if (document.hidden) { actions.end(); return; }
     const hide = () => { if (document.hidden) actions.end(); };
     const key = (e) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
@@ -239,7 +309,6 @@ export default function VoiceMode({ settings, engines, openSettings, setLiveCall
     document.addEventListener("keydown", key);
     if (explained === engine) start();
     return () => {
-      if (live) setLiveCall(null);
       release();
       document.removeEventListener("visibilitychange", hide);
       document.removeEventListener("scroll", scroll, true);
@@ -266,8 +335,24 @@ export default function VoiceMode({ settings, engines, openSettings, setLiveCall
     onEnd();
   }
   const close = <Control label={t("End voice mode")} className="chatVoiceEnd" onClick={hangUp}><XIcon size={16} /></Control>;
-  if (phase === "intro" && !(reveal && error)) {
-    return (
+  // Only move the controls. The connection, audio, timers and pending
+  // tasks are always owned by this component above the workspace layout.
+  function place(children) {
+    if (!channel) return children;
+    if (!reveal) return createPortal(children, slot);
+    return createPortal(
+      <section className="chatComposer chatVoicePanel" aria-label={engine}>
+        <div className="chatVoicePanelHeader">
+          <button className="uiBtn sm" type="button" onClick={reveal}>{t("Open chat")}</button>
+          {phase !== "intro" && <Control label={t("Collapse voice controls")} onClick={() => setExpanded(false)}>
+            <ChevronDownIcon size={16} />
+          </Control>}
+        </div>
+        {children}
+      </section>, document.body);
+  }
+  if (phase === "intro") {
+    return place(
       <div className="chatVoiceIntro">
         <div className="chatComposerBar">
           <VoiceOrb still />
@@ -286,7 +371,7 @@ export default function VoiceMode({ settings, engines, openSettings, setLiveCall
         {!issue && live && <div>{t("Personal OpenAI API · {active}/min active, {standby}/min on standby. The first {seconds} seconds are prepaid. Muting doesn’t stop billing.", {
           active: fmtPrice(LIVE_RATES.active), standby: fmtPrice(LIVE_RATES.standby), seconds: LIVE_INITIAL_SECONDS,
         })}</div>}
-        {!issue && live && <div>{t("Try “next page”, “enable translation” or “open the paper …”. Say “approve once” or “deny” for a pending action.")}</div>}
+        {!issue && live && <div>{t("Try “show window numbers”, “next page on the right” or “compare both papers”. The call continues when you switch papers or close Chat.")}</div>}
         {!issue && <div>{live && !chatAvailable ? t("Choose a chat model for document questions and edits.")
           : live ? t("GPT-Live shares recent excerpts with Gamma Chat. Document requests can be sent and saved there automatically. Chat calls, including task clarification, are billed separately.")
           : t("Voice mode can share requested passages with OpenAI. Document questions and edits use your chat model and its tool permissions.")}</div>}
@@ -312,7 +397,7 @@ export default function VoiceMode({ settings, engines, openSettings, setLiveCall
     onClick={toggleMute}>{muted ? <MicOffIcon /> : <MicIcon />}</Control>;
   const interrupt = <Control label={t("Stop reading aloud")} className="chatMicBtn"
     onClick={() => turns.current?.interrupt()}><StopIcon size={16} /></Control>;
-  if (live && reveal) {
+  if (live && reveal && !expanded) {
     const notice = error ? t("The voice session failed. Try again.")
       : captions.permissionPrompt ? t("Waiting for confirmation")
       : approving ? t("Waiting for your approval")
@@ -325,15 +410,16 @@ export default function VoiceMode({ settings, engines, openSettings, setLiveCall
           <VoiceOrb level={actions.level} still={!!error || connecting || muted} floating />
           <span className="chatVoiceText">
             <strong>{engine}{usage && !error && <span className="chatVoicePrice"> {estimatedCost(usage.cost)}</span>}</strong>
-            <span role="status">{notice}</span>
+            <span role="status" title={locationLabel}>{notice}{locationLabel && " · " + locationLabel}</span>
           </span>
         </button>
+        <Control label={t("Expand voice controls")} onClick={() => setExpanded(true)}><ChevronUpIcon size={16} /></Control>
         {!error && speaking && interrupt}
         {!error && !connecting && mic}
         {close}
       </div>, document.body);
   }
-  if (live && !connecting) return (
+  if (live && !connecting) return place(
     <div className="chatVoiceLive">
       <div className={"chatComposerBar chatVoice" + (muted ? " muted" : "")} data-speaking={speaking || undefined}>
         <VoiceOrb level={actions.level} still={muted} />
@@ -344,6 +430,10 @@ export default function VoiceMode({ settings, engines, openSettings, setLiveCall
         {close}
       </div>
       {usage && <LiveUsage usage={usage} />}
+      {locationLabel && <div className="chatVoiceTarget" title={locationLabel}>{locationLabel}</div>}
+      {captions.background?.map((source, index) => <div className="chatVoiceTarget" key={index} title={source.title}>
+        {source.waiting ? t("Waiting for your approval") : t("Working in chat…")}{source.title && " · " + source.title}
+      </div>)}
       <div className="chatVoiceCaptions">
         {captions.input && <><b>{t("You")}</b><span>{captions.input.slice(-140)}</span></>}
         {captions.output && <><b>{engine}</b><span>{captions.output.slice(-140)}</span></>}
@@ -358,7 +448,7 @@ export default function VoiceMode({ settings, engines, openSettings, setLiveCall
       <VoiceActivity rows={activity} />
     </div>
   );
-  return (
+  return place(
     <div className={"chatComposerBar chatVoice " + phase + (muted ? " muted" : "")}>
       <VoiceOrb level={actions.level} still={muted || waiting || connecting} />
       <div className="chatVoiceText">

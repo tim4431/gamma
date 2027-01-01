@@ -95,8 +95,9 @@ comment threads and a PDF's text.
 
 With an empty message box, the waveform opens a conversation by voice.
 Typing brings Send back. The microphone beside it still takes dictation.
-The voice controls stay in the composer so you can keep reading the PDF,
-see what you said and interrupt the spoken answer.
+GPT-Live also opens from the toolbar and Ctrl+Alt+V (⌘⌥V on Mac).
+One call follows you across papers. With Chat closed, expand the floating
+controls to check captions, cost and activity. Tap the orb to reveal Chat.
 
 - **Settings → AI → Models → Voice → Voice engine** offers **GPT-Live**
   by default and **Realtime API** as a manual choice. Keep the browser's saved choice. Changing the
@@ -126,6 +127,10 @@ see what you said and interrupt the spoken answer.
   available tool names or groups and confirmed progress. Ask for
   confirmation before a highlight, a Gamma AI edit or sending a request
   to a computer agent.
+- A spoken position names a visible PDF at the start of the request.
+  Show numbered targets for ambiguous directions. Keep document commands
+  local and use one chat for an explicit comparison. A chat's permission
+  choices stay with that conversation when the caller changes papers.
 - Speaking, listening and working in chat can overlap. Interrupt speech
   and stop the task independently. Mute to pause the microphone. Press
   Escape or use the close button to end voice mode.

@@ -148,6 +148,7 @@ export const APP_COMMANDS = [
   cmd("app.downloadPdf", t("Download the PDF file"), GROUP_PAGE, null, (c) => { c.downloadPdf(); }, { when: (c) => c.hasPdf }),
 
   cmd("app.toggleChat", t("Show or hide the chat"), GROUP_VIEW, null, (c) => { c.toggleChat(); }, { when: (c) => !c.shareMode }),
+  cmd("app.workspaceVoice", t("GPT-Live"), GROUP_VIEW, "Mod-Alt-v", (c) => { c.workspaceVoice(); }, { when: (c) => !!c.workspaceVoice }),
   cmd("app.toggleComments", t("Show or hide the comments"), GROUP_VIEW, null, (c) => { c.toggleComments(); }, { when: (c) => c.hasPage && c.commentsOn }),
   cmd("app.togglePdf", t("Show or hide the PDF"), GROUP_VIEW, null, (c) => { c.togglePdf(); }, { when: (c) => c.hasPdf }),
   cmd("app.toggleOutline", t("Show or hide the table of contents"), GROUP_VIEW, null, (c) => { c.toggleOutline(); }, { when: (c) => c.canShowOutline }),

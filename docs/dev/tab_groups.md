@@ -45,6 +45,12 @@ the page fills the work area as it always did.
   work area. The [docked windows](ui-design.md#dock-windows) stand around the
   groups as they stand around the page with one group, at their own
   sizes, as VS Code's side bars stand outside its editor grid.
+- **Voice.** [GPT-Live](ai.md#gpt-live) can navigate a visible reference
+  PDF without taking the editing focus or redirecting a pinned chat.
+  Window numbers follow the visible PDF groups in layout order. When
+  two windows share the right edge, “right” needs clarification. “Top
+  right” or the number on the PDF identifies one window. The same call
+  survives splitting, joining and activating another tab.
 - **The live group.** One group is live: its active tab is the page App
   has open, editable, with the viewer's tools. Every other group shows a
   view of its active tab drawn as the page itself would draw it: a page

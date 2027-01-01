@@ -8,7 +8,7 @@ import { usePaneReaders, usePinnedTools } from "../workspace/usePaneReaders.js";
 import { activate as activateGroupIn, activeGroup, arrangePane, groupById, groupOf, groupsOf, isSingle, joinAll, moveTab, moveTabs, normalizeLayout, reconcile as reconcileGroups, removeGroup, removeTab, reorderGroup, resizeSplit, singleLayout, splitGroup, stripTabs, tabOrder } from "../workspace/tabLayout.js";
 import { gatherPanes, isDragged, landTab, moveInStrip, normalizeTabs, stepTarget, takeGroups } from "../workspace/stripGroups.js";
 import { useStripGroups } from "../workspace/useStripGroups.jsx";
-import PdfViewer, { openPdfDocument, preloadPdfEngine } from "../pdf/PdfViewer";
+import PdfViewer, { openPdfDocument, PdfOutline, preloadPdfEngine } from "../pdf/PdfViewer";
 import { PdfZoomButtons } from "../pdf/PdfZoomButtons.jsx";
 import { PdfTranslateButton, translationGlyph, translationLit } from "../pdf/PdfTranslateButton.jsx";
 import { preloadCodeHighlight } from "../editor/codeHighlight";
@@ -126,7 +126,7 @@ import {
   FilePlusIcon, PaperclipIcon, FolderIcon, FolderOpenIcon, FolderPlusIcon, BranchIcon, HardDriveIcon, HelpCircleIcon, HomeIcon, ImportIcon, IndentIcon, InfoIcon, LabelIcon, OutdentIcon,
   LanguagesIcon, LinkIcon, LogOutIcon, MaximizeIcon, MenuIcon, MinimizeIcon, MoreIcon, MoveVerticalIcon, PenIcon, PinIcon, PlusIcon, QuoteMarkIcon,
   RectSelectIcon, RefreshIcon, SettingsIcon, SparklesIcon, TextCursorIcon, Trash2Icon, TrashIcon, TypeIcon, UnlinkIcon, UploadIcon,
-  ScissorsIcon, ShareIcon, UserIcon, UsersIcon, XIcon, ZoomInIcon, ZoomOutIcon, NotebookIcon, SheetIcon, MicIcon, MessageSquareIcon, BellIcon,
+  ScissorsIcon, ShareIcon, UserIcon, UsersIcon, XIcon, ZoomInIcon, ZoomOutIcon, NotebookIcon, SheetIcon, MicIcon, VoiceIcon, MessageSquareIcon, BellIcon,
   PanelTopIcon, ListIcon, LocateIcon, TextPlusIcon, ScanTextIcon, TextSearchIcon, CloudDownloadIcon, BracesIcon, SplitColumnsIcon, SplitRowsIcon, OnePaneIcon, MoveHorizontalIcon,
   StopIcon, GlobeIcon, ChevronRightIcon, FlagIcon, FoldersIcon,
 } from "../shared/ui/Icons";
@@ -247,8 +247,8 @@ import { DockPreview } from "../workspace/DockPreview.jsx";
 import { dockPanes } from "../workspace/dockLayout.js";
 import { previewRect } from "../workspace/dockDrag.js";
 import { useDockLayout } from "../workspace/useDockLayout.js";
-import { PdfOutline } from "../pdf/PdfOutline.jsx";
 import { useIsPhone, usePhonePanels } from "./useIsPhone.js";
+import { useWorkspaceVoice } from "./useWorkspaceVoice.js";
 import { PhoneTab } from "./PhoneTab";
 import { useShellBar } from "./useShellBar.js";
 import { inkCommandContext } from "../ink/inkCommands.js";
@@ -396,6 +396,7 @@ import ListMotion from "../shared/ui/ListMotion";
 const McpAuthorization = lazySurface(() => import("../auth/McpConsent"), (m) => m.McpAuthorization);
 const StandbyPage = lazySurface(() => import("../auth/StandbyPage"), (m) => m.StandbyPage);
 const ChatDock = lazySurface(() => import("../chat/ChatDock"));
+const WorkspaceVoice = lazySurface(() => import("../chat/VoiceMode.jsx"), (m) => m.WorkspaceVoice);
 const SettingsDialog = lazySurface(() => import("../settings/SettingsDialog"));
 const GuideOverlay = lazySurface(() => import("../guide/GuideOverlay"));
 const HelpPanel = lazySurface(() => import("../help/HelpPanel.jsx"));
@@ -2705,10 +2706,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // An ordinary comparison leaves the current page (or library) live. A
   // selected pair opens its first page live. Register the new tabs and their
   // panes together so the tabs effect never puts both into the live pane.
-  function openOtherPane(id, { first, target, title } = {}) {
+  function openOtherPane(id, { first, target, title, placement } = {}) {
     if (!allowBeside) return;
     const prev = tabLayoutRef.current;
-    const next = openBeside(prev, id, first);
+    const next = openBeside(prev, id, first, placement);
     if (next === prev) return;
     clearSelection();
     setPaneTarget(target ? { ...target, pageId: id } : null);
@@ -2718,6 +2719,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       return { id: pageId, title: (page?.content || (pageId === id && title) || t("Untitled")).slice(0, 60) };
     });
     applyLayout(next, { retab: (tabs) => besideTabs(tabs, prev, next, added) });
+    return true;
   }
   // A group's tabs as its strip shows them (tabLayout.js stripTabs): the
   // list's, in its order, so a strip group's change reorders the list in
@@ -4668,7 +4670,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // main view never changes the desktop's open tools or their groups.
   const isPhone = useIsPhone();
   const allowBeside = !isPhone && !shareMode;
-  const { phonePanel, setPhonePanel, phoneSeen, liveCall, setLiveCall } = usePhonePanels(isPhone);
+  const { phonePanel, setPhonePanel, phoneSeen } = usePhonePanels(isPhone);
+  const liveEnabled = !!sessionUser && !shareMode && voiceModeEnabled && voiceEngine === "live";
+  const workspaceVoice = useWorkspaceVoice(chatSession, liveEnabled);
+  const liveLauncher = liveEnabled && !authUser?.is_guest && aiInfo?.voice_engines?.includes("live");
   // Chrome's tab groups in the strips (workspace/useStripGroups.jsx): a phone's one
   // strip holds every tab, and offers no pane.
   const stripGroups = useStripGroups({ tabs: openTabs, updateTabs, shownId: tabPick || shownTabId, closeTabs, moveTabsToPane: moveTabsToGroup,
@@ -9785,6 +9790,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     toggleOutline: () => toggleDock("outline"),
     toggleHighlights: () => toggleDock("highlights"),
     toggleChat: () => toggleDock("chat"),
+    workspaceVoice: liveLauncher ? workspaceVoice.open : null,
     toggleComments: () => toggleDock("comments"),
     togglePdf: () => {
       if (pdfHidden) guideEvents.emit("window.shown", { id: "pdf" });
@@ -11146,8 +11152,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // group's (PagePane): one bag, so a setting reaches both.
   const pdfReading = useMemo(() => ({
     darkPage: pdfDarkShown, hideEmbeddedAnnots: embAnnots === "hide", pageFlow: pdfFlow, smoothWheel,
-    linkPreviewHover: appPrefs.linkPreviewHover,
-  }), [pdfDarkShown, embAnnots, pdfFlow, smoothWheel, appPrefs.linkPreviewHover]);
+    linkPreviewHover: appPrefs.linkPreviewHover, voiceReaders: workspaceVoice.readers,
+  }), [pdfDarkShown, embAnnots, pdfFlow, smoothWheel, appPrefs.linkPreviewHover, workspaceVoice.readers]);
   const pdfTranslation = useMemo(() => shareMode ? null : ({
     ...readerRequests, translateKey, translateParallel, translateRecall, translateKeeps: translateKeep && !viewOnly,
     peekKey: commandChord("pdf.peekOriginal", keybindings),
@@ -12478,12 +12484,27 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     },
     chat: {
       title: t("Chat"), icon: SparklesIcon, guide: "chat.grip", available: !shareMode || !!focusedBlockId, pinTools,
-      // A call started in the compact layout can land on a desktop
-      // where Chat was closed. Keep its window until the call ends.
-      open: !chatHidden || !!liveCall, show: (v) => setChatHidden(!v), onClose: liveCall?.end,
+      // A hidden Chat can still execute tasks for the workspace call.
+      open: !chatHidden, keepAlive: !!workspaceVoice.call, show: (v) => setChatHidden(!v),
       render: (active) => (
         <ChatDock
-          active={active} setLiveCall={setLiveCall} reveal={() => revealDock("chat")}
+          active={active} workspaceVoice={liveEnabled ? workspaceVoice : null} reveal={() => revealDock("chat")}
+          workspaceControls={workspaceVoice.call && {
+            readers: workspaceVoice.readers, pages: pagesById, layout: tabLayout, allowBeside,
+            select: (group, pageId) => {
+              if (groupById(tabLayoutRef.current, group)?.active !== pageId) return false;
+              applyLayout(activateGroupIn(tabLayoutRef.current, group, pageId, true));
+              return true;
+            },
+            panel: (id, show) => {
+              if (!dockTools[id]?.available) return false;
+              if (show) revealDock(id);
+              else if (!isPhone || isDockActive(id)) closeDock(id);
+              return true;
+            },
+            settings: () => openSettingsHome(), search: () => appCmdRef.current.search(true),
+            join: joinTabGroups, split: (side) => appCmdRef.current.splitTab(side),
+          }}
           session={chatSession}
           readOnly={shareMode}
           canSave={canWriteWorkspace}
@@ -12500,7 +12521,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             else revealNotes();
             return { panel: "notes", focused: !!id };
           }}
-          onLibraryPaper={async (id, checkPaper) => {
+          onLibraryPaper={async (id, checkPaper, placement) => {
+            if (placement && (!allowBeside || placement.layout !== tabLayoutRef.current)) return false;
+            if (placement && placement.group !== tabLayoutRef.current.active) {
+              const { block } = await apiJson(`${API}/blocks/${id}/subtree`);
+              if (!checkPaper(block) || placement.layout !== tabLayoutRef.current) return false;
+              return !!openOtherPane(id, { title: block.content, placement });
+            }
             if (id === focusedBlockId ? !checkPaper(focusedBlock)
               : !await openBlock(id, { pushNav: true, link: true, checkPaper })) return false;
             setPdfHidden(false);
@@ -12509,7 +12536,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           }}
           extensionHost={profileOwner && !extensions.off ? extensions : null} personal={!!workspace?.personal}
           pdfSelections={pdfSelections} setPdfSelections={setPdfSelections}
-          onVoicePdf={!homeMode && docView.viewer === "pdf" && docView.shown ? (command) => pdfReaderRef.current?.voice(command) : undefined}
+          voicePdfRef={!homeMode && docView.viewer === "pdf" && docView.shown ? pdfReaderRef : null}
           onVoiceBack={navStackLen ? goBackNav : null}
           chatNotes={chatNotes} setChatNotes={setChatNotes} focusedNote={focusedNote} onSelectionSent={() => setNoteSel(null)}
           chatImages={chatImages} setChatImages={setChatImages} chatPictureBudget={chatPictures}
@@ -13184,6 +13211,14 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const topbarActions = (
     <>
       {barPlaces.filter((x) => x.at !== "pane").map(barItem)}
+      {liveLauncher && (
+        <button className="iconBtn" type="button" aria-label={t("GPT-Live")} title={t("GPT-Live")}
+          aria-pressed={!!workspaceVoice.call} onMouseDown={keepSelection} onClick={workspaceVoice.open}
+          onPointerEnter={WorkspaceVoice.preload} onFocus={WorkspaceVoice.preload}>
+          <VoiceIcon size={16} />
+          {isPhone && <span className="barLabel">{t("GPT-Live")}</span>}
+        </button>
+      )}
       {accountButton}
     </>
   );
@@ -13885,6 +13920,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       {toolbars.menu ? <BarMenu menu={toolbars.menu} target={targetOf(toolbars.menu.bar)} onClose={toolbars.closeMenu} /> : null}
 
       <div className="workArea">
+      {workspaceVoice.call && (
+        <LazyBoundary fallback={<button type="button" className="uiBtn sm" onClick={workspaceVoice.end}>{t("Cancel")}</button>}>
+          <WorkspaceVoice call={workspaceVoice.call} />
+        </LazyBoundary>
+      )}
       <PersistentDock id="chat" tool={dockTools.chat}>
       <PanelGroup direction="horizontal" autoSaveId="gamma-work-h" ref={(h) => { panelGroupRefs.current["work-h"] = h; }}>
       {hasSlot("left") ? (

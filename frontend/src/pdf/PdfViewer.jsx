@@ -35,7 +35,6 @@ import { MenuButton } from "../shared/ui/Menus";
 import { lastPointer } from "../shared/lib/pointer.js";
 import { composing, heldAlone, isHeldKey } from "../shared/lib/hotkeys.js";
 import { PdfCitationOverlay } from "./PdfCitationOverlay";
-import { PdfOutline } from "./PdfOutline.jsx";
 import { PdfPaneFind } from "./PdfPaneFind.jsx";
 import { locateCitation } from "./pdfCitation.js";
 import { charEnd } from "../shared/lib/textnorm.js";
@@ -97,6 +96,13 @@ function watchHostMenu(viewer) {
 // (HighlightReview.jsx), in a chunk of its own: fetched once the page
 // shows a highlight to review, so a hover or the Document menu finds it in.
 const HighlightReview = lazySurface(() => import("./HighlightReview.jsx"), (m) => m.HighlightReview);
+
+// The dock and the compact popup share one module, fetched the first
+// time the reader actually opens a table of contents.
+const Outline = lazySurface(() => import("./PdfOutline.jsx"), (m) => m.PdfOutline);
+export function PdfOutline(props) {
+  return <LazyBoundary><Outline {...props} /></LazyBoundary>;
+}
 
 // Keep the reader itself available to every pane. Only translated pages
 // need the overlay's font matching, paint sampling and line fitting.
@@ -705,7 +711,7 @@ export async function openPdfDocument(url, { ranged = false } = {}) {
 // labelsRef.current() then answers the document's {labels, pageCount},
 // the page a quote is cited at (docs/dev/citations.md).
 function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef, onJump, onHighlightJump, onLinkHighlight, onSelectionFinished, onAreaSelection, onPenSelection, onHighlightContext, onHighlightThread, searchRef, captureRef, onEffectiveScale, onZoomTo, findMarks, onExternalLink, onLinkContext, onBeforeLinkJump, onLoadState, retryRef, areaMode, areaKey = "Mod", peekKey = "Alt", hideEmbeddedAnnots, darkPage = false, translateKey = "", translateScope = null, translateParallel = 3, onTranslate, onTranslateSelection = null, onTranslateBrief, onTranslateLookup, translateRecall = null, translateKeeps = true, onAddTerm = null, translateCtlRef, onTranslateState, onParagraphContext, selTranslate = "", translateLangLabel = "", selComment = false, highlighter = "", onHighlightAction, moveMode = false, extendId = "", onJoinHighlight, marks, flashHighlightId = null, smoothWheel = false, linkPreviewHover = true, commentMargin = null, anchors = null, marginRef = null, onMarginLost, onPageInView, pageFlow = "down", zoomHeight = 200, onZoomHeight, onZoomChange, onAcceptHighlight, onPlaceHighlight, onMoveHighlight, onDiscardHighlight, discardOf, onUndoReview, reviewPosition = null, reviewNote = null, onReviewFollow, onReviewWaiting, fileId = "", pageId = "", readerRef = null,
-  onMarkDone, citeQuote = null, labelsRef = null, selectable = false, onOutlineChange, onToggleOutline, outlineOpen: dockOpen, paneFind }) {
+  onMarkDone, citeQuote = null, labelsRef = null, selectable = false, onOutlineChange, onToggleOutline, outlineOpen: dockOpen, paneFind, voiceReaders }) {
   const tools = usePageTools(), { ink, text } = tools;
   const viewerRef = useRef(null);
   // Which way the pages run (pdf/pageLayout.js; Settings → Reading & editing ›
@@ -2488,92 +2494,51 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     setVoiceHit(null);
     return () => { voiceCursorRef.current = null; };
   }, [pdfDoc, url, pageId, ocrRev]);
-  async function readForVoice(pn, current, voiceExcerpt) {
-    if (!Number.isInteger(pn) || pn < 1 || pn > numPages) return { error: "invalid" };
-    try {
-      const page = await pdfDoc.getPage(pn);
-      if (!current()) return { error: "unavailable" };
-      const tc = await pageText(page);
-      if (!current()) return { error: "unavailable" };
-      if (!nearView(pn)) page.cleanup();
-      return { page: pn, pages: numPages, ...voiceExcerpt(tc.items) };
-    } catch { return { error: "unavailable" }; }
-  }
-  useImperativeHandle(readerRef, () => ({
+  // A split view has its own zoom, search, translation and scroll state.
+  // Register the mount, not just the page id. Reopening the same PDF
+  // invalidates a command that was waiting on its previous viewer.
+  const paneReader = useRef(null);
+  const handle = readerRef || paneReader;
+  useLayoutEffect(() => {
+    if (!voiceReaders || !pdfDoc || !pageId || displayedUrl !== url) return;
+    const mount = { pageId, fileId, url, viewerRef, handle, primary: !!readerRef };
+    const node = viewerRef.current;
+    voiceReaders.mounted.set(handle, mount);
+    if (node) voiceReaders.observer?.observe(node);
+    return () => {
+      voiceReaders.mounted.delete(handle);
+      if (node) voiceReaders.observer?.unobserve(node);
+    };
+  }, [voiceReaders, pageId, url, fileId, pdfDoc, displayedUrl, handle, readerRef]);
+  useImperativeHandle(handle, () => ({
     review: openReview,
-    voice(command) {
+    // Provide the current view to the lazy voice controller. No stale
+    // document or selection can be captured while a new file is loading.
+    voiceView(signal) {
       // A tab switch can leave the old PDF on screen while the new one loads.
       const viewer = viewerRef.current, cursor = voiceCursorRef.current;
-      const current = () => cursor && cursor === voiceCursorRef.current && !command.signal?.aborted
+      const current = () => cursor && cursor === voiceCursorRef.current && !signal?.aborted
         && viewer === viewerRef.current && url === urlRef.current && docUrlRef.current === url
         && displayedDocRef.current === pdfDoc && !skeletonRef.current;
-      if (!viewer || !pdfDoc || displayedUrl !== url || !numPages || !current()) return { error: "unavailable" };
-      const at = viewportPage();
-      if (command.type === "status") return { page: at, pages: numPages, zoom: Math.round(scale * 100), flow: pageFlow };
-      // Page tracking and simple navigation are synchronous. Load the extra
-      // tools only for a call, rechecking the document after the fetch.
-      const tool = (run) => import("./voiceReader.js")
-        .then((reader) => current() ? run(reader) : { error: "unavailable" })
-        .catch(() => ({ error: "unavailable" }));
-      if (command.type === "read") return tool(({ voiceExcerpt }) => readForVoice(command.page ?? at, current, voiceExcerpt));
-      if (command.type === "translate") return tool(({ voiceTranslate }) => {
-        if (!cbRef.current.onTranslate || !translateKey) return { error: "unavailable" };
-        const page = command.page ?? at;
-        if (!Number.isInteger(page) || page < 1 || page > numPages) return { error: "invalid" };
-        const state = translateState.buttonState(translateState.snapshot(url), translateKey, page, numPages);
-        return voiceTranslate(command.mode, page, state, translateCtlRef?.current);
-      });
-      if (command.type === "find") return tool(({ voiceFind }) => {
-        if (!searchRef?.current || !scrollToPositionRef.current) return { error: "unavailable" };
-        const show = async (hit, signal) => {
-          const position = { pageNumber: hit.page, width: hit.pageW, height: hit.pageH, boundingRect: hit.rects[0] };
-          await scrollToPositionRef.current({ position, signal, behavior: "auto" });
-          if (current()) setVoiceHit(hit);
-        };
-        return voiceFind(command, cursor, searchRef.current, show, current);
-      });
-      if (command.type === "zoom") return tool(({ voiceZoom }) => {
-        if (!onZoomTo) return { error: "unavailable" };
-        const widths = pageWidthsRef.current, heights = pageHeightsRef.current;
-        const next = voiceZoom(command, { scale, across, viewer, fit: () => fitScale(widths, heights),
-          width: widths[at - 1], height: heights[at - 1] });
-        if (!next) return { error: "invalid" };
-        if (command.mode === "fit_page") {
-          if (next.scale === scale) landOnPage(at, scale);
-          else flowPageRef.current = at;
-        }
-        onZoomTo(next.value);
-        return { zoom: Math.round(next.scale * 100) };
-      });
-      if (command.type === "scroll") {
-        const { direction, screens = 1 } = command;
-        if (!["up", "down"].includes(direction) || !Number.isFinite(screens) || screens <= 0 || screens > 10) return { error: "invalid" };
-        const pixels = (direction === "up" ? -1 : 1) * screens * (across ? viewer.clientWidth : viewer.clientHeight);
-        viewer.scrollBy({ [across ? "left" : "top"]: pixels, behavior: "instant" });
-        return { page: viewportPage() };
-      }
-      if (command.type === "move" || command.type === "page") {
-        const target = command.type === "move" ? at + command.delta : command.page;
-        if (!Number.isInteger(target)) return { error: "invalid" };
-        // A single response can request a jump and then read the current
-        // page. Finish measuring and scrolling before the next tool runs.
-        if (command.signal && scrollToPositionRef.current) {
-          const page = Math.max(1, Math.min(numPages, target));
-          return scrollToPositionRef.current({
-            position: { pageNumber: page }, offset: 0, behavior: "instant", signal: command.signal,
-          }).then(() => current() ? { page } : { error: "unavailable" });
-        }
-        const page = jumpToPage(target);
-        return page ? { page } : { error: "unavailable" };
-      }
-      // A selection in either mode would move or extend an existing mark.
-      if (command.type !== "highlight" || moveMode || extendId) return { error: "unavailable" };
-      if (!canAnnotate) return { error: "readOnly" };
-      const sel = window.getSelection();
-      const passage = visibleTextSelection(viewerRef.current, sel) && readSelectionRef.current?.(sel);
-      if (!passage) return { error: "selection" };
-      const id = passage.had || confirmSelection(passage.snap, "", null, { voice: true });
-      return id ? { highlighted: true } : { error: "unavailable" };
+      if (!viewer || !pdfDoc || displayedUrl !== url || !numPages || !current()) return null;
+      return {
+        current, at: viewportPage(), viewer, across, pageFlow, viewportPage, cursor, pdfDoc, numPages, pageText, nearView,
+        translate: cbRef.current.onTranslate && translateKey ? translateCtlRef?.current : null,
+        translation: (page) => translateState.buttonState(translateState.snapshot(url), translateKey, page, numPages),
+        search: searchRef?.current, scrollTo: scrollToPositionRef.current, setVoiceHit, jumpToPage,
+        scale, fitScale, widths: pageWidthsRef.current, heights: pageHeightsRef.current, onZoomTo,
+        landOnPage, flowPageRef,
+        highlight() {
+          // A selection in either mode would move or extend an existing mark.
+          if (moveMode || extendId) return { error: "unavailable" };
+          if (!canAnnotate) return { error: "readOnly" };
+          const sel = window.getSelection();
+          const passage = visibleTextSelection(viewer, sel) && readSelectionRef.current?.(sel);
+          if (!passage) return { error: "selection" };
+          const id = passage.had || confirmSelection(passage.snap, "", null, { voice: true });
+          return id ? { highlighted: true } : { error: "unavailable" };
+        },
+      };
     },
   }));
   // The bar over a highlight the highlighter made acts on that highlight.

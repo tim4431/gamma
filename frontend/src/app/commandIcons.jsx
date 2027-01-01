@@ -15,7 +15,7 @@ import {
   MarkdownIcon, MergeIcon, MessageSquareIcon, OutdentIcon, OutlineIcon, PaperclipIcon, PaperIcon, PencilIcon, PlusIcon, QuoteMarkIcon,
   RectSelectIcon, RedoIcon, ScissorsIcon, SearchIcon, SettingsIcon, SigmaIcon, SlashIcon, SparklesIcon, SplitColumnsIcon, SplitRowsIcon, SquareCheckIcon,
   StrikethroughIcon, TerminalIcon, TextCursorIcon, TextQuoteIcon, TextSearchIcon, Trash2Icon, UnderlineIcon, UndoIcon, UsersIcon, XIcon,
-  ListIcon, PuzzleIcon, ZapIcon,
+  ListIcon, PuzzleIcon, VoiceIcon, ZapIcon,
 } from "../shared/ui/Icons";
 
 const COMMAND_ICONS = {
@@ -30,6 +30,7 @@ const COMMAND_ICONS = {
   "app.saveTextFile": FileTextIcon,
   "app.renameTitle": PencilIcon,
   "app.toggleChat": SparklesIcon, // the View menu's AI Chat
+  "app.workspaceVoice": VoiceIcon,
   "app.toggleComments": MessageSquareIcon,
   "app.togglePdf": PaperIcon,
   "app.toggleOutline": ListIcon,

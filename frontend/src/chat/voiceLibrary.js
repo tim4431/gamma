@@ -75,9 +75,10 @@ export function voiceLibrary() {
         });
       };
       if (pending && performance.now() < pending.until) {
+        const follow = (args) => pending.placement ? { ...call(args), placement: pending.placement } : call(args);
         if (/^(?:cancel|never mind|取消|算了|不用了)$/i.test(words)) return call({ cancel: "yes" });
         const n = choiceNumber(words);
-        if (n && pending.choices) return { ...call({ query: pending.query }), [selected]: pending.choices[n - 1] || null };
+        if (n && pending.choices) return { ...follow({ query: pending.query }), [selected]: pending.choices[n - 1] || null };
         if (!pending.choices && /^(?:那你?快点打开|你?打开了吗[?]?|打开吧|open it|did you open it\??)$/i.test(words)) return call({ ask: "title" });
         // Repeated first part after a pause ("Transmon Qubits, transmon")
         // is a restatement only if the complete first title really exists.
@@ -85,9 +86,9 @@ export function voiceLibrary() {
         const pieces = title.split(/\s*[,，。]\s*/);
         const [first, repeat] = pieces;
         if (!/[?？]/.test(title)) {
-          if (exact(title)) return call({ query: title });
+          if (exact(title)) return follow({ query: title });
           const repeated = repeat && pieces.length === 2 && normalized(repeat) && normalized(first).startsWith(normalized(repeat));
-          if (repeated && exact(first)) return call({ query: first });
+          if (repeated && exact(first)) return follow({ query: first });
           // With Ask, do not inspect any title before the caller approves
           // the lookup. Only take a plain answer to our title question.
           if (!pending.choices && context?.permission?.("search") === "ask"
@@ -99,9 +100,9 @@ export function voiceLibrary() {
       if (query === null) return call({ ask: "title" });
       return query ? call({ query }) : null;
     },
-    remember(result) {
+    remember(result, placement) {
       pending = (result?.paperChoices || result?.needsPaperTitle)
-        && { query: result.query, choices: result.paperChoices, until: performance.now() + 30000 };
+        && { query: result.query, choices: result.paperChoices, placement, until: performance.now() + 30000 };
     },
     clear() { pending = null; },
   };
@@ -161,13 +162,13 @@ export async function openLibraryPaper(context, { query }, signal, call) {
       return { query, paperChoices: hits.slice(0, 3) };
     }
   }
-  if (signal.aborted || !await context.openPaper(target, signal)) return { error: "unavailable" };
+  if (signal.aborted || !await context.openPaper(target, signal, call.placement)) return { error: "unavailable" };
   return { openedPaper: target.title };
 }
 
 // Titles can contain arbitrary text. Keep URLs, identifiers, paths and
 // other document data out of the audio updates.
-function spokenTitle(title) {
+export function spokenTitle(title) {
   return [...title.replace(/https?:\/\/\S+/gi, "").replace(/\s+/g, " ").trim()].slice(0, 72).join("");
 }
 

@@ -2,6 +2,80 @@ import { clampZoom, stepZoom } from "../shared/model/zoom.js";
 import { buildSearchRegex } from "../shared/lib/textnorm.js";
 import { pagePlainText } from "./pageChars.js";
 
+// Both engines and all panes use the same dispatch. It loads with voice
+// mode, so even a split layout pays nothing for voice tools at startup.
+export function runVoiceReader(handle, command) {
+  const view = handle.current?.voiceView(command.signal);
+  if (!view) return { error: "unavailable" };
+  if (command.type === "status") {
+    return { page: view.at, pages: view.numPages, zoom: Math.round(view.scale * 100), flow: view.pageFlow };
+  }
+  if (command.type === "highlight") return view.highlight();
+  if (command.type === "move" || command.type === "page") {
+    const target = command.type === "move" ? view.at + command.delta : command.page;
+    if (!Number.isInteger(target)) return { error: "invalid" };
+    // Finish measuring and scrolling before a subsequent read or comparison.
+    if (command.signal && view.scrollTo) {
+      const page = Math.max(1, Math.min(view.numPages, target));
+      return view.scrollTo({
+        position: { pageNumber: page }, offset: 0, behavior: "instant", signal: command.signal,
+      }).then(() => view.current() ? { page } : { error: "unavailable" });
+    }
+    const page = view.jumpToPage(target);
+    return page ? { page } : { error: "unavailable" };
+  }
+  return readerAction(command, view).catch(() => ({ error: "unavailable" }));
+}
+
+async function readerAction(command, view) {
+  const { current, at, numPages, viewer, across } = view;
+  if (!current()) return { error: "unavailable" };
+  if (command.type === "read" || command.type === "translate") {
+    const pn = command.page ?? at;
+    if (!Number.isInteger(pn) || pn < 1 || pn > numPages) return { error: "invalid" };
+    if (command.type === "translate") {
+      if (!view.translate) return { error: "unavailable" };
+      return voiceTranslate(command.mode, pn, view.translation(pn), view.translate);
+    }
+    const page = await view.pdfDoc.getPage(pn);
+    if (!current()) return { error: "unavailable" };
+    const tc = await view.pageText(page);
+    if (!current()) return { error: "unavailable" };
+    if (!view.nearView(pn)) page.cleanup();
+    return { page: pn, pages: numPages, ...voiceExcerpt(tc.items) };
+  }
+  if (command.type === "find") {
+    if (!view.search || !view.scrollTo) return { error: "unavailable" };
+    const show = async (hit, signal) => {
+      const position = { pageNumber: hit.page, width: hit.pageW, height: hit.pageH, boundingRect: hit.rects[0] };
+      await view.scrollTo({ position, signal, behavior: "auto" });
+      if (current()) view.setVoiceHit(hit);
+    };
+    return voiceFind(command, view.cursor, view.search, show, current);
+  }
+  if (command.type === "zoom") {
+    if (!view.onZoomTo) return { error: "unavailable" };
+    const { widths, heights, scale } = view;
+    const next = voiceZoom(command, { scale, across, viewer, fit: () => view.fitScale(widths, heights),
+      width: widths[at - 1], height: heights[at - 1] });
+    if (!next) return { error: "invalid" };
+    if (command.mode === "fit_page") {
+      if (next.scale === scale) view.landOnPage(at, scale);
+      else view.flowPageRef.current = at;
+    }
+    view.onZoomTo(next.value);
+    return { zoom: Math.round(next.scale * 100) };
+  }
+  if (command.type === "scroll") {
+    const { direction, screens = 1 } = command;
+    if (!["up", "down"].includes(direction) || !Number.isFinite(screens) || screens <= 0 || screens > 10) return { error: "invalid" };
+    const pixels = (direction === "up" ? -1 : 1) * screens * (across ? viewer.clientWidth : viewer.clientHeight);
+    viewer.scrollBy({ [across ? "left" : "top"]: pixels, behavior: "instant" });
+    return { page: view.viewportPage() };
+  }
+  return { error: "invalid" };
+}
+
 // The toolbar button toggles or cancels depending on state. Spoken requests
 // are directional: repeating "enable translation" must never cancel work or
 // hide a cached translation. Report job dispatch, not successful completion.

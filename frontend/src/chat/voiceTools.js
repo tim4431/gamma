@@ -101,16 +101,25 @@ function valid(value, schema) {
   return typeof value === "string" && value.trim().length > 0 && value.length <= schema.maxLength;
 }
 
-export async function runVoiceTool(context, call, signal, current = () => context) {
+// Preflight a whole set of reader commands before invoking any of them.
+// This is not consent. Dispatch still checks permissions at execution time.
+export function checkVoiceTool(context, call) {
   const entry = offered(context).find((t) => t.schema.name === call.name);
-  if (!entry || signal.aborted) return { error: "unavailable" };
+  if (!entry) return { error: "unavailable" };
   const { properties, required } = entry.schema.parameters;
   let args;
   try { args = JSON.parse(call.arguments); } catch { return { error: "invalid" }; }
   if (!args || typeof args !== "object" || Array.isArray(args)
     || required.some((k) => !Object.hasOwn(args, k))
     || Object.entries(args).some(([k, value]) => !Object.hasOwn(properties, k) || !valid(value, properties[k]))) return { error: "invalid" };
+  if (call.name === "zoom_pdf" && args.mode === "percent" && !args.percent) return { error: "invalid" };
+  return { entry, args };
+}
 
+export async function runVoiceTool(context, call, signal, current = () => context) {
+  if (signal.aborted) return { error: "unavailable" };
+  const { entry, args, error } = checkVoiceTool(context, call);
+  if (error) return { error };
   let latest = context;
   const recent = entry === panel && args.focus ? context.recentNote : null;
   const approved = new Set();

@@ -171,7 +171,7 @@ export function readerCall(command, page, navigation) {
   if (command.type !== "ask") return null;
   const words = command.text.normalize("NFKC").replace(/\s+/g, " ").trim()
     .replace(/^(?:please |请(?:帮我)? *)/i, "").replace(/[.!。]+$/, "").trimEnd();
-  const zoom = /^(?:zoom (?:to )?|缩放到|放大到|缩小到)(\d+)\s*(?:%|percent)$/i.exec(words);
+  const zoom = /^(?:zoom (?:to )?|缩放到|放大到|缩小到)\s*(\d+)\s*(?:%|percent)$/i.exec(words);
   if (zoom) return call("zoom_pdf", { mode: "percent", percent: Number(zoom[1]) });
   if (/^(zoom in|放大)$/i.test(words)) return call("zoom_pdf", { mode: "in" });
   if (/^(zoom out|缩小)$/i.test(words)) return call("zoom_pdf", { mode: "out" });
