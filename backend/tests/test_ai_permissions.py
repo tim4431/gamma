@@ -376,6 +376,32 @@ def test_live_turn_runs_each_explicitly_allowed_edit_without_a_card(notes, monke
     assert props(c, note)["content"] == "after\nsecond"
 
 
+def test_declining_a_library_title_lookup_keeps_other_papers_out_of_the_reply(org, monkeypatch):
+    c, ids = org
+    opened = _agent(monkeypatch, ("find", "find_library_paper", {"query": "cavity"}))
+    _answers(monkeypatch, ids["user"], "deny")
+    lines, actions = _chat(c, agent_scope="page", page_id=ids["note"], shows_pages=True,
+                           opens_library_papers=True, permissions={"search": "ask", "show": "allow"},
+                           voice=True, voice_engine="live")
+    card = next(line["approval"] for line in lines if "approval" in line)
+    assert (card["tool"], card["perm"]) == ("find_library_paper", "search")
+    assert actions[0]["declined"] and "hits" not in actions[0]
+    assert ids["a"] not in str(opened[1]["messages"])
+
+
+def test_integration_token_cannot_enable_app_library_navigation(org, monkeypatch):
+    c, ids = org
+    agent = fresh_client()
+    try:
+        agent.headers["Authorization"] = f"Bearer {token_for(c)}"
+        opened = _agent(monkeypatch)
+        _chat(agent, agent_scope="page", page_id=ids["note"], permissions=ALLOW_ALL,
+              shows_pages=True, opens_library_papers=True)
+        assert not {"find_library_paper", "show_page"} & opened[0]["tools"]
+    finally:
+        agent.close()
+
+
 def test_integration_token_cannot_use_a_live_conversations_preapproval(org, monkeypatch):
     c, ids = org
     agent = fresh_client()

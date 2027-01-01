@@ -61,7 +61,7 @@ function PermissionPanel({ at, policy, busy, live }) {
         <ToolChoices policy={policy} />
       </> : view === "full" ? <div className="chatPermissionConfirm">
         <strong>{t("Allow full access in this chat?")}</strong>
-        <p>{t("Typed and voice requests can edit and delete without asking. Workspace access, disabled tools and extension permissions still apply.")}</p>
+        <p>{t("Typed and voice requests can edit and delete without asking. This chat can find library PDFs by title. Reading and editing stay within the chat’s scope. Disabled tools and extension permissions still apply.")}</p>
         <div className="chatPermissionActions">
           <button type="button" className="uiBtn sm" onClick={() => setView("modes")}>{t("Cancel")}</button>
           <button type="button" className="uiBtn sm danger" onClick={() => choose({ preset: "full" })}>{t("Allow full access")}</button>

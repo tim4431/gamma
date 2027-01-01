@@ -46,7 +46,7 @@ import { rankLibraryPages } from "../library/librarySearch";
 import { filedIn, topPageOf } from "../library/libraryUtils";
 import { extensionIcon } from "../extensions/ExtensionButton";
 import { fileHash, isPdf, pageDocument, pdfFileHash } from "../documents/pageDocument.js";
-import { libraryDocument } from "../documents/library.js";
+import { libraryPaper, paperNavigationRequest, paperResult } from "./voiceLibrary.js";
 import { ActionMenu, MenuItem, MenuScope } from "../shared/ui/Menus";
 import { backdropPress, keepSelection } from "../shared/ui/press.js";
 import { useAltVariant } from "../shared/ui/altVariant.js";
@@ -355,7 +355,7 @@ export default function ChatDock({
   agentReadChars, agentPerms, setAgentPerms, agentSystem,
   agentEnabled, setAgentEnabled, onLibraryChange, onNotesChange, onAgentEvent,
   // Opens a page the reply links to (/?page=<id>) in place.
-  onOpenPage, onVoicePaper, onVoiceNotes,
+  onOpenPage, onLibraryPaper, onVoiceNotes,
   // The account's extensions (extensions/useExtensions.js), null for a guest,
   // a share view and with extensions off: `chatExtensions` can be attached,
   // `loading` until they are known, open(id) shows one's view. `personal`:
@@ -529,7 +529,7 @@ export default function ChatDock({
   // Agent fields riding on /api/ai/chat ({} = plain chat): folder chats reach
   // the folder's pages, page chats get the read + note-block tools for their
   // own page. An attached extension needs a scope too, whatever else is off.
-  const agentPayload = (prevMessages, withExtensions = false, live = false) => {
+  const agentPayload = (prevMessages, withExtensions = false, live = false, text = "") => {
     if (!toolsEnabled) return {};
     const access = permissions.request(prevMessages, live);
     const hasTools = withExtensions || toolsForKind(chatKind).some((key) =>
@@ -544,6 +544,10 @@ export default function ChatDock({
           // This app shows a page show_page names and downloads a file
           // export starts (App's handleAgentEvent).
           shows_pages: true,
+          // A title lookup for navigation does not attach the paper. Use
+          // only the user's request, never a quote or the rewritten task.
+          opens_library_papers: !!onLibraryPaper && !readOnly
+            && (access.opens_library_papers || paperNavigationRequest(text, prevMessages.at(-1)?.actions?.at(-1))),
           // ... and draws the reply's plan, so the chat keeps one (chat/PlanList.jsx).
           shows_plan: true,
           // save_paper stores a paper the way the reply's Save to library does.
@@ -1496,7 +1500,7 @@ export default function ChatDock({
       files: parts.files || [],
       context_char_limit: chatContextChars,
       multi_context_char_limit: multiContextChars,
-      ...agentPayload(prevMessages, extensions.length > 0, live),
+      ...agentPayload(prevMessages, extensions.length > 0, live, text),
     };
   }
 
@@ -1641,6 +1645,7 @@ export default function ChatDock({
     // The transcript includes the agent's earlier attempts. Speak only
     // the answer after the last tool round, once the stream finishes.
     let voiceAnswerStart = 0;
+    let paperShow;
     let actions = []; // organizer mutations streamed for this reply's message
     const allActions = []; // ... and for every message of it (a steer starts another)
     let ended = false; // the reply ended on its own (not stopped, not failed): the queue goes on
@@ -1879,7 +1884,7 @@ export default function ChatDock({
       // `ended`: the reply ended on its own, not stopped, failed or steered
       // (a steer's own done above has none), so a page it asked to show
       // opens now (App's handleAgentEvent).
-      onAgentEvent?.({ type: "done", key: sendKey, ended });
+      paperShow = onAgentEvent?.({ type: "done", key: sendKey, ended });
       // Agent tools changed the library — reload the home feed. Read-only
       // tool calls (list/read/search) render as chips but change nothing.
       if (allActions.some(isChange)) onLibraryChange?.();
@@ -1889,6 +1894,17 @@ export default function ChatDock({
         .filter((a) => !a.error && BLOCK_TOOLS.includes(a.tool))
         .flatMap((a) => [a.page_id, a.src_page_id].filter(Boolean)))];
       if (notePages.length) onNotesChange?.(notePages);
+    }
+    if (paperShow?.library_paper && !voice?.steers?.size) {
+      const signal = voice?.controller.signal || ctrl.signal;
+      const paper = libraryPaper(pickerPages.find((p) => p.id === paperShow.page_id));
+      const opened = paper && await openChatPaper(paper, signal);
+      if (!opened && !signal.aborted) {
+        const error = t("Couldn’t open that library PDF. Check the title and try again.");
+        setStatus(error);
+        if (voice) return { text: error };
+      }
+      if (voice?.live && opened) return { text: paperResult({ openedPaper: paper.title }) };
     }
     // Use this request's own answer, even if a different message is now
     // last in the transcript. Don't read an answer that missed a correction.
@@ -1963,7 +1979,7 @@ export default function ChatDock({
     return sendChat(text, { skills: ran, voice });
   }
   const dictationChat = onComputer ? side.chat.conversation?.id : conversationId(chatMessages);
-  async function openVoicePaper(id, url, signal) {
+  async function openChatPaper({ id, url, title }, signal) {
     const canOpen = () => !signal.aborted && chatKeyRef.current === chatKey
       && !session.isActive(chatKey) && !session.isActive(id);
     if (!canOpen()) return false;
@@ -1971,9 +1987,9 @@ export default function ChatDock({
     voiceDestination.current = target;
     let opened = false;
     try {
-      opened = await onVoicePaper(id, (block) => {
-        const file = pageDocument(block);
-        return canOpen() && block.id === id && isPdf(file) && file.url === url && libraryDocument(block);
+      opened = await onLibraryPaper(id, (block) => {
+        const current = libraryPaper(block);
+        return canOpen() && current?.id === id && current.url === url && current.title === title;
       });
       return opened;
     } finally {
@@ -1989,7 +2005,7 @@ export default function ChatDock({
         waiting: (id) => replying && transcriptMessages.at(-1)?.approval?.id === id
           && !answeredApprovals.has(id) && !decidingApprovals.current.has(id),
       } : null,
-      openPaper: onVoicePaper && !onComputer && !readOnly && !replying ? openVoicePaper : null,
+      openPaper: onLibraryPaper && !onComputer && !readOnly && !replying ? openChatPaper : null,
       recentNote: focusedBlockId && !onComputer ? recentNote(transcriptMessages, focusedBlockId) : null,
       openNotes: focusedBlockId && !onComputer ? onVoiceNotes : null,
       showChat: reveal && (() => { reveal(); return { panel: "chat" }; }),

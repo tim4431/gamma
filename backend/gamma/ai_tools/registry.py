@@ -100,7 +100,8 @@ def available(scope: dict) -> frozenset:
     return frozenset({"web_engine"} if scope.get("web_engine") else ()) | frozenset(
         {"helper"} if scope.get("delegates") else ()) | frozenset({"app"} if scope.get("app") else ()) | frozenset(
         {"skills"} if any(s.get("model") for s in scope.get("skills") or ()) else ()) | frozenset(
-        {"extensions"} if scope.get("extensions") else ())
+        {"extensions"} if scope.get("extensions") else ()) | frozenset(
+        {"paper_navigation"} if scope.get("app") and scope.get("paper_targets") is not None else ())
 
 
 def replayed(name: str) -> dict | None:

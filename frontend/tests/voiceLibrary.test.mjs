@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { paperResult, voiceLibrary } from "../src/chat/voiceLibrary.js";
+import { chatPaperChoices, paperNavigationRequest, paperResult, voiceLibrary } from "../src/chat/voiceLibrary.js";
 import { runVoiceTool, voiceTools } from "../src/chat/voiceTools.js";
 
 const paper = (id, content) => ({ id, content, properties: { doc: { hash: id + "-file", format: "pdf" } } });
@@ -11,7 +11,7 @@ function session(props = {}) {
   const opened = [];
   const library = voiceLibrary();
   const context = { live: true, links: [], papers: [a, b], permission: () => "allow",
-    openPaper: async (id, url) => { opened.push({ id, url }); return true; }, ...props };
+    openPaper: async ({ id, url }) => { opened.push({ id, url }); return true; }, ...props };
   async function request(text) {
     const call = library.command(text, context);
     assert.ok(call, text);
@@ -61,6 +61,30 @@ test("a PDF title can arrive after a separate request and a repeated fragment", 
   assert.equal(c.opened.length, 3);
 });
 
+test("a named PDF can switch directly from another page in natural Chinese, including 把 and bilingual titles", async () => {
+  const transmon = paper("q", "Transmon Qubits");
+  const c = session({ papers: [a, transmon] });
+  const requests = [
+    "请打开《Transmon Qubits》这篇论文。",
+    "你能不能帮我把 Library 里的 Transmon Qubits 这篇 paper 打开一下吗？",
+    "麻烦你帮我打开那篇叫 Transmon Qubits 的论文。",
+    "好的，帮我把《Transmon Qubits》打开给我看看。",
+    "帮我切到 Transmon Qubits 吧",
+    "Open Transmon Qubits for me",
+  ];
+  for (const text of requests) {
+    assert(paperNavigationRequest(text));
+    assert.equal((await c.request(text)).openedPaper, transmon.content, text);
+  }
+  for (const text of ["不要帮我打开这篇论文", "你能打开 Transmon Qubits 吗？", "把 Transmon Qubits 打开然后总结",
+    "打开《Transmon Qubits》并翻译", "你刚才打开的是哪篇论文？", "把我的笔记打开", "Transmon Qubits 的出处在哪儿？"]) {
+    assert.equal(c.library.command(text, c.context), null, text);
+  }
+  assert(!paperNavigationRequest("Transmon Qubits 的出处在哪儿？"));
+  assert(paperNavigationRequest("在聊天里问，请打开《Transmon Qubits》这篇论文。若有多篇匹配，请向用户确认。"));
+  assert.equal(c.opened.length, requests.length);
+});
+
 test("a spoken ordinal opens the original match after reorder and cannot select a replacement", async () => {
   const c = session();
   const choose = "打开文库里的 Neutral atom readout";
@@ -81,6 +105,20 @@ test("a spoken ordinal opens the original match after reorder and cannot select 
   c.context.papers = [paper("new", first.title)];
   assert.equal((await c.request("the first one")).error, "notFound");
   assert.equal(c.opened.length, 1);
+});
+
+test("an ambiguous Chat lookup can be clarified without accepting stale, disabled or repeated choices", () => {
+  const c = session();
+  const action = { tool: "find_library_paper", hits: 2, args: { query: "readout" }, paper_choices: [b.id, a.id] };
+  assert(paperNavigationRequest("the second one", action));
+  assert(!paperNavigationRequest("what was it?", { ...action, hits: 1 }));
+  assert.deepEqual(chatPaperChoices(action, c.context).paperChoices.map((p) => p.id), [b.id, a.id]);
+  assert.equal(chatPaperChoices({ ...action, error: true }, c.context), null);
+  assert.equal(chatPaperChoices({ ...action, paper_choices: [b.id, b.id] }, c.context), null);
+  c.context.papers.pop();
+  assert.deepEqual(chatPaperChoices(action, c.context), { needsPaperTitle: true });
+  c.context.permission = () => "off";
+  assert.equal(chatPaperChoices(action, c.context), null);
 });
 
 test("cancel, expiry, mute or a different document releases a pending selection", async (t) => {

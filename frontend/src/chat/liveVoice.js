@@ -2,7 +2,7 @@ import { voiceApprovals, voiceDecision } from "./voiceApproval.js";
 import { ruleDecision } from "./chatPermissions.js";
 import { permissionIntent, permissionRequest, permissionResponse, permissionSummary } from "./voicePermissions.js";
 import { chatExcerpt, liveDialogue } from "./liveDialogue.js";
-import { voiceLibrary } from "./voiceLibrary.js";
+import { chatPaperChoices, voiceLibrary } from "./voiceLibrary.js";
 import { panelCall } from "./voicePanels.js";
 import { translationCall } from "./voiceTranslation.js";
 import { askVoiceAgent, hasWords, parseVoiceCommand, readerCall } from "./voiceCommands.js";
@@ -458,6 +458,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     },
     documentChanged(ready) {
       clearProposal();
+      if (job) job.papers = null;
       batch = null;
       scopeReady = ready;
       scroll = null;
@@ -500,6 +501,8 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
       // was throttled or a correction is waiting to reach the agent.
       if (event.action) {
         job.used = true;
+        job.papers = !muted && !steering && event.action.tool === "find_library_paper"
+          && job.tools?.find_library_paper === "search" ? chatPaperChoices(event.action, context?.()) : null;
         activity?.({ source: "chat", action: event.action });
       }
       if (event.approval?.id) {
@@ -520,7 +523,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     },
     read(answer, problem) {
       if (closed || !job) return;
-      const { id, tools, used } = job;
+      const { id, tools, used, papers } = job;
       job = null;
       clearProposal();
       batch = null;
@@ -528,8 +531,10 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
       if (answer == null || !used) activity?.({ source: "chat", error: answer == null ? "failed" : null, problem,
         ...(answer != null && tools && { noTools: true }) });
       changed();
+      const lookup = !muted && answer != null && papers;
+      if (lookup) library.remember(lookup);
       const content = answer == null ? "Chat could not complete this request. Check the chat before retrying."
-        : spokenAnswer(answer) || "The result is displayed in chat.";
+        : lookup ? readerResult(lookup) : spokenAnswer(answer) || "The result is displayed in chat.";
       if (!muted && answer != null) dialogue.add("chat", { delta: content, start_ms: elapsed(), end_ms: elapsed() });
       // A reply can finish while a correction is still being transcribed.
       // Keep it in chat and speak it only if the new request is independent.
@@ -546,6 +551,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
       // request on unmute. The disabled microphone track sends silence.
       through = Math.max(through, performance.now() - started, pending?.at ?? -1, input.at(-1)?.end_ms ?? -1);
       if (value) {
+        if (job) job.papers = null;
         clearProposal();
         batch = null;
         scroll = null;

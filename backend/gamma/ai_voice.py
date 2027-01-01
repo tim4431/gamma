@@ -135,6 +135,9 @@ def voice_context(page_id: str, page: int | None, coverage: list, tools: list | 
         if pdf.get("voice_page"):
             lines.append("This message includes text from that page.")
     names = {t["name"] for t in tools or ()}
+    if "find_library_paper" in names:
+        lines.append("To open another library PDF, use find_library_paper with its title, then show_page. "
+                     "A search inside the current paper cannot establish whether a different title is in the library.")
     if document_search and "search_library" in names:
         lines.append('For source lookups, related content or a follow-up, search inside this document first '
                      '(search_library scope="document", the default). Use scope="library" only for a '

@@ -138,6 +138,7 @@ export function approvalTitle(approval, { titleOf = () => "", permission = "" } 
     case "view_ink": return t("Look at your handwriting");
     case "view_image": return t("Look at a note's pictures");
     case "cite": return t("Look up citation records");
+    case "find_library_paper": return t("Search library PDF titles for “{query}”", { query: args.query || "" });
     case "search_library": return t("Search your library for “{query}”", { query: args.query || "" });
     case "search_papers": return t("Search papers online for “{query}”", { query: args.query || "" });
     case "search_web": return t("Search the web for “{query}”", { query: args.query || "" });

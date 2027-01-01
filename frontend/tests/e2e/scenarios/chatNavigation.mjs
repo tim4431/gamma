@@ -4371,8 +4371,42 @@ export async function chatNavigationScenarios(env) {
       await button("End voice mode").waitFor();
       const floating = page.locator(".chatVoiceFloat");
       const orb = floating.locator(".chatVoiceOrb");
+      const concentric = () => floating.evaluate((el) => {
+        const box = el.getBoundingClientRect(), radius = box.height / 2;
+        const centered = (selector, x) => {
+          const b = el.querySelector(selector).getBoundingClientRect();
+          return Math.abs(b.left + b.width / 2 - x) < 0.75 && Math.abs(b.top + b.height / 2 - box.top - radius) < 0.75;
+        };
+        return centered(".chatVoiceOrb", box.left + radius) && centered(".chatVoiceEnd", box.right - radius);
+      });
+      const returned = async () => {
+        await floating.waitFor({ state: "hidden" });
+        assertEq(await tab("Chat").getAttribute("aria-selected"), "true");
+        assert(!await tab("Notes").evaluate((el) => el.matches(":focus")), "no focus left on the hidden tab's title");
+      };
       await orb.waitFor();
-      assertEq(await floating.getByRole("status").innerText(), "Listening…");
+      assert(await concentric(), "the orb and end button share the centers of the rounded ends");
+      await floating.getByText("GPT-Live").click();
+      await returned();
+      // The reader selection survives floating controls. A keyboard focus ring
+      // belongs on Notes while selected, and must leave it on a Live return.
+      await tab("Chat").press("ArrowLeft");
+      await orb.waitFor();
+      assert(await tab("Notes").evaluate((el) => el.matches(":focus-visible")), "arrow navigation keeps keyboard focus visible");
+      await page.evaluate(() => window.rt.speak("away", "请总结这篇论文"));
+      await page.waitForFunction(() => !!window.chatStream);
+      await floating.getByText("Working in chat…").waitFor();
+      assert(await concentric(), "the longer working label keeps both centers");
+      await orb.click();
+      await returned();
+      if (flags.keep) await page.screenshot({ path: `${server.dir}/live-return.png`, animations: "disabled" });
+      await tab("Notes").click();
+      await orb.waitFor();
+      assert(!await tab("Notes").evaluate((el) => el.matches(":focus-visible")), "a mouse click does not revive the old ring");
+      if (flags.keep) await page.screenshot({ path: `${server.dir}/live-notes-click.png`, animations: "disabled" });
+      await push(page, { delta: "Summary ready." });
+      await page.evaluate(() => window.chatStream.finish());
+      await floating.getByText("Listening…").waitFor();
       await page.emulateMedia({ reducedMotion: "no-preference" });
       assert(await orbMoves(page), "the floating orb stays animated over Notes");
       if (flags.keep) await floating.screenshot({ path: `${server.dir}/live-float.png`, animations: "disabled" });
@@ -4384,8 +4418,19 @@ export async function chatNavigationScenarios(env) {
       assert(!await page.evaluate(() => window.rt.mic.enabled), "mute works while Notes covers Chat");
       await floating.getByText("Microphone muted").waitFor();
       assert(!await orbMoves(page), "the floating orb rests when muted");
+      const typography = await page.evaluate(() => ({ lang: document.documentElement.lang,
+        scale: document.documentElement.style.getPropertyValue("--ui-scale") }));
+      const setType = (type) => page.evaluate(({ lang, scale }) => {
+        document.documentElement.lang = lang;
+        document.documentElement.style.setProperty("--ui-scale", scale);
+      }, type);
+      for (const lang of ["en", "zh"]) for (const scale of [0.7, 1, 1.6]) {
+        await setType({ lang, scale: String(scale) });
+        assert(await concentric(), "aligned floating controls with " + lang + " typography at interface scale " + scale);
+      }
+      await setType(typography);
       await orb.click();
-      await floating.waitFor({ state: "hidden" });
+      await returned();
       await button("Unmute microphone").waitFor();
       await arrange("Collapse window");
       await page.locator('.collapsedBar [data-dock-tab="chat"]').waitFor();
@@ -4401,6 +4446,7 @@ export async function chatNavigationScenarios(env) {
       const box = await floating.boundingBox();
       assert(box.x >= 0 && box.x + box.width <= 320, "the whole control fits on a narrow phone");
       assert(box.y + box.height <= (await page.locator(".phoneBottomBar").boundingBox()).y, "navigation stays clear");
+      assert(await concentric(), "the compact layout keeps the end circles centered");
       if (flags.keep) await floating.screenshot({ path: `${server.dir}/live-float-muted.png`, animations: "disabled" });
       await page.setViewportSize(desktop);
       await page.locator(".chatComposer").getByRole("button", { name: "Unmute microphone" }).waitFor();
@@ -4700,6 +4746,90 @@ export async function chatNavigationScenarios(env) {
       await released(page);
       assertNoProblems(page);
     } finally { await ctx.close(); }
+  });
+
+  await step("chat navigation: Live and AI Chat open another library PDF by title from a single paper", async () => {
+    const me = await reviewAccount();
+    const makePaper = async (title) => {
+      const pdf = await me.upload("/api/uploads", makePdf([[title]]), "article.pdf", "application/pdf");
+      return (await me.api(`/api/blocks/by-doc/${pdf.doc_id}`, { method: "POST",
+        body: { default_title: title, source_url: pdf.source_url } })).id;
+    };
+    const source = await makePaper("Readout experiments");
+    const target = await makePaper("Transmon Qubits");
+    const handbook = await makePaper("Transmon Qubits handbook");
+    const chat = await reviewChat(source, '.pdfViewer [data-page="1"] .textLayer span', { voice: "live" });
+    const { page } = chat;
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const chip = (mode) => button("Permissions in this chat · " + mode);
+    const requests = [];
+    page.on("request", (req) => {
+      if (req.url().endsWith("/api/ai/chat")) requests.push(req.postDataJSON());
+    });
+    const say = (id, text) => page.evaluate(([i, s]) => window.rt.speak(i, s), [id, text]);
+    const switched = async (id) => {
+      await until(() => new URL(page.url()).searchParams.get("block") === id, { what: "library paper opened " + id });
+      await waitForPdf(page);
+      await listening(page);
+    };
+    try {
+      await chip("Default").click();
+      await button("Full access").click();
+      await button("Allow full access").click();
+      await chip("Full access").waitFor();
+      await button("Start voice mode").click();
+      await button("Start listening").click();
+      await listening(page);
+      const peer = await page.evaluateHandle(() => window.rt.peer);
+      // Explicit Chat requests go through the real agent loop. A scoped
+      // show_page alone cannot reach the other paper.
+      chat.model.turn([["find_library_paper", { query: "Transmon Qubits" }],
+        ["show_page", { page_id: target }]], "Opening the match.");
+      await say("chat-open", "在聊天里问，请打开《Transmon Qubits》这篇论文。若有多篇匹配，请向用户确认。");
+      await switched(target);
+      await page.waitForFunction(() => window.rt.sent.some((e) => e.delegation_id === "chat-open"
+        && e.type === "session.commentary.append" && e.content.includes("Transmon Qubits")));
+      assertEq(requests.length, 1);
+      assertEq(requests[0].page_id, source);
+      assert(requests[0].opens_library_papers && !requests[0].pages.includes(target));
+      await chip("Default").waitFor();
+      const history = await me.api(`/api/chats/${source}`);
+      const actions = history.messages.at(-1).actions;
+      assertEq(actions.map((a) => a.tool).join(), "find_library_paper,show_page");
+      assert(actions.every((a) => !a.error) && actions[1].show.library_paper, "an exact title outranks a related title");
+      chat.model.turn([], "This is the Transmon paper.");
+      await say("about-target", "这篇论文讲什么？");
+      await chat.answered("This is the Transmon paper.");
+      await page.waitForFunction(() => window.rt.sent.some((e) => e.delegation_id === "about-target" && e.type === "session.commentary.append"));
+      assertEq(requests.at(-1).page_id, target);
+      assertEq(requests.at(-1).chat_key, target);
+      assert(!JSON.stringify(requests.at(-1).voice_dialogue).includes("Readout experiments"));
+      await say("return", "帮我把文库里的 Readout experiments 打开一下。");
+      await switched(source);
+      await chip("Full access").waitFor();
+      await say("direct", "你能不能帮我把 Library 里的 Transmon Qubits 这篇 paper 打开一下吗？");
+      await switched(target);
+      assertEq(requests.length, 2, "simple commands do not go through Chat");
+      chat.model.turn([["find_library_paper", { query: "Transmon" }]], "Which one?");
+      await say("which", "在聊天里问，打开文库里的 Transmon 那篇。");
+      const choices = await page.waitForFunction(() => window.rt.sent.find((e) => e.delegation_id === "which"
+        && e.type === "session.commentary.append" && e.content.includes("handbook"))?.content);
+      const list = await choices.jsonValue();
+      assert(!list.includes(handbook) && !list.includes(target) && list.includes('"Transmon Qubits"'));
+      assertEq(new URL(page.url()).searchParams.get("block"), target, "multiple matches do not change the reader");
+      await say("pick", list.indexOf("handbook") > list.indexOf('"Transmon Qubits"') ? "第二篇" : "第一篇");
+      await switched(handbook);
+      assertEq(requests.length, 3, "an ordinal after a Chat lookup goes straight to the reader");
+      assert(await peer.evaluate((p) => p === window.rt.peer), "the same Live call survives both routes");
+      await button("End voice mode").click();
+      await released(page);
+      await chat.say("Open the paper Readout experiments", [["find_library_paper", { query: "Readout experiments" }],
+        ["show_page", { page_id: source }]], "Opening Readout experiments.");
+      await until(() => new URL(page.url()).searchParams.get("block") === source, { what: "typed Chat opens a library paper" });
+      await chip("Full access").waitFor();
+      assert(requests.at(-1).opens_library_papers && !requests.at(-1).voice);
+      assertNoProblems(page);
+    } finally { await chat.close(); }
   });
 
   await step("chat navigation: voice mode refuses a saved Live preference on an old server before capture", async () => {

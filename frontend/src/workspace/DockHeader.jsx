@@ -110,6 +110,12 @@ export default function DockHeader({ pane, tools, dock, panes, move, close, onFo
   const [menu, setMenu] = useState(null);
   const dismiss = useCallback(() => setMenu(null), []);
   useLayoutEffect(() => () => drag.current?.(), []);
+  useLayoutEffect(() => {
+    // An external control such as the Live return button can switch tabs
+    // while preserving the reader's selection. Release focus only if it
+    // was left on a tab or close button that just became inactive.
+    strip.current.querySelector(".dockTab:not([data-current]) :focus")?.blur();
+  }, [active, strip]);
 
   function fold() {
     // Preserve the layout of the hidden body, but release an editor's
@@ -136,9 +142,16 @@ export default function DockHeader({ pane, tools, dock, panes, move, close, onFo
       onFold(id, false);
     }
     if (folded || active !== id) dock.activate(id);
+    // Dragging prevents native pointer focus. Calling focus() on click
+    // can therefore inherit the last keyboard ring, even on a later click.
+    // As in the document tabs, only move focus for keyboard activation.
+    if (e.detail > 0) {
+      strip.current?.querySelector(".dockTab :focus")?.blur();
+      return;
+    }
     const focus = () => document.getElementById(tabId(id))?.focus({ preventScroll: true });
     if (!folded) focus();
-    else if (e.detail === 0) requestAnimationFrame(focus);
+    else requestAnimationFrame(focus);
   }
 
   function remove(id) {

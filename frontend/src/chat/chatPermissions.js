@@ -122,6 +122,7 @@ export function chatPolicy(kind, base, store, user, conversation) {
     revision: JSON.stringify([kind, permissions, rules, granted]),
     state: (key) => granted.includes(key) ? "allow" : permState(permissions, key),
     body: { permissions, granted, ...(Object.keys(review).length && { chat_review: review }),
+      ...(mode === "full" && enabled.includes("search") && enabled.includes("show") && { opens_library_papers: true }),
       paper_wait: waitsForPapers(store, user, conversation) },
   };
 }

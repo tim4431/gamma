@@ -429,7 +429,7 @@ Try these hands-free controls in GPT-Live.
 - Say “enable translation” for the current PDF page. Say “translate the entire document” to start a whole-paper translation after confirmation. Your translation settings and provider charges apply.
 - Say “scroll the chat up a little” to look back at an answer while Chat is still writing. “Continue” repeats a recent scroll in the same panel. Say “scroll the PDF down” to switch back to the paper or “scroll the chat to the bottom” to follow new messages again.
 - Say “open notes” to reveal the notes panel, “show the last note” to jump to the one note Chat just saved, or “open chat” to switch back. Gamma Chat can look up a particular note by its contents.
-- Once the reply finishes, say “open the paper” and its title to open a PDF in this workspace with Gamma Chat. You can give the title separately when asked. If several papers match, say “the second one” or “cancel”. This title lookup needs **Search library** and **Show pages**. The call stays connected and moves to that paper’s chat.
+- Say “open the paper Transmon Qubits” to switch to a PDF in this workspace. You can give the title separately when asked. If Live offers several matches, say “the second one” or “cancel”. Simple requests go straight to the reader. If you ask AI Chat to do it, the paper opens when the reply finishes. Both routes need **Search library** and **Show pages**. The call stays connected and moves to that paper’s chat.
 - When Gamma asks for approval, say “approve once” or “deny” for the current action. “Approve the next two actions” covers up to two uses of the same tool in this reply, counting the pending action. “Allow drawing and highlights for this task” covers the named permission groups for this reply. Say “stop batch approvals” to cancel the remaining approvals.
 - Say “switch this chat to auto review” or “set this chat to ask” to change the [permission mode](#permissions-in-this-chat). “Set this chat to full access” includes deletion.
 - Say “allow note edits and drawing in this chat” to set both permissions for voice and typed requests. Note editing includes creating, moving and deleting notes. You can combine settings in one request, such as “In this chat, allow drawing, ask first for note edits, disable web search.” Say “reset permissions in this chat” or choose **Use defaults** under the shield to clear this conversation’s settings.
@@ -518,6 +518,8 @@ Choose **Each tool** to customize individual permissions. For example, allow dra
 
 The same choices apply to typed messages and GPT-Live. A reply keeps the permissions it started with. For example, if you choose **Full access** or explicitly allow drawing in this chat, a drawing requested through GPT-Live can finish without another approval even after you hang up. Use **Stop** in Chat to stop the task.
 
+You can ask a single-paper chat to open another PDF by title in the same workspace. The new paper opens with its own chat and permissions. To compare the two papers in one conversation, attach the second paper to that chat. **Full access** lets enabled tools run without approval. It keeps the same limits on which documents the chat can read and edit.
+
 During a call, GPT-Live can also apply a new rule to a matching pending approval. Changing settings cancels an outstanding voice proposal. Whole-document translation, reader confirmations and [agents on your computer](#agents-on-your-computer) have separate controls.
 
 ## The library agent
@@ -548,6 +550,7 @@ This list covers **Gamma AI**, including requests from [voice mode](#voice). In 
 | Read note blocks | `read_block` | Read individual notes and their outline |
 | View pages and handwriting | `view_pdf_page`, `view_ink`, `view_image` | Look at figures, tables, scanned pages, your handwriting and the pictures in your notes and on your pages |
 | Search library | `search_library` | Find text in notes, PDFs and text files. Spoken searches in an open document start in that file. Ask to include notes or other attached papers to widen the search |
+| Search library | `find_library_paper` | Look up a PDF title across this workspace when you ask to open another paper. **Show pages** opens the match. |
 | Show pages | `show_page` | Open a page for you, point out a passage or figure temporarily, or take you to a note |
 | Use skills on its own | `load_skill` | Load one of your [skills](#skills) when a request fits it (Allow or Off) |
 | Read from extensions | `extension_read` | Look up information using an extension attached to this chat |

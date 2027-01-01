@@ -1810,6 +1810,11 @@ Returning to Chat reuses the call.
   scope. Keep a request for the title or up to three candidates for 30
   seconds. Recheck the chosen item and file before navigation. With search
   allowed, “open” plus an exact PDF title also works without a paper cue.
+  An explicit request to ask Chat goes through the regular chat agent.
+  [Library PDF navigation](ai_tools.md#find_library_paper-both-scopes)
+  lets that agent find the title and request the same checked switch
+  after its reply. Keep the call, reset the dialogue and load the target
+  conversation's own permissions before the next question.
 - For Gamma AI, `tool_states(confirm_changes=True)` keeps disabled tools
   off. A Live request can carry the conversation's explicit
   [Allow choices](#conversation-permissions) for built-in edits.
@@ -2581,8 +2586,9 @@ One permission per capability: List pages (`list_pages`, the folder tree
 `backlinks`, and `export`, a file for the user), Read note blocks, View pages
 and handwriting (`view` → `view_pdf_page`, a rendered page picture for a
 scan or a figure, `view_ink`, the user's handwriting, and `view_image`, the
-pictures a note embeds), Search library (`search_library` — notes, PDF text and text files; the stored key is
-still `search`), Show pages (`show` → `show_page`, which acts in the app), Search online (`web_search` → `search_papers`,
+pictures a note embeds), Search library (`search_library` for notes and
+documents, `find_library_paper` for PDF titles in the app, both under
+`search`), Show pages (`show` → `show_page`, which acts in the app), Search online (`web_search` → `search_papers`,
 `related_papers` and, when the account has a web engine for this chat,
 `search_web`), Fetch documents (`web_read` → `fetch_paper`, `fetch_url` and,
 with the helper switch on, `read_paper`; the web tools are
@@ -2753,6 +2759,8 @@ change uses the usual separate voice confirmation.
   runs through normal dispatch and records `approval: "auto"`. No model
   sees a separate review request.
 - **Full access** allows the enabled built-in tools, including deletions.
+  When Search library and Show pages are enabled, the app can look up
+  a PDF title across the workspace and open it in its own conversation.
   It grants no additional extension or journal sign-in access. Existing
   workspace, page mode, scope and tool availability checks still apply.
 

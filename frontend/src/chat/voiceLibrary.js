@@ -2,28 +2,45 @@ import { libraryDocument } from "../documents/library.js";
 import { isPdf, pageDocument } from "../documents/pageDocument.js";
 import { createLibraryMatcher } from "../library/librarySearch.js";
 
+// Offer Chat a title lookup on requests to navigate. This never executes a
+// command. Only the whole-utterance parser below can bypass the chat agent.
+export function paperNavigationRequest(text, previous) {
+  return /(?:打开|切换到|切到|文库|资料库|图书馆|\b(?:open|switch to|library)\b)/i.test(text)
+    || (previous?.tool === "find_library_paper" && !previous.error && (previous.hits === 0 || previous.hits > 1));
+}
+
 // A title may be split off into the caller's next turn. Without a paper
 // cue, accept "open <title>" only for an exact, available library PDF.
 function paperQuery(words, exact) {
   const en = /^(?:(?:can|could|would) you )?(?:please )?(?:open|switch to) (.+)$/i.exec(words);
   let query;
   if (en) {
-    if (/^(?:the |a |another |a different |one more )?(?:paper|pdf|article)(?: (?:from|in) (?:my |the )?library)?$/i.test(en[1])) return null;
-    const title = en[1].replace(/^(?:the |a |my )?(?:(?:library )?(?:paper|pdf|article)(?: (?:called|titled|named|about|on))? )/i, "")
+    const target = en[1].replace(/ (?:for me|please)\??$/i, "");
+    if (/^(?:the |a |another |a different |one more )?(?:paper|pdf|article)(?: (?:from|in) (?:my |the )?library)?$/i.test(target)) return null;
+    const title = target.replace(/^(?:the |a |my )?(?:(?:library )?(?:paper|pdf|article)(?: (?:called|titled|named|about|on))? )/i, "")
       .replace(/ (?:from|in) (?:my |the )?library$/i, "");
-    if (title === en[1] && !exact(title)) return "";
+    if (title === target && !exact(title)) return "";
     query = title;
   } else {
     // Bilingual transcripts often insert spaces around "library" and "paper".
-    const zh = /^(?:那你?|我想让你)?(?:请你?|麻烦你?)?(?:帮我|给我)?(?:快点|再)?((?:[从在](?:我的)?(?:文库|资料库|图书馆|library)(?:里面|里|中)?)?)(?:打开|切换到|切到)(?:一下)?(.+)$/i
-      .exec(words.replace(/(?<=\p{Script=Han}) | (?=\p{Script=Han})/gu, ""));
+    let zhWords = words.replace(/(?<=\p{Script=Han}) | (?=\p{Script=Han})/gu, "")
+      .replace(/^(?:好的?|嗯|那好|现在)[,。]?\s*/, "")
+      .replace(/^(?:那你?|我想让你|我想|你)?(?:请你?|麻烦你?)?(?:帮我|给我)?(?:快点|再)?/, "");
+    // Keep capability questions with Chat. A polite request specifically
+    // asking for help can use “把 <title> 打开” as well as “打开 <title>”.
+    if (/^(?:能不能|可以|能|可不可以)(?:帮我|给我)/.test(zhWords)) {
+      zhWords = zhWords.replace(/^(?:能不能|可以|能|可不可以)(?:帮我|给我)/, "").replace(/吗?\??$/, "");
+    }
+    zhWords = zhWords.replace(/^把(.+?)打开(?:一下)?(?:给我看看?|吧)?$/, "打开$1");
+    const zh = /^((?:[从在](?:我的)?(?:文库|资料库|图书馆|library)(?:里面|里|中)?)?)(?:打开|切换到|切到)(?:一下)?\s*[,：:]?\s*(.+?)\s*(?:给我看看?|吧)?$/i.exec(zhWords);
     if (!zh) return "";
     if (/(?:笔记|批注|引用|链接|翻译|第[零一二两三四五六七八九十\d]+页)|\b(?:notes?|citation)\b/i.test(zh[2])) return "";
     if (/^(?:(?:我的)?(?:文库|资料库|图书馆|library)(?:里面|里|中)?的?)?(?:(?:另(?:外)?|其他的?)?一篇|那篇|其他的?)?(?:论文|文章|paper|pdf)$/i.test(zh[2])
       || /^(?:另(?:外)?一篇|其他那篇)$/.test(zh[2])) return null;
     const title = zh[2].replace(/^(?:我的)?(?:文库|资料库|图书馆|library)(?:里面|里|中)?的?\s*/i, "")
       .replace(/^(?:另(?:外)?一篇|一篇|那篇|这篇)?(?:论文|文章|paper|pdf)\s*[,，:：]?\s*/i, "")
-      .replace(/(?:的|的那篇|这篇|那篇)?\s*(?:论文|文章|paper|pdf)$/i, "");
+      .replace(/(?:的|的那篇|这篇|那篇)?\s*(?:论文|文章|paper|pdf)$/i, "")
+      .replace(/^(?:这篇|那篇|一篇)(?=名为|叫|标题|《)/, "");
     if (!zh[1] && title === zh[2] && !/^《.+》$/.test(title) && !exact(title)) return "";
     query = title.replace(/^(?:名为|(?:名字)?叫做?|标题为|关于)\s*/, "");
   }
@@ -53,7 +70,7 @@ export function voiceLibrary() {
         if (context?.permission?.("search") !== "allow" || context.permission("show") === "off") return false;
         const key = normalized(name);
         return key && context.papers?.some((p) => {
-          const item = paper(p);
+          const item = libraryPaper(p);
           return item && normalized(item.title) === key;
         });
       };
@@ -90,11 +107,26 @@ export function voiceLibrary() {
   };
 }
 
-function paper(page) {
+export function libraryPaper(page) {
+  if (!page) return null;
   const doc = pageDocument(page);
   if (!isPdf(doc) || !doc.url || !libraryDocument(page)) return null;
   const title = page.content?.trim() || page.properties?.meta?.title?.trim();
   return title ? { id: page.id, title, url: doc.url } : null;
+}
+
+// Keep the order supplied by Gamma's actual search, never the order
+// inferred from model text. A missing entry would renumber the choices.
+export function chatPaperChoices(action, context) {
+  if (action.error || action.declined || !context?.papers || !context.permission || context.permission("search") === "off"
+    || context.permission("show") === "off") return null;
+  if (action.hits === 0) return { needsPaperTitle: true };
+  const ids = action.paper_choices, query = action.args?.query;
+  if (typeof query !== "string" || !query.trim() || query.length > 200) return null;
+  if (!Array.isArray(ids) || ids.length < 2 || ids.length > 3 || new Set(ids).size !== ids.length) return null;
+  const paperChoices = ids.map((id) => libraryPaper(context.papers.find((p) => p.id === id)));
+  if (paperChoices.some((p) => !p)) return { needsPaperTitle: true };
+  return { query, paperChoices };
 }
 
 const normalized = (title) => title.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
@@ -103,7 +135,7 @@ export async function openLibraryPaper(context, { query }, signal, call) {
   let target;
   if (selected in call) {
     const chosen = call[selected];
-    const current = chosen && paper(context.papers.find((p) => p.id === chosen.id));
+    const current = chosen && libraryPaper(context.papers.find((p) => p.id === chosen.id));
     if (!current || current.title !== chosen.title || current.url !== chosen.url) return { error: "notFound" };
     target = current;
   } else {
@@ -112,7 +144,7 @@ export async function openLibraryPaper(context, { query }, signal, call) {
     if (!key || !match) return { error: "invalid" };
     const hits = [];
     for (const page of context.papers) {
-      const item = paper(page);
+      const item = libraryPaper(page);
       if (!item) continue;
       const score = match(item.title);
       const title = normalized(item.title);
@@ -129,7 +161,7 @@ export async function openLibraryPaper(context, { query }, signal, call) {
       return { query, paperChoices: hits.slice(0, 3) };
     }
   }
-  if (signal.aborted || !await context.openPaper(target.id, target.url, signal)) return { error: "unavailable" };
+  if (signal.aborted || !await context.openPaper(target, signal)) return { error: "unavailable" };
   return { openedPaper: target.title };
 }
 

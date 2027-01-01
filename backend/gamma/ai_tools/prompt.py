@@ -136,6 +136,12 @@ def agent_system(scope: dict, perms: dict | None = None, base: str = "") -> str:
         where = (f'the folder "{scope.get("folder_path", "")}" (id {folder})' if folder
                  else "the root of their library")
         text += f"The user is viewing {where}; tools reach its pages and the explicitly attached context pages below.\n"
+    if "find_library_paper" in names:
+        text += ("For navigation you can also find and open PDFs by title anywhere in this workspace's library. "
+                 "When asked to open or switch to a named paper, use find_library_paper first, even in a page "
+                 "chat. For a unique match call show_page with just the returned page_id in this reply. "
+                 "Ask which title the user means if ambiguous. This lookup grants no access to other pages' "
+                 "contents. Do not use online search or fetch a substitute for a library navigation request.\n")
     references = scope.get("context_pages") or []
     if references:
         own = "page" if scope.get("type") == "page" else "folder's pages"

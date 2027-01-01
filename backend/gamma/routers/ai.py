@@ -255,6 +255,9 @@ class AIChatRequest(BaseModel):
     # page show_page names and downloads a file export starts (App.jsx
     # handleAgentEvent). An older client, a script or a token sends none.
     shows_pages: bool = False
+    # The app can navigate to a library PDF by title without attaching it
+    # to the current chat. Older clients cannot follow this kind of show.
+    opens_library_papers: bool = False
     # The client draws a reply's plan (ai_plan.armed): an app from before plans sends none.
     shows_plan: bool = False
     # Whether read_paper is offered: a long document is read by a helper on
@@ -1834,6 +1837,11 @@ def _chat_scope(request: Request, ws: str, user_id: str, payload, runtime=None, 
         if engine == "ai":
             web["ai_search"] = {"runtime": runtime, "entry": entry, "effort": effort}
     registry = request.app.state.extensions
+    app = bool(payload.shows_pages and can_ask and user_id and not is_token(request))
+    # Only the signed-in app asking for paper navigation can look up
+    # titles outside the chat. The results live for this reply alone.
+    navigate = (app and own and payload.opens_library_papers
+                and states["search"] != "off" and states["show"] != "off")
     return {**web, "type": payload.agent_scope, "folder": payload.folder, "folder_path": PATH_SEP.join(names),
             "page_id": payload.page_id, "read_chars": payload.read_char_limit,
             "permissions": states,
@@ -1887,7 +1895,8 @@ def _chat_scope(request: Request, ws: str, user_id: str, payload, runtime=None, 
             # Whether show_page and export are offered (ai_tools.available,
             # ``needs: "app"``): a live reply to the person's own app, which
             # acts on them while it streams.
-            "app": bool(payload.shows_pages and can_ask and user_id and not is_token(request)),
+            "app": app,
+            "paper_targets": {} if navigate else None,
             # Whether that app draws the reply's plan, so update_plan is offered (ai_plan.armed).
             "plan": payload.shows_plan,
             "paper_save": {key: payload.paper_save.get(key, True) is not False

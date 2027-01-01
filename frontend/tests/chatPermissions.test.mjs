@@ -44,6 +44,8 @@ test("the three modes use explicit conversation rules, with a separate inherited
   assert(!resolve(store, { ...base, draw: "off" }).voiceAllowed.includes("draw"));
   assert.deepEqual(resolve(store, base, "pdf", "ada", "other").voiceAllowed, []);
   assert.equal(full.body.chat_review, undefined);
+  assert.equal(full.body.opens_library_papers, undefined, "Show pages stays off even in Full access");
+  assert.equal(resolve(change({}, { preset: "full" })).body.opens_library_papers, true);
   assert.equal(resolve(store, { ...base, show: "ask" }).state("show"), "ask", "newly available tools were not authorized");
   assert.equal(resolve(store, { ...base, draw: "off" }).state("draw"), "off");
   assert.equal(resolve(store, base, "pdf", "bob").mode, "default");

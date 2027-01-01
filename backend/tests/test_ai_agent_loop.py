@@ -800,6 +800,64 @@ def _calls(*calls):
         {"type": "content_block_stop"})]
 
 
+@pytest.mark.parametrize("voice", [True, False])
+def test_open_another_library_paper_from_a_page_chat(org, monkeypatch, voice):
+    c, ids = org
+    task = "请打开《Transmon Qubits》这篇论文。若有多篇匹配，请向用户确认。"
+    other = make_page(c, "Transmon Qubits", doc_props("fa" * 12))["id"]
+    rounds = []
+
+    def fake_open(messages, system, entry, rt, pdf_b64s=None, **kw):
+        rounds.append((system, list(messages), {t["name"] for t in kw["tools"]}))
+        if len(rounds) == 1:
+            return FakeResp(_calls(("find", "find_library_paper", {"query": "Transmon Qubits"})))
+        if len(rounds) == 2:
+            return FakeResp(_calls(("show", "show_page", {"page_id": other})))
+        return FakeResp([{"type": "content_block_delta", "delta": {"type": "text_delta", "text": "正在打开。"}}])
+
+    monkeypatch.setattr("gamma.routers.ai._open_ai", fake_open)
+    monkeypatch.setattr("gamma.routers.ai._call_ai", lambda *a, **kw: json.dumps({"task": task}))
+    request = {"page_id": ids["note"], "agent_scope": "page", "stream": True, "shows_pages": True,
+               "opens_library_papers": True, "permissions": ALLOW_ALL, "prompt": "请帮我打开 Transmon Qubits"}
+    if voice:
+        request.update(voice=True, voice_engine="live", voice_dialogue=[{"speaker": "caller", "text": "文库里的论文"}])
+    try:
+        r = c.post("/api/ai/chat", json=request)
+        assert r.status_code == 200, r.text
+        lines = [json.loads(line) for line in r.text.splitlines() if line.strip()]
+        system, messages, tools = rounds[0]
+        assert "find_library_paper" in tools and "show_page" in tools and "list_pages" not in tools
+        assert "Do not use online search" in system and other not in str(messages)
+        if voice:
+            model = next(line["model"] for line in lines if "model" in line)
+            assert model["voice_task"] == task and model["voice_tools"]["find_library_paper"] == "search"
+            assert task in messages[-1]["content"]
+        find, show = [line["action"] for line in lines if "action" in line]
+        assert find["hits"] == 1 and other in find["result"]
+        assert show["show"] == {"page_id": other, "library_paper": True}
+        assert not any("approval" in line for line in lines)
+    finally:
+        c.delete(f"/api/blocks/{other}")
+
+
+def test_library_title_lookup_needs_an_app_and_both_permissions(org, monkeypatch):
+    c, ids = org
+    offered = []
+
+    def fake_open(messages, system, entry, rt, pdf_b64s=None, **kw):
+        offered.append({t["name"] for t in kw["tools"]})
+        return FakeResp([{"type": "content_block_delta", "delta": {"type": "text_delta", "text": "ok"}}])
+
+    monkeypatch.setattr("gamma.routers.ai._open_ai", fake_open)
+    request = {"page_id": ids["note"], "agent_scope": "page", "stream": True, "prompt": "open a paper",
+               "shows_pages": True, "opens_library_papers": True}
+    for change in [{"opens_library_papers": False}, {"shows_pages": False},
+                   {"permissions": {"show": "off"}}, {"permissions": {"search": "off"}}]:
+        response = c.post("/api/ai/chat", json={**request, **change})
+        assert response.status_code == 200
+        assert "find_library_paper" not in offered[-1]
+
+
 @pytest.mark.parametrize("tool, voice", [("show_page", True), ("show_page", False), ("draw", True)])
 def test_pointing_at_a_figure_and_saving_ink_are_separate(org, monkeypatch, tool, voice):
     """Both paths need a picture first. Pointing works with drawing off."""

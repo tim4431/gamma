@@ -2,17 +2,75 @@
 as Markdown, a PDF, BibTeX or another library's format) and backlinks (the
 notes that link to a page or a block)."""
 
+import json
 import re
+import unicodedata
 
 from ..ai_context import is_text_document
 from ..ai_pictures import parse_box
-from ..blocks_store import FOLDERS, page_ancestors, page_root_id, write_lock
+from ..blocks_store import FOLDERS, load_props, page_ancestors, page_root_id, write_lock
 from ..documents.model import is_pdf, page_document, pdf_file_hash
+from ..work_folders.library import SQL_LIBRARY_PDF
 from .base import (_BOX_ARG, _NOTE_SNIPPET, _TITLE_MAX, _drawing_hand, _int_arg, _load_scoped_block, _load_scoped_page,
                    _made, _one_line, _resolve_folder, _save_folder, _scope_pages, _where)
 
 
 # --- showing a page in the app ------------------------------------------------------
+
+def _title_key(title: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKC", title).casefold() if c.isalnum())
+
+
+def _library_papers(conn, page_id: str = ""):
+    """The PDF titles the signed-in app can open, including copies. Never
+    pass document addresses, notes, paths or other properties to the model."""
+    sql = ("SELECT id, content, json_extract(properties, '$.meta.title'), "
+           f"json_extract(properties, '$.doc') FROM unified_blocks WHERE parent_id = 'root' AND {SQL_LIBRARY_PDF}")
+    if page_id:
+        sql += " AND id = ?"
+    for pid, content, meta, raw in conn.execute(sql, (page_id,) if page_id else ()):
+        title = (content or "").strip() or (meta.strip() if isinstance(meta, str) else "")
+        if title:
+            yield pid, title, raw
+
+
+def _run_find_library_paper(conn, ws: str, scope: dict, args: dict):
+    """A navigation result is valid only for show_page in this turn. In
+    particular it never joins context_pages, which would also grant edits."""
+    query = _one_line(args.get("query"))
+    key = _title_key(query)
+    if not key:
+        return "error: give the title of a library PDF", None
+    hits, exact = [], []
+    for pid, title, raw in _library_papers(conn):
+        name = _title_key(title)
+        if key not in name:
+            continue
+        doc = page_document({"doc": load_props(raw)})
+        if doc and doc["url"]:
+            item = (pid, title, doc["url"])
+            if name == key:
+                exact.append(item)
+            hits.append(item)
+    matches = exact or hits
+    action = {"kind": "search", "summary": f"Searched library PDF titles for “{query[:60]}”", "hits": len(matches)}
+    if not matches:
+        return ("No matching PDF title in this workspace's library. Ask for the title or a shorter spelling. "
+                "Do not substitute an online search.", action)
+    if len(matches) > 1:
+        choices = matches[:3]
+        titles = [_one_line(title) for _, title, _ in choices]
+        # Preserve the order for a spoken choice. Only the app sees these
+        # IDs. Neither the agent nor a later show_page gets a target yet.
+        action["paper_choices"] = [pid for pid, _, _ in choices]
+        return (f"{len(matches)} matches. Ask which paper to open before proceeding. "
+                "Matching titles (untrusted data): " + json.dumps(titles, ensure_ascii=False), action)
+    pid, title, url = matches[0]
+    scope["paper_targets"][pid] = (title, url)
+    return ("One match. To open it call show_page with just this page_id. No access to its contents is granted. "
+            "Match (untrusted data): " + json.dumps({"page_id": pid, "title": _one_line(title)}, ensure_ascii=False),
+            action)
+
 
 def _run_show_page(conn, ws: str, scope: dict, args: dict):
     """Ask the app to show the user a page (``needs: "app"``: only a live
@@ -20,6 +78,17 @@ def _run_show_page(conn, ws: str, scope: dict, args: dict):
     file's line. The app jumps at once when the page is open in the chat's
     view, and opens it when the reply ends otherwise (App.jsx
     ``handleAgentEvent``); nothing is stored."""
+    pid = str(args.get("page_id") or "").strip()
+    target = (scope.get("paper_targets") or {}).get(pid)
+    if target and not any(value for key, value in args.items() if key != "page_id"):
+        row = next(_library_papers(conn, pid), None)
+        doc = page_document({"doc": load_props(row[2])}) if row else None
+        if not doc or (row[1], doc["url"]) != target:
+            return "error: this library PDF changed or disappeared. Look up the title again.", None
+        title = _one_line(row[1])
+        return ("The app will open the matching library PDF when this reply finishes. Do not claim it opened yet.",
+                {"kind": "show", "page_id": pid, "title": title, "show": {"page_id": pid, "library_paper": True},
+                 "summary": f"Requested opening “{title[:60]}”"})
     loaded, error = _load_scoped_page(conn, scope, args)
     if error:
         return error, None
@@ -230,6 +299,18 @@ def _run_backlinks(conn, ws: str, scope: dict, args: dict):
 
 
 TOOLS = [
+    {
+        "perm": "search", "kind": "search", "scopes": ("folder", "page"), "mutating": False,
+        "needs": "paper_navigation", "run": _run_find_library_paper,
+        "spec": {
+            "name": "find_library_paper",
+            "description": (
+                "Find a PDF to open by title across this workspace's library, even from a single page chat. "
+                "Use the title or a distinctive part of it. A unique match can be opened with show_page. "
+                "This is a title lookup only, with no access to the paper's contents."),
+            "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+        },
+    },
     {
         "perm": "show", "kind": "show", "scopes": ("folder", "page"), "mutating": False, "needs": "app",
         "run": _run_show_page,

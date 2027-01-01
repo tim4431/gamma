@@ -67,8 +67,9 @@ export function liveProgress({ step, action, approval, model }, offered = {}) {
   if (action?.declined) return label + " was declined. Wait for the final answer.";
   if (action?.error) return label + " failed. Wait for the final answer.";
   if (action?.noop) return label + " made no change.";
-  if (tool === "search_library") {
-    const target = (action?.search_scope || step?.args?.scope) === "document" ? "this document" : "the library";
+  if (tool === "search_library" || tool === "find_library_paper") {
+    const target = tool === "find_library_paper" ? "library PDF titles"
+      : (action?.search_scope || step?.args?.scope) === "document" ? "this document" : "the library";
     if (step) return "Chat is searching " + target + ".";
     const count = Number.isSafeInteger(action.hits) && action.hits >= 0 ? " Matches: " + action.hits + "." : "";
     return "Chat searched " + target + "." + count + (action.indexing ? " Indexing is incomplete." : "");

@@ -1855,7 +1855,11 @@ at the end. Reopening a closed tab restores its position.
 `DockHeader` in `workspace/DockHeader.jsx` draws the same tabs for a
 single tool, several tools or a folded bar. Each tab has a title button
 and a separate, labelled close button inside the same visual tab.
-A line marks the selected tool. In a narrow strip the other labels
+A line marks the selected tool. A mouse click or tap leaves keyboard focus
+off the strip. Arrow keys move it to the selected title. When an external
+control such as the GPT-Live return button activates another tab, release
+focus left on the old title or its close button. Leave the reader's
+selection and focus in other windows alone. In a narrow strip the other labels
 give way to icons first, with tooltips and accessible names retained.
 If the icons and close buttons alone exceed the strip, it fits a whole
 number of tabs, scrolls the selection into view and shows the overflow
