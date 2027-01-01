@@ -2,7 +2,7 @@
 // mouse's release point when that is near the selection, else under it.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MOVE_TO_SHOW, POINT_GAP, POINT_LEFT, RECT_GAP, RELEASE_NEAR, inTextLayer, nearRelease, tipAnchor, tipWaiter, visibleTextSelection } from "../src/pdf/selectionTip.js";
+import { MOVE_TO_SHOW, POINT_GAP, POINT_LEFT, RECT_GAP, RELEASE_NEAR, inTextLayer, nearRelease, textSelectionIn, tipAnchor, tipWaiter, visibleTextSelection } from "../src/pdf/selectionTip.js";
 import { placeFloating } from "../src/shared/ui/placement.js";
 
 const rect = { top: 100, left: 200, width: 300, bottom: 140 };
@@ -91,6 +91,21 @@ test("the PDF's text selection is one that starts in a text layer, or has an end
   assert.equal(inTextLayer(sel(text(span), { isCollapsed: true })), false, "a caret");
   assert.equal(inTextLayer(sel(text(span), { rangeCount: 0 })), false, "no range");
   assert.equal(inTextLayer(null), false, "no selection");
+});
+
+test("a PDF tip only handles ranges inside its own pane, even on translated pages", () => {
+  const paper = { contains: (node) => node === paper || node === line };
+  const other = { contains: () => false };
+  const line = { closest: (s) => s === ".pdfTransText" ? line : null };
+  const range = { startContainer: line, commonAncestorContainer: line };
+  const sel = { rangeCount: 1, anchorNode: line, getRangeAt: () => range };
+  assert.equal(textSelectionIn(paper, sel), true);
+  assert.equal(textSelectionIn(other, sel), false);
+  range.commonAncestorContainer = paper;
+  assert.equal(textSelectionIn(paper, sel), true, "copy across pages");
+  range.commonAncestorContainer = {};
+  assert.equal(textSelectionIn(paper, sel), false, "a drag across the divider");
+  assert.equal(textSelectionIn(null, sel), false, "viewer already closed");
 });
 
 test("a spoken highlight applies only to selected text still visible on a single page of this PDF", () => {

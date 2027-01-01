@@ -1,4 +1,4 @@
-import { clampZoom } from "../shared/model/zoom.js";
+import { clampZoom, stepZoom } from "../shared/model/zoom.js";
 import { buildSearchRegex } from "../shared/lib/textnorm.js";
 import { pagePlainText } from "./pageChars.js";
 
@@ -29,10 +29,8 @@ export function voiceTranslate(mode, page, state, ctl) {
 // viewer's adaptive "page-width" fits the whole page in horizontal flow,
 // so a request for the other kind of fit uses this page's dimensions.
 export function voiceZoom({ mode, percent }, { scale, across, fit, width, height, viewer }) {
-  const now = Math.round(scale * 100);
   let next;
-  if (mode === "in") next = (Math.floor(now / 20) + 1) / 5;
-  else if (mode === "out") next = (Math.ceil(now / 20) - 1) / 5;
+  if (mode === "in" || mode === "out") next = stepZoom(scale, mode === "in" ? 1 : -1);
   else if (mode === "percent" && Number.isFinite(percent) && percent > 0) next = percent / 100;
   else if (mode === "fit_width" || mode === "fit_page") {
     if (across === (mode === "fit_page")) {

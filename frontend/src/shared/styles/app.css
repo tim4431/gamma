@@ -3703,6 +3703,9 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
 .searchHint.warn { color: var(--warn); }
 /* A group's "Show more" (library.css's load-more pill), tight to its rows. */
 .searchResults .loadMoreBtn { margin: 4px auto 6px; }
+.searchResultRow { display: flex; flex: none; align-items: center; }
+.searchResultRow .searchResult { flex: 1; min-width: 0; }
+:where([data-hover=hover]) .searchResultRow:not(:hover, :focus-within) .iconSq { opacity: 0; }
 .searchResult {
   flex: none;
   display: flex;

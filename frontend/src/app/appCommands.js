@@ -154,11 +154,11 @@ export const APP_COMMANDS = [
   cmd("app.toggleHighlights", t("Show or hide highlights"), GROUP_VIEW, null, (c) => { c.toggleHighlights(); }, { when: (c) => c.canShowHighlights }),
   cmd("app.toggleNotes", t("Show or hide the notes"), GROUP_VIEW, null, (c) => { c.toggleNotes(); }, { when: (c) => c.hasPdf }),
   cmd("app.toggleFiles", t("Show or hide the Files window"), GROUP_VIEW, null, (c) => { c.toggleFiles(); }, { when: (c) => !c.shareMode }),
-  // Panes (docs/dev/tab_groups.md): the page's place splits once, the open
-  // page's tab into a pane of its own on the right, and every tab back in
-  // one pane. A phone has one view at a time, so no panes.
-  cmd("app.splitRight", t("Split right"), GROUP_VIEW, null, (c) => { c.splitTab("right"); }, { when: (c) => !c.shareMode && !c.phone && (c.hasTab ?? c.hasPage) && c.groups < 2 }),
-  cmd("app.joinGroups", t("Join panes"), GROUP_VIEW, null, (c) => { c.joinGroups(); }, { when: (c) => c.groups > 1 }),
+  // The current pane can split again. A phone keeps the saved layout
+  // but only shows one page, so it offers no layout commands.
+  cmd("app.splitRight", t("Split right"), GROUP_VIEW, null, (c) => { c.splitTab("right"); }, { when: (c) => !c.shareMode && !c.phone && (c.hasTab ?? c.hasPage) }),
+  cmd("app.splitDown", t("Split down"), GROUP_VIEW, null, (c) => { c.splitTab("bottom"); }, { when: (c) => !c.shareMode && !c.phone && (c.hasTab ?? c.hasPage) }),
+  cmd("app.joinGroups", t("Join panes"), GROUP_VIEW, null, (c) => { c.joinGroups(); }, { when: (c) => !c.shareMode && !c.phone && c.groups > 1 }),
 
   cmd("app.newPage", t("New page"), GROUP_LIBRARY, null, (c) => { c.newPage(); }, { when: (c) => !c.shareMode }),
   // The file manager's Delete: the pages selected on the home library, after
@@ -194,8 +194,8 @@ export const APP_COMMANDS = [
   // `when`. A key that arrived in a text field is declined, so Ctrl+C in a
   // caption stays the browser's; the strip's More menu and the selection
   // menu run the same commands.
-  cmd("ink.copy", t("Copy handwriting"), GROUP_HANDWRITING, "Mod-c", outsideFields((c) => c.inkCopy()), { edits: true, when: (c) => !!c.inkSelected }),
-  cmd("ink.cut", t("Cut handwriting"), GROUP_HANDWRITING, "Mod-x", outsideFields((c) => c.inkCut()), { edits: true, when: (c) => !!c.inkSelected }),
+  cmd("ink.copy", t("Copy handwriting"), GROUP_HANDWRITING, "Mod-c", outsideFields((c) => c.inkCopy()), { edits: true, when: (c) => !!c.inkSelected && textCollapsed() }),
+  cmd("ink.cut", t("Cut handwriting"), GROUP_HANDWRITING, "Mod-x", outsideFields((c) => c.inkCut()), { edits: true, when: (c) => !!c.inkSelected && textCollapsed() }),
   cmd("ink.paste", t("Paste handwriting"), GROUP_HANDWRITING, "Mod-v", outsideFields((c) => c.inkPaste()),
     { edits: true, when: (c) => !!c.inkOpen && !!c.inkTool && !!c.inkClip && textCollapsed() }),
   cmd("ink.duplicate", t("Duplicate handwriting"), GROUP_HANDWRITING, "Mod-d", outsideFields((c) => c.inkDuplicate()), { edits: true, when: (c) => !!c.inkSelected }),

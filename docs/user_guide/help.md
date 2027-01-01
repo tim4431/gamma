@@ -576,8 +576,8 @@ Dock windows, put pages side by side and group your tabs.
 **Two pages side by side**
 
 1. Right-click a tab, then **Split right**
-2. Its page opens in a pane of its own; pages open in the marked pane
-3. Click in the other pane to work there: the mark moves with you
+2. Select two papers in the library, right-click and choose **Read side by side**. Each PDF has its own **Find in file** button.
+3. Right-click the active paper’s tab and choose **Keep tools on this paper** to keep Notes and Chat there while you read another PDF.
 4. Drag a tab onto the other pane's tabs to move it across
 
 **Group your tabs**

@@ -37,6 +37,7 @@ import { lastPointer } from "../shared/lib/pointer.js";
 import { composing, heldAlone, isHeldKey } from "../shared/lib/hotkeys.js";
 import { PdfCitationOverlay } from "./PdfCitationOverlay";
 import { PdfOutline } from "./PdfOutline.jsx";
+import { PdfPaneFind } from "./PdfPaneFind.jsx";
 import { locateCitation } from "./pdfCitation.js";
 import { charEnd } from "../shared/lib/textnorm.js";
 import { pageSearchText } from "./pageChars.js";
@@ -44,7 +45,7 @@ import { voiceExcerpt, voiceFind, voiceTranslate, voiceZoom } from "./voiceReade
 import { noteBadgeAnchor } from "./noteAnchor.js";
 import { selectionLines } from "./selectionLines.js";
 import { readsBefore, viewportRects } from "./textOrder.js";
-import { inTextLayer, nearRelease, tipAnchor, tipWaiter, visibleTextSelection } from "./selectionTip.js";
+import { nearRelease, textSelectionIn, tipAnchor, tipWaiter, visibleTextSelection } from "./selectionTip.js";
 import { beginTextDrag, textDragging } from "./textDrag.js";
 import { nativeHost, postToHost } from "../shared/lib/host.js";
 import { commentOnlyHighlight } from "../comments/comments.js";
@@ -70,6 +71,29 @@ import { LazyBoundary, lazySurface } from "../shared/ui/lazy";
 import { ZOOM_MIN, clampZoom } from "../shared/model/zoom.js";
 import { SCALE_VAR, installViewerZoom, scaledPx } from "../shared/lib/viewerZoom.js";
 import { installSmoothWheel, installWheelAcross } from "../shared/lib/smoothWheel.js";
+
+// The host has one edit menu, even with multiple selectable papers. Hide
+// it for a selection in any of those papers, including while changing panes.
+const menuViewers = new Set();
+let menuOff = false;
+function syncHostMenu() {
+  const sel = window.getSelection();
+  const off = Array.from(menuViewers).some((viewer) => textSelectionIn(viewer, sel));
+  if (off === menuOff) return;
+  menuOff = off;
+  postToHost({ type: "editMenu", shown: !off }).catch(() => {});
+}
+function watchHostMenu(viewer) {
+  if (!nativeHost()?.editMenu) return;
+  menuViewers.add(viewer);
+  document.addEventListener("selectionchange", syncHostMenu);
+  syncHostMenu();
+  return () => {
+    menuViewers.delete(viewer);
+    if (!menuViewers.size) document.removeEventListener("selectionchange", syncHostMenu);
+    syncHostMenu();
+  };
+}
 
 // The review card of a highlight after its PDF was replaced
 // (HighlightReview.jsx), in a chunk of its own: fetched once the page
@@ -600,9 +624,11 @@ export async function openPdfDocument(url, { ranged = false } = {}) {
 // selectable: the text may be selected where nothing may be marked (no
 // onSelectionFinished: a viewer's page, one set to Reading, a read-only
 // share), for the reader's tools: the selection popup offers them alone
-// (Copy, Copy with citation, Translate, the paragraph menu), and the
-// selection reaches the chat as any does. A view of a page that is not the
-// one open (PagePane) leaves it off: a press there makes the page live.
+// (Copy, Copy with citation, Translate, the paragraph menu). A reading
+// pane offers Copy and selection translation without sending the passage
+// to the open page's chat or disturbing the active document.
+// paneFind: per-page query and match index in a split. Each search uses
+// this viewer's own document and scroll target.
 // selComment: the selection popup offers Comment (the reader may comment on
 // the page); a press reaches onSelectionFinished with {comment: true}.
 // highlighter: a text highlighter is armed, its selection tint this colour
@@ -677,7 +703,7 @@ export async function openPdfDocument(url, { ranged = false } = {}) {
 // labelsRef.current() then answers the document's {labels, pageCount},
 // the page a quote is cited at (docs/dev/citations.md).
 function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef, onJump, onHighlightJump, onLinkHighlight, onSelectionFinished, onAreaSelection, onPenSelection, onHighlightContext, onHighlightThread, searchRef, captureRef, onEffectiveScale, onZoomTo, findMarks, onExternalLink, onLinkContext, onBeforeLinkJump, onLoadState, retryRef, areaMode, areaKey = "Mod", peekKey = "Alt", hideEmbeddedAnnots, darkPage = false, translateKey = "", translateScope = null, translateParallel = 3, onTranslate, onTranslateSelection = null, onTranslateBrief, onTranslateLookup, translateRecall = null, translateKeeps = true, onAddTerm = null, translateCtlRef, onTranslateState, onParagraphContext, selTranslate = "", translateLangLabel = "", selComment = false, highlighter = "", onHighlightAction, moveMode = false, extendId = "", onJoinHighlight, marks, flashHighlightId = null, smoothWheel = false, linkPreviewHover = true, commentMargin = null, anchors = null, marginRef = null, onMarginLost, onPageInView, pageFlow = "down", zoomHeight = 200, onZoomHeight, onZoomChange, onAcceptHighlight, onPlaceHighlight, onMoveHighlight, onDiscardHighlight, discardOf, onUndoReview, reviewPosition = null, reviewNote = null, onReviewFollow, onReviewWaiting, fileId = "", pageId = "", readerRef = null,
-  onMarkDone, citeQuote = null, labelsRef = null, selectable = false, onOutlineChange, onToggleOutline, outlineOpen: dockOpen }) {
+  onMarkDone, citeQuote = null, labelsRef = null, selectable = false, onOutlineChange, onToggleOutline, outlineOpen: dockOpen, paneFind }) {
   const tools = usePageTools(), { ink, text } = tools;
   const viewerRef = useRef(null);
   // Which way the pages run (pdf/pageLayout.js; Settings → Reading & editing ›
@@ -884,9 +910,11 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   }, [voiceHit]);
   // Group find marks per page once, sharing one frozen empty array so pages
   // without marks keep referentially-equal props (memo stays effective).
+  const [paneMarks, setPaneMarks] = useState(null);
   const marksByPage = useMemo(() => {
     const map = new Map();
-    for (const m of findMarks || []) {
+    const matches = paneMarks && findMarks?.length ? [...findMarks, ...paneMarks] : paneMarks || findMarks || [];
+    for (const m of matches) {
       if (!map.has(m.page)) map.set(m.page, []);
       map.get(m.page).push(m);
     }
@@ -895,7 +923,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       map.set(page, [...(map.get(page) || []), ...rects.map((rect) => ({ rect, page, active: true }))]);
     }
     return map;
-  }, [findMarks, voiceHit]);
+  }, [findMarks, paneMarks, voiceHit]);
 
   // Highlights grouped per page — and only for the document actually on
   // screen: during a tab switch the incoming page's highlights arrive before
@@ -1996,7 +2024,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     };
     const about = paragraphMenu(unit, entryOf, (q, b, k) => translateState.span(url, q, b, k), (q) => translateState.blocks(url, q));
     const sel = window.getSelection();
-    const said = sel?.toString().trim();
+    const said = textSelectionIn(viewerRef.current, sel) && sel.toString().trim();
     const on = said ? selectionOnPage(sel, url, key) : null;
     const selection = on && on.pn === pn && on.blocks.some((b) => unit.some((t) => t.pn === pn && t.i === b))
       ? (on.translated ? { translation: said, source: blocksQuote(on.entry.paras, on.blocks).text } : { source: said })
@@ -2070,6 +2098,9 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   // stood when it opened (`scroll`, [left, top]), for the scroll that closes
   // it (onScroll below).
   const [selPopup, setSelPopup] = useState(null);
+  // The editing host stays mounted as focus moves between two papers.
+  // Its last selection must never become an action on the next one.
+  useLayoutEffect(() => { setSelPopup(null); }, [url, pageId]);
   const viewerScroll = () => (viewerRef.current ? [viewerRef.current.scrollLeft, viewerRef.current.scrollTop] : null);
 
   // The area key (Ctrl, ⌘ on a Mac, by default) held when annotating is
@@ -2077,8 +2108,8 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   // area note instead of selecting text. The text is selected where
   // annotating is allowed, and where the reader's tools alone are
   // (`selectable`).
-  const canAnnotate = !!onSelectionFinished;
-  const canSelect = canAnnotate || selectable;
+  const canAnnotate = displayedUrl === url && !!onSelectionFinished;
+  const canSelect = canAnnotate || (displayedUrl === url && selectable);
   const [areaCursor, setAreaCursor] = useState(false);
   useEffect(() => {
     if (!canAnnotate) return;
@@ -2141,10 +2172,11 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     if (!selPopup) return;
     function onDown(e) {
       if (e.button !== 0) return;
-      const popup = document.querySelector(".plainTip");
+      const popup = viewerRef.current?.querySelector(".plainTip");
       if (popup && popup.contains(e.target)) return;
       setSelPopup(null);
-      window.getSelection()?.removeAllRanges();
+      const sel = window.getSelection();
+      if (textSelectionIn(viewerRef.current, sel)) sel.removeAllRanges();
     }
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
@@ -2169,7 +2201,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       // text. And the text selection it is for may be gone (a key).
       const at = viewerScroll();
       if (at && tip.scroll && (Math.abs(at[0] - tip.scroll[0]) >= 1 || Math.abs(at[1] - tip.scroll[1]) >= 1)) return;
-      if (tip.kind !== "made" && !window.getSelection()?.toString().trim()) return;
+      if (tip.kind !== "made" && !textSelectionIn(viewerRef.current, window.getSelection())) return;
       setSelPopup(tip);
     });
     function showTip(tip) {
@@ -2183,14 +2215,16 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     // (it lies above every menu) at a place the menu has made stale.
     function onMouseDown(e) {
       waiter.press();
-      if (e.button === 2 && !document.querySelector(".plainTip")?.contains(e.target)) setSelPopup(null);
+      if (e.button === 2 && !viewerRef.current?.querySelector(".plainTip")?.contains(e.target)) setSelPopup(null);
     }
     // The primary button's release alone ends a selection.
+    let releaseTimer = null;
     function onMouseUp(e) {
       if (e.button !== 0) return;
-      if (document.querySelector(".plainTip")?.contains(e.target)) return;
+      if (e.target.closest?.(".plainTip")) return;
       const point = { x: e.clientX, y: e.clientY };
-      setTimeout(() => syncSelPopup(point), 10);
+      clearTimeout(releaseTimer);
+      releaseTimer = setTimeout(() => syncSelPopup(point), 10);
     }
     // `point`: where a mouse was released; `released`: a release of the
     // mouse or the pen ended the selection.
@@ -2204,7 +2238,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       // A click or selection inside the popup (its translation text) moves
       // the document selection there — the popup stays, with the snapshot
       // of the PDF selection it was opened for.
-      if (sel?.anchorNode && document.querySelector(".plainTip")?.contains(sel.anchorNode)) return;
+      if (sel?.anchorNode && viewerRef.current?.querySelector(".plainTip")?.contains(sel.anchorNode)) return;
       const selection = readSelection(sel, point);
       if (!selection) { setSelPopup(keepArea); return; }
       const { snap, had } = selection;
@@ -2232,7 +2266,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     // The same passage and original-page rectangles for the popup and a
     // voice command, even before a mouse moves far enough to show the tip.
     function readSelection(sel, point) {
-      if (!sel?.rangeCount || !sel.toString().trim()) return;
+      if (!textSelectionIn(viewerRef.current, sel) || !sel.toString().trim()) return;
       const range = sel.getRangeAt(0);
       // A selection with an end in translated text stands for the blocks it
       // touches (transSelect.js); any other is the text layer's own.
@@ -2341,14 +2375,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     // again once the selection is anything else (a note's, none). Said on
     // every change, not after the popup's wait, so the menu is off before
     // it would open; the popup carries Copy in its place.
-    const hostMenu = Boolean(nativeHost()?.editMenu);
-    let menuOff = false;
-    function syncHostMenu() {
-      const off = inTextLayer(window.getSelection());
-      if (!hostMenu || off === menuOff) return;
-      menuOff = off;
-      postToHost({ type: "editMenu", shown: !off }).catch(() => {});
-    }
+    const stopMenu = watchHostMenu(viewerRef.current);
     // iPadOS/iOS never fires mouseup for a long-press selection or for a drag
     // of the selection handles, so touch devices would never get the highlight
     // popup. selectionchange does fire — debounced, since it fires on every
@@ -2357,7 +2384,6 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     // key is known), and a pen's drag on its lift.
     let selTimer = null;
     function onSelectionChange() {
-      syncHostMenu();
       if (lastPointer() === "mouse") return;
       clearTimeout(selTimer);
       if (!textDragging()) selTimer = setTimeout(() => syncSelPopup(), 350);
@@ -2367,7 +2393,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     // scroll stops, as the system's menu does, which may be off.
     const scroller = viewerRef.current;
     function onScroll() {
-      if (lastPointer() === "mouse" || textDragging() || !inTextLayer(window.getSelection())) return;
+      if (lastPointer() === "mouse" || textDragging() || !textSelectionIn(scroller, window.getSelection())) return;
       clearTimeout(selTimer);
       selTimer = setTimeout(() => syncSelPopup(), 350);
     }
@@ -2386,6 +2412,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     scroller?.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       clearTimeout(selTimer);
+      clearTimeout(releaseTimer);
       readSelectionRef.current = null;
       textDragRef.current = null;
       document.removeEventListener("mouseup", onMouseUp);
@@ -2393,9 +2420,9 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       document.removeEventListener("mousedown", onMouseDown, true);
       document.removeEventListener("selectionchange", onSelectionChange);
       scroller?.removeEventListener("scroll", onScroll);
-      if (menuOff) postToHost({ type: "editMenu", shown: true }).catch(() => {});
+      stopMenu?.();
     };
-  }, [canSelect]);
+  }, [canSelect, pageId, url]);
 
   // The zoom window: on a page of this document only, with the pdf.js page
   // it draws from once that has loaded. As the window moves, the scroller
@@ -2552,6 +2579,32 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     cbRef.current.onHighlightAction?.(made, action, value);
   }
 
+  const pageWidget = numPages > 0 ? (
+    <label className="pdfPageWidget" title={t("Type a page number and press Enter to jump")}>
+      <input
+        type="text"
+        inputMode="numeric"
+        value={pageInput ?? String(curPage)}
+        style={{ width: `${Math.max(1, (pageInput ?? String(curPage)).length)}ch` }}
+        onFocus={(e) => { setPageInput(String(curPage)); e.target.select(); }}
+        onChange={(e) => setPageInput(e.target.value.replace(/[^0-9]/g, ""))}
+        onKeyDown={(e) => {
+          if (composing(e)) return;
+          if (e.key === "Enter") {
+            jumpToPage(parseInt(pageInput, 10));
+            e.currentTarget.blur();
+            e.stopPropagation();
+          } else if (e.key === "Escape") {
+            e.currentTarget.blur();
+            e.stopPropagation();
+          }
+        }}
+        onBlur={() => setPageInput(null)}
+        aria-label={t("Current page")}
+      />
+      <span className="pdfPageTotal">/ {numPages}</span>
+    </label>
+  ) : null;
   return (
     <div style={{ position: "relative", height: "100%" }}>
       {outline ? (
@@ -2568,32 +2621,12 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           </button>
         </div>
       ) : null}
-      {numPages > 0 ? (
-        <label className="pdfPageWidget" title={t("Type a page number and press Enter to jump")}>
-          <input
-            type="text"
-            inputMode="numeric"
-            value={pageInput ?? String(curPage)}
-            style={{ width: `${Math.max(1, (pageInput ?? String(curPage)).length)}ch` }}
-            onFocus={(e) => { setPageInput(String(curPage)); e.target.select(); }}
-            onChange={(e) => setPageInput(e.target.value.replace(/[^0-9]/g, ""))}
-            onKeyDown={(e) => {
-              if (composing(e)) return;
-              if (e.key === "Enter") {
-                jumpToPage(parseInt(pageInput, 10));
-                e.currentTarget.blur();
-                e.stopPropagation();
-              } else if (e.key === "Escape") {
-                e.currentTarget.blur();
-                e.stopPropagation();
-              }
-            }}
-            onBlur={() => setPageInput(null)}
-            aria-label={t("Current page")}
-          />
-          <span className="pdfPageTotal">/ {numPages}</span>
-        </label>
-      ) : null}
+      {pageWidget && paneFind && pageId && pdfDoc && displayedUrl === url && searchRef ? (
+        <PdfPaneFind key={pageId} pageId={pageId} memory={paneFind} revision={ocrRev}
+          searchRef={searchRef} scrollRef={scrollToPositionRef} onMarks={setPaneMarks}>
+          {pageWidget}
+        </PdfPaneFind>
+      ) : pageWidget}
       {outline && popupOpen ? <PdfOutline outline={outline} popup /> : null}
       {/* overflow-anchor off: the browser's own scroll anchoring would fight
           the zoom re-placement above with adjustments of its own. The
@@ -3197,7 +3230,7 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
           working={transWorking} spanOf={transSpan} basePaints={basePaints} still={!selectable || toolArmed}
           onMenu={onParaMenu ? onFailedMenu : null} />
       ) : null}
-      {/* No text selection where the text is not selectable (a view of a page not open), nor while a tool is armed: the tool takes the pointer. */}
+      {/* Leave selection off during a document swap or while a tool owns the pointer. */}
       {/* The page at scale 1, scaled up to the page box. Its size and
           transform are the build's (above), never written here: an empty
           layer fills the box (pdf_viewer.css, inset: 0), and a built one is

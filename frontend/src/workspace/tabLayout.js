@@ -7,7 +7,7 @@
 // Extension views keep their own live slot in either position. With one
 // group the tree is that group alone and the strip stays in the topbar.
 //
-// A layout is {root, active, seq}: `root` a group {type: "group", id,
+// A layout is {root, active, seq, maximized?}: `root` a group {type: "group", id,
 // tabs: [tabId…], active: tabId | null} or a split {type: "split", id, dir:
 // "row" | "col", children: [node…], sizes: [percent…]}; `active` the live
 // group's id; `seq` where the next node id comes from. Each page id or local
@@ -56,6 +56,44 @@ export const activeGroup = (layout) => groupById(layout, layout.active) || group
 // Every tab, group by group in reading order: the synced list's order.
 export const tabOrder = (layout) => groupsOf(layout).flatMap((g) => g.tabs);
 export const isSingle = (layout) => layout.root.type === "group";
+
+// At a corner, prefer the closest edge relative to its drop band. Keep
+// the middle free to move a tab into an existing pane without splitting.
+export function dropZoneAt(rect, x, y) {
+  const { width, height } = rect;
+  if (!(width > 0 && height > 0)) return "center";
+  const dx = x - rect.left, dy = y - rect.top;
+  const across = Math.min(dx, width - dx) / Math.min(width * 0.3, 220);
+  const down = Math.min(dy, height - dy) / Math.min(height * 0.3, 220);
+  if (Math.min(across, down) >= 1) return "center";
+  if (across <= down) return dx < width / 2 ? "left" : "right";
+  return dy < height / 2 ? "top" : "bottom";
+}
+
+// Change just the split containing this pane. Its child on the other side
+// can itself be a split and moves as a unit. The sash stays in place.
+// Maximizing is temporary: keep the whole tree and its sizes and show
+// only the live pane until restore, a structural change or a reload.
+export function arrangePane(layout, groupId, action) {
+  const next = clone(layout);
+  const hit = find(next.root, groupId);
+  if (!hit?.parent || hit.node.type !== "group") return layout;
+  const { parent, index } = hit;
+  if (action === "maximize") {
+    next.active = groupId;
+    next.maximized = true;
+  } else if (action === "restore") {
+    delete next.maximized;
+  } else if (action === "flip") {
+    parent.dir = parent.dir === "row" ? "col" : "row";
+  } else if (action === "swap") {
+    const { children } = parent;
+    const other = index + 1 < children.length ? index + 1 : index - 1;
+    [children[index], children[other]] = [children[other], children[index]];
+  } else return layout;
+  return settle(layout, next);
+}
+
 // A group's tabs as its strip shows them: the synced list's own, in its
 // order, which the arrangement follows (reconcile) and a strip must not
 // wait for. `stripTabs()` makes that lookup, `(tabs, group) => its tabs`,
@@ -81,6 +119,7 @@ export function stripTabs() {
 function dropNode(layout, id) {
   const hit = find(layout.root, id);
   if (!hit || !hit.parent) return;
+  delete layout.maximized;
   const { parent, index } = hit;
   const wasLive = !!groupById({ root: hit.node }, layout.active);
   const keep = index > 0 ? index - 1 : index + 1;
@@ -113,9 +152,9 @@ function tidy(layout, emptied = []) {
 // that stood after it, else the last.
 const heirOf = (tabs, at) => tabs[Math.min(at, tabs.length - 1)] ?? null;
 
-// The group becomes the live one, showing `tabId` when given (null: its
-// library view), else what it was showing.
-export function activate(layout, groupId, tabId) {
+// Show `tabId` when given (null: the library), else keep the group's tab.
+// A dock pinned to another paper can leave its group live.
+export function activate(layout, groupId, tabId, focus = true) {
   const next = clone(layout);
   const g = groupById(next, groupId);
   if (!g) return layout;
@@ -123,7 +162,7 @@ export function activate(layout, groupId, tabId) {
     if (tabId && !g.tabs.includes(tabId)) return layout;
     g.active = tabId || null;
   }
-  next.active = g.id;
+  if (focus) next.active = g.id;
   return settle(layout, next);
 }
 
@@ -185,6 +224,7 @@ export function moveTab(layout, tabId, toGroupId, index) {
   const i = Math.max(0, Math.min(index ?? to.tabs.length, to.tabs.length));
   to.tabs.splice(i, 0, tabId);
   if (from !== to) {
+    delete next.maximized;
     to.active = tabId;
     if (from.active === tabId) from.active = heirOf(from.tabs, at);
     if (wasLive) next.active = to.id;
@@ -207,6 +247,7 @@ export function moveTabs(layout, tabIds, toGroupId) {
   for (const id of tabIds) {
     const from = groupOf(next, id);
     if (!from || from === to) continue;
+    delete next.maximized;
     const at = from.tabs.indexOf(id);
     from.tabs.splice(at, 1);
     if (from.active === id) from.active = heirOf(from.tabs, at);
@@ -237,8 +278,17 @@ export function splitGroup(layout, groupId, side, tabId = null) {
   const from = tabId ? groupOf(next, tabId) : null;
   if (tabId && !from) return layout;
   if (from === g && g.tabs.length === 1) return layout;
-  const ng = { type: "group", id: `g${next.seq++}`, tabs: [], active: null };
+  delete next.maximized;
   const { parent, index } = find(next.root, g.id);
+  // Moving a whole pane along its own row or column is a reorder.
+  // Splitting first and deleting its old slot would shift the sashes.
+  if (from?.tabs.length === 1 && parent?.dir === dir && parent.children.includes(from)) {
+    parent.children.splice(parent.children.indexOf(from), 1);
+    parent.children.splice(parent.children.indexOf(g) + after, 0, from);
+    from.active = tabId;
+    return settle(layout, next);
+  }
+  const ng = { type: "group", id: `g${next.seq++}`, tabs: [], active: null };
   if (parent && parent.dir === dir) {
     const size = (parent.sizes[index] || 100 / parent.children.length) / 2;
     parent.sizes[index] = size;

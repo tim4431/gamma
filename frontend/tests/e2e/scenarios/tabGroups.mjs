@@ -14,10 +14,12 @@
 import { Account, MAC, launchBrowser, live } from "../harness.mjs";
 import { closeEditor } from "./notes.mjs";
 import { waitForPdf, wheelNotch } from "./pdf.mjs";
+import { comparePapers } from "./comparePapers.mjs";
 
 export async function tabGroupScenarios({ server, browser, makePdf, step, until, assert, assertEq, assertNoProblems, openPage }) {
   await server.manage("create-user", "tabgroups-user", "tabgroups-pw");
   const user = await new Account(server, "tabgroups-user", "tabgroups-pw").login();
+  await comparePapers({ server, browser, user });
   // Closing a browser can leave a tab save in flight. Give each step its
   // own workspace so the previous strip can never replace this one's tabs.
   let paper, notes, workspace = 0;
@@ -472,7 +474,7 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
     } finally { await ctx.close(); }
   });
 
-  await step("tab groups: split, a pane's whole body takes a dragged tab; the last tab closed takes its group away", async () => {
+  await step("tab groups: an edge stacks a dragged tab, the middle takes it, closing the last tab removes its pane", async () => {
     await freshWorkspace();
     const ctx = await user.context(browser);
     const page = await openBoth(ctx);
@@ -492,12 +494,15 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
       assert(over, "the live group's drop layer is over its page");
       await tabIn(readGroup(page), "Split paper").dispatchEvent("dragend", { dataTransfer: drag });
       await until(async () => (await page.locator(live(".tabDropLayer")).count()) === 0, { what: "the drop layers go with the drag" });
-      // the notes' tab (live, on the left) over the lower edge of the paper's pane: the page's place
-      // splits once, so the whole pane is the zone, and the drop moves the tab into it, the live role
-      // following the notes; the emptied left group goes, and the one group's strip is the topbar's
-      const dragging = await dragOver(page, tabIn(liveGroup(page), "Lecture notes"), readGroup(page).locator(".tabDropLayer"), { x: 0.5, y: 0.96 });
+      // The notes move under the paper. Their former pane disappears.
+      const stack = await dragOver(page, tabIn(liveGroup(page), "Lecture notes"), readGroup(page).locator(".tabDropLayer"), { x: 0.5, y: 0.96 });
+      await readGroup(page).locator(".tabDropZone.zone-bottom").waitFor();
+      await stack.drop();
+      await until(async () => (await liveGroup(page).boundingBox()).y > (await readGroup(page).boundingBox()).y, { what: "the notes below the paper" });
+      assertEq(blockOf(page), notes.id, "the live page went with the tab");
+      // Dropping over the middle moves the notes into the paper's group.
+      const dragging = await dragOver(page, tabIn(liveGroup(page), "Lecture notes"), readGroup(page).locator(".tabDropLayer"), { x: 0.5, y: 0.5 });
       await readGroup(page).locator(".tabDropZone.zone-center").waitFor();
-      assertEq(await page.locator(live(".tabDropZone:not(.zone-center)")).count(), 0, "no edge zone: the split is the one there is");
       await dragging.drop();
       await until(async () => (await groups(page).count()) === 0, { what: "one group, unframed" });
       await until(async () => (await page.locator(live(".topbar .tabStrip .tab")).count()) === 2, { what: "both tabs in the topbar's strip" });
@@ -512,6 +517,45 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
       await until(async () => (await groups(page).count()) === 0, { what: "one group, unframed" });
       await until(async () => (await page.locator(live(".topbar .tabStrip .tab")).count()) === 1, { what: "the topbar's strip holds the one tab" });
       assertEq(blockOf(page), notes.id);
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  await step("tab groups: split down, swap, turn the split, maximize and restore, then split a pane again", async () => {
+    await freshWorkspace();
+    const ctx = await user.context(browser);
+    const page = await openBoth(ctx);
+    try {
+      const choose = async (scope, title, name) => {
+        await tabIn(scope, title).click({ button: "right" });
+        if (await groups(page).count()) await page.getByRole("menuitem", { name: "Arrange panes" }).click();
+        await page.getByRole("menuitem", { name, exact: true }).click();
+      };
+      await choose(page.locator(".topbar"), "Split paper", "Split down");
+      const reader = readGroup(page).locator(".pagePane .pdfViewer");
+      await reader.locator(".textLayer span").first().waitFor();
+      const held = await reader.elementHandle();
+      const notesPane = liveGroup(page);
+      const paperPane = readGroup(page);
+      assert((await paperPane.boundingBox()).y > (await notesPane.boundingBox()).y, "the paper opens below");
+      await choose(paperPane, "Split paper", "Swap panes");
+      assert((await paperPane.boundingBox()).y < (await notesPane.boundingBox()).y, "the paper moves above the notes");
+      await choose(notesPane, "Lecture notes", "Change split direction");
+      const before = await notesPane.boundingBox();
+      assert((await paperPane.boundingBox()).x < before.x, "the paper moves to the left");
+      await choose(notesPane, "Lecture notes", "Maximize pane");
+      await paperPane.waitFor({ state: "hidden" });
+      const full = await notesPane.boundingBox();
+      assert(Math.abs(full.width - (await page.locator(".tabGroups").boundingBox()).width) < 2, "the notes take the full width");
+      await notesPane.getByRole("button", { name: "Restore panes" }).click();
+      await paperPane.waitFor();
+      assert(Math.abs(before.width - (await notesPane.boundingBox()).width) < 2, "the original sash position is back");
+      assert(await held.evaluate((el) => el.isConnected), "the paper stays mounted through layout changes");
+      assertEq(blockOf(page), notes.id);
+      await choose(paperPane, "Split paper", "Split down");
+      await until(async () => (await groups(page).count()) === 3 && !blockOf(page), { what: "a third pane with the library" });
+      const panes = await groups(page).evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON()));
+      assert(panes[0].y < panes[1].y && panes[0].x === panes[1].x && panes[2].x > panes[0].x, "a stack beside the notes");
       assertNoProblems(page);
     } finally { await ctx.close(); }
   });
@@ -577,11 +621,12 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
       await top.locator('[data-guide="header.search"]').click({ button: "right" });
       await page.getByRole("menuitemradio", { name: "Show in each pane" }).click();
       await until(async () => (await page.locator('.tabLiveBar [data-guide="header.search"]').count()) === 1, { what: "Search back in the panes" });
-      // a tab's menu while split: no second split, the other pane instead
+      // A pane can split again, or the tab can move to the other pane.
       await tabIn(readGroup(page), "Split paper").click({ button: "right" });
       await page.getByRole("menuitem", { name: "Move to the other pane" }).waitFor();
-      assertEq(await page.getByRole("menuitem", { name: "Split right" }).count(), 0, "one split only");
-      assertEq(await page.getByRole("menuitem", { name: "Split down" }).count(), 0, "and never down");
+      await page.getByRole("menuitem", { name: "Arrange panes" }).click();
+      await page.getByRole("menuitem", { name: "Split right" }).waitFor();
+      await page.getByRole("menuitem", { name: "Split down" }).waitFor();
       await page.keyboard.press("Escape");
       // a pane strip's own right-click joins the panes
       const paneStrip = await liveGroup(page).locator(".tabStrip").boundingBox();

@@ -1,0 +1,33 @@
+/* The search affordance belongs to the page counter in a split. Leave
+   the paper (including the outline toggle on the left) interactive. */
+.pdfPaneHead {
+  position: absolute;
+  inset: 8px 14px auto;
+  z-index: var(--z-dock);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+.pdfPaneHead > * { pointer-events: auto; }
+.pdfPaneHead .pdfPageWidget { position: static; }
+.pdfPaneHead .pdfPaneFindToggle, .pdfPaneFind {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-2);
+}
+.pdfPaneHead .pdfPaneFindToggle { width: 28px; height: 28px; }
+.pdfPaneFind {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: var(--space-1);
+  width: min(100%, 22rem);
+}
+.pdfPaneFind .searchInput { flex: 1; min-width: 0; font-size: var(--fs-xs); padding: 4px 8px; }
+.pdfPaneFind .searchFindCount { min-width: 0; max-width: 35%; overflow: hidden; text-overflow: ellipsis; }

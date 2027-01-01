@@ -93,7 +93,7 @@ export async function textSearchScenarios(env) {
       return search;
     };
     // A file's hit in the panel's Files group (the last group: every row after its heading).
-    const fileHit = (page, title) => page.locator('.searchPopover .searchSection:has-text("Files") ~ .searchResult')
+    const fileHit = (page, title) => page.locator('.searchPopover .searchSection:has-text("Files") ~ .searchResultRow .searchResult')
       .filter({ has: page.locator(".searchResultTitle", { hasText: title }) });
 
     let link = null, W = "", main = null, method = null;
