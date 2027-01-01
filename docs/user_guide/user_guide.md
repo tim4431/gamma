@@ -1410,6 +1410,7 @@ A Gamma Cloud account links to your account on any Gamma server whose administra
 | Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) | Undo / redo |
 | Ctrl+S | Save the file in the [code editor](#code-editor) |
 | Alt+← | Back through link jumps |
+| Ctrl+Tab / Ctrl+Shift+Tab | In the desktop app: the next / previous tab (the control key on a Mac too, not ⌘) |
 | Ctrl+W | In the desktop app: close the tab (Ctrl+Shift+W closes the window); in a browser, give Close tab a key in Settings → Keyboard |
 | Ctrl+Shift+A / Ctrl+Shift+C | In the desktop app: copy the citation / the bibliography of the selected papers, or of the open one; in a browser, give them keys in Settings → Keyboard |
 | Enter / Shift+Enter | New note / line break (swappable); in search: next / previous match; in chat and in a comment: send / newline |

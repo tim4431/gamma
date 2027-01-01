@@ -4,7 +4,7 @@ import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { TabGroups } from "../workspace/TabGroups";
 import PagePane, { keepPaneTree } from "../workspace/PagePane";
 import { activate as activateGroupIn, activeGroup, groupById, groupOf, groupsOf, isSingle, joinAll, moveTab, moveTabs, normalizeLayout, reconcile as reconcileGroups, removeGroup, removeTab, reorderGroup, resizeSplit, singleLayout, splitGroup, stripTabs, tabOrder } from "../workspace/tabLayout.js";
-import { gatherPanes, isDragged, landTab, moveInStrip, normalizeTabs, stepTarget, takeGroups } from "../workspace/stripGroups.js";
+import { cycleTab, gatherPanes, isDragged, landTab, moveInStrip, normalizeTabs, stepTarget, takeGroups } from "../workspace/stripGroups.js";
 import { useStripGroups } from "../workspace/useStripGroups.jsx";
 import PdfViewer, { openPdfDocument, preloadPdfEngine } from "../pdf/PdfViewer";
 import { preloadCodeHighlight } from "../editor/codeHighlight";
@@ -3459,8 +3459,17 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         if (!e.defaultPrevented) blockSel.clear();
       }
     }
+    // The `capture` commands go first of all: a note's editor, the code view
+    // and the fields take Tab themselves, whatever modifier is held.
+    const onCaptureKey = (e) => {
+      if (appCmdRef.current) dispatchHotkey(liveAppCommands().filter((c) => c.capture), e, appCmdRef.current, bindingsRef.current);
+    };
+    window.addEventListener("keydown", onCaptureKey, true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onCaptureKey, true);
+      window.removeEventListener("keydown", onKey);
+    };
   }, []);
   // The mouse's back button is Back too, and with no jump left to unwind it
   // goes to the library. Its default, the window's history, would leave
@@ -7336,6 +7345,18 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const then = target?.then || (target?.title ? "title" : target?.labels ? "labels" : undefined);
     return openBlock(id, { restoreScroll: true, edit: target?.edit, folds: target?.folds, zoom: target?.zoom, then });
   }
+  // Next tab / Previous tab: the order is the strips' own, a pane's after
+  // the other's, and the tab landed on opens as a press on it would. The
+  // focused field is left first, as that press would leave it.
+  function stepTab(dir) {
+    const split = !isPhone && !isSingle(tabLayoutRef.current);
+    const strip = split ? groupsOf(tabLayoutRef.current).flatMap(groupTabs) : openTabs;
+    const id = cycleTab(strip, tabPick || shownTabId, dir);
+    if (!id) return;
+    document.activeElement?.blur?.();
+    if (split) activateTabGroup(groupOf(tabLayoutRef.current, id).id, id);
+    else selectTab(id);
+  }
   // The pending open of a picked tab, or of the load's first page, let go:
   // neither its landing nor its finally runs, so the page on screen stays,
   // its tab selected again.
@@ -9639,6 +9660,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     phone: isPhone, hasTab: !!shownTabId, groups: groupsOf(tabLayout).length,
     splitTab: (side) => { if (shownTabId) splitTab(shownTabId, side); },
     joinGroups: joinTabGroups,
+    stepTab,
     search: (all) => {
       if (!all) {
         const homeFind = document.querySelector(".homeFindInput");

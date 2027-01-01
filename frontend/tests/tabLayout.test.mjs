@@ -4,6 +4,7 @@
 // follows.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { cycleTab } from "../src/workspace/stripGroups.js";
 import {
   activate, activeGroup, groupOf, groupsOf, isSingle, joinAll, moveTab, moveTabs, normalizeLayout, reconcile, removeGroup, removeTab,
   reorderGroup, resizeSplit, singleLayout, splitGroup, stripTabs, tabOrder,
@@ -256,4 +257,20 @@ test("a strip is handed the same tabs while they read the same, and new ones for
     assert.notEqual(after, before, JSON.stringify(change));
     assert.deepEqual(after[1], { ...list[1], ...change });
   }
+});
+
+test("Next and Previous tab step round the strip, passing a collapsed group over", () => {
+  const strip = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  assert.equal(cycleTab(strip, "a", 1), "b");
+  assert.equal(cycleTab(strip, "b", -1), "a");
+  assert.equal(cycleTab(strip, "c", 1), "a", "past the last: the first");
+  assert.equal(cycleTab(strip, "a", -1), "c", "before the first: the last");
+  assert.equal(cycleTab([{ id: "a" }], "a", 1), null);
+  assert.equal(cycleTab([], "", 1), null);
+  assert.equal(cycleTab(strip, "", 1), "a", "from the library");
+  assert.equal(cycleTab(strip, "", -1), "c");
+  const group = { id: "g", collapsed: true };
+  const folded = [{ id: "a" }, { id: "b", group }, { id: "c" }];
+  assert.equal(cycleTab(folded, "a", 1), "c");
+  assert.equal(cycleTab(folded, "b", 1), "c", "the active tab of a collapsed group is in sight");
 });
