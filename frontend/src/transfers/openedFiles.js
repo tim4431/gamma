@@ -9,7 +9,7 @@
 // picked file is one, a picture on the page in view, or an import's review.
 import { nativeHost, onHostMessage, postToHost } from "../shared/lib/host.js";
 import { t } from "../shared/i18n/i18n.js";
-import { routeFile } from "./fileRouting.js";
+import { isNoteAppFile, isZipFile, routeFile } from "./fileRouting.js";
 
 // The host holds opened files for the page (HostInfo.openFiles).
 export const hostOpensFiles = () => Boolean(nativeHost()?.openFiles);
@@ -23,7 +23,7 @@ export async function listOpenedFiles() {
   let reply;
   try { reply = await postToHost({ type: "files" }); } catch { return []; }
   const files = Array.isArray(reply?.files) ? reply.files : [];
-  return files.filter((f) => f && typeof f.id === "string" && typeof f.name === "string" && Number.isFinite(f.size) && f.size >= 0)
+  return files.filter((f) => f && typeof f.id === "string" && typeof f.name === "string" && Number.isSafeInteger(f.size) && f.size >= 0)
     .map((f) => ({ id: f.id, name: f.name, size: f.size, type: typeof f.type === "string" ? f.type : "" }));
 }
 
@@ -35,16 +35,15 @@ function fromBase64(data) {
   return out;
 }
 
-// One held file as a File, read chunk after chunk until its size is in or
-// a chunk comes back empty. Throws when the shell no longer holds it.
+// A short read must not turn a truncated file into a successful import.
 export async function readOpenedFile(entry) {
   const parts = [];
   let offset = 0;
   while (offset < entry.size) {
     const reply = await postToHost({ type: "fileData", id: entry.id, offset });
     if (typeof reply?.data !== "string") throw new Error(t("the app no longer holds it"));
-    if (!reply.data) break;
     const part = fromBase64(reply.data);
+    if (!part.length || part.length > entry.size - offset) throw new Error(t("the file size changed during transfer"));
     parts.push(part);
     offset += part.length;
   }
@@ -71,9 +70,27 @@ export function openedKind(file) {
   const routed = routeFile(file);
   if (routed === "pdf" || routed === "markdown") return "page";
   if (/\.(?:jpe?g|png|gif|webp|hei[cf]|svg)$/i.test(name) || /^image\/(?:jpeg|png|gif|webp|hei[cf]|svg\+xml)$/i.test(type)) return "picture";
-  if (/\.(?:note|ntb|goodnotes)$/i.test(name)) return "noteapps";
-  if (/\.zip$/i.test(name) || /^application\/(?:x-)?zip(?:-compressed)?$/i.test(type)) return "archive";
+  if (isNoteAppFile(file)) return "noteapps";
+  if (isZipFile(file)) return "archive";
   return routed ? "page" : "";
+}
+
+// Only one import dialog can be open. All the note apps' files share a
+// review. Each ZIP needs its own choice of source, so leave the others
+// with the shell until the dialog closes.
+export function openedBatches(files) {
+  const first = [], archives = [];
+  let reviewingNotes = false;
+  for (const file of files) {
+    const kind = openedKind(file);
+    if (kind === "noteapps") reviewingNotes = true;
+    if (kind === "archive") archives.push(file);
+    else first.push(file);
+  }
+  if (!reviewingNotes && archives.length) first.push(archives.shift());
+  const batches = first.length ? [first] : [];
+  for (const archive of archives) batches.push([archive]);
+  return batches;
 }
 
 // Who else sees what lands in workspace `w` (a /api/session entry), as the

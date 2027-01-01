@@ -448,18 +448,20 @@ with zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED) as z:
     } finally { await ctx.close(); }
   });
 
+  // Let the browser send its own multipart body once the test is ready.
+  // Replaying the request with route.fetch() loses the file bytes in WebKit.
+  async function holdPreview(page, send = route => route.continue()) {
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route("**/api/jobs/import-preview*", async route => { await gate; await send(route); }, { times: 1 });
+    return release;
+  }
+
   await step("transfer: shared Markdown upload progress and selection, and the one note it brought opened", async () => {
     const { ctx, page } = await setup();
     try {
       await page.waitForSelector(".folderNewBtn");
-      let release;
-      const gate = new Promise(resolve => { release = resolve; });
-      // `*`: the upload's URL carries the workspace (?ws=…).
-      await page.route("**/api/jobs/import-preview*", async route => {
-        const response = await route.fetch();
-        await Promise.race([gate, new Promise(resolve => setTimeout(resolve, 3000))]);
-        await route.fulfill({ response });
-      });
+      const release = await holdPreview(page);
       const dialog = await openDialog(page, "Import");
       await choice(dialog, "Markdown notes").click();
       const chooser = page.waitForEvent("filechooser");
@@ -467,8 +469,7 @@ with zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED) as z:
       await (await chooser).setFiles({ name: "reviewed.md", mimeType: "text/markdown", buffer: Buffer.from("---\ntitle: Reviewed Markdown\nfolder: Imported notes\n---\nA selected note.") });
       const review = page.getByRole("dialog", { name: "Review Markdown import", exact: true });
       await review.getByRole("progressbar").waitFor();
-      // The upload phase ends as soon as the bytes are sent; the gate above
-      // holds only the answer, so a slow runner may already be scanning.
+      // The browser may report the body sent before the route is released.
       const busyText = await review.innerText();
       assert(["Uploading for review", "Checking files and library destinations"].some((label) => busyText.includes(label)),
         "the review shows its busy phase while the upload is answered");
@@ -496,14 +497,7 @@ with zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED) as z:
         const { pathname } = new URL(request.url());
         if (request.method() === "DELETE" && pathname.startsWith("/api/import/review/")) deletes.push(pathname);
       });
-      // The upload's answer is held until released (`*`: its URL carries ?ws=…).
-      let release;
-      const gate = new Promise(resolve => { release = resolve; });
-      await page.route("**/api/jobs/import-preview*", async route => {
-        const response = await route.fetch();
-        await gate;
-        await route.fulfill({ response });
-      });
+      const release = await holdPreview(page);
       const pick = async (name, body) => {
         const dialog = await openDialog(page, "Import");
         await choice(dialog, "Markdown notes").click();
@@ -548,10 +542,7 @@ with zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED) as z:
 
       // An upload that fails while the question is open takes the question
       // away, so one Escape then closes the dialog.
-      await page.unroute("**/api/jobs/import-preview*");
-      let fail;
-      const failing = new Promise(resolve => { fail = resolve; });
-      await page.route("**/api/jobs/import-preview*", async route => { await failing; await route.abort(); });
+      const fail = await holdPreview(page, route => route.abort());
       review = await pick("failing.md", "# Failing Markdown\nAn upload the network loses.");
       await review.press("Escape");
       await question.waitFor();
@@ -1661,8 +1652,18 @@ with zipfile.ZipFile(sys.argv[2], 'w') as z:
     await alice.api("/api/blocks", { method: "POST", body: { parent_id: "root", content: "Bib note page" } })
       .then((made) => alice.file(made.id, { folders: [folder] }));
     const folderId = await alice.folder(folder);
-    const ctx = await alice.context(browser, { permissions: ["clipboard-read", "clipboard-write"] });
+    const chromium = browser.browserType().name() === "chromium";
+    const ctx = await alice.context(browser, chromium ? { permissions: ["clipboard-read", "clipboard-write"] } : {});
     await ctx.addInitScript(() => localStorage.setItem("gamma-ai-login-check", "off"));
+    // As in citations.mjs, keep what the app writes on engines that don't
+    // grant clipboard permissions.
+    if (!chromium) await ctx.addInitScript(() => {
+      let held = "";
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+        writeText: async text => { held = String(text); },
+        readText: async () => held,
+      } });
+    });
     try {
       const page = await openPage(ctx, server.base);
 
@@ -1754,7 +1755,7 @@ with zipfile.ZipFile(sys.argv[2], 'w') as z:
       assertEq(bibUrl.pathname, `/api/folders/${folderId}/export`, "the folder's export endpoint");
       assertEq(bibUrl.searchParams.get("mode"), "bibtex", "in bibtex mode");
       assertEq(bibUrl.searchParams.get("share"), bibShare, "through the folder's share token");
-      assert((await dialog.innerText()).includes("Anyone with the link can read the folder"), "the folder wording");
+      await dialog.getByText("Anyone with the link can read the folder").waitFor();
       if (flags.keep) await dialog.screenshot({ animations: "disabled", path: `${server.dir}/export-bibtex-link.png` });
       await dialog.getByRole("button", { name: "Copy the bibliography link", exact: true }).click();
       assertEq(await page.evaluate(() => navigator.clipboard.readText()), bibUrl.href, "the clipboard holds the link");
@@ -1801,6 +1802,7 @@ with zipfile.ZipFile(sys.argv[2], 'w') as z:
       assertEq(await choice(other, "Bibliography").count(), 0, "no record, no Bibliography card");
       await choice(other, "Close Export").click();
       assertNoProblems(page);
+      if (!chromium) return "read from a stand-in clipboard: this engine grants no clipboard permission";
     } finally {
       await ctx.close();
       await alice.api(`/api/share-settings/folder/${folderId}`, { method: "DELETE" }).catch(() => {});

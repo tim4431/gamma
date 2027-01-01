@@ -6,9 +6,17 @@ import assert from "node:assert/strict";
 // src/transfers/fileRouting.js: the requests beside them go through
 // shared/lib/utils.js, which needs the browser): what a file becomes, and
 // what a dropped directory leaves out.
-import { ASK_PAST_FILES, dropFilter, routeFile, uploadName } from "../src/transfers/fileRouting.js";
+import { ASK_PAST_FILES, dropFilter, isZipFile, routeFile, uploadName } from "../src/transfers/fileRouting.js";
 
 const file = (name, type = "") => ({ name, type });
+
+test("ZIP imports accept a name or MIME type while individual notebooks keep their own format", () => {
+  assert(isZipFile(file("Papers.ZIP")));
+  assert(isZipFile(file("Export", "application/zip")));
+  assert(isZipFile(file("Export", "application/x-zip-compressed")));
+  assert(!isZipFile(file("Note.md", "text/markdown")));
+  for (const name of ["notes.GOODNOTES", "notes.ntb", "notes.note"]) assert(!isZipFile(file(name, "application/zip")));
+});
 
 test("an upload's name is the file's whole: a slash in it is no directory, only a picker's leaked path is", () => {
   assert.equal(uploadName(file("AC/DC live.pdf")), "AC/DC live.pdf");

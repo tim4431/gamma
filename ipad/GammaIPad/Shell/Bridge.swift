@@ -40,6 +40,8 @@ struct HostInfo: Encodable, Equatable {
     /// for the page to take: `files`, `fileData` and `fileDone`, with
     /// `filesOpened` when one comes.
     var openFiles = true
+    /// WebKit downloads from the page are kept in Files under Gamma/Downloads.
+    var localDownloads = true
     var pickFolder = false
     var filterExtensions = false
     /// The bar above the page can be hidden, and the page offers it back:

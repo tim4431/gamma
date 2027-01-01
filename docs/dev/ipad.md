@@ -67,6 +67,10 @@ they differ; what is Android's alone is in [android.md](android.md).
    The files are a PDF, a Markdown note, a Notability `.note` or `.ntb`, a
    `.goodnotes`, a `.zip` and an image. An image becomes a picture on the
    page in view ([Opened files](#opened-files)).
+7. Downloads from Gamma appear in **Files → On My iPad → Gamma → Downloads**.
+   Dismissing the share sheet leaves the local copy there. A folder of
+   papers downloads as one ZIP. If you close the export dialog while the
+   job runs, choose **Download** in Background tasks when it finishes.
 
 The Swift side keeps no page, stroke, tool or token (a clone's token
 passes through it once, from the remote to This iPad's server). The one
@@ -111,8 +115,11 @@ listed in [ipad/README.md](../../ipad/README.md).
   rely on.
 - **Navigation** (`Navigation.swift`). The server's own pages stay in the
   web view. Another origin, and `target=_blank`, open in a Safari view.
-  Other schemes (`mailto:`) go to the system. A download goes to a
-  temporary file and then the share sheet. The microphone is granted to
+  Other schemes (`mailto:`) go to the system. WebKit writes downloads to
+  temporary files (`DownloadFile.swift`). When a download from the
+  server's main page finishes, the app moves it to `Documents/Downloads`
+  before sharing it, numbering repeated names. Downloads from embeds
+  only go to the share sheet. The microphone is granted to
   the server's page for recordings. The Gamma Cloud start is taken over
   ([below](#gamma-cloud)). When the system ends the page's process, the
   shell reloads, and the web app restores itself as after any reload.
@@ -144,6 +151,7 @@ window.gammaNative = {
   pencilRoll: true,   // the samples carry Apple Pencil Pro's barrel roll (`r`)
   haptics: true,      // the host plays `haptic`, in an Apple Pencil Pro
   openFiles: true,    // the host holds the files the system opens in the app (`files`)
+  localDownloads: true, // the app keeps completed downloads in Files
   pickFolder: false,  // the picker returns ordinary files without relative paths
   filterExtensions: false, // allow unknown note formats through the picker
   shellBar: true,     // the host's bar can be hidden, and `shellBar` sets and reports it
@@ -168,7 +176,7 @@ keeps its compatibility checks for older shells missing these fields.
 
 The web app reads `platform` and the flags `ink`, `hold`, `pencil`,
 `pencilGestures`, `pencilPhases`, `pencilRoll`, `haptics`, `openFiles`,
-`save`, `shellBar`, `editMenu` and `keepAwake`, never `version`:
+`save`, `localDownloads`, `shellBar`, `editMenu` and `keepAwake`, never `version`:
 what a shell does not declare it does not do, and the web leaves it out
 (no `hold` listener, no `haptic`, no pen settings, no *Server
 bar* row, no Copy in the PDF's selection popup; without `save`, a saved
@@ -186,6 +194,10 @@ below). A WebView's download listener can neither read a `blob:` URL nor
 learn an `<a download>` name, so the Android app takes the file over the
 bridge; the iPad app declares no `save`, and its web view handles the
 download (`Navigation.swift`, [How it is put together](#how-it-is-put-together)).
+The export hint uses `localDownloads` to show the folder on iPad.
+On earlier iPad builds it asks the person to choose Save to Files in
+the share sheet. A job's `downloaded` records a request for the file.
+Only WebKit and the app know when the local save finishes.
 `inkLooks` is information only: it says what of the
 claim's look the shell's live line can draw (below), and the page sends
 the whole look in every claim whatever a shell lists. The looks:
@@ -856,14 +868,16 @@ The system hands the app a file URL (`onOpenURL` in `GammaApp.swift`).
 `OpenedFiles` copies the file into a folder of its own under
 `tmp/Opened`, under the file's security scope and a file coordinator, as a
 file opened in place from another app needs. A copy iOS left in
-`Documents/Inbox`, which Files shows, is moved out instead. A folder is
-refused. The copies of an earlier run go when the app starts. The shell
-then sends `filesOpened`.
+`Documents/Inbox`, which Files shows, is moved out instead. Only regular
+files are accepted. If the app cannot take a file it names it in an alert.
+The copies of an earlier run go when the app starts. Each successful
+handoff sends `filesOpened`.
 
 Native code still decides nothing about a file. The page asks for the
 list (`files`) once it is signed in to a workspace, and again on each
 `filesOpened`. It reads each file in 2 MiB base64 chunks (`fileData`),
-then says `fileDone`, and only then does the copy go. So a file opened
+rejecting incomplete reads and size changes. It then says `fileDone`,
+and only then does the copy go. So a file opened
 before a server is chosen, on the sign-in page, while This iPad starts or
 before a reload waits until a page can take it. The web half is
 `frontend/src/transfers/openedFiles.js`, wired in `App.jsx`
@@ -903,10 +917,11 @@ before a reload waits until a page can take it. The web half is
    itself ([Pictures](#pictures)). Several land one after another. They
    land before the share's PDFs are uploaded, since a page that opens
    would stop their placing.
-3. **What it cannot.** One import dialog shows at a time. With
-   notes of either app in the same share, the review takes them all, and
-   a `.zip` with them is named in the status, to be opened again. A second
-   `.zip` is named the same way. A file Gamma does not open is let go,
+3. **Several imports.** One import dialog shows at a time. The note apps'
+   files share one review. Each ZIP gets its own dialog. The shell holds
+   the remaining ZIPs and any new arrivals until the current dialog and
+   review close, when the page asks for the list again.
+4. **What it cannot open.** A file Gamma does not open is let go,
    and the status names it. So is an image with no surface in view, as
    the Picture button asks for a page first. Nothing keeps it for a later
    page. The app starts on the library, so an image shared at a cold
@@ -1444,6 +1459,8 @@ owner shares the file.
     launches and up while the launcher is, and a server opened on a
     workspace (`landing`), the server shown too, and opened again where
     it is
+  - downloaded files (`DownloadFileTests`), including a PDF and a ZIP,
+    duplicate names, interrupted transfers and a blocked destination
   - the opened files' store (`OpenedFilesTests`): a file copied and
     listed with its name, size and type, read back whole over several
     chunks, an offset past the end and an unknown id refused, the copy
@@ -1706,8 +1723,10 @@ Only an iPad can show these, and none has been run yet:
    tested on the simulator's WebKit) on a device's WebKit, and the visual
    viewport's keyboard behaviour the editing bar depends on ("Where it
    sits", below).
-6. Recording, exports through the share sheet, the file picker and the
-   clipboard. A recording (WAV through Web Audio there,
+6. Recording, exports, the file picker and the clipboard. Download a PDF
+   and export a folder of papers twice. Dismiss each share sheet and
+   open the PDF and both ZIPs in Files → On My iPad → Gamma → Downloads.
+   A recording (WAV through Web Audio there,
    [recording.md](recording.md#client-frontendsrcrecording)) moves the
    pill's level meter and has sound played on the iPad and in the desktop
    app; one past five minutes, or paused and resumed, plays across its

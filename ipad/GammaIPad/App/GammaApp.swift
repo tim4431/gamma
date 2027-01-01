@@ -9,6 +9,7 @@ import SwiftUI
 @main
 struct GammaApp: App {
     @StateObject private var model = AppModel()
+    @State private var unreadableFiles: [String] = []
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -30,7 +31,20 @@ struct GammaApp: App {
                 // its browser sheet takes it (CloudSignIn).
                 .onOpenURL { url in
                     guard url.isFileURL else { return }
-                    Task { await model.opened.take(url) }
+                    Task {
+                        if !(await model.opened.take(url)) {
+                            unreadableFiles.append(url.lastPathComponent)
+                        }
+                    }
+                }
+                .alert("Could not open in Gamma", isPresented: Binding(
+                    get: { !unreadableFiles.isEmpty },
+                    set: { if !$0 { unreadableFiles.removeAll() } }
+                )) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    let names = unreadableFiles.joined(separator: "\n")
+                    Text("Make sure each file is available in Files, then try again.\n\n\(names)")
                 }
         }
     }

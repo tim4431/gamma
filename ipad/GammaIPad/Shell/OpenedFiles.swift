@@ -71,14 +71,16 @@ final class OpenedFiles {
 
     /// The `fileData` reply: up to `chunkBytes` of the file from `offset`, as
     /// base64 (`{data}`, "" at the end), or nil when the shell holds no such
-    /// file or the offset is outside it.
+    /// file, its size changed, or the offset is outside it.
     func chunk(id: String, offset: Int) -> [String: Any]? {
         guard let file = files.first(where: { $0.id == id }), offset >= 0, offset <= file.size,
               let handle = try? FileHandle(forReadingFrom: file.url) else { return nil }
         defer { try? handle.close() }
         do {
+            guard try handle.seekToEnd() == UInt64(file.size) else { return nil }
             try handle.seek(toOffset: UInt64(offset))
             let data = try handle.read(upToCount: Self.chunkBytes) ?? Data()
+            guard !data.isEmpty || offset == file.size else { return nil }
             return ["data": data.base64EncodedString()]
         } catch {
             return nil
@@ -106,9 +108,9 @@ final class OpenedFiles {
         var failure: Error?
         NSFileCoordinator().coordinate(readingItemAt: source, options: .withoutChanges, error: &coordination) { readable in
             do {
-                var isFolder: ObjCBool = false
-                guard manager.fileExists(atPath: readable.path, isDirectory: &isFolder), !isFolder.boolValue else {
-                    throw CocoaError(.fileReadNoSuchFile)
+                let attributes = try manager.attributesOfItem(atPath: readable.path)
+                guard attributes[.type] as? FileAttributeType == .typeRegular else {
+                    throw CocoaError(.fileReadUnknown)
                 }
                 if move {
                     try manager.moveItem(at: readable, to: destination)
@@ -120,8 +122,10 @@ final class OpenedFiles {
             }
         }
         if let error: Error = coordination ?? failure { throw error }
-        let size = try manager.attributesOfItem(atPath: destination.path)[.size] as? NSNumber
-        return size?.intValue ?? 0
+        let attributes = try manager.attributesOfItem(atPath: destination.path)
+        guard attributes[.type] as? FileAttributeType == .typeRegular,
+              let size = attributes[.size] as? NSNumber else { throw CocoaError(.fileReadUnknown) }
+        return size.intValue
     }
 
     nonisolated static func isInside(_ url: URL, _ folder: URL) -> Bool {

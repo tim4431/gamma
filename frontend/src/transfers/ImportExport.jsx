@@ -8,8 +8,10 @@ import { fmtBytes } from "../shared/lib/format.js";
 import { CATEGORIES, exportSummary, hasReviewStep, notionFiles, offersSubPages, resolveExport, resolveImport } from "./transferDialog.js";
 import { exportFormatOf } from "./transferFormats";
 import { BibliographyReview, useBibliographyStep } from "./BibliographyReview";
+import { exportDownloadHint } from "../shared/lib/saveFile.js";
 import { canPickFolder } from "../shared/lib/pickFiles.js";
 import { folderDrop } from "./folderZip.js";
+import { isZipFile } from "./fileRouting.js";
 import { collectEntryFiles } from "../shared/lib/dropEntries.js";
 import { TaskProgress } from "../tasks/TasksTray";
 import { isActive, isFinished } from "../tasks/taskModel.js";
@@ -257,7 +259,7 @@ function ExportJobStep({ job, folder, folderName, pageId, subPages, shareView, f
         {/* A watched export downloads by itself the moment it is ready
             (tasks.start's download: "auto"), which is worth saying rather
             than leaving the Download button to imply nothing has happened. */}
-        {job.downloaded ? <p className="reportModalHint">{t("Saved to your downloads.")}</p> : null}
+        {job.downloaded ? <p className="reportModalHint">{exportDownloadHint()}</p> : null}
         {result ? <p className="reportModalHint">{tn("{n} page exported.", "{n} pages exported.", result.pages)}</p> : null}
         {result?.skipped?.length ? (
           <details className="importWarnings" open>
@@ -316,7 +318,7 @@ function ExportDrop({ busy, onDrop, children }) {
       if (busy) return;
       // Entries now: the DataTransfer is neutered once the handler returns.
       const entries = Array.from(e.dataTransfer.items || []).map((item) => item.webkitGetAsEntry?.()).filter(Boolean);
-      const zip = Array.from(e.dataTransfer.files || []).find((file) => /\.zip$/i.test(file.name));
+      const zip = Array.from(e.dataTransfer.files || []).find(isZipFile);
       if (entries.length === 1 && entries[0].isDirectory) {
         collectEntryFiles(entries).then((found) => { if (found.length) onDrop(folderDrop(found)); });
       } else if (zip) onDrop(zip);
