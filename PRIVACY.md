@@ -84,14 +84,13 @@ needs them. What is sent is limited to what the feature requires:
   server and does not record the call. Either engine can receive requested
   PDF text and selections. Completed Realtime exchanges appear in chat.
   GPT-Live keeps listening during standby, when Chat is closed and while
-  you switch papers within this workspace unless you mute it. Hiding the
-  browser tab ends the call. The browser uses the connection name and session duration to
-  display an estimated voice cost. The estimate and captions are temporary.
-  For follow-ups, Gamma Chat can receive a short
-  excerpt of the preceding spoken exchange, including discussion from
-  other papers in this call. A request to compare open papers can attach
-  those documents and their current page numbers to a single chat.
-  Gamma does not add the spoken excerpt to saved chat history. Requests sent to chat use your selected
+  Chat works unless you mute it. Hiding the browser tab or manually
+  switching documents ends the call. The browser uses the connection
+  name and session duration to display an estimated voice cost. The
+  estimate and captions are temporary. For follow-ups, Gamma Chat can
+  receive a short excerpt of the preceding spoken exchange. Opening a
+  paper by voice clears this excerpt. Gamma does not add the excerpt
+  to saved chat history. Requests sent to chat use your selected
   voice chat model or computer agent, with the usual chat context and storage.
   Computer agents get the words you confirm. GPT-Live receives available
   tool categories and brief progress updates. Both engines can receive

@@ -53,29 +53,6 @@
   font-size: var(--fs-2xs);
   padding: 0 var(--space-3) var(--space-2);
 }
-.voicePaneMark {
-  position: absolute;
-  inset: 0;
-  z-index: var(--z-float);
-  display: flex;
-  align-items: start;
-  justify-content: flex-start;
-  padding: var(--space-4);
-  pointer-events: none;
-  box-shadow: inset 0 0 0 2px var(--strip-group-blue);
-}
-.voicePaneMark span {
-  display: grid;
-  place-items: center;
-  width: var(--ctl-btn);
-  height: var(--ctl-btn);
-  border-radius: var(--radius-full);
-  color: var(--ground);
-  background: var(--strip-group-blue);
-  box-shadow: var(--shadow-2);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
 .chatComposerBar.chatVoiceFloat {
   /* Both end circles share a diameter and the same inset on all sides.
      The audio halo grows around the orb without moving its centre. */

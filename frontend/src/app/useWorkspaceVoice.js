@@ -1,14 +1,12 @@
 import { useLayoutEffect, useState } from "react";
 
-// The call belongs to this signed-in workspace. Chat publishes the current
-// conversation's adapter after each commit. Only the voice host subscribes,
-// so a caption, a permission change or a meter tick never rerenders App.
+// Keep the call above the dock so moving or folding Chat leaves audio
+// alone. Chat only publishes actions for the call's own conversation.
 function createCall(owner) {
   let adapter = null;
   const listeners = new Set();
   return {
     owner,
-    readers: { mounted: new Map() },
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -35,5 +33,5 @@ export function useWorkspaceVoice(owner, enabled) {
   function end() {
     setSession((current) => current === call ? null : current);
   }
-  return { call, open, end, readers: call?.readers };
+  return { call, open, end };
 }

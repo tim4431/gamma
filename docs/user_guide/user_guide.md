@@ -403,9 +403,7 @@ Add your own OpenAI API key under **Settings → AI → Models**. Under **Voice 
 
 For GPT-Live, you can also use the waveform in the app toolbar or press **Ctrl+Alt+V** (**⌘⌥V** on Mac). All three open the same call.
 
-Try “Open the paper Transmon Qubits on the right”, “Next page on the right” or “Zoom both panes to 150%”. Say “Show window numbers” to identify the PDFs in a complex layout, then “Window two, next page”.
-
-“Compare both papers” sends one request with the named papers and page numbers to the current chat. If three PDFs are visible, answer the follow-up with the pair you want, such as “one and three”. You can continue navigating while Chat works. Switch back to a task's original chat to approve or steer it.
+Try “Next page”, “Go to page five” or “Open the outline”. These commands go straight to the reader or panel. A request like “Go to page five and explain the diagram” goes to AI Chat.
 
 | Choose | How it works |
 |---|---|
@@ -443,7 +441,7 @@ Try these hands-free controls in GPT-Live.
 - Say “enable translation” for the current PDF page. Say “translate the entire document” to start a whole-paper translation after confirmation. Your translation settings and provider charges apply.
 - Say “scroll the chat up a little” to look back at an answer while Chat is still writing. “Continue” repeats a recent scroll in the same panel. Say “scroll the PDF down” to switch back to the paper or “scroll the chat to the bottom” to follow new messages again.
 - Say “open notes” to reveal the notes panel, “show the last note” to jump to the one note Chat just saved, or “open chat” to switch back. Gamma Chat can look up a particular note by its contents.
-- Say “open the paper Transmon Qubits” to switch to a PDF in this workspace. You can give the title separately when asked. If Live offers several matches, say “the second one” or “cancel”. Simple requests go straight to the reader. If you ask AI Chat to do it, the paper opens when the reply finishes. Both routes need **Search library** and **Show pages**. The call stays connected and moves to that paper’s chat.
+- Say “open the paper Transmon Qubits” to switch to a PDF in this workspace. You can give the title separately when asked. If Live offers several matches, say “the second one” or “cancel”. Simple requests go straight to the reader. If you ask AI Chat to do it, the paper opens when the reply finishes. Both routes need **Search library** and **Show pages**. The call stays connected. Gamma clears the recent spoken exchange and uses the new paper’s chat and permissions.
 - When Gamma asks for approval, say “approve once” or “deny” for the current action. “Approve the next two actions” covers up to two uses of the same tool in this reply, counting the pending action. “Allow drawing and highlights for this task” covers the named permission groups for this reply. Say “stop batch approvals” to cancel the remaining approvals.
 - Say “switch this chat to auto review” or “set this chat to ask” to change the [permission mode](#permissions-in-this-chat). “Set this chat to full access” includes deletion.
 - Say “allow note edits and drawing in this chat” to set both permissions for voice and typed requests. Note editing includes creating, moving and deleting notes. You can combine settings in one request, such as “In this chat, allow drawing, ask first for note edits, disable web search.” Say “reset permissions in this chat” or choose **Use defaults** under the shield to clear this conversation’s settings.
@@ -462,7 +460,9 @@ You can ask a follow-up such as “remove the translation you just added”. Gam
 
 Speak your next request or tap **Stop reading aloud** to interrupt speech. To stop the running Gamma Chat task, say “stop generating” in GPT-Live or use **Stop**. Tap the microphone to mute, or use **End voice mode** to finish the call. A chat request already sent can continue after the call ends.
 
-Switching papers, rearranging windows and closing Chat keep GPT-Live connected. **The microphone stays on unless muted.** Recent speech stays available for follow-up questions across papers. Each conversation keeps its own permissions. Tap the floating blue circle to return to Chat, or expand the controls to see captions, activity and cost. The circle stays still when muted or when your device requests reduced motion. Press **Escape** or the red end button to hang up. Hiding the browser tab, changing workspace or voice engine, or signing out also ends the call.
+Rearranging windows, folding Chat or closing it keeps GPT-Live connected. **The microphone stays on unless muted.** Tap the floating blue circle to return to Chat, or expand the controls to see captions, activity and cost. The circle stays still when muted or when your device requests reduced motion.
+
+Press **Escape** or the red end button to hang up. Manually switching papers, conversations or agents ends the call. Hiding the browser tab, changing workspace or voice engine, or signing out also ends it.
 
 Under **Settings → AI → Models → Voice** you can change four settings for this browser.
 

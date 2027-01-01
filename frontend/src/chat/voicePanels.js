@@ -1,5 +1,24 @@
-// The caller can show either dock and move around in the transcript
-// without sending the transcript, note contents or block IDs to Live.
+const panels = new Map([
+  ["目录", "outline"], ["大纲", "outline"], ["outline", "outline"], ["table of contents", "outline"],
+  ["高亮", "highlights"], ["highlights", "highlights"], ["评论", "comments"], ["comments", "comments"],
+  ["文件", "files"], ["files", "files"], ["笔记", "notes"], ["notes", "notes"],
+  ["聊天", "chat"], ["ai聊天", "chat"], ["chat", "chat"], ["ai chat", "chat"],
+]);
+
+// Only whole commands can control a panel. "Open the note about X" still
+// needs a lookup, and "highlight the selection" isn't a panel operation.
+function panelCommand(zh, en) {
+  const call = (panel, action = "show") => ({ name: "control_panel", arguments: JSON.stringify({ panel, action }) });
+  if (/^(?:打开|显示)设置$/.test(zh) || en === "open settings") return call("settings");
+  if (/^(?:打开)?全局搜索$/.test(zh) || /^open (?:global )?search$/.test(en)) return call("search");
+  const match = /^(打开|显示|展开|隐藏|收起|关闭)(.+?)(?:面板|窗口|栏)?$/.exec(zh)
+    || /^(show|open|hide|close) (?:the )?(.+?)(?: panel| window)?$/.exec(en);
+  const panel = match && panels.get(match[2]);
+  if (!panel) return null;
+  return call(panel, /^(?:隐藏|收起|关闭|hide|close)$/.test(match[1]) ? "hide" : "show");
+}
+
+// Keep the transcript, note contents and block IDs out of Live.
 export function panelCall(text, recent) {
   const words = text.normalize("NFKC").toLowerCase().trim().replace(/\s+/g, " ").replace(/[.!。]+$/, "").trimEnd();
   const zh = words.replaceAll(" ", "").replace(/^(?:请你?|麻烦你?)?(?:帮我|给我)?/, "");
@@ -12,7 +31,8 @@ export function panelCall(text, recent) {
   const note = /^(?:打开|展开|显示|查看|看看)(?:一下)?((?:你)?(?:刚才|刚刚|刚)(?:你)?(?:写|保存|加|做|创建)?的?|[那这]条)?笔记(?:给我看[看下]?|让我看看|吧)?$/.exec(zh)
     || /^(?:open|show)(?: me)? (?:the |my )?(last |latest |that |this )?note$/.exec(en);
   // A particular note with no known target still needs Chat to locate it.
-  if (!note || (note[1] && !recent)) return null;
+  if (!note) return panelCommand(zh, en);
+  if (note[1] && !recent) return null;
   return call("notes", recent ? "recent" : undefined);
 }
 

@@ -38,7 +38,7 @@ from ..ai_agent import AgentLoop, ApprovalGate, Conversation, Helper, PaperWait
 from ..ai_tools import extensions as extension_tools
 from ..ai_tools.base import READ_CHARS_MAX
 from ..ai_tools.prompt import AGENT_PROMPT, CITATION_PROMPT, agent_system
-from ..ai_voice import SpokenTurn, VoiceWindow, plan_handoff, spoken_context, voice_context
+from ..ai_voice import SpokenTurn, plan_handoff, spoken_context, voice_context
 from ..ai_tools.registry import (
     DATED_TOOLS,
     chat_tools,
@@ -143,7 +143,6 @@ class AIChatRequest(BaseModel):
     voice_language: str = Field("", pattern=_VOICE_LANGUAGE)
     voice_recent: str = Field("", max_length=512)
     voice_dialogue: list[SpokenTurn] | None = Field(None, max_length=20)
-    voice_windows: list[VoiceWindow] = Field(default_factory=list, max_length=7)
     # Explicit per-conversation Allow choices for Live. These only confirm
     # an existing Allow in permissions, never make a new tool available.
     voice_allowed: list[str] = Field(default_factory=list, max_length=32)
@@ -281,16 +280,6 @@ class AIChatRequest(BaseModel):
     # assistant may use (gamma/ai_tools/extensions.py). One this account
     # cannot use any more is ignored: an attachment outlives its extension.
     extensions: list[str] = Field(default_factory=list, max_length=extension_tools.MAX_ATTACHED)
-
-    @model_validator(mode="after")
-    def _voice_windows(self):
-        if self.voice_windows:
-            ids = {w.page_id for w in self.voice_windows}
-            numbers = {w.number for w in self.voice_windows}
-            if (not self.voice or self.voice_engine != "live" or not ids.issubset(self.pages or [self.page_id])
-                    or len(ids) != len(self.voice_windows) or len(numbers) != len(ids)):
-                raise ValueError("Each voice window must point to a different PDF in the current Live request.")
-        return self
 
     @model_validator(mode="after")
     def _skills_run(self):
@@ -2001,7 +1990,6 @@ def _chat_prompt(ws: str, payload, scope: dict, tools, allow_native: bool, drop:
                               document_search=scope["voice_document"],
                               recent=payload.voice_recent if scope["live_voice"] else "",
                               dialogue=payload.voice_dialogue if scope["live_voice"] else None,
-                              windows=payload.voice_windows if scope["live_voice"] else (),
                               task=scope.get("voice_task", ""))
         message_context = f"{message_context}\n\n{voice}" if message_context else voice
     located = next((c["selection"]["passages"] for c in coverage if c.get("selection")), None)

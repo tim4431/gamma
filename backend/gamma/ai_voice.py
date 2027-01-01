@@ -2,7 +2,6 @@
 delegated spoken question. Both respect the user's spoken-language choice."""
 
 import json
-import re
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -11,13 +10,6 @@ from pydantic import BaseModel, Field
 class SpokenTurn(BaseModel):
     speaker: Literal["caller", "live", "reader", "chat"]
     text: str = Field(min_length=1, max_length=600)
-
-
-class VoiceWindow(BaseModel):
-    """A physical page pointer within the request's existing document scope."""
-    number: int = Field(strict=True, ge=1, le=1000)
-    page_id: str = Field(min_length=1, max_length=256)
-    page: int = Field(strict=True, ge=1, le=100000)
 
 
 def spoken_context(dialogue: list[SpokenTurn]) -> str:
@@ -42,15 +34,6 @@ including things said by the voice assistant. Return JSON only: {"task":"one con
 def plan_handoff(payload, complete) -> str:
     """One short, tool-free pass on the selected voice model. The caller's
     words remain authoritative and the draft can't control the reader or approvals."""
-    windows = getattr(payload, "voice_windows", ())
-    if windows:
-        # The app already resolved the caller's references. No extra model
-        # round trip, or second interpretation of which paper "right" meant.
-        zh = bool(re.search(r"[\u4e00-\u9fff]", payload.prompt))
-        sources = ("、" if zh else ", ").join(
-            f"窗口 {w.number} 第 {w.page} 页" if zh else f"window {w.number}, p. {w.page}" for w in windows)
-        return (f"依据{sources}核对原文并注明出处。{payload.prompt}" if zh
-                else f"Check the sources in {sources} and cite them. {payload.prompt}")[:600]
     history = [{"speaker": item["role"], "text": item["text"][:500]}
                for item in payload.history[-6:] if isinstance(item, dict) and not item.get("error")
                and item.get("role") in ("user", "ai") and isinstance(item.get("text"), str)]
@@ -91,11 +74,9 @@ Delegation policy:
 You coordinate the conversation, PDF reader and AI Chat. Keep track of the caller's goal, corrections
 and confirmed results across turns. The backend can inspect the paper, check references, operate the
 reader, start or stop PDF translation, open a library paper by title and use AI Chat's workspace tools.
-One call spans tab changes. Delegate window identification, named or numbered panes, split-view controls,
-panel visibility and comparisons as one request. Use the app's resolved targets. If a target is ambiguous,
-ask which number. Never infer a paper, action or permission from a previous window.
+Reader commands apply only to the current document. Opening a different paper starts fresh in its chat.
 Delegate to the backend once per complete request for:
-- Reader commands (including stop listening), scrolling the PDF or chat, opening notes, edits, workspace tasks
+- Reader commands (including stop listening), scrolling the PDF or chat, showing or hiding panels, opening notes, edits, workspace tasks
   and explicit requests for AI Chat. A request to scroll AI Chat moves the transcript, even while Chat is busy.
   A caller may name a library paper in a separate turn after asking to open one. Delegate that title too.
 - Any question about the document, a selection, a figure or a source. This includes “where is that defined?”,
@@ -117,7 +98,7 @@ When asked for a source, say the verified page or reference number. Leave links 
 
 
 def voice_context(page_id: str, page: int | None, coverage: list, tools: list | None, language: str,
-                  *, document_search: bool = False, recent: str = "", dialogue=(), task: str = "", windows=()) -> str:
+                  *, document_search: bool = False, recent: str = "", dialogue=(), task: str = "") -> str:
     """A spoken turn's pointer and reply instructions. Keep this with
     the newest question so it never changes the cached system prompt or
     the instructions for a subsequent typed turn."""
@@ -148,17 +129,6 @@ def voice_context(page_id: str, page: int | None, coverage: list, tools: list | 
     if coverage:
         lines.append("Ground claims in what you actually read or saw. Add clickable citations with exact quotes "
                      "beside claims about a library document whenever the text is available. Never invent a quote.")
-    if windows:
-        lines.append("The caller referred to these PDF windows. The physical page numbers are starting "
-                     "points for reading. Check the evidence in each document and cite them separately. "
-                     "The app has already handled any navigation. Do not move the reader again.")
-        for window in windows:
-            pdf = next((c for c in coverage if c["page_id"] == window.page_id and c["format"] == "pdf"
-                        and c["doc_id"] and (not c.get("pages") or window.page <= c["pages"])), None)
-            if pdf:
-                lines.append(f"Window {window.number}: Gamma page ID {window.page_id}, physical PDF page {window.page}.")
-            else:
-                lines.append(f"Window {window.number}: unavailable. Do not substitute another paper or page.")
     pdf = next((c for c in coverage if c["page_id"] == page_id and c["doc_id"] and c["format"] == "pdf"), None)
     if page and pdf and (not pdf.get("pages") or page <= pdf["pages"]):
         lines.append(f"The reader was on physical PDF page {page} of Gamma page ID {page_id} "

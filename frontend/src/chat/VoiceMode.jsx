@@ -57,31 +57,14 @@ function LiveUsage({ usage }) {
 
 export function WorkspaceVoice({ call }) {
   const adapter = useSyncExternalStore(call.subscribe, call.snapshot);
-  const [marks, setMarks] = useState(null);
-  useEffect(() => {
-    if (!marks) return;
-    const timeout = setTimeout(() => setMarks(null), marks.numbers ? 8000 : 1400);
-    return () => clearTimeout(timeout);
-  }, [marks]);
-  return adapter && <>
-    <VoiceMode {...adapter} channel={call} markPanes={(panes, numbers) => setMarks({ panes, numbers })}
-      targets={marks && !marks.numbers ? marks.panes.map((pane) => "№ " + pane.number + " " + pane.title).join(" · ") : ""} />
-    {marks?.panes.map(({ mount, group, number }) => {
-      const host = mount.viewerRef.current?.closest(".viewerWrap");
-      if (!host || adapter.workspace?.readers.mounted.get(mount.handle) !== mount) return null;
-      return createPortal(
-        <div className="voicePaneMark" aria-hidden="true"><span>{number}</span></div>, host, group);
-    })}
-  </>;
+  return adapter && <VoiceMode {...adapter} channel={call} />;
 }
 
-export default function VoiceMode({ settings, engines, openSettings, channel, slot, title, targets, reveal, pdfRef, onAsk, onSteer, onSave, onReceipt, workspace, markPanes,
+export default function VoiceMode({ settings, engines, openSettings, channel, slot, title: locationLabel, reveal, pdfRef, onAsk, onSteer, onSave, onReceipt,
   needsChat, context, computer, chatAvailable, onEnd, conversation, stop, busy, last, failed, onVoiceApproval, approvalAnswered,
   permissionChip, permissionRevision, scope, scopeReady }) {
   const live = settings.voiceEngine === "live";
   const onPdf = pdfRef && ((command) => runVoiceReader(pdfRef, command));
-  const readers = workspace?.readers;
-  const locationLabel = targets || title;
   const engine = VOICE_ENGINES[settings.voiceEngine];
   const issue = !engines.length ? t("Connect a personal OpenAI API key in Settings → Models to use voice mode.")
     : !engines.includes(settings.voiceEngine) ? live ? t("Update your Gamma server or choose Realtime API in Settings → AI → Models.")
@@ -138,12 +121,11 @@ export default function VoiceMode({ settings, engines, openSettings, channel, sl
     },
     pdf: (command) => pdfFeedback(onPdf?.(command)),
     currentPage: () => onPdf?.({ type: "status" })?.page,
-    workspace: () => workspace,
     needsChat: (text) => needsChat || askVoiceAgent(text, actions.context()),
     tools: () => voiceTools(actions.context()),
     context: () => ({
       ...context(live ? (card) => turns.current?.readerApproval(card) : null),
-      scope, scopeReady, title, markPanes, pdf: onPdf,
+      scopeReady, pdf: onPdf,
     }),
     invoke: (item, signal) => pending.current?.confirming ? { error: "awaitingConfirmation" }
       : runVoiceTool(actions.context(), item, signal, actions.context),
@@ -169,13 +151,13 @@ export default function VoiceMode({ settings, engines, openSettings, channel, sl
       }
       turns.current.read(text, problem);
     },
-    async ask(text, page, dialogue, sources) {
-      const request = { page, live, scope, sources, controller: new AbortController(), confirming: live && computer };
+    async ask(text, page, dialogue) {
+      const request = { page, live, controller: new AbortController(), confirming: live && computer };
       pending.current = request;
       if (live && !computer) {
         request.dialogue = dialogue;
         request.progress = (event, steering) => {
-          if (!request.controller.signal.aborted) turns.current?.progress(event, steering, request.scope);
+          if (pending.current === request) turns.current?.progress(event, steering);
         };
       }
       if (!live) call.current.enable(false);
@@ -196,12 +178,7 @@ export default function VoiceMode({ settings, engines, openSettings, channel, sl
         firstMessage.current = !conversation;
         sent = await actions.submit(text, request);
       } catch (err) { request.problem = err?.message; sent = false; }
-      if (pending.current !== request) {
-        if (live && !computer && !request.controller.signal.aborted) {
-          turns.current?.read(sent?.text, request.problem, request.scope);
-        }
-        return;
-      }
+      if (pending.current !== request) return;
       if (!sent) firstMessage.current = false;
       if (sent?.turnId) setTurnId(sent.turnId);
       else actions.answer(sent?.text);
@@ -233,25 +210,19 @@ export default function VoiceMode({ settings, engines, openSettings, channel, sl
   useLayoutEffect(() => {
     const previous = location.current;
     location.current = { scope, scopeReady };
+    if (!live && busy && !pending.current) return actions.end();
     if (live && (previous.scope !== scope || !previous.scopeReady)) {
       chat.current = conversation;
       firstMessage.current = false;
       if (previous.scope !== scope) {
-        pending.current = turns.current?.documentChanged(scopeReady, scope, pending.current) || null;
-        setTurnId("");
+        setActivity([]);
+        setCaptions({});
+        turns.current?.documentChanged(scopeReady);
       } else if (scopeReady) turns.current?.documentReady();
       return;
     }
-    if (!live && busy && !pending.current) return actions.end();
     if (chat.current !== conversation) {
-      if (chat.current || !firstMessage.current) {
-        if (!live) actions.end();
-        else {
-          pending.current?.controller.abort();
-          pending.current = null;
-          turns.current?.documentChanged(scopeReady, scope);
-        }
-      }
+      if (chat.current || !firstMessage.current) actions.end();
       firstMessage.current = false;
       chat.current = conversation;
     }
@@ -277,17 +248,6 @@ export default function VoiceMode({ settings, engines, openSettings, channel, sl
     return () => { delete channel.show; };
   }, [channel, slot, reveal]);
 
-  // Keep the physical page and layout on the same timeline as speech,
-  // including a newly mounted reference pane that has not scrolled yet.
-  useLayoutEffect(() => {
-    if (!readers) return;
-    const observer = new ResizeObserver(() => turns.current?.pageChanged());
-    readers.observer = observer;
-    for (const { viewerRef } of readers.mounted.values()) {
-      if (viewerRef.current) observer.observe(viewerRef.current);
-    }
-    return () => { observer.disconnect(); delete readers.observer; };
-  }, [readers]);
   useLayoutEffect(() => {
     if (live) turns.current?.pageChanged();
   }, [context, live]);
@@ -371,7 +331,7 @@ export default function VoiceMode({ settings, engines, openSettings, channel, sl
         {!issue && live && <div>{t("Personal OpenAI API · {active}/min active, {standby}/min on standby. The first {seconds} seconds are prepaid. Muting doesn’t stop billing.", {
           active: fmtPrice(LIVE_RATES.active), standby: fmtPrice(LIVE_RATES.standby), seconds: LIVE_INITIAL_SECONDS,
         })}</div>}
-        {!issue && live && <div>{t("Try “show window numbers”, “next page on the right” or “compare both papers”. The call continues when you switch papers or close Chat.")}</div>}
+        {!issue && live && <div>{t("Try “next page”, “enable translation” or “open the paper …”. Say “approve once” or “deny” for a pending action.")}</div>}
         {!issue && <div>{live && !chatAvailable ? t("Choose a chat model for document questions and edits.")
           : live ? t("GPT-Live shares recent excerpts with Gamma Chat. Document requests can be sent and saved there automatically. Chat calls, including task clarification, are billed separately.")
           : t("Voice mode can share requested passages with OpenAI. Document questions and edits use your chat model and its tool permissions.")}</div>}
@@ -431,9 +391,6 @@ export default function VoiceMode({ settings, engines, openSettings, channel, sl
       </div>
       {usage && <LiveUsage usage={usage} />}
       {locationLabel && <div className="chatVoiceTarget" title={locationLabel}>{locationLabel}</div>}
-      {captions.background?.map((source, index) => <div className="chatVoiceTarget" key={index} title={source.title}>
-        {source.waiting ? t("Waiting for your approval") : t("Working in chat…")}{source.title && " · " + source.title}
-      </div>)}
       <div className="chatVoiceCaptions">
         {captions.input && <><b>{t("You")}</b><span>{captions.input.slice(-140)}</span></>}
         {captions.output && <><b>{engine}</b><span>{captions.output.slice(-140)}</span></>}

@@ -2,8 +2,7 @@ import { clampZoom, stepZoom } from "../shared/model/zoom.js";
 import { buildSearchRegex } from "../shared/lib/textnorm.js";
 import { pagePlainText } from "./pageChars.js";
 
-// Both engines and all panes use the same dispatch. It loads with voice
-// mode, so even a split layout pays nothing for voice tools at startup.
+// Both engines use the active reader. Load these tools with voice mode.
 export function runVoiceReader(handle, command) {
   const view = handle.current?.voiceView(command.signal);
   if (!view) return { error: "unavailable" };
@@ -14,7 +13,7 @@ export function runVoiceReader(handle, command) {
   if (command.type === "move" || command.type === "page") {
     const target = command.type === "move" ? view.at + command.delta : command.page;
     if (!Number.isInteger(target)) return { error: "invalid" };
-    // Finish measuring and scrolling before a subsequent read or comparison.
+    // Finish measuring and scrolling before a subsequent read.
     if (command.signal && view.scrollTo) {
       const page = Math.max(1, Math.min(view.numPages, target));
       return view.scrollTo({

@@ -2706,10 +2706,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // An ordinary comparison leaves the current page (or library) live. A
   // selected pair opens its first page live. Register the new tabs and their
   // panes together so the tabs effect never puts both into the live pane.
-  function openOtherPane(id, { first, target, title, placement } = {}) {
+  function openOtherPane(id, { first, target, title } = {}) {
     if (!allowBeside) return;
     const prev = tabLayoutRef.current;
-    const next = openBeside(prev, id, first, placement);
+    const next = openBeside(prev, id, first);
     if (next === prev) return;
     clearSelection();
     setPaneTarget(target ? { ...target, pageId: id } : null);
@@ -2719,7 +2719,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       return { id: pageId, title: (page?.content || (pageId === id && title) || t("Untitled")).slice(0, 60) };
     });
     applyLayout(next, { retab: (tabs) => besideTabs(tabs, prev, next, added) });
-    return true;
   }
   // A group's tabs as its strip shows them (tabLayout.js stripTabs): the
   // list's, in its order, so a strip group's change reorders the list in
@@ -11152,8 +11151,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // group's (PagePane): one bag, so a setting reaches both.
   const pdfReading = useMemo(() => ({
     darkPage: pdfDarkShown, hideEmbeddedAnnots: embAnnots === "hide", pageFlow: pdfFlow, smoothWheel,
-    linkPreviewHover: appPrefs.linkPreviewHover, voiceReaders: workspaceVoice.readers,
-  }), [pdfDarkShown, embAnnots, pdfFlow, smoothWheel, appPrefs.linkPreviewHover, workspaceVoice.readers]);
+    linkPreviewHover: appPrefs.linkPreviewHover,
+  }), [pdfDarkShown, embAnnots, pdfFlow, smoothWheel, appPrefs.linkPreviewHover]);
   const pdfTranslation = useMemo(() => shareMode ? null : ({
     ...readerRequests, translateKey, translateParallel, translateRecall, translateKeeps: translateKeep && !viewOnly,
     peekKey: commandChord("pdf.peekOriginal", keybindings),
@@ -12489,13 +12488,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       render: (active) => (
         <ChatDock
           active={active} workspaceVoice={liveEnabled ? workspaceVoice : null} reveal={() => revealDock("chat")}
-          workspaceControls={workspaceVoice.call && {
-            readers: workspaceVoice.readers, pages: pagesById, layout: tabLayout, allowBeside,
-            select: (group, pageId) => {
-              if (groupById(tabLayoutRef.current, group)?.active !== pageId) return false;
-              applyLayout(activateGroupIn(tabLayoutRef.current, group, pageId, true));
-              return true;
-            },
+          voicePanels={workspaceVoice.call && {
             panel: (id, show) => {
               if (!dockTools[id]?.available) return false;
               if (show) revealDock(id);
@@ -12503,7 +12496,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               return true;
             },
             settings: () => openSettingsHome(), search: () => appCmdRef.current.search(true),
-            join: joinTabGroups, split: (side) => appCmdRef.current.splitTab(side),
           }}
           session={chatSession}
           readOnly={shareMode}
@@ -12521,13 +12513,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             else revealNotes();
             return { panel: "notes", focused: !!id };
           }}
-          onLibraryPaper={async (id, checkPaper, placement) => {
-            if (placement && (!allowBeside || placement.layout !== tabLayoutRef.current)) return false;
-            if (placement && placement.group !== tabLayoutRef.current.active) {
-              const { block } = await apiJson(`${API}/blocks/${id}/subtree`);
-              if (!checkPaper(block) || placement.layout !== tabLayoutRef.current) return false;
-              return !!openOtherPane(id, { title: block.content, placement });
-            }
+          onLibraryPaper={async (id, checkPaper) => {
             if (id === focusedBlockId ? !checkPaper(focusedBlock)
               : !await openBlock(id, { pushNav: true, link: true, checkPaper })) return false;
             setPdfHidden(false);

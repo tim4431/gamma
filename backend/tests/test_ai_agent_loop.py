@@ -951,46 +951,6 @@ def test_voice_followup_replays_created_block_and_undo_state_to_the_chat_model(o
         assert ("undone" in result) == reverted
 
 
-def test_live_window_anchors_share_one_chat_budget_and_cannot_add_an_unattached_page(org, monkeypatch):
-    import pymupdf
-
-    c, ids = org
-    pages, windows, turns = [], [], []
-    for number, name in enumerate(("East", "West"), 1):
-        with pymupdf.open() as pdf:
-            for n in range(1, 11):
-                pdf.new_page().insert_text((60, 80), f"{name} section {n}. " + "text " * 11)
-            upload = c.post("/api/uploads", files={"file": (f"{name}.pdf", pdf.tobytes(), "application/pdf")})
-        pid = make_page(c, name, properties=doc_props(upload.json()["doc_id"]))["id"]
-        pages.append(pid)
-        windows.append({"number": number, "page_id": pid, "page": 8 + number})
-
-    def fake_open(messages, system, entry, rt, pdf_b64s=None, **kw):
-        turns.append(messages[-1]["content"])
-        return FakeResp([{"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Compared."}}])
-
-    monkeypatch.setattr("gamma.routers.ai._open_ai", fake_open)
-    monkeypatch.setattr("gamma.routers.ai._call_ai", lambda *a, **k: pytest.fail("unexpected extra handoff call"))
-    request = {"page_id": pages[0], "pages": pages, "agent_scope": "page", "stream": True,
-               "multi_context_char_limit": 600, "prompt": "比较这两篇论文的实验", "voice": True, "voice_engine": "live",
-               "voice_dialogue": [{"speaker": "caller", "text": "早先的问题"}], "voice_windows": windows}
-    url = "/api/ai/chat"
-    response = c.post(url, json=request)
-    assert response.status_code == 200, response.text
-    lines = [json.loads(line) for line in response.text.splitlines() if line.strip()]
-    assert [entry["voice_page"] for entry in lines[0]["context"]] == [9, 10]
-    assert sum(entry["chars"] for entry in lines[0]["context"]) <= 600
-    assert len(turns) == 1 and "East section 9" in turns[0] and "West section 10" in turns[0]
-    assert "Window 1" in turns[0] and "Window 2" in turns[0] and "早先的问题" in turns[0]
-    assert "窗口 2 第 10 页" in next(line["model"]["voice_task"] for line in lines if "model" in line)
-    for invalid in ({"voice": False}, {"voice_engine": "realtime"}, {"pages": [pages[0]]},
-                    {"voice_windows": [windows[0], {**windows[1], "page_id": ids["a"]}]},
-                    {"voice_windows": [windows[0], {**windows[1], "number": 1}]},
-                    {"voice_windows": [{**windows[0], "page": 0}]}):
-        assert c.post(url, json={**request, **invalid}).status_code == 422
-    assert len(turns) == 1
-
-
 def test_live_current_page_fits_the_existing_budget_and_search_uses_the_document(org, monkeypatch):
     import pymupdf
 

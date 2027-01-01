@@ -25,6 +25,8 @@ export function readerResult(result) {
     const known = ["invalid", "selection", "readOnly", "denied", "awaitingConfirmation"];
     return "Reader command did not run: " + (known.includes(result.error) ? result.error : "unavailable");
   }
+  if (result?.hidden && ["outline", "highlights", "comments", "files", "chat", "notes"].includes(result.panel)) return "Hid the " + result.panel + " panel.";
+  if (["outline", "highlights", "comments", "files", "settings", "search"].includes(result?.panel)) return "Showing the " + result.panel + " panel.";
   if (result?.panel === "chat") return "Showing the AI Chat panel.";
   if (result?.panel === "notes") return result.focused ? "Showing the recent note." : "Showing the notes panel.";
   if (result?.chatScroll === "up" || result?.chatScroll === "down") {

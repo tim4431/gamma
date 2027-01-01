@@ -113,9 +113,22 @@ const VoiceMode = lazySurface(() => import("./VoiceMode.jsx"));
 
 // Publish committed chat actions and a place for the controls, never
 // ownership of the microphone. The slot may leave the DOM during a move.
-function VoiceAdapter({ channel, ...actions }) {
+function VoiceAdapter({ channel, destination, ...actions }) {
   const slot = useRef(null);
-  useLayoutEffect(() => { channel.publish({ ...actions, slot: slot.current }); });
+  useLayoutEffect(() => {
+    const previous = channel.snapshot();
+    // Never publish another tab's actions into a running call. Only a
+    // verified library command may move it to the exact PDF requested.
+    if (previous && previous.agentId !== actions.agentId) return actions.onEnd();
+    if (previous && (previous.scope !== actions.scope || previous.pdfFile !== actions.pdfFile)) {
+      const target = destination.current;
+      destination.current = null;
+      if (!target || target.signal.aborted || target.id !== actions.scope || target.url !== actions.url) {
+        return actions.onEnd();
+      }
+    }
+    channel.publish({ ...actions, slot: slot.current });
+  });
   return <div style={{ display: "contents" }} ref={slot} />;
 }
 const JSON_HEADERS = { "Content-Type": "application/json" };
@@ -394,7 +407,7 @@ export default function ChatDock({
   // turn on). A computer's agent picked, the chat talks to it
   // through chat/computer/.
   agents = null, localAgents = null,
-  active, workspaceVoice, workspaceControls, reveal,
+  active, workspaceVoice, voicePanels, reveal,
 }) {
   const [loadedMessages, setChatMessages] = useState(NO_MESSAGES);
   const [shownFor, setShownFor] = useState(null); // the bucket loadedMessages are of
@@ -724,10 +737,12 @@ export default function ChatDock({
   // Voice dictation (ChatGPT-style): mic records (live waveform), ■ transcribes
   // into the input via /api/ai/transcribe, ↑ transcribes and sends, × discards.
   const [dictation, setDictation] = useState(""); // "" | "starting" | "rec" | "busy"
-  const [localVoice, setVoice] = useState(false);
+  const [localVoice, setLocalVoice] = useState(false);
+  const voiceDestination = useRef(null);
   const channel = workspaceVoice?.call;
   const voice = !!channel || localVoice;
   const VoiceView = channel ? VoiceAdapter : VoiceMode;
+  const endVoice = channel ? workspaceVoice.end : () => setLocalVoice(false);
   const voiceRole = !onComputer && aiInfo?.roles?.voice;
   const voiceModel = voiceRole?.pick || chatModel;
   // The voice connection uses the same personal key hint as dictation.
@@ -737,7 +752,7 @@ export default function ChatDock({
   const supportsVoice = engines.includes(voiceEngine);
   // The optional Realtime engine is still local to the active chat.
   useLayoutEffect(() => {
-    setVoice(false);
+    setLocalVoice(false);
   }, [session, agent.id, active, readOnly, shownChat, closed, dictationLang, voiceModeEnabled, voiceEngine, voiceModel, supportsVoice, chatKey, pdfFile]);
   const [recSecs, setRecSecs] = useState(0);
   const recRef = useRef(null); // {recorder, blob, canceled, autoSend, baseText, analyser, amps}
@@ -1029,7 +1044,7 @@ export default function ChatDock({
   // `discard` (Alt+click): the conversation is dropped, not kept in history.
   async function newChat(discard = false) {
     if (busyHere) return;
-    setVoice(false);
+    endVoice();
     // A viewer's conversation was never saved: starting over is local.
     if (canSave) {
       const kept = chatMessages.length > 0;
@@ -1099,7 +1114,7 @@ export default function ChatDock({
   // a computer's agent becomes the bucket's active one first (the one there
   // archived), as Gamma AI's swaps with the one shown.
   async function openRow(row) {
-    setVoice(false);
+    endVoice();
     if (row.lent) {
       setOpenPopover(null);
       setHistoryRead("");
@@ -1142,7 +1157,7 @@ export default function ChatDock({
   // "Opening the session…" until the conversation is read.
   async function openSession(row) {
     if (openingSessionRef.current) return;
-    setVoice(false);
+    endVoice();
     const [name, dir] = sessionsKey.split("\n");
     openingSessionRef.current = true;
     setOpeningSession(row.id);
@@ -1571,13 +1586,7 @@ export default function ChatDock({
     const text = (rawText || "").trim();
     if (!text || busyHere) return;
     // pdf: the whole file goes with this message (the PDF switch's hint).
-    const extras = referenceMessage ? (referenceMessage.contextPages || []).map((p) => p.id) : parts?.context?.pages ?? chatDocs;
-    const selectedDocs = voice?.sources ? [...new Set([...extras, ...voice.sources.map((s) => s.page_id)])]
-      .filter((id) => id !== focusedBlockId) : extras;
-    if (voice?.sources && new Set([focusedBlockId, ...selectedDocs].filter(Boolean)).size > 7) {
-      voice.problem = t("Remove some attached pages before comparing these papers.");
-      return false;
-    }
+    const selectedDocs = referenceMessage ? (referenceMessage.contextPages || []).map((p) => p.id) : parts?.context?.pages ?? chatDocs;
     const includeNotes = referenceMessage ? !!referenceMessage.includeNotes : parts?.context?.includeNotes ?? chatIncludeNotes;
     const extensions = usableExtensions(referenceMessage ? savedExtensions(referenceMessage, { personal, attached: chatExtensions })
       : parts?.context?.extensions ?? chatExtensions);
@@ -1707,7 +1716,6 @@ export default function ChatDock({
             model, key: sendKey, live: voice?.live }),
           ...(voice && { voice: true, voice_engine: voice.live ? "live" : "realtime",
             voice_page: voice.page, voice_language: transcriptionLanguage(dictationLang),
-            ...(voice.sources && { voice_windows: voice.sources }),
             ...(voice.dialogue && { voice_dialogue: voice.dialogue }),
             // Effort and service tier choices belong to the typed chat model.
             ...(voiceModel !== chatModel && { model: voiceModel, effort: "", speed: "" }) }),
@@ -1991,26 +1999,33 @@ export default function ChatDock({
     return sendChat(text, { skills: ran, voice });
   }
   const dictationChat = onComputer ? side.chat.conversation?.id : conversationId(chatMessages);
-  async function openChatPaper({ id, url, title }, signal, placement) {
-    const mount = placement?.mount;
+  async function openChatPaper({ id, url, title }, signal) {
     const canOpen = () => !signal.aborted && chatKeyRef.current === chatKey
-      && (!mount || workspaceControls?.readers.mounted.get(mount.handle) === mount);
+      && !session.isActive(chatKey) && !session.isActive(id);
     if (!canOpen()) return false;
-    return onLibraryPaper(id, (block) => {
-      const current = libraryPaper(block);
-      return canOpen() && current?.id === id && current.url === url && current.title === title;
-    }, placement);
+    const target = { id, url, signal };
+    voiceDestination.current = target;
+    let opened = false;
+    try {
+      opened = await onLibraryPaper(id, (block) => {
+        const current = libraryPaper(block);
+        return canOpen() && current?.id === id && current.url === url && current.title === title;
+      });
+      return opened;
+    } finally {
+      if (voiceDestination.current === target && (!opened || id === chatKey)) voiceDestination.current = null;
+    }
   }
   function voiceContext(readerApproval) {
     return {
-      live: voiceEngine === "live", papers: pickerPages, workspace: workspaceControls,
+      live: voiceEngine === "live", papers: pickerPages, panels: !onComputer && voicePanels,
       history: onComputer ? [] : transcriptMessages,
       policy: !onComputer && !readOnly && toolsEnabled && loadedFor === chatKey ? {
         ...permissions,
         waiting: (id) => replying && transcriptMessages.at(-1)?.approval?.id === id
           && !answeredApprovals.has(id) && !decidingApprovals.current.has(id),
       } : null,
-      openPaper: onLibraryPaper && !onComputer && !readOnly ? openChatPaper : null,
+      openPaper: onLibraryPaper && !onComputer && !readOnly && !replying ? openChatPaper : null,
       recentNote: focusedBlockId && !onComputer ? recentNote(transcriptMessages, focusedBlockId) : null,
       openNotes: focusedBlockId && !onComputer ? onVoiceNotes : null,
       showChat: reveal && (() => { reveal(); return { panel: "chat" }; }),
@@ -2070,8 +2085,7 @@ export default function ChatDock({
           message: key === "computer" ? t("Send this spoken request to {agent}? “{text}”", { agent: agent.label, text })
             : text === "translate_pdf" ? t("Allow voice mode to control PDF translation using your translation settings?")
             : text === "translate_pdf_document" ? t("Translate the entire PDF with your translation settings? Charges may apply.")
-            : text === "attach_voice_papers" ? t("Share the requested PDF windows with AI Chat for this question?")
-            : text === "workspace_ui" ? t("Allow voice mode to control the requested workspace window or panel?")
+            : text === "workspace_ui" ? t("Allow voice mode to control the requested panel?")
             : text === "open_library_paper" ? t("Allow voice mode to open the requested paper in your library?")
             : key === "comment" ? t("Highlight the selected text in this PDF?")
             : key === "show" ? t("Allow voice mode to change your reading position or zoom?")
@@ -2466,7 +2480,7 @@ export default function ChatDock({
     askConfirm({
       ...newChatQuestion(next), confirmLabel: t("New chat"),
       onConfirm: async () => {
-        setVoice(false);
+        endVoice();
         if (next.kind === "computer") {
           try {
             await newComputerChat(chatKey);
@@ -2681,7 +2695,7 @@ export default function ChatDock({
     historyAction,
     { id: "new", icon: PlusIcon, label: t("New chat"),
       disabled: !!side.shown || side.working || side.chat.busy || !side.chat.conversation,
-      onClick: async () => { setVoice(false); if (await side.chat.newChat()) clearSentDraft(); },
+      onClick: async () => { endVoice(); if (await side.chat.newChat()) clearSentDraft(); },
       title: shownWhy || (side.working ? t("Stop {agent} or wait for it to finish to start a new chat", { agent: side.label })
         : t("New chat — keeps this conversation in history and starts a fresh one")) },
   ];
@@ -3048,12 +3062,13 @@ export default function ChatDock({
           </div>
         ) : null}
         {voice && voiceModeEnabled ? (
-          <LazyBoundary fallback={<button type="button" className="uiBtn sm" onClick={() => setVoice(false)}>
+          <LazyBoundary fallback={<button type="button" className="uiBtn sm" onClick={endVoice}>
             {t("Cancel")}
           </button>}>
-            <VoiceView channel={channel} workspace={workspaceControls} settings={voiceSettings} engines={engines}
+            <VoiceView channel={channel} destination={voiceDestination} pdfFile={pdfFile} url={doc?.url} agentId={agent.id}
+              settings={voiceSettings} engines={engines}
               reveal={!active ? reveal : null} title={pageTitle}
-              scope={JSON.stringify([chatKey, pdfFile, agent.id])} scopeReady={loadedFor === chatKey}
+              scope={chatKey} scopeReady={loadedFor === chatKey}
               computer={onComputer} chatAvailable={!!(onComputer || (canTakeQueued && voiceRole?.state !== "missing"))} pdfRef={voicePdfRef}
               openSettings={openSettings} onSave={saveVoiceTurn}
               onReceipt={(message) => { if (chatKeyRef.current === chatKey) setStatus(message); }}
@@ -3062,7 +3077,7 @@ export default function ChatDock({
                 || chatDocs.length || chatIncludeNotes || chatExtensions.length || chatNotes?.length)}
               conversation={dictationChat} last={transcriptMessages.at(-1)} busy={replying}
               approvalAnswered={answeredApprovals.has(transcriptMessages.at(-1)?.approval?.id)}
-              failed={onComputer && lastTurn !== "done"} stop={stop} onEnd={channel ? workspaceVoice.end : () => setVoice(false)}
+              failed={onComputer && lastTurn !== "done"} stop={stop} onEnd={endVoice}
               onVoiceApproval={(id, decision, request) => {
                 const card = request.currentApproval?.();
                 if (decision === "once" && (!toolsEnabled || !card?.perm || !perm(card.perm))) return false;
@@ -3247,7 +3262,7 @@ export default function ChatDock({
           ) : voiceModeEnabled && !chatInput.trim() && !dictation && (!closed || engines.length > 0) && !openingSession && !replying ? (
             <button key="voice" className="uiBtn chatCircleBtn chatVoiceBtn" type="button" onMouseDown={keepSelection}
               onPointerEnter={VoiceMode.preload} onFocus={VoiceMode.preload}
-              onClick={workspaceVoice ? workspaceVoice.open : () => setVoice(true)} title={t("Start voice mode")} aria-label={t("Start voice mode")}>
+              onClick={workspaceVoice ? workspaceVoice.open : () => setLocalVoice(true)} title={t("Start voice mode")} aria-label={t("Start voice mode")}>
               <VoiceIcon size={20} />
             </button>
           ) : (

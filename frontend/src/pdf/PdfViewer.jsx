@@ -711,7 +711,7 @@ export async function openPdfDocument(url, { ranged = false } = {}) {
 // labelsRef.current() then answers the document's {labels, pageCount},
 // the page a quote is cited at (docs/dev/citations.md).
 function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef, onJump, onHighlightJump, onLinkHighlight, onSelectionFinished, onAreaSelection, onPenSelection, onHighlightContext, onHighlightThread, searchRef, captureRef, onEffectiveScale, onZoomTo, findMarks, onExternalLink, onLinkContext, onBeforeLinkJump, onLoadState, retryRef, areaMode, areaKey = "Mod", peekKey = "Alt", hideEmbeddedAnnots, darkPage = false, translateKey = "", translateScope = null, translateParallel = 3, onTranslate, onTranslateSelection = null, onTranslateBrief, onTranslateLookup, translateRecall = null, translateKeeps = true, onAddTerm = null, translateCtlRef, onTranslateState, onParagraphContext, selTranslate = "", translateLangLabel = "", selComment = false, highlighter = "", onHighlightAction, moveMode = false, extendId = "", onJoinHighlight, marks, flashHighlightId = null, smoothWheel = false, linkPreviewHover = true, commentMargin = null, anchors = null, marginRef = null, onMarginLost, onPageInView, pageFlow = "down", zoomHeight = 200, onZoomHeight, onZoomChange, onAcceptHighlight, onPlaceHighlight, onMoveHighlight, onDiscardHighlight, discardOf, onUndoReview, reviewPosition = null, reviewNote = null, onReviewFollow, onReviewWaiting, fileId = "", pageId = "", readerRef = null,
-  onMarkDone, citeQuote = null, labelsRef = null, selectable = false, onOutlineChange, onToggleOutline, outlineOpen: dockOpen, paneFind, voiceReaders }) {
+  onMarkDone, citeQuote = null, labelsRef = null, selectable = false, onOutlineChange, onToggleOutline, outlineOpen: dockOpen, paneFind }) {
   const tools = usePageTools(), { ink, text } = tools;
   const viewerRef = useRef(null);
   // Which way the pages run (pdf/pageLayout.js; Settings → Reading & editing ›
@@ -2494,23 +2494,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     setVoiceHit(null);
     return () => { voiceCursorRef.current = null; };
   }, [pdfDoc, url, pageId, ocrRev]);
-  // A split view has its own zoom, search, translation and scroll state.
-  // Register the mount, not just the page id. Reopening the same PDF
-  // invalidates a command that was waiting on its previous viewer.
-  const paneReader = useRef(null);
-  const handle = readerRef || paneReader;
-  useLayoutEffect(() => {
-    if (!voiceReaders || !pdfDoc || !pageId || displayedUrl !== url) return;
-    const mount = { pageId, fileId, url, viewerRef, handle, primary: !!readerRef };
-    const node = viewerRef.current;
-    voiceReaders.mounted.set(handle, mount);
-    if (node) voiceReaders.observer?.observe(node);
-    return () => {
-      voiceReaders.mounted.delete(handle);
-      if (node) voiceReaders.observer?.unobserve(node);
-    };
-  }, [voiceReaders, pageId, url, fileId, pdfDoc, displayedUrl, handle, readerRef]);
-  useImperativeHandle(handle, () => ({
+  useImperativeHandle(readerRef, () => ({
     review: openReview,
     // Provide the current view to the lazy voice controller. No stale
     // document or selection can be captured while a new file is loading.

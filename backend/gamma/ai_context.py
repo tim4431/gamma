@@ -2627,8 +2627,6 @@ def gather_inputs(ws: str, payload, allow_native: bool,
                     selected = {"selection": {"passages": located}}
                 focus = (getattr(payload, "voice_page", None)
                          if getattr(payload, "voice", False) and page_id == payload.page_id else None)
-                if getattr(payload, "voice", False) and getattr(payload, "voice_engine", "") == "live":
-                    focus = next((w.page for w in getattr(payload, "voice_windows", ()) if w.page_id == page_id), focus)
                 document_text, cover, reader = _reader_excerpt(ws, doc_id, text_budget, focus, windows)
                 if reader:
                     message_sections.append(f'Reader excerpt of "{title}" (Gamma page ID: {page_id}):\n{reader}')

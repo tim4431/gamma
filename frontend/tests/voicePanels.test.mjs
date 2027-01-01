@@ -7,6 +7,32 @@ import { runVoiceTool, voiceTools } from "../src/chat/voiceTools.js";
 
 const scroll = (text, last) => readerCall(parseVoiceCommand(text), 3, { last });
 
+test("Live panel commands are local, permission checked and cannot address another pane", async () => {
+  const calls = [];
+  const context = { live: true, links: [], permission: () => "allow", panels: {
+    panel: (id, show) => calls.push([id, show]), settings: () => calls.push("settings"), search: () => calls.push("search"),
+  } };
+  const run = (text) => runVoiceTool(context, panelCall(text), new AbortController().signal);
+  assert.equal(readerResult(await run("打开目录")), "Showing the outline panel.");
+  assert.equal(readerResult(await run("关闭 AI 聊天")), "Hid the chat panel.");
+  await run("Open settings");
+  await run("打开全局搜索");
+  assert.deepEqual(calls, [["outline", true], ["chat", false], "settings", "search"]);
+  for (const text of ["关闭设置", "打开右边的笔记", "显示窗口编号", "打开文件并总结", "不要关闭聊天"]) {
+    assert.equal(panelCall(text), null);
+  }
+  context.permission = () => "ask";
+  context.confirm = (key, _signal, prompt) => {
+    assert.equal(key, "show");
+    assert.equal(prompt, "workspace_ui");
+    return false;
+  };
+  assert.deepEqual(await run("打开评论"), { error: "denied" });
+  context.permission = () => "off";
+  assert.deepEqual(await run("隐藏笔记"), { error: "unavailable" });
+  assert.equal(calls.length, 4);
+});
+
 test("spoken scrolling chooses a panel, direction and distance without interpreting compound questions", () => {
   for (const [text, panel, direction, screens] of [
     ["往下滑。继续", "pdf", "down", 1], ["继续，往下滑。", "pdf", "down", 1],

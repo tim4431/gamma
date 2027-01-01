@@ -78,13 +78,19 @@ export function parseVoiceCommand(transcript) {
     || /^(?:高亮|highlight)(?:这段(?:话|文字|文本)?|这句话|选区|选中的?(?:内容|文字|文本|部分))?$/.test(zh)
     || /^把这段(?:话|文字|文本)?高亮$/.test(zh)) return { type: "highlight" };
 
-  const absolute = /^(?:跳到|翻到|转到|到)第?(.+)页$/.exec(zh) || /^第(.+)页$/.exec(zh)
+  const pageCommand = zh.replace(/^(?:请你?|麻烦你?)?(?:帮我|给我)?(?:再|继续)?/, "").replace(/(?:吧|谢谢)$/, "");
+  const absolute = /^(?:跳到|翻到|转到|到)第?(.+)页$/.exec(pageCommand) || /^第(.+)页$/.exec(pageCommand)
     || /^(?:go|jump|turn) to page (\w+)$/.exec(phrase);
   const ordered = /^(?:go|jump|turn) to the (\w+) page$/.exec(phrase);
   const page = targetNumber(absolute, ordered);
   if (page) return { type: "page", page };
 
-  const relative = /^(?:往|向|翻到|跳到)?([上下前后回])(?:滑|翻|滚动)?(.*)页$/.exec(zh)
+  const forward = /^翻([零一二两三四五六七八九十百\d]*)页$/.exec(pageCommand);
+  if (forward) {
+    const delta = forward[1] ? spokenNumber(forward[1]) : 1;
+    if (delta) return { type: "move", delta };
+  }
+  const relative = /^(?:往|向|翻到?|跳到)?([上下前后回])(?:滑|翻|滚动)?(.*)页$/.exec(pageCommand)
     || /^(?:go to the )?(next|previous) page$/.exec(phrase)
     || /^(?:page|scroll) (up|down)$/.exec(phrase)
     || /^(?:(?:scroll|move|go|skip) )?(down|up|forward|back|backward)(?: (\w+))? pages?$/.exec(phrase);

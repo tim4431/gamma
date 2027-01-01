@@ -1794,14 +1794,11 @@ call controls in a floating capsule. Its `VoiceOrb` uses the same input and
 output meter as the docked view. Mute and reduced motion suspend animation.
 The chevron expands the controls independently. Returning to Chat reuses the call.
 
-`chat/voicePanes.js` captures visible PDF mounts, physical pages and
-geometry on the speech timeline. `chat/voiceWorkspace.js` resolves the
-caller's window numbers, positions and titles in that snapshot. For
-example, “right” can refer to both windows in a stack. Clarify with the
-numbers on screen. Bind the choice to the same mounted viewer even if
-the layout changes. Preflight the whole request before dispatching
-commands through `voiceTools.js`. Independent navigation runs in parallel.
-Commands on the same reader and modal confirmations run serially.
+Single-purpose navigation such as “next page” or “go to page five” runs
+through `chat/voiceCommands.js` and the active PDF reader. Panel commands
+use `chat/voicePanels.js`. Both paths check permissions before acting and
+leave the chat transcript and any running reply alone. A combined request
+to turn a page and explain a figure goes to Chat.
 
 - [Client delegation](https://developers.openai.com/api/docs/guides/live-delegation)
   supplies a task ID and timestamp. Match the latest caller phrase up to the event's
@@ -1850,9 +1847,8 @@ Commands on the same reader and modal confirmations run serially.
   An explicit request to ask Chat goes through the regular chat agent.
   [Library PDF navigation](ai_tools.md#find_library_paper-both-scopes)
   lets that agent find the title and request the same checked switch
-  after its reply. Keep the call and the spoken dialogue. Load the target
-  conversation's own permissions before the next question. A side request
-  uses `openBeside` with the selected pane or split direction.
+  after its reply. Keep the call, reset the dialogue and load the target
+  conversation's own permissions before the next question.
 - For Gamma AI, `tool_states(confirm_changes=True)` keeps disabled tools
   off. A Live request can carry the conversation's explicit
   [Allow choices](#conversation-permissions) for built-in edits.
@@ -1935,15 +1931,11 @@ call's caller and Live captions, reader results and spoken chat answers.
 Gamma Chat requests and corrections carry the prior exchanges in
 `voice_dialogue` (up to 20 entries of 600 characters, 6,000 total from the
 client). This includes speech that never triggered a delegation. The
-current utterance stays separate. Mark each view change in the dialogue.
-The buffer clears on mute and disconnect. It stays out of saved history and computer agent
+current utterance stays separate. The buffer clears on mute, document
+switch and disconnect. It stays out of saved history and computer agent
 requests. Older clients can still send `voice_recent`.
 
-For an explicit comparison or window-specific question, `voice_windows`
-binds the window numbers and physical PDF pages to documents already in
-`pages` or the focused page. The server rejects extra or duplicate targets.
-The existing document budget covers all requested excerpts. These anchors
-let `plan_handoff` prepare the task locally. Otherwise, when there is prior dialogue or chat history, `plan_handoff` uses a
+When there is prior dialogue or chat history, `plan_handoff` uses a
 short, metered call on the selected voice chat model without tools or
 attachments. It resolves the current request into a task. The same draft
 goes into the current turn as an untrusted interpretation and into the
@@ -1992,11 +1984,10 @@ The Chat adapter stays mounted in its detached portal while the call is
 active, including across the compact breakpoint. Realtime ends when Chat
 becomes inactive. A drag or menu can consume Escape before the voice handler.
 
-Switching views releases pending reader actions, choices and batch
-approvals. A pending Gamma reply keeps its original chat and card. Return
-to that chat to steer it or decide on the card. A background answer carries
-its source and cannot complete another task. Closing Chat leaves Live
-connected. Hiding the browser tab, signing out, changing workspace or voice
+Closing Chat leaves Live connected. The adapter ends the call before
+publishing actions for a different document, file or agent. A validated
+library jump is the exception for a new document. A manual conversation
+switch, hiding the browser tab, signing out, changing workspace or voice
 engine, or ending voice mode stops capture and playback immediately. A
 connected Live call sends `session.close` and waits up to three seconds
 for `session.closed` before releasing the peer.

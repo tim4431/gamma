@@ -24,6 +24,14 @@ const chatScroll = tool("scroll_chat", "Scroll the chat transcript without chang
 const panel = tool("show_panel", "Reveal Chat or this document's notes. Optionally focus the note just saved.", "show",
   { panel: choice("notes", "chat"), focus: choice("recent") }, ["panel"],
   (c, args) => args.panel === "chat" ? c.showChat() : c.openNotes(args.focus ? c.recentNote : null));
+const controlPanel = tool("control_panel", "Show or hide a reading panel, or open Settings or global search.", "show",
+  { panel: choice("outline", "highlights", "comments", "files", "chat", "notes", "settings", "search"),
+    action: choice("show", "hide") }, ["panel", "action"],
+  (c, { panel, action }) => {
+    if (panel === "settings" || panel === "search") c.panels[panel]();
+    else if (!c.panels.panel(panel, action === "show")) return { error: "unavailable" };
+    return { panel, hidden: action === "hide" };
+  });
 const reader = [
   tool("get_reader_state", "Get the current PDF page, total pages, zoom percent and layout.", "view", {}, [],
     (c) => c.pdf({ type: "status" })),
@@ -88,6 +96,7 @@ function offered(context) {
   if (context.live && context.openPaper && context.papers) list.push(libraryPaper);
   if (context.live && context.scrollChat) list.push(chatScroll);
   if (context.live && (context.showChat || context.openNotes)) list.push(panel);
+  if (context.live && context.panels) list.push(controlPanel);
   return list.filter(({ permissions }) => permissions.every((key) => context.permission(key) !== "off"));
 }
 
@@ -101,28 +110,20 @@ function valid(value, schema) {
   return typeof value === "string" && value.trim().length > 0 && value.length <= schema.maxLength;
 }
 
-// Preflight a whole set of reader commands before invoking any of them.
-// This is not consent. Dispatch still checks permissions at execution time.
-export function checkVoiceTool(context, call) {
+export async function runVoiceTool(context, call, signal, current = () => context) {
   const entry = offered(context).find((t) => t.schema.name === call.name);
-  if (!entry) return { error: "unavailable" };
+  if (!entry || signal.aborted) return { error: "unavailable" };
   const { properties, required } = entry.schema.parameters;
   let args;
   try { args = JSON.parse(call.arguments); } catch { return { error: "invalid" }; }
   if (!args || typeof args !== "object" || Array.isArray(args)
     || required.some((k) => !Object.hasOwn(args, k))
     || Object.entries(args).some(([k, value]) => !Object.hasOwn(properties, k) || !valid(value, properties[k]))) return { error: "invalid" };
-  if (call.name === "zoom_pdf" && args.mode === "percent" && !args.percent) return { error: "invalid" };
-  return { entry, args };
-}
 
-export async function runVoiceTool(context, call, signal, current = () => context) {
-  if (signal.aborted) return { error: "unavailable" };
-  const { entry, args, error } = checkVoiceTool(context, call);
-  if (error) return { error };
   let latest = context;
   const recent = entry === panel && args.focus ? context.recentNote : null;
   const approved = new Set();
+  if (entry === controlPanel && args.action === "hide" && ["settings", "search"].includes(args.panel)) return { error: "invalid" };
   if (entry === chatScroll && args.screens != null && ["top", "bottom"].includes(args.direction)) return { error: "invalid" };
   if (entry === panel && (args.panel === "chat" ? !context.showChat || args.focus
     : !context.openNotes || (args.focus && !context.recentNote))) return { error: "unavailable" };
@@ -147,7 +148,8 @@ export async function runVoiceTool(context, call, signal, current = () => contex
   for (const permission of entry.permissions) {
     if (approved.has(permission)) continue;
     if (permission !== "comment" && latest.permission(permission) !== "ask") continue;
-    if (!await latest.confirm(permission, signal) || signal.aborted) return { error: "denied" };
+    const prompt = entry === controlPanel || entry === panel ? "workspace_ui" : undefined;
+    if (!await latest.confirm(permission, signal, prompt) || signal.aborted) return { error: "denied" };
     approved.add(permission);
     latest = current();
     if (!offered(latest).includes(entry)) return { error: "unavailable" };
@@ -155,7 +157,8 @@ export async function runVoiceTool(context, call, signal, current = () => contex
   if (entry.permissions.some((p) => latest.permission(p) === "ask" && !approved.has(p))) return { error: "denied" };
   if (entry === panel && (args.panel === "chat" ? !latest.showChat
     : !latest.openNotes || (args.focus && latest.recentNote !== recent))) return { error: "unavailable" };
-  const result = await entry.run(entry === libraryPaper || entry === chatScroll || entry === panel ? latest : context, args, signal, call);
+  const useLatest = [libraryPaper, chatScroll, panel, controlPanel].includes(entry);
+  const result = await entry.run(useLatest ? latest : context, args, signal, call);
   if (!result || signal.aborted) return { error: "unavailable" };
   const limit = Math.min(4000, context.readLimit || 4000);
   if (result.text?.length > limit) return { ...result, text: result.text.slice(0, limit), truncated: true };

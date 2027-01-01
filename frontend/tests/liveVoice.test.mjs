@@ -772,20 +772,40 @@ test("Live can stop an active agent and operate the reader without a delegated e
   assert.deepEqual(c.steered, []);
 });
 
-test("a toolbar call seeds only the starting chat even if it loads after the connection", (t) => {
-  const context = { chat: true, scope: "a", scopeReady: false, permission: () => "allow", history: [] };
-  const c = session(t, { context: () => context });
-  context.history = [{ role: "user", text: "First question" }];
-  c.documentReady();
-  c.documentReady();
-  assert.equal(c.sent.filter((e) => e.content.includes("First question")).length, 1);
-  context.history = [{ role: "user", text: "Unrelated private question" }];
-  c.documentChanged(false, "b");
-  c.documentReady();
-  assert.doesNotMatch(JSON.stringify(c.sent), /Unrelated/);
+test("direct page turns avoid both Chat and steering, even without a delegation", async (t) => {
+  const c = session(t, { context: () => ({ chat: true, document: true, pdf: true }) });
+  c.input("翻页", 100);
+  c.tick(2000);
+  await Promise.resolve();
+  assert.deepEqual(c.commands, [{ name: "turn_pdf_pages", arguments: '{"delta":1}' }]);
+  assert.deepEqual(c.asked, []);
+  c.input("翻到第 5 页并解释这张图", 3000);
+  c.delegate("explain", 3300);
+  c.tick();
+  assert.deepEqual(c.asked, [{ text: "翻到第 5 页并解释这张图", page: 3 }]);
+  c.input("帮我翻到第 2 页", 5500);
+  c.delegate("move", 5700);
+  c.tick();
+  assert.deepEqual(c.commands[1], { name: "go_to_pdf_page", arguments: '{"page":2}' });
+  assert.deepEqual(c.steered, []);
+  assert.equal(c.asked.length, 1);
 });
 
-test("a document change keeps spoken references, cancels stale actions and does not read another chat", (t) => {
+test("a hidden chat loads before its history is shared, once per document", (t) => {
+  const context = { chat: true, scopeReady: false, permission: () => "allow",
+    history: [{ role: "user", text: "Still loading" }] };
+  const c = session(t, { context: () => context });
+  assert.doesNotMatch(JSON.stringify(c.sent), /Still loading/);
+  context.history = [{ role: "user", text: "Current question" }];
+  c.documentReady();
+  c.documentReady();
+  assert.equal(c.sent.filter((e) => e.content.includes("Current question")).length, 1);
+  context.history = [{ role: "user", text: "New paper" }];
+  c.documentChanged(true);
+  assert.equal(c.sent.filter((e) => e.content.includes("New paper")).length, 1);
+});
+
+test("prior chat prose reaches Live only with read access and a document change drops stale tasks", (t) => {
   const context = { chat: true, document: true, permission: () => "allow", history: [
     { role: "user", text: "What about SDB?" },
     { role: "ai", text: "Beam [source](/?page=hidden&pdf_page=2)", actions: [{ result: "private" }] },
@@ -805,71 +825,7 @@ test("a document change keeps spoken references, cancels stale actions and does 
   assert.doesNotMatch(JSON.stringify(c.sent), /other secret/);
   c.input("解释这篇论文", 4400);
   c.tick(2000);
-  assert.equal(asks.length, 1);
-  assert.deepEqual(asks[0].slice(0, 2), ["解释这篇论文", 3]);
-  assert.ok(asks[0][2].some((r) => r.speaker === "caller" && r.text === "SDB 的出处？"));
-  assert.ok(asks[0][2].some((r) => r.speaker === "reader" && /view changed/.test(r.text)));
-  assert.doesNotMatch(JSON.stringify(asks), /other secret|private|hidden/);
-});
-
-test("muted navigation does not disclose visited paper titles or seed future requests", (t) => {
-  const context = { scope: "a", chat: true, permission: () => "allow" };
-  const asks = [];
-  const c = session(t, { context: () => context, ask: (...args) => asks.push(args) });
-  c.mute(true);
-  context.title = "Private paper while muted";
-  context.scope = "b";
-  c.documentChanged(true, "b");
-  assert.doesNotMatch(JSON.stringify(c.sent), /Private paper/);
-  c.mute(false);
-  c.input("Explain this paper", 600);
-  c.delegate("a-question", 900);
-  c.tick();
-  assert.equal(asks.length, 1);
-  assert.deepEqual(asks[0][2], []);
-});
-
-test("Live keeps streams in their own chat while the caller changes views", (t) => {
-  const context = { scope: "a", title: "Paper A", chat: true, permission: () => "allow" };
-  const c = session(t, { context: () => context });
-  const request = { progress() {}, controller: new AbortController() };
-  c.input("解释这篇论文", 100);
-  c.delegate("first", 400);
-  c.tick();
-  context.scope = "b";
-  context.title = "Paper B";
-  c.documentChanged(true, "b", request);
-  assert.deepEqual(c.state().background, [{ title: "Paper A", waiting: false }]);
-  assert.equal(c.state().working, false);
-  c.progress({ approval: { id: "approve-a", tool: "draw", perm: "draw" } }, false, "a");
-  assert.deepEqual(c.state().background, [{ title: "Paper A", waiting: true }]);
-  c.input("请总结这篇论文", 1300);
-  c.delegate("second", 1600);
-  c.tick();
-  assert.equal(c.asked.length, 2);
-  assert.deepEqual(c.steered, []);
-  c.read("A's answer", "", "a");
-  assert.equal(c.state().working, true, "the background answer does not close the foreground job");
-  assert.equal(c.state().background, undefined);
-  assert.match(c.sent.at(-1).content, /Paper A.*A's answer/);
-  c.read("B's answer", "", "b");
-  assert.equal(c.sent.at(-1).delegation_id, "second");
-  assert.equal(c.state().working, false);
-});
-
-test("returning restores only that task and ending releases remaining background voice handles", (t) => {
-  const context = { scope: "a", chat: true };
-  const c = session(t, { context: () => context });
-  c.input("解释这篇论文", 100);
-  c.delegate("job", 400);
-  c.tick();
-  const request = { progress() {}, controller: new AbortController() };
-  c.documentChanged(true, "b", request);
-  assert.equal(c.documentChanged(true, "a"), request);
-  assert.equal(c.state().working, true);
-  c.documentChanged(true, "c", request);
-  c.dispose();
-  assert.ok(request.controller.signal.aborted);
+  assert.deepEqual(asks, [["解释这篇论文", 3, []]]);
 });
 
 test("mute clears uncommitted input, close invalidates pending approvals and late answers", async (t) => {
