@@ -670,8 +670,7 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
       await tabIn(page.locator(".topbar"), "Lecture notes").locator(".tabClose").click();
       // the close goes back to the library the notes were opened from, as it always did
       await until(() => !blockOf(page), { what: "the library, where the notes were opened from" });
-      await tabIn(page.locator(".topbar"), "Split paper").click();
-      await until(() => blockOf(page) === paper.id, { what: "the paper is the page on screen" });
+      // Split straight from the library, with no active tab in this pane.
       await tabIn(page.locator(".topbar"), "Split paper").click({ button: "right" });
       await page.getByRole("menuitem", { name: "Split right" }).click();
       await until(async () => (await groups(page).count()) === 2 && !blockOf(page), { what: "an empty live group" });

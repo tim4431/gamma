@@ -45,6 +45,7 @@ import { inkBySheet, sheetsOf } from "../notebook/notebook.js";
 import { BlockTree } from "../editor/BlockTree";
 import { highlightKey, noteRows } from "../editor/noteRows.js";
 import { PageTitle } from "../editor/PageTitle";
+import { StatusPill } from "../shared/ui/StatusPill.jsx";
 import { useWatchPage } from "../chat/noteReview.js";
 import { pageReading, useReading } from "../editor/pageReading.js";
 import { ReviewModeStandIn } from "../editor/ReviewMode";
@@ -96,7 +97,7 @@ export function notesPlaceOf(list) {
 // `canWrite`, the workspace's (the page's own Reading,
 // editor/pageReading.js, is the view's to know: such a page shows as a
 // viewer's).
-export default function PagePane({ pageId, title, kept, dock = false, stay = false, target, onTargetApplied, overlay, scroll, startPage = 0, zoom: zoomIn = "page-width",
+export default function PagePane({ pageId, title, kept, listedDoc, dock = false, stay = false, target, onTargetApplied, overlay, scroll, startPage = 0, zoom: zoomIn = "page-width",
   pdfHidden = false, notebookView = false, notesPlace = null, shared, onScroll, onZoom, onNotesPlace, onActivate }) {
   // The agents' changes on the page shown are read while it shows
   // (chat/noteReview.js), so a press that makes it live finds them drawn.
@@ -106,6 +107,7 @@ export default function PagePane({ pageId, title, kept, dock = false, stay = fal
   const [page, setPage] = useState(() => {
     return kept ? { id: pageId, ...kept, error: "" } : { id: null, block: null, children: EMPTY, error: "" };
   });
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let on = true;
     const since = pageReading.mark();
@@ -116,8 +118,12 @@ export default function PagePane({ pageId, title, kept, dock = false, stay = fal
       setPage({ id: pageId, block: data.block, children: overlay ? overlay(pageId, children) : children, error: "" });
     }, (err) => { if (on) setPage((p) => (p.id ? p : { id: pageId, block: null, children: EMPTY, error: err?.message || String(err) })); });
     return () => { on = false; };
-  }, [pageId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const doc = useMemo(() => pageDocument(page.block), [page.block]);
+  }, [pageId, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A restored tab has no in-memory tree yet. Its library entry already
+  // identifies the PDF, so it can paint while the notes and marks arrive.
+  // The full tree, including a removed or replaced file, takes precedence.
+  const doc = useMemo(() => !page.id && !dock && isPdf(listedDoc) ? listedDoc : pageDocument(page.block),
+    [page, dock, listedDoc]);
   const url = isPdf(doc) ? documentViewerUrl(doc) : "";
   const sheets = useMemo(() => (viewerOf(doc?.format, doc) ? EMPTY : sheetsOf(page.children)), [doc, page.children]);
   // What shows, by the live page's rule (documents/documentView.js): a
@@ -199,8 +205,16 @@ export default function PagePane({ pageId, title, kept, dock = false, stay = fal
   }), [press, canWrite]);
 
   let body;
-  if (page.error) body = <div className="pagePaneHint">{t("Could not open this page: {message}", { message: page.error })}</div>;
-  else if (!page.id) body = <div className="pagePaneHint" aria-busy="true" />;
+  if (page.error) body = (
+    <div className="pagePaneHint" role="alert">
+      {t("Could not open this page: {message}", { message: page.error })}
+      <button type="button" className="uiBtn sm" onClick={() => {
+        setPage({ id: null, block: null, children: EMPTY, error: "" });
+        setAttempt((n) => n + 1);
+      }}>{t("Retry")}</button>
+    </div>
+  );
+  else if (!page.id && !view.shown) body = <div className="pagePaneHint" role="status" aria-busy="true">{t("Loading…")}</div>;
   else if (view.shown && view.spec?.host) {
     body = <DocumentPane view={view} render={{
       pdf: () => <PdfView pageId={pageId} url={url} fileId={fileHash(doc)} children_={page.children} marks={marks} zoomIn={zoomIn} scroll={scroll} startPage={startPage}
@@ -235,6 +249,8 @@ export default function PagePane({ pageId, title, kept, dock = false, stay = fal
 // words its pages read (pdf/ocrState.js).
 function PdfView({ pageId, url, fileId, children_, marks, zoomIn, scroll, startPage, target, onTargetApplied, shared, onScroll, onZoom, reportRef, zoomRef }) {
   const wrapRef = useRef(null);
+  const retryRef = useRef(null);
+  const [loading, setLoading] = useState(null);
   const searchRef = useRef(null);
   const translateCtl = useRef(null);
   const [translation, setTranslation] = useState({});
@@ -258,7 +274,14 @@ function PdfView({ pageId, url, fileId, children_, marks, zoomIn, scroll, startP
   const highlights = useMemo(() => pageHighlights(children_, NO_COUNTS), [children_]);
   const scroller = () => wrapRef.current?.querySelector(".pdfViewer");
   const onLoadState = (loadUrl, st) => {
-    if (loadUrl !== url || (st.phase !== "layout" && st.phase !== "rendered")) return;
+    if (loadUrl !== url) return;
+    if (st.phase === "open") setLoading({ spinner: true, msg: t("Preparing document…") });
+    if (st.phase === "error") setLoading({
+      error: true, msg: t("PDF load failed — {error}", { error: st.detail || t("unknown error") }),
+      action: { label: t("Retry"), run: () => retryRef.current?.() },
+    });
+    if (st.phase === "painted") setLoading(null);
+    if (st.phase !== "layout" && st.phase !== "rendered") return;
     const entry = restoreRef.current, el = scroller();
     if (!entry || !el) return;
     if (entry.page) {
@@ -293,6 +316,7 @@ function PdfView({ pageId, url, fileId, children_, marks, zoomIn, scroll, startP
     .filter(({ id, at }) => at === "bar" && (id === "zoom" || (id === "translate" && shared?.pdfTranslation)));
   return (
     <div className="viewerWrap pagePaneViewer" ref={wrapRef}>
+      <StatusPill pill={loading} />
       {tools.length ? (
         <div className="pdfCtlBox pdfZoomOverlay">
           {tools.map(({ id }) => id === "zoom"
@@ -301,7 +325,7 @@ function PdfView({ pageId, url, fileId, children_, marks, zoomIn, scroll, startP
         </div>
       ) : null}
       <PdfViewer url={url} highlights={highlights} marks={marks} pdfScaleValue={zoom}
-        selectable searchRef={searchRef} paneFind={shared?.paneFind}
+        selectable searchRef={searchRef} paneFind={shared?.paneFind} retryRef={retryRef}
         citation={citation} onMarkDone={onMarkDone}
         {...shared?.pdfTranslation} translateScope={{ url, pageId, file: fileId, stored: !!docIdOf(url) }}
         translateCtlRef={translateCtl} onTranslateState={setTranslation}

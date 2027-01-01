@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { flushSync } from "react-dom";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { TabGroups } from "../workspace/TabGroups";
+import PagePane from "../workspace/PagePane.jsx";
 import { besideTabs, openBeside } from "../workspace/openBeside.js";
 import { usePaneReaders, usePinnedTools } from "../workspace/usePaneReaders.js";
 import { activate as activateGroupIn, activeGroup, arrangePane, groupById, groupOf, groupsOf, isSingle, joinAll, moveTab, moveTabs, normalizeLayout, reconcile as reconcileGroups, removeGroup, removeTab, reorderGroup, resizeSplit, singleLayout, splitGroup, stripTabs, tabOrder } from "../workspace/tabLayout.js";
@@ -395,7 +396,6 @@ import ListMotion from "../shared/ui/ListMotion";
 const McpAuthorization = lazySurface(() => import("../auth/McpConsent"), (m) => m.McpAuthorization);
 const StandbyPage = lazySurface(() => import("../auth/StandbyPage"), (m) => m.StandbyPage);
 const ChatDock = lazySurface(() => import("../chat/ChatDock"));
-const PagePane = lazySurface(() => import("../workspace/PagePane.jsx"));
 const SettingsDialog = lazySurface(() => import("../settings/SettingsDialog"));
 const GuideOverlay = lazySurface(() => import("../guide/GuideOverlay"));
 const HelpPanel = lazySurface(() => import("../help/HelpPanel.jsx"));
@@ -2696,12 +2696,17 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       if (shownTabId) goHome(true, true);
     }
   }
+  // Comparisons open the papers even if a reader previously hid a PDF.
+  function revealPanePdf(id, linked = false) {
+    if (!id || !(linked || isPdf(pagesById.get(id)?._doc) || (id === focusedBlockId && pdfUrl))) return;
+    if (pageLayoutsRef.current[id]?.pdfHidden) savePaneSettings(id, { pdfHidden: false });
+    if (id === focusedBlockId && pdfHidden) setPdfHidden(false);
+  }
   // An ordinary comparison leaves the current page (or library) live. A
   // selected pair opens its first page live. Register the new tabs and their
   // panes together so the tabs effect never puts both into the live pane.
   function openOtherPane(id, { first, target, title } = {}) {
     if (!allowBeside) return;
-    PagePane.preload();
     const prev = tabLayoutRef.current;
     const next = openBeside(prev, id, first);
     if (next === prev) return;
@@ -2709,10 +2714,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     setPaneTarget(target ? { ...target, pageId: id } : null);
     const added = (first ? [first, id] : [id]).map((pageId) => {
       const page = pagesById.get(pageId);
-      // Comparisons open the papers even if a reader previously hid a PDF.
-      if (pageLayoutsRef.current[pageId]?.pdfHidden && (isPdf(page?._doc) || (pageId === id && target))) {
-        savePaneSettings(pageId, { pdfHidden: false });
-      }
+      revealPanePdf(pageId, pageId === id && target);
       return { id: pageId, title: (page?.content || (pageId === id && title) || t("Untitled")).slice(0, 60) };
     });
     applyLayout(next, { retab: (tabs) => besideTabs(tabs, prev, next, added) });
@@ -2738,11 +2740,20 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     applyLayout(next, { retab: landIn(next, tabId) });
   };
   const moveTabsToGroup = (ids, groupId) => applyLayout(moveTabs(tabLayoutRef.current, ids, groupId));
-  const splitTabGroup = (groupId, side, tabId) => {
-    PagePane.preload();
-    const next = splitGroup(tabLayoutRef.current, groupId, side, tabId);
-    if (next === tabLayoutRef.current) return;
+  const splitTabGroup = (groupId, side, tabId, onlyTab) => {
+    const prev = tabLayoutRef.current;
+    // From the library the strip still has tabs, but no selected page.
+    const start = onlyTab ? activateGroupIn(prev, groupId, onlyTab, false) : prev;
+    const next = splitGroup(start, groupId, side, tabId);
+    if (next === start) return;
     applyLayout(next, { retab: tabId ? landIn(next, tabId) : undefined });
+    // Open the requested paper and the tab exposed behind it even if a
+    // prior session left its PDF closed. Leave unrelated panes alone.
+    if (tabId || onlyTab) {
+      revealPanePdf(tabId || onlyTab);
+      const from = tabId && groupOf(prev, tabId);
+      if (from?.active === tabId) revealPanePdf(groupById(next, from.id)?.active);
+    }
   };
   // A tab into a group of its own beside the one it is in: the tab menu's,
   // the bar menu's and the palette's Split right or down. The only tab of a group
@@ -2750,7 +2761,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // pick that group's page.
   const splitTab = (tabId, side) => {
     const g = groupOf(tabLayoutRef.current, tabId);
-    if (g) splitTabGroup(g.id, side, g.tabs.length === 1 ? null : tabId);
+    if (g?.tabs.length === 1) splitTabGroup(g.id, side, null, tabId);
+    else if (g) splitTabGroup(g.id, side, tabId);
   };
   const joinTabGroups = () => applyLayout(joinAll(tabLayoutRef.current));
   const arrangeTabGroup = (groupId, action) => applyLayout(arrangePane(tabLayoutRef.current, groupId, action));
@@ -3193,6 +3205,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const saved = pageLayoutsRef.current[pageId];
     return {
       pageId, title: openTabs.find((tab) => tab.id === pageId)?.title, kept: paneTrees.get(pageId),
+      listedDoc: pagesById.get(pageId)?._doc,
       overlay: (id, children) => collabRef.current.overlay(id, children),
       scroll: inThisFlow(tabScrollRef.current[pageId]) ? tabScrollRef.current[pageId] : undefined, startPage: readPosRef.current[pageId]?.page || 0,
       zoom: saved?.pdfScale || pdfScale, pdfHidden: !!saved?.pdfHidden, notebookView: nbViewPages.has(pageId),
@@ -13898,10 +13911,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           restorePane: () => arrangeTabGroup(shownGroupId, "restore"), ...stripGroups.strip,
         }}
         renderPane={(group) => (isExtensionTab(group.active) ? extensionSlot(group.active) : group.active ? (
-          <LazyBoundary key={group.active} fallback={<div className="pagePaneHint" aria-busy="true" />}>
-            <PagePane {...paneProps(group.active)} stay={toolsPinned}
-              onActivate={(target) => activateTabGroup(group.id, undefined, target)} />
-          </LazyBoundary>
+          <PagePane key={group.active} {...paneProps(group.active)} stay={toolsPinned}
+            onActivate={(target) => activateTabGroup(group.id, undefined, target)} />
         ) : (
           <div className="pagePaneEmpty">
             <p>{t("Nothing is open here. Drag a tab in, or open a page from the library.")}</p>

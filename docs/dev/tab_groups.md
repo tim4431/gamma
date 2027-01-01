@@ -22,8 +22,10 @@ the page fills the work area as it always did.
   around, or a new pane on the right. Each PDF offers zoom, selection,
   copying, translation and its own *Find in file* by the page counter.
 - **Splitting.** Choose *Split right* or *Split down* on a tab or its
-  strip, or in the command palette. The only tab in a group stays put
-  and a new pane opens the library. Drag a tab near any edge to split
+  strip, or in the command palette. This reopens the PDF of the tab
+  being split and any paper revealed behind it, even if its PDF was
+  previously closed. The only tab in a group stays put and a new pane
+  opens the library. Drag a tab near any edge to split
   there, into the middle to move it, or onto a strip to place it among
   the tabs. With two panes, *Move to the other pane* works from the menu.
   Once split, *Arrange panes* offers further splits, swap, change direction
@@ -225,10 +227,10 @@ they always did.
 
 ## What a group shows: `workspace/PagePane.jsx`
 
-App loads `PagePane` on demand, preloading it on a split or a request
-to open beside the active paper. A secondary pane uses it to draw a view
-of the page drawn with the live page view's own components, so that a
-press making it live changes nothing on screen. What it shows is the live
+App includes `PagePane` in its startup bundle so an open reader can
+split without fetching another script, even after the server updates.
+A secondary pane draws the page with the live page view's own components,
+so a press making it live changes nothing on screen. What it shows is the live
 page's rule: `documentView` (`documents/documentView.js`) over the page's
 document (`pageDocument`), its sheets, its notebook view and its closed
 pane, with `dock` forcing the notes; when the view shows a viewer,
@@ -239,7 +241,10 @@ notes. Unlike the live page, a closed PDF is not mounted here.
   laid over with the page's unsent edits through the collab session's
   `overlay`. A page this session left draws at once from what it held
   then (`keepPaneTree`, which `leaveCurrentPage` calls), before the
-  answer comes.
+  answer comes. A restored tab without a saved tree can start its PDF
+  from the library listing in parallel with that request. The returned
+  tree supplies the marks and the current document. Load errors offer
+  *Retry* in the affected pane without changing the active paper.
 - **A PDF.** The viewer the live page uses, with its highlights (link
   highlights with their target) and its marks built from the tree the
   way the live page builds them (`groupsBySurface`, `textBoxesBySurface`,

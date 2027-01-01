@@ -10,6 +10,74 @@ export async function comparePapers({ server, browser, user }) {
     return user.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: title, source_url: up.source_url } });
   }
 
+  async function twoTabs() {
+    user.ws = (await user.api("/api/workspaces", { method: "POST", body: { name: "Paper tabs" } })).id;
+    const tabs = [];
+    for (const title of ["Alpha", "Bravo"]) tabs.push({ id: (await paper(title)).id, title });
+    await user.api("/api/prefs/open-tabs", { method: "PUT", body: { value: tabs } });
+    return tabs;
+  }
+
+  await step("tab groups: Split right on a restored PDF tab paints before its notes arrive and retries a failed download in place", async () => {
+    const [alpha, bravo] = await twoTabs();
+    const ctx = await user.context(browser);
+    let unblock;
+    const notes = new Promise((resolve) => { unblock = resolve; });
+    try {
+      const page = await openPage(ctx, `${server.base}/?page=${bravo.id}&ws=${user.ws}`);
+      const main = page.locator(".tabLiveHost .textLayer span", { hasText: "Bravo section 1" });
+      await main.waitFor();
+      await page.route(`**/api/blocks/${alpha.id}/subtree*`, async (route) => {
+        await notes;
+        await route.continue();
+      });
+      let interrupted = false;
+      await page.route("**/api/uploads/*.pdf*", (route) => {
+        if (interrupted || route.request().method() !== "GET") return route.continue();
+        interrupted = true;
+        return route.abort("failed");
+      });
+      await page.locator(".topbar .tabStrip .tab", { hasText: "Alpha" }).click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Split right" }).click();
+      const ref = page.locator(".tabGroup:not(.live) .pagePaneViewer");
+      await ref.getByRole("button", { name: "Retry", exact: true }).click({ timeout: 10000 });
+      await ref.locator(".textLayer span", { hasText: "Alpha section 1" }).waitFor({ timeout: 10000 });
+      await ref.locator(".statusPill").waitFor({ state: "detached" });
+      assert(interrupted, "the failed request was retried");
+      const viewer = await ref.locator(".pdfViewer").elementHandle();
+      const ready = page.waitForResponse((res) => res.url().includes(`/api/blocks/${alpha.id}/subtree`));
+      unblock();
+      await ready;
+      assert(await viewer.evaluate((node) => node.isConnected), "the notes do not replace the reader");
+      assert(await main.isVisible(), "the live paper stayed open");
+      assertEq(new URL(page.url()).searchParams.get("block"), bravo.id);
+      assertNoProblems(page);
+    } finally { unblock(); await ctx.close(); }
+  });
+
+  await step("tab groups: Split down on the current PDF brings back the previously closed PDF behind it", async () => {
+    const [alpha, bravo] = await twoTabs();
+    const ctx = await user.context(browser);
+    try {
+      const page = await openPage(ctx, `${server.base}/?page=${bravo.id}&ws=${user.ws}`);
+      const tab = (name) => page.locator(".topbar .tabStrip .tab", { hasText: name });
+      const main = (name) => page.locator(".tabLiveHost .textLayer span", { hasText: name + " section 1" });
+      await main("Bravo").waitFor();
+      await tab("Alpha").click();
+      await main("Alpha").waitFor();
+      await page.locator(".tabLiveHost .pdfCloseBtn").click();
+      await page.locator(".tabLiveHost .viewerWrap.pdfHidden").waitFor({ state: "attached" });
+      await tab("Bravo").click();
+      await main("Bravo").waitFor();
+      await tab("Bravo").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Split down" }).click();
+      await page.locator(`.pagePane[data-page-id="${alpha.id}"] .textLayer span`, { hasText: "Alpha section 1" }).waitFor({ timeout: 10000 });
+      assert(await main("Bravo").isVisible(), "the new lower pane still shows Bravo");
+      assertEq(new URL(page.url()).searchParams.get("block"), bravo.id);
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
   await step("tab groups: read two PDFs side by side, select and find independently and keep the tools on one paper", async () => {
     user.ws = (await user.api("/api/workspaces", { method: "POST", body: { name: "Compare" } })).id;
     const papers = [await paper("Alpha"), await paper("Bravo")];

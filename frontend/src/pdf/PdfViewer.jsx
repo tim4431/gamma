@@ -23,7 +23,6 @@ import { knownScan, pageText } from "./pageText.js";
 import * as ocrState from "./ocrState.js";
 import * as translateState from "./translateState.js";
 import { langOfKey, sameModel } from "./translateRecall.js";
-import { TransLayer } from "./TransOverlay.jsx";
 import { maskedBlocks, maskedRuns } from "./transBlock.js";
 import { blockAt, blocksQuote, hasMenu, highlightOn, linksOff, marksOver, menuBlockAt, onBlocks, pageReading, paragraphMenu, sameHighlight, selectionBlocks, unitsOnPage } from "./transSelect.js";
 import { createPageScale } from "./pageScale.js";
@@ -98,6 +97,10 @@ function watchHostMenu(viewer) {
 // (HighlightReview.jsx), in a chunk of its own: fetched once the page
 // shows a highlight to review, so a hover or the Document menu finds it in.
 const HighlightReview = lazySurface(() => import("./HighlightReview.jsx"), (m) => m.HighlightReview);
+
+// Keep the reader itself available to every pane. Only translated pages
+// need the overlay's font matching, paint sampling and line fitting.
+const TransLayer = lazySurface(() => import("./TransOverlay.jsx"), (m) => m.TransLayer);
 
 // The engine: pdf.js (the legacy build, not the default one: it ships the
 // core-js polyfills the modern build assumes — Promise.withResolvers is
@@ -3230,9 +3233,11 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
           Laid out at its own reference scale; one transform carries it to
           the zoom layer's SCALE_VAR. */}
       {overlays && (transActive || transWorking || transFailed) && baseW && baseH ? (
-        <TransLayer key={transEntry.key} entry={transEntry} page={pageNumber} width={baseW} height={baseH}
-          working={transWorking} spanOf={transSpan} basePaints={basePaints} still={!selectable || toolArmed}
-          onMenu={onParaMenu ? onFailedMenu : null} />
+        <LazyBoundary key={transEntry.key}>
+          <TransLayer entry={transEntry} page={pageNumber} width={baseW} height={baseH}
+            working={transWorking} spanOf={transSpan} basePaints={basePaints} still={!selectable || toolArmed}
+            onMenu={onParaMenu ? onFailedMenu : null} />
+        </LazyBoundary>
       ) : null}
       {/* Leave selection off during a document swap or while a tool owns the pointer. */}
       {/* The page at scale 1, scaled up to the page box. Its size and
