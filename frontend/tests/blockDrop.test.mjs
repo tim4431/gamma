@@ -1,13 +1,13 @@
-// The drop line's store (editor/blockDrop.js): a dragover renders the line
-// only when the line moves, and a dragleave hides it a moment later unless
+// The preview store (editor/blockDrop.js): a dragover renders the slot
+// only when the destination changes. A dragleave hides it a moment later unless
 // the next row's dragover comes first.
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { blockDestination, blockDrop, blockDropZone, moveDroppedBlocks } from "../src/editor/blockDrop.js";
 import { flattenBlocks } from "../src/shared/model/blockModel.js";
 
-const beside = (top, above = true, depth = 0, id = "b1") => ({
-  placement: { type: "sibling", id, above }, depth, rect: { top, left: 10, right: 12 },
+const beside = (edge, above = true, depth = 0, id = "b1", parent = null) => ({
+  placement: { type: "sibling", id, above }, depth, anchor: { edge, parent }, previewText: "Note",
 });
 
 test("the middle of the text nests, both edges and the handle reorder", () => {
@@ -61,30 +61,32 @@ test("invalid targets, a stale selection and a move to the same gap leave the tr
   }
 });
 
-test("a dragover measuring the same line tells no one; another side, depth, row or place does", () => {
+test("dragover reuses the same slot until the anchor, parent or placement changes", () => {
   let renders = 0;
   const stop = blockDrop.subscribe(() => { renders += 1; });
   try {
-    blockDrop.show(beside(100));
+    const row = {}, next = {}, parent = {};
+    blockDrop.show(beside(row));
     assert.equal(renders, 1);
-    blockDrop.show(beside(100));
-    blockDrop.show(beside(100));
+    blockDrop.show(beside(row));
+    blockDrop.show(beside(row));
     assert.equal(renders, 1, "the pointer moved within the same half of the same row");
-    for (const next of [beside(100, false), beside(100, false, 1), beside(100, false, 1, "b2"), beside(140)]) blockDrop.show(next);
-    assert.equal(renders, 5);
+    for (const target of [beside(row, false), beside(row, false, 1), beside(row, false, 1, "b2"),
+      beside(next, false, 1, "b2"), beside(next, false, 1, "b2", parent)]) blockDrop.show(target);
+    assert.equal(renders, 6);
     blockDrop.show({ targetId: "b1", inside: true, offset: 4, rect: { top: 120, left: 10, width: 300 } });
     blockDrop.show({ targetId: "b1", inside: true, offset: 9, rect: { top: 120, left: 10, width: 300 } });
-    assert.equal(renders, 7, "inside a block, another gap");
+    assert.equal(renders, 8, "inside a block, another gap");
     blockDrop.show(null);
     blockDrop.show(null);
-    assert.equal(renders, 8);
+    assert.equal(renders, 9);
     assert.equal(blockDrop.get(), null);
   } finally {
     stop();
   }
 });
 
-test("a dragleave hides the line after a moment, unless the next row's dragover comes first", () => {
+test("a dragleave hides the preview after a moment, unless the next row's dragover comes first", () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   try {
     blockDrop.show(beside(100));
@@ -92,7 +94,7 @@ test("a dragleave hides the line after a moment, unless the next row's dragover 
     mock.timers.tick(40);
     blockDrop.show(beside(124));
     mock.timers.tick(200);
-    assert.deepEqual(blockDrop.get(), beside(124), "crossing into the next row keeps the line");
+    assert.deepEqual(blockDrop.get(), beside(124), "crossing into the next row keeps the slot");
     blockDrop.hideSoon();
     mock.timers.tick(200);
     assert.equal(blockDrop.get(), null, "left the notes");

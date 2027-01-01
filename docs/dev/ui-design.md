@@ -2961,8 +2961,8 @@ The grip takes a press along the full height of the first line. On a
 leaf it also reaches into the unused caret space. A read-only row has
 no handles.
 
-Dragging the grip carries a compact preview of the note or a selection
-count. In [blockDrop.js](../../frontend/src/editor/blockDrop.js) the top
+Dragging the grip dims the note at its old position.
+In [blockDrop.js](../../frontend/src/editor/blockDrop.js) the top
 and bottom 30% of a row (up to 18 px each) place the note before or after
 the entire branch. Moving 8 px into the middle of the text makes it the
 first child. The target tolerates 2 px of vertical drift and 4 px back
@@ -2973,12 +2973,14 @@ below the tree puts the note after the last top-level branch. A selected
 subtree cannot receive itself. The preview and the move share one placement.
 
 [BlockDropIndicator](../../frontend/src/editor/BlockDropIndicator.jsx)
-draws the line at the future fold caret, using the same `--note-indent`
-as the tree. A guide runs from the tinted parent to the ring at the start
-of the line. If the gap falls outside the pane, a small arrow points to
-it from the destination column at the edge of the pane. The overlay
-is clipped to Notes and leaves row geometry unchanged. A drop into a
-folded parent reveals its children in the current view.
+shows a single highlighted row with the grip and a preview of the note
+or the selection count. Its text lines up with the notes at the proposed
+depth. A lighter tint marks the receiving parent, so a top-level drop
+shows just the moving row. In the highlighted gap after a leaf, dragging
+16 px right nests the note, and dragging left brings it back to the
+leaf's level. A drop into a folded parent reveals its
+children in the current view. A picture, table or diagram dragged into
+the text still gets an insertion line at the gap inside the note.
 
 The comment button and the × (`.rowTools`) stand after the end of the row's
 first line, in a place of their own that is kept while they are out of sight, so

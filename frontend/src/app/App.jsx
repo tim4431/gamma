@@ -4575,19 +4575,14 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // `highlights`); a request on the open page bumps pdfJumpReq.
   const pendingJumpRef = useRef(null);
   const [pdfJumpReq, setPdfJumpReq] = useState(0);
-  // The drop line over the notes: editor/blockDrop.js's store, which only
-  // the line reads (BlockDropIndicator), and BlockTree.jsx's rows and editor
-  // reach through window._gammaSetDropTarget.
+  // Only BlockDropIndicator reads the preview store. Rows and editors can
+  // update it without rendering the whole list on every dragover.
   useEffect(() => {
     window._gammaSetDropTarget = blockDrop.show;
-    // The indicator is fixed to the viewport, so a drag end the rows miss (a
-    // row re-rendered under the pointer, the dragend of a handle the move
-    // detached) would leave a line hanging over the notes (#88). Every drag
-    // starts and ends clean here; capture, so a new drag is reset before the
-    // handle's onDragStart marks it, and a drop only hides the line —
-    // onBlockDrop still reads _dragState.dropTarget.
+    // Capture even a dragend that misses the source row (#88). A drop
+    // only hides the preview so onBlockDrop can still read its target.
     const reset = () => {
-      _dragState.draggingIds = null;
+      _dragState.grip = null;
       _dragState.fragment = null;
       _dragState.dropTarget = null;
       blockDrop.show(null);
@@ -11254,7 +11249,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const notesLocked = vaultNotesLocked(vaultState, doc);
   // Rows handle their own drops. Only a note grip can land in the gaps
   // between them, in the indents or on the blank canvas below the tree.
-  const inNoteGap = (e) => !homeMode && !readOnly && !notesLocked && _dragState.draggingIds &&
+  const inNoteGap = (e) => !homeMode && !readOnly && !notesLocked && _dragState.grip &&
     (e.target === e.currentTarget || e.target.matches(".blockChildren, .notesTail"));
   const notesTail = !homeMode && !readOnly && !notesLocked && focusedBlockId ? (
     <div className={"notesTail" + (noteBlocks.length ? "" : " isEmpty")} data-motion-key="tail"
@@ -12277,23 +12272,23 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   },
                   onStatus: (msg) => setStatus(msg),
                   onBlockDragOver: (e, block) => {
-                    const { draggingIds, fragment } = _dragState;
-                    if (!draggingIds && !fragment) return;
+                    const { grip, fragment } = _dragState;
+                    if (!grip && !fragment) return;
                     e.preventDefault();
                     const dt = readOnly || notesLocked ? null
-                      : rowDropTarget(e, block, treeById, draggingIds, fragment && dropGapAtPoint);
+                      : rowDropTarget(e, block, treeById, grip, fragment && dropGapAtPoint);
                     e.dataTransfer.dropEffect = dt ? "move" : "none";
                     _dragState.dropTarget = dt;
                     blockDrop.show(dt);
                   },
                   onBlockDragLeave: () => blockDrop.hideSoon(),
                   onBlockDrop: (e) => {
-                    const { dropTarget: dt, draggingIds, fragment: frag } = _dragState;
-                    if (!draggingIds && !frag) return;
+                    const { dropTarget: dt, grip, fragment: frag } = _dragState;
+                    if (!grip && !frag) return;
                     e.preventDefault();
                     blockDrop.show(null);
                     _dragState.dropTarget = null;
-                    _dragState.draggingIds = null;
+                    _dragState.grip = null;
                     _dragState.fragment = null;
                     if (!dt || readOnly || notesLocked) return;
                     const target = dt.inside ? { type: "inside", id: dt.targetId, offset: dt.offset } : dt.placement;
@@ -12307,9 +12302,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                       }
                       return;
                     }
-                    const next = moveDroppedBlocks(blocks, draggingIds, target);
+                    const next = moveDroppedBlocks(blocks, grip.ids, target);
                     if (next === blocks) return;
-                    for (const id of draggingIds) keepOpenEditor(id);
+                    for (const id of grip.ids) keepOpenEditor(id);
                     setBlocks(next);
                     if (target.type === "child") setView((v) => revealUnder(next, v, target.id));
                   },

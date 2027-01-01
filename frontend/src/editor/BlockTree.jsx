@@ -102,10 +102,10 @@ import {
 } from "./MdTools";
 
 // Module-level ref for native HTML5 drag-and-drop (shared with App's drop handlers)
-// draggingIds: the block a ⋮⋮ handle drags, or the roots of the selection
-// it belongs to. fragment: {blockId, kind, idx}, an image / table /
+// grip: the roots the handle moves and their one-line preview.
+// fragment: {blockId, kind, idx}, an image / table /
 // diagram dragged out of a block's rendered view.
-const _dragState = { draggingIds: null, dropTarget: null, fragment: null };
+const _dragState = { grip: null, dropTarget: null, fragment: null };
 // Embed-card writes per source block, counted: only the latest one's answer
 // may replace what the card shows (BlockRow's embedEditRef).
 const _embedWrites = new Map();
@@ -2241,20 +2241,6 @@ const BlockRow = React.memo(function BlockRow({
   );
 });
 
-// The browser snapshots this card on dragstart. Keep it small even when
-// the note contains a sheet, a large image or several pages of text.
-function dragCard(e, first, count) {
-  if (!e.dataTransfer.setDragImage) return;
-  const card = document.createElement("div");
-  card.className = "blockDragCard";
-  card.textContent = count > 1 ? t("{n} selected", { n: count })
-    : plainSnippet((first.content || blockQuote(first)).slice(0, 256)) || t("Block");
-  card.setAttribute("aria-hidden", "true");
-  document.body.append(card);
-  e.dataTransfer.setDragImage(card, -12, -12);
-  requestAnimationFrame(() => card.remove());
-}
-
 function SortableBlockRow({ block, ...rowProps }) {
   const depth = rowProps.depth || 0;
   // Notion-style handle: drag moves the block, a plain click opens the block
@@ -2271,14 +2257,24 @@ function SortableBlockRow({ block, ...rowProps }) {
     e.dataTransfer.setData("text/plain", block.id);
     e.dataTransfer.effectAllowed = "move";
     const ids = rowProps.dragSelection?.(block.id) || [block.id];
-    _dragState.draggingIds = ids;
     const first = rowProps.lookupBlock?.(ids[0]) || block;
-    dragCard(e, first, ids.length);
+    // The proposed row in the tree is the preview. Avoid a second copy
+    // under the pointer and keep even a whole sheet to a single line.
+    const text = ids.length > 1 ? t("{n} selected", { n: ids.length })
+      : plainSnippet((first.content || blockQuote(first)).slice(0, 256)) || t("Block");
+    _dragState.grip = { ids, text };
+    // WebKit cancels the drag if the snapshot source is detached.
+    const blank = document.createElement("canvas");
+    blank.width = blank.height = 1;
+    blank.className = "blockDragImage";
+    document.body.append(blank);
+    e.dataTransfer.setDragImage?.(blank, 0, 0);
+    requestAnimationFrame(() => blank.remove());
     draggedRef.current = true;
   }
 
   function onDragEnd() {
-    _dragState.draggingIds = null;
+    _dragState.grip = null;
     _dragState.dropTarget = null;
     window._gammaSetDropTarget?.(null);
     // Clear AFTER any click the drop gesture might synthesize.

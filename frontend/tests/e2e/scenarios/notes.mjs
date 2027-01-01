@@ -550,18 +550,15 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     assertNoProblems(page);
   });
 
-  await step("notes: dragging a block previews the exact level and gap, and the line never outlives the drag (#88)", async () => {
+  await step("notes: dragging a block highlights its new row and parent only for the duration of the drag (#88)", async () => {
     const wrap = (text) => page.locator(".sortableBlockWrap", { hasText: text }).first();
     const handle = (text) => wrap(text).locator(".dragHandle").first().elementHandle();
-    const line = page.locator(".dropIndicator");
     const preview = page.locator(".blockDropPreview");
-    const caretX = async (text) => {
-      const box = await wrap(text).locator(".blockRow > :first-child").first().boundingBox();
-      return box.x + box.width / 2;
-    };
+    const slot = preview.locator(".blockDropSlot");
+    const rowX = async (text) => (await wrap(text).locator(".blockRow").first().boundingBox()).x;
     const at = (x, y, what) => until(async () => {
-      const box = await line.boundingBox();
-      return box && Math.abs(box.x - x) < 1 && Math.abs(box.y + box.height / 2 - y) < 1;
+      const box = await slot.boundingBox({ timeout: 500 });
+      return box && Math.abs(box.x - x) < 1 && Math.abs(box.y - y) < 1;
     }, { what });
     const over = (text, fraction) => wrap(text).evaluate((el, fraction) => {
       const r = el.getBoundingClientRect();
@@ -570,56 +567,59 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
         clientX: r.right - 60, clientY: r.top + fraction * r.height,
       }));
     }, fraction);
-    let drag = await startDrag(page, await handle("third"), "first");
-    await line.waitFor({ timeout: 5000 });
     const a = await wrap("first").boundingBox(), b = await wrap("second").boundingBox();
-    const first = await caretX("first"), second = await caretX("second");
+    const first = await rowX("first"), second = await rowX("second");
+    let drag = await startDrag(page, await handle("third"), "first");
     await at(first, a.y, "before first at the top level");
-    assertEq(await preview.locator(".blockDropParent, .blockDropBranch").count(), 0, "a top-level drop has no parent guide");
+    assertEq(await page.locator("[data-drop-parent], .dropIndicator").count(), 0, "no parent or line at top level");
+    assertEq(await preview.textContent(), "third", "one copy of the note without hierarchy labels");
+    assertEq(await slot.locator("svg").count(), 1, "grip in the highlighted row");
+    assert(Math.abs((await wrap("first").boundingBox()).y - a.y - b.height) < 1, "the slot makes room for one line");
     await over("first", 0.9);
     await at(first, b.y + b.height, "after the entire first branch");
     await over("first", 0.5);
     await at(second, a.y + a.height, "first child, ahead of the old children");
-    const checkBranch = async (row, from, to) => {
-      const parent = await preview.locator(".blockDropParent").boundingBox();
-      const guide = await preview.locator(".blockDropBranch").boundingBox();
-      assert(Math.abs(parent.y - row.y) < 1, "the receiving parent lights up");
-      assert(Math.abs(guide.x - from) < 1 && Math.abs(guide.x + guide.width - to) < 1,
-        "the guide connects the parent caret to the future child column");
-      assertEq(await preview.textContent(), "", "the preview shows the relationship without text");
+    const checkParent = async (text) => {
+      const parent = page.locator("[data-drop-parent] .blockRow");
+      assertEq(await parent.innerText(), text, "only the receiving parent lights up");
+      const fill = (el) => getComputedStyle(el).backgroundColor;
+      const tint = await parent.evaluate(fill);
+      assert(tint !== "rgba(0, 0, 0, 0)" && tint !== await slot.evaluate(fill), "parent and slot have distinct fills");
+      assertEq(await parent.locator(":scope > :first-child .turnChev").count(), 1, "parent shows a fold caret");
     };
-    await checkBranch(a, first, second);
+    await checkParent("first");
     await over("second", 0.1);
     await at(second, b.y, "a sibling of second lines up with it");
+    await checkParent("first");
     await over("second", 0.5);
     await at(second + (second - first), b.y + b.height, "one more real indent at depth");
-    await checkBranch(b, second, second + (second - first));
+    await checkParent("second");
     await over("third", 0.5);
-    await line.waitFor({ state: "detached", timeout: 5000 });
+    await preview.waitFor({ state: "detached", timeout: 5000 });
     await drag.finish("elsewhere");
-    await line.waitFor({ state: "detached", timeout: 5000 });
-    // A handle drag shows the line and the drop moves the block.
+    assertEq(await page.locator("[data-drop-parent], .collapseSpacer .turnChev").count(), 0, "no stale parent or caret");
+    // A handle drag opens the slot and the drop moves the block.
     drag = await startDrag(page, await handle("third"), "first");
-    await line.waitFor({ timeout: 5000 });
+    await preview.waitFor({ timeout: 5000 });
     await drag.finish("drop");
-    await line.waitFor({ state: "detached", timeout: 5000 });
+    await preview.waitFor({ state: "detached", timeout: 5000 });
     await saved([{ content: "third", children: [] }, { content: "first", children: [{ content: "second", children: [] }] }], "moved above");
     // A drag whose end no row sees (a dragend elsewhere) still takes it away.
     drag = await startDrag(page, await handle("first"), "third");
-    await line.waitFor({ timeout: 5000 });
+    await preview.waitFor({ timeout: 5000 });
     await drag.finish("elsewhere");
-    await line.waitFor({ state: "detached", timeout: 5000 });
+    await preview.waitFor({ state: "detached", timeout: 5000 });
     // Anything else dragged over the notes (rendered text here) shows none.
     drag = await startDrag(page, await row(page, "third").locator(".blockRendered").first().elementHandle(), "first");
     await sleep(300);
-    assertEq(await line.count(), 0, "no drop line for a non-block drag");
+    assertEq(await preview.count(), 0, "no slot for a non-block drag");
     await drag.finish("elsewhere");
     // Put the tree back for the steps below.
     drag = await startDrag(page, await handle("first"), "third");
-    await line.waitFor({ timeout: 5000 });
+    await preview.waitFor({ timeout: 5000 });
     await drag.finish("drop");
     await saved([{ content: "first", children: [{ content: "second", children: [] }] }, { content: "third", children: [] }], "moved back");
-    assertEq(await line.count(), 0, "no drop line after the drop");
+    assertEq(await preview.count(), 0, "no slot after the drop");
     // The native hit areas include the handles and the blank indent.
     // Nesting opens a folded parent, then a move straight left promotes
     // the same note to the gap beyond that parent's last descendant.
@@ -633,10 +633,37 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       await page.mouse.move(x + 1, y);
       await page.mouse.move(x + 2, y);
     };
+    // Moving into the opened slot keeps it stable. A deliberate horizontal
+    // move changes only the level, and releasing over the slot uses it.
+    await arrived(page.locator(".blockList")); // the move back can still be animating after it saves
+    const secondRow = await wrap("second").boundingBox();
+    const x = second + 70, y = secondRow.y + secondRow.height;
+    await carry(x, y - 3);
+    await at(second, y, "after second at its level");
+    const slide = async (dx) => {
+      await page.mouse.move(x + dx, y + 12);
+      await page.mouse.move(x + dx + 1, y + 12);
+    };
+    await slide(0);
+    await slide(6);
+    await at(second, y, "a wobble inside the slot keeps its level");
+    await slide(26);
+    await at(second + (second - first), y, "dragging right in the slot nests under second");
+    await checkParent("second");
+    await slide(0);
+    await at(second, y, "dragging back restores the sibling");
+    await checkParent("first");
+    await slide(26);
+    await at(second + (second - first), y, "the preview comes back to the same gap");
+    await page.mouse.up();
+    await saved([{ content: "first", children: [{ content: "second", children: [{ content: "third", children: [] }] }] }], "dropped in the highlighted slot");
+    await page.keyboard.press("ControlOrMeta+z");
+    await saved([{ content: "first", children: [{ content: "second", children: [] }] }, { content: "third", children: [] }], "undo the nested move");
+    await arrived(page.locator(".blockList"));
     await wrap("first").locator(".collapseBtn").first().click();
     await wrap("second").waitFor({ state: "detached" });
     const folded = await wrap("first").boundingBox();
-    await carry(first + 50, folded.y + folded.height / 2);
+    await carry(first + 58, folded.y + folded.height / 2);
     await at(second, folded.y + folded.height, "a nested slot under a folded row");
     await page.mouse.up();
     await saved([{ content: "first", children: [{ content: "third", children: [] }, { content: "second", children: [] }] }], "nested first");
@@ -666,17 +693,17 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       // The empty space to the right of the dots at the top of a leaf.
       await p.mouse.move(grip.x + grip.width + 3, (await wrap("carry").boundingBox()).y + 1);
       await p.mouse.down();
-      const last = await wrap("last").boundingBox();
       const checkGap = async (id, below = false) => {
         const r = await wrap(id).boundingBox();
-        const caret = await wrap(id).locator(".blockRow > :first-child").first().boundingBox();
-        const y = below ? last.y + last.height : r.y;
-        const pointerY = y + (below ? 28 : -6);
-        await p.mouse.move(r.x + 105, pointerY, { steps: 5 });
+        const row = await wrap(id).locator(".blockRow").first().boundingBox();
+        const last = await wrap("last").boundingBox();
+        const pointerY = below ? last.y + last.height + 28 : r.y - 6;
+        await p.mouse.move(r.x + 105, pointerY);
         await p.mouse.move(r.x + 106, pointerY);
         await until(async () => {
-          const line = await p.locator(".blockDropLine").boundingBox({ timeout: 500 });
-          return line && Math.abs(line.x - caret.x - caret.width / 2) < 1 && Math.abs(line.y + 1 - y) < 1;
+          const slot = await p.locator(".blockDropSlot").boundingBox({ timeout: 500 });
+          const prev = await wrap(below ? "last" : id === "inner" ? "intro" : "inner").boundingBox();
+          return slot && Math.abs(slot.x - row.x) < 1 && Math.abs(slot.y - prev.y - prev.height) < 1;
         }, { what: "drop in the whitespace by " + id });
       };
       await checkGap("inner");
@@ -804,6 +831,7 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       await isPicked(["alpha", "echo"], "Alt+Shift+click added alpha");
       const handleE = await p2.locator(".sortableBlockWrap", { hasText: "echo" }).first().locator(".dragHandle").first().elementHandle();
       const drag = await startDrag(p2, handleE, "charlie");
+      assertEq(await p2.locator(".blockDropSlot").textContent(), "2 selected", "multiple roots use a single compact slot");
       await drag.finish("drop");
       await savedHere([n("bravo", [n("bravo kid")]), n("alpha"), n("echo"), n("charlie"), n("delta")], "both moved above charlie, in order");
       await p2.keyboard.press("ControlOrMeta+z");

@@ -2,8 +2,8 @@
 // tree. A row's preview carries the placement insertBlocks will use. An
 // object in the text has {targetId, inside, offset, rect} instead.
 // What a drop does is read from BlockTree.jsx's `_dragState.dropTarget`:
-// hiding the line (a dragleave, the window's drop) leaves that set, so a
-// drop right after a leave still lands where the line was.
+// hiding the preview (a dragleave, the window's drop) leaves that set,
+// so a drop right after a leave still lands where the preview was.
 import { useSyncExternalStore } from "react";
 import { sameObject } from "../shared/lib/keepIfSame.js";
 import { findBlock, insertBlocks, removeBlocks, sameShape } from "../shared/model/blockModel.js";
@@ -13,8 +13,8 @@ let shown = null;
 let leaveTimer = null;
 const subscribers = new Set();
 
-// Two targets that draw the same line: the same fields, the rectangle read
-// field by field (each dragover measures it afresh).
+// Compare placements and anchor elements (or an object's rectangle)
+// field by field. Repeated dragovers keep the same mounted preview.
 const sameField = (x, y) => x === y || (!!x && !!y && typeof x === "object" && typeof y === "object" && sameObject(x, y));
 export const sameDropTarget = (a, b) => a === b || (!!a && !!b && sameObject(a, b, sameField));
 
@@ -27,7 +27,7 @@ function show(target) {
 }
 
 export const blockDrop = {
-  // The line at `target`, null hiding it; a hide still waiting is dropped.
+  // The preview at `target`, null hiding it; cancel any pending hide.
   show,
   // Hidden after a moment, unless a dragover shows it again first: the
   // next row's dragover follows a dragleave within a frame when the pointer
@@ -44,7 +44,7 @@ export const blockDrop = {
 export const useBlockDrop = () => useSyncExternalStore(blockDrop.subscribe, blockDrop.get, () => null);
 
 // Reserve both edges and the whole gutter for sorting. Enter the middle
-// of the text to nest. A few pixels of slack keep the guide steady when
+// of the text to nest. A few pixels of slack keep the preview steady when
 // the pointer trembles on the way back across that boundary.
 export function blockDropZone(x, y, textLeft, height, nesting = false) {
   const edge = Math.min(18, height * 0.3) - (nesting ? 2 : 0);
@@ -68,13 +68,15 @@ export function blockDestination(byId, ids, id, zone) {
   };
 }
 
-// A fold follows its parent row and contains exactly that row's descendants.
-const parentRow = (el) => el.closest(".blockFold")?.previousElementSibling;
-const caretBox = (row) => row.querySelector(".blockRow > :first-child").getBoundingClientRect();
-
-function branchBottom(row) {
-  const fold = row.nextElementSibling;
-  return (fold?.classList.contains("blockFold") ? fold : row).getBoundingClientRect().bottom;
+// A first-child preview can stand between a row and its fold.
+function parentRow(el) {
+  const prev = el.closest(".blockFold")?.previousElementSibling;
+  return prev?.classList.contains("blockDropPreview") ? prev.previousElementSibling : prev;
+}
+function branchEnd(row) {
+  let fold = row.nextElementSibling;
+  if (fold?.classList.contains("blockDropPreview")) fold = fold.nextElementSibling;
+  return fold?.classList.contains("blockFold") ? fold : row;
 }
 
 // A heading's margin belongs to the following row, the space under the
@@ -87,14 +89,49 @@ function rowAtGap(list, target, y) {
   let lo = 0, hi = rows.length - 1;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (branchBottom(rows[mid]) <= y) lo = mid + 1;
+    if (branchEnd(rows[mid]).getBoundingClientRect().bottom <= y) lo = mid + 1;
     else hi = mid;
   }
   return rows[lo];
 }
 
-export function rowDropTarget(e, block, byId, ids, gapAt) {
+function notePreview(byId, grip, row, zone) {
+  const dest = blockDestination(byId, grip.ids, row.dataset.blockId, zone);
+  if (!dest) return null;
+  const edge = zone === "after" ? branchEnd(row) : row;
+  const parent = zone === "child" ? row : parentRow(row);
+  return { ...dest, anchor: { edge, parent }, previewText: grip.text };
+}
+
+// Between a leaf and its next sibling the same gap can take a sibling
+// or a child. Use relative motion so that merely entering the new slot
+// doesn't change the target, wherever in the text the pointer started.
+function overPreview(byId, grip, gap, x) {
+  const prev = gap.previousElementSibling;
+  if (!prev?.matches(".sortableBlockWrap[data-block-id]") || branchEnd(prev) !== prev) return shown;
+  grip.gapX ??= x;
+  const child = shown.placement.type === "child";
+  if (child ? x > grip.gapX - 16 : x < grip.gapX + 16) return shown;
+  const next = notePreview(byId, grip, prev, child ? "after" : "child");
+  if (!next) return shown;
+  grip.gapX = x;
+  return next;
+}
+
+export function rowDropTarget(e, block, byId, grip, gapAt) {
   const { clientX: x, clientY: y, currentTarget: el } = e;
+  const ids = grip?.ids;
+  // The preview opens a real gap. When it slides under the pointer its
+  // background belongs to the list, not the row it just pushed away.
+  if (!block && grip && shown?.anchor) {
+    const { edge } = shown.anchor;
+    const gap = shown.placement.above ? edge.previousElementSibling : edge.nextElementSibling;
+    if (gap?.classList.contains("blockDropPreview")) {
+      const box = gap.getBoundingClientRect();
+      if (y >= box.top && y < box.bottom) return overPreview(byId, grip, gap, x);
+    }
+  }
+  if (grip) grip.gapX = null;
   const hit = block ? el : rowAtGap(el, e.target, y);
   if (!hit) return null;
   // The + sticks out into the previous indent. Walk left by grip columns
@@ -130,28 +167,14 @@ export function rowDropTarget(e, block, byId, ids, gapAt) {
     const nesting = shown?.placement?.type === "child" && shown.placement.id === row.dataset.blockId;
     zone = blockDropZone(x, y - box.top, textLeft, box.height, nesting);
   }
-  const dest = blockDestination(byId, ids, row.dataset.blockId, zone);
+  if (grip) return notePreview(byId, grip, row, zone);
+  const dest = blockDestination(byId, null, row.dataset.blockId, zone);
   if (!dest) return null;
-
-  // A sibling below follows the entire expanded branch. A first child
-  // always precedes the old children, even over a folded note.
-  const end = zone === "after" ? branchBottom(row) : box.bottom;
-  const list = row.closest(".blockList").getBoundingClientRect();
-  const caret = caretBox(row);
-  const parent = zone === "child" ? row : parentRow(row);
-  const p = parent?.querySelector(".blockRowWrap").getBoundingClientRect();
-  const guide = parent === row ? caret : parent && caretBox(parent);
-  return {
-    ...dest,
-    parentRect: p && { left: p.left - list.left, top: p.top - list.top, width: p.width, height: p.height,
-      guideTop: guide.top + guide.height / 2 + 4 - list.top },
-    bounds: { left: list.left, top: list.top, width: list.width, height: list.height },
-    rect: {
-      left: caret.left + caret.width / 2 - list.left,
-      top: (zone === "before" ? box.top : end) - list.top,
-      right: list.right - box.right,
-    },
-  };
+  const caret = row.querySelector(".blockRow > :first-child").getBoundingClientRect();
+  return { ...dest, rect: {
+    top: zone === "before" ? box.top : zone === "child" ? box.bottom : branchEnd(row).getBoundingClientRect().bottom,
+    left: caret.left + caret.width / 2, right: window.innerWidth - box.right,
+  } };
 }
 
 // Recheck against the latest tree on release. If the destination vanished

@@ -467,7 +467,7 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   min-width: 0;
 }
 
-.blockChildren, .blockDropPreview {
+.blockChildren, .blockDropPreview, .dropIndicator {
   --note-indent: calc(var(--space-7) + var(--space-1));
 }
 .blockList {
@@ -2301,92 +2301,74 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
 /* a page dragged over it, which a drop moves to the library */
 .topbar .homeBtn.dragOver:not(:disabled) { color: var(--accent); background: var(--accent-bg); box-shadow: inset 0 0 0 1px var(--accent-fill); }
 
-/* The native drag image. Only the snapshot follows the pointer. */
-.blockDragCard {
-  position: fixed;
-  top: 0;
-  left: -100vw;
-  max-width: min(16rem, 42vw);
-  padding: var(--space-2) var(--space-4);
-  color: var(--text-primary);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--shadow-1);
-  font-size: var(--fs-sm);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  pointer-events: none;
+.blockDragImage { position: fixed; top: 0; left: 0; pointer-events: none; }
+/* During a grip drag the two tints and the row's indent show the new
+   hierarchy. Do not scroll-anchor the list to a row the preview moves. */
+.blockList[data-block-drop] { overflow-anchor: none; }
+.blockList[data-block-drop] .blockChildren { background-image: none; }
+.blockList[data-block-drop] .blockRow:is(:hover, .focused, .selected) { background-color: transparent; }
+.blockList[data-block-drop] :is(.rowHandles, .rowTools) { opacity: 0; }
+.blockList[data-block-drop] .rowHandles:has(> .dragHandle:active) + .blockRowWrap .blockRow,
+.blockList[data-block-drop] .blockRow.selected { opacity: 0.45; }
+.blockList[data-block-drop] [data-drop-parent] .blockRow {
+  background-color: color-mix(in srgb, var(--accent) 11%, transparent);
 }
-/* Clip the proposed parent and the guide to the notes pane. The overlay
-   never changes the geometry of the rows under the pointer. */
+[data-drop-parent] .blockRow > .collapseSpacer {
+  display: inline-flex;
+  align-items: center;
+  margin-top: calc((var(--row-line) - 20px) / 2);
+}
+[data-drop-parent] .blockRow > :first-child > .turnChev {
+  rotate: 90deg;
+  color: var(--accent-text);
+}
 .blockDropPreview {
-  position: fixed;
-  overflow: hidden;
-  z-index: var(--z-popover);
   pointer-events: none;
+  user-select: none;
+  padding-bottom: 1px;
 }
-/* During native drag, :hover can stay on the first row the grip passed.
-   Keep that row's tools and hover fill out of the preview. */
-.blockList[data-block-drop] .blockRow:hover:not(.selected, .focused) { background-color: transparent; }
-.blockList[data-block-drop] .sortableBlockWrap:is(:hover, :active) :is(.rowHandles, .rowTools) { opacity: 0; }
-.blockList[data-block-drop] .rowHandles:has(> .dragHandle:active) + .blockRowWrap { opacity: 0.45; }
-.blockDropParent {
-  position: absolute;
-  /* Some themes have opaque accent backgrounds. The note stays legible
-     through this overlay in every theme. */
-  background: color-mix(in srgb, var(--accent) 9%, transparent);
+.blockDropSlot {
+  position: relative;
+  margin-left: calc(var(--notes-gutter) - var(--space-8));
+  padding: calc(var(--space-1) + 1px) var(--space-3) calc(var(--space-1) + 1px) var(--space-8);
   border-radius: var(--radius-md);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+  font-size: calc(var(--fs-body) * var(--text-scale, 1));
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: margin-left var(--dur-base) var(--ease-out);
 }
-.dropIndicator {
-  position: fixed;
-  height: 2px;
-  background: var(--accent);
-  pointer-events: none;
-  z-index: var(--z-popover);
-  transform: translateY(-1px);
-}
-.blockDropLine {
+.blockDropSlot.child { margin-left: calc(var(--notes-gutter) - var(--space-8) + var(--note-indent)); }
+.blockDropSlot > svg {
   position: absolute;
-  border-radius: var(--radius-full);
-}
-.blockDropLine.child,
-.blockDropLine.child + .blockDropEdge { margin-left: var(--note-indent); }
-/* Start the line at the future fold caret. Reinforce the parent's own
-   vertical guide and turn the last few pixels towards the new row. */
-.blockDropBranch {
-  position: absolute;
-  box-sizing: border-box;
-  right: 100%;
-  bottom: 0;
-  width: var(--note-indent);
-  border: solid var(--accent);
-  border-width: 0 0 2px 2px;
-  border-bottom-left-radius: var(--radius-sm);
-}
-.blockDropLine::after {
-  content: "";
-  position: absolute;
-  box-sizing: border-box;
-  width: 8px;
-  height: 8px;
+  left: var(--space-2);
   top: 50%;
-  transform: translate(-50%, -50%);
-  border: 2px solid var(--accent);
-  border-radius: var(--radius-full);
-  background: var(--bg-surface);
+  transform: translateY(-50%);
+  color: var(--accent-text);
 }
 .blockDropEdge {
-  position: absolute;
+  position: fixed;
   z-index: var(--z-popover);
-  transform: translateX(-50%);
+  pointer-events: none;
   color: var(--accent-text);
   background: var(--bg-surface);
   border-radius: var(--radius-full);
 }
+/* Insertion between or inside notes for a picture, table or diagram. */
+.dropIndicator {
+  position: fixed;
+  height: 2px;
+  background: var(--accent);
+  border-radius: var(--radius-full);
+  pointer-events: none;
+  z-index: var(--z-popover);
+  transform: translateY(-1px);
+}
+.dropIndicator.child { margin-left: var(--note-indent); }
 .sortableBlockWrap {
   position: relative;
   display: flex;
