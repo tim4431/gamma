@@ -1094,6 +1094,27 @@ export async function chatNavigationScenarios(env) {
       await plan.filter({ hasText: "Plan · 0 of 3 done" }).waitFor();
       assertEq(await plan.locator(".chatPlanStep").count(), 3);
       assertEq(await plan.locator(".chatPlanStep.now .transferSpin").count(), 1, "the step under way spins");
+      await page.evaluate((event) => window.chatStream.push(event), { plan: [
+        { text: "核对图 1(a) 和笔记页", status: "completed" },
+        { text: "用画笔重绘能级与跃迁", status: "in_progress" },
+        { text: "补上标注并检查每个标注的位置，确保没有遮挡原先的图例和标题", status: "pending" },
+      ] });
+      await plan.filter({ hasText: "Plan · 1 of 3 done" }).waitFor();
+      const aligned = () => plan.locator(".chatPlanStep").evaluateAll((steps) => {
+        const first = steps[0].querySelector(".chatPlanText").getBoundingClientRect();
+        return steps.every((step) => {
+          const icon = step.querySelector("svg, .transferSpin").getBoundingClientRect();
+          const text = step.querySelector(".chatPlanText");
+          const line = text.getBoundingClientRect();
+          const mid = line.top + Number.parseFloat(getComputedStyle(text).lineHeight) / 2;
+          return Math.abs(first.left - line.left) < 0.5 && Math.abs(mid - (icon.top + icon.height / 2)) < 1;
+        });
+      });
+      assert(await aligned(), "all three states line up with the first line even when a step wraps");
+      if (flags.keep) await plan.screenshot({ path: `${server.dir}/live-plan.png`, animations: "disabled" });
+      await plan.evaluate((el) => el.style.setProperty("--text-scale", "1.4"));
+      assert(await aligned(), "the icon column stays put at a larger reading size");
+      await plan.evaluate((el) => el.style.removeProperty("--text-scale"));
       await page.evaluate((event) => window.chatStream.push(event), planned(["completed", "completed", "in_progress"]));
       await plan.filter({ hasText: "Plan · 2 of 3 done" }).waitFor();
       await page.evaluate(({ id, title }) => {
@@ -1115,6 +1136,7 @@ export async function chatNavigationScenarios(env) {
       assertEq(await head.getAttribute("aria-expanded"), "true");
       await plan.locator(".chatPlanStep.todo").filter({ hasText: "Say what changed" }).waitFor();
       assertEq(await plan.locator(".transferSpin").count(), 0, "nothing spins once it ended");
+      assert(await aligned(), "the static plan keeps the same columns");
       // kept on the reply as it was shown, with how long the reply worked
       await until(async () => {
         const saved = (await alice.api("/api/chats/home")).messages?.at(-1);
@@ -3321,6 +3343,14 @@ export async function chatNavigationScenarios(env) {
     await page.waitForFunction((count) => window.rt.count("response.create") === count, n);
     await page.evaluate((words) => window.rt.reply(words), text);
   };
+  const orbMoves = (page) => page.locator(".chatVoiceOrb").evaluate(async (canvas) => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    await frame();
+    const start = canvas.toDataURL();
+    const until = performance.now() + 140;
+    do { await frame(); } while (performance.now() < until);
+    return start !== canvas.toDataURL();
+  });
 
   await step("chat navigation: voice mode acts on final PDF commands and reads the finished answer to a selected passage", async () => {
     const file = makePdf([["First"], ["Second"], ["Proof by induction"], ["Fourth"]]);
@@ -3344,23 +3374,15 @@ export async function chatNavigationScenarios(env) {
       await listening(page);
       assertEq(offers[0].sdp, "offer");
       assert(!offers[0].language, "auto-detect leaves the language open");
-      const orbMoves = () => page.locator(".chatVoiceOrb").evaluate(async (canvas) => {
-        const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-        await frame();
-        const start = canvas.toDataURL();
-        const until = performance.now() + 140;
-        do { await frame(); } while (performance.now() < until);
-        return start !== canvas.toDataURL();
-      });
       await page.emulateMedia({ reducedMotion: "no-preference" });
-      assert(await orbMoves(), "the sky inside the orb moves while listening");
+      assert(await orbMoves(page), "the sky inside the orb moves while listening");
       await page.emulateMedia({ reducedMotion: "reduce" });
-      assert(!await orbMoves(), "the orb respects reduced motion");
+      assert(!await orbMoves(page), "the orb respects reduced motion");
       await page.emulateMedia({ reducedMotion: "no-preference" });
       if (flags.keep) await page.locator(".chatPanel").screenshot({ path: `${server.dir}/voice-listen.png` });
       await button("Mute microphone").click();
       assert(await page.evaluate(() => !window.rt.mic.enabled), "mute disables the outbound track");
-      assert(!await orbMoves(), "the orb rests when muted");
+      assert(!await orbMoves(page), "the orb rests when muted");
       await button("Unmute microphone").click();
       await listening(page);
       await say(page, "highlight this");
@@ -4028,6 +4050,56 @@ export async function chatNavigationScenarios(env) {
     } finally { await chat.close(); }
   });
 
+  await step("chat navigation: full access keeps a Live sheet drawing running after ending the call", async () => {
+    const me = await reviewAccount();
+    const notes = await me.api("/api/pages", { method: "POST", body: { title: "Live paper drawing" } });
+    const sheet = await me.api("/api/blocks", { method: "POST", body: { parent_id: notes.id, content: "",
+      properties: { sheet: { width: 595.28, height: 841.89, color: "#ffffff", pattern: "blank", spacing: 24, line: "#c8d1dc" } } } });
+    const chat = await reviewChat(notes.id, ".blockRowWrap", { voice: "live" });
+    const { page } = chat;
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const chip = (mode) => button("Permissions in this chat · " + mode);
+    const drawing = ["draw", { sheet_id: sheet.id, shapes: [
+      { kind: "line", from: [0.2, 0.3], to: [0.8, 0.3] }, { kind: "arrow", from: [0.5, 0.6], to: [0.5, 0.3] },
+    ] }];
+    const ink = async () => (await me.api(`/api/blocks/${notes.id}/subtree`)).block.children.find((b) => b.id === sheet.id).children;
+    let release;
+    const hold = new Promise((resolve) => { release = resolve; });
+    let request;
+    await page.route("**/api/ai/chat", async (route) => {
+      request = route.request().postDataJSON();
+      await hold;
+      await route.continue();
+    });
+    try {
+      await chip("Default").click();
+      await button("Full access").click();
+      await button("Allow full access").click();
+      await chip("Full access").waitFor();
+      await button("Start voice mode").click();
+      await button("Start listening").click();
+      await listening(page);
+      chat.model.turn([drawing], "Drew the transition.");
+      await page.evaluate(() => window.rt.delegate("sheet", "请在空白笔记纸上画出能级与跃迁。", 800));
+      await until(() => !!request, { what: "a Live drawing in progress" });
+      assertEq(request.voice_engine, "live");
+      assertEq(request.permissions.draw, "allow");
+      assert(request.voice_allowed.includes("draw"), "this chat explicitly allows the drawing");
+      assert(!request.voice_allowed.includes("extension_act"));
+      await button("End voice mode").click();
+      await released(page);
+      await chip("Full access").waitFor();
+      release();
+      const card = page.locator(".chatApproval");
+      await card.or(page.locator(".chatBubble.ai", { hasText: "Drew the transition." })).first().waitFor({ timeout: 15000 });
+      if (flags.keep) await page.screenshot({ path: `${server.dir}/live-full-drawing.png`, animations: "disabled" });
+      assertEq(await card.count(), 0, "ending the microphone must not undo the chat's Full access");
+      await chat.answered("Drew the transition.");
+      assertEq((await ink()).length, 1, "the drawing was applied exactly once");
+      assertNoProblems(page);
+    } finally { release(); await chat.close(); }
+  });
+
   await step("chat navigation: voice mode approves a counted batch then changes and resets this chat's permissions", async () => {
     const me = await reviewAccount();
     const notes = await me.api("/api/pages", { method: "POST", body: { title: "Scoped Live edits" } });
@@ -4083,7 +4155,8 @@ export async function chatNavigationScenarios(env) {
       assertEq(requests.at(-1).permissions.comment, "ask");
       assertEq(requests.at(-1).permissions.web_search, "off");
       assertEq(await chat.text(note.id), "Draft one two C four five");
-      assertEq(decisions.map((e) => e[1]).join(), "once,once,deny,once,once");
+      assertEq(requests.at(-1).voice_allowed.join(), "block_edit,draw");
+      assertEq(decisions.map((e) => e[1]).join(), "once,once,deny,once", "the fifth edit needs no approval round trip");
       assertEq(new Set(decisions.map((e) => e[0])).size, decisions.length, "one POST per unique approval id");
       await say("reset", "撤销这个聊天的授权");
       await settings.waitFor();
@@ -4185,6 +4258,7 @@ export async function chatNavigationScenarios(env) {
       await setDrawing(true);
       await ask(page, "My first typed question");
       assertEq(await page.evaluate(() => window.chatStream.body.permissions.draw), "allow");
+      assert(!await page.evaluate(() => "voice_allowed" in window.chatStream.body), "typed requests keep their usual permissions");
       await push(page, { delta: "Typed answer" });
       await page.evaluate(() => window.chatStream.finish());
       await until(async () => (await alice.api("/api/chats/" + notes.id)).messages.length === 2, { what: "first typed chat saved" });
@@ -4295,9 +4369,23 @@ export async function chatNavigationScenarios(env) {
       await tab("Notes").click();
       assertEq(await tab("Notes").getAttribute("aria-selected"), "true");
       await button("End voice mode").waitFor();
+      const floating = page.locator(".chatVoiceFloat");
+      const orb = floating.locator(".chatVoiceOrb");
+      await orb.waitFor();
+      assertEq(await floating.getByRole("status").innerText(), "Listening…");
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      assert(await orbMoves(page), "the floating orb stays animated over Notes");
+      if (flags.keep) await floating.screenshot({ path: `${server.dir}/live-float.png`, animations: "disabled" });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      assert(!await orbMoves(page), "the floating orb respects reduced motion");
+      assertEq(await orb.evaluate((el) => el.style.getPropertyValue("--voice-level")), "");
+      await page.emulateMedia({ reducedMotion: "no-preference" });
       await button("Mute microphone").click();
       assert(!await page.evaluate(() => window.rt.mic.enabled), "mute works while Notes covers Chat");
-      await tab("Chat").click();
+      await floating.getByText("Microphone muted").waitFor();
+      assert(!await orbMoves(page), "the floating orb rests when muted");
+      await orb.click();
+      await floating.waitFor({ state: "hidden" });
       await button("Unmute microphone").waitFor();
       await arrange("Collapse window");
       await page.locator('.collapsedBar [data-dock-tab="chat"]').waitFor();
@@ -4308,7 +4396,12 @@ export async function chatNavigationScenarios(env) {
       const desktop = page.viewportSize();
       await page.setViewportSize({ width: 620, height: 760 });
       await page.locator(".phoneBottomBar").waitFor();
-      await page.locator(".chatVoiceFloat").getByRole("button", { name: "Unmute microphone" }).waitFor();
+      await floating.getByRole("button", { name: "Unmute microphone" }).waitFor();
+      await page.setViewportSize({ width: 320, height: 640 });
+      const box = await floating.boundingBox();
+      assert(box.x >= 0 && box.x + box.width <= 320, "the whole control fits on a narrow phone");
+      assert(box.y + box.height <= (await page.locator(".phoneBottomBar").boundingBox()).y, "navigation stays clear");
+      if (flags.keep) await floating.screenshot({ path: `${server.dir}/live-float-muted.png`, animations: "disabled" });
       await page.setViewportSize(desktop);
       await page.locator(".chatComposer").getByRole("button", { name: "Unmute microphone" }).waitFor();
       assert(await page.evaluate((original) => window.rt.peer === original && window.rt.requests === 1

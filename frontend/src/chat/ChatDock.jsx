@@ -529,9 +529,9 @@ export default function ChatDock({
   // Agent fields riding on /api/ai/chat ({} = plain chat): folder chats reach
   // the folder's pages, page chats get the read + note-block tools for their
   // own page. An attached extension needs a scope too, whatever else is off.
-  const agentPayload = (prevMessages, withExtensions = false) => {
+  const agentPayload = (prevMessages, withExtensions = false, live = false) => {
     if (!toolsEnabled) return {};
-    const access = permissions.request(prevMessages);
+    const access = permissions.request(prevMessages, live);
     const hasTools = withExtensions || toolsForKind(chatKind).some((key) =>
       !forExtensions(key) && permState(access.permissions, key) !== "off");
     const scope = hasTools && (folderChat ? { agent_scope: "folder", folder: organizeFolder }
@@ -1447,7 +1447,8 @@ export default function ChatDock({
   // (what the composer holds now, by default, and the skills the message
   // runs, `parts.skills`) — the send and the context export build the same
   // one.
-  function chatRequest(text, prevMessages, { parts = composerParts(), selectedDocs = chatDocs, extensions = usableExtensions(chatExtensions), includeNotes = chatIncludeNotes, attach = false, model = "", key = chatKey } = {}) {
+  function chatRequest(text, prevMessages, { parts = composerParts(), selectedDocs = chatDocs, extensions = usableExtensions(chatExtensions),
+    includeNotes = chatIncludeNotes, attach = false, model = "", key = chatKey, live = false } = {}) {
     const { notes, cursorSel } = notesOf(parts);
     const contextIds = [...new Set([focusedBlockId, ...selectedDocs].filter(Boolean))];
     return {
@@ -1495,7 +1496,7 @@ export default function ChatDock({
       files: parts.files || [],
       context_char_limit: chatContextChars,
       multi_context_char_limit: multiContextChars,
-      ...agentPayload(prevMessages, extensions.length > 0),
+      ...agentPayload(prevMessages, extensions.length > 0, live),
     };
   }
 
@@ -1686,7 +1687,8 @@ export default function ChatDock({
         credentials: "include",
         signal: ctrl.signal,
         body: JSON.stringify({
-          ...chatRequest(text, prevMessages, { parts: taken, selectedDocs, extensions, includeNotes, attach: sendingPdf, model, key: sendKey }),
+          ...chatRequest(text, prevMessages, { parts: taken, selectedDocs, extensions, includeNotes, attach: sendingPdf,
+            model, key: sendKey, live: voice?.live }),
           ...(voice && { voice: true, voice_engine: voice.live ? "live" : "realtime",
             voice_page: voice.page, voice_language: transcriptionLanguage(dictationLang),
             ...(voice.dialogue && { voice_dialogue: voice.dialogue }),

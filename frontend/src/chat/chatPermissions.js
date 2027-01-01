@@ -98,6 +98,9 @@ export function chatPolicy(kind, base, store, user, conversation) {
   const overrides = Object.keys(rules);
   const review = Object.fromEntries(overrides.filter((key) => enabled.includes(key)
     && (rules[key] === "auto" || rules[key] === "ask")).map((key) => [key, rules[key]]));
+  // A spoken request can outlive the call. Only explicit Allow decisions
+  // on this conversation's enabled built-in edits travel with that request.
+  const voiceAllowed = enabled.filter((key) => rules[key] === "allow" && permGroup(key) === "edit" && !forExtensions(key));
   const mode = granted.length ? "custom" : !overrides.length ? "default" : Object.keys(CHAT_MODES).find((preset) => {
     const expected = modeRules(preset, enabled);
     return Object.keys(expected).length === overrides.length && overrides.every((key) => expected[key] === rules[key]);
@@ -115,7 +118,7 @@ export function chatPolicy(kind, base, store, user, conversation) {
   }
   const keysForReset = [...overrides, ...granted];
   return {
-    id: slot(user, conversation), kind, mode, rules, granted, accepts, prepare,
+    id: slot(user, conversation), kind, mode, rules, granted, voiceAllowed, accepts, prepare,
     revision: JSON.stringify([kind, permissions, rules, granted]),
     state: (key) => granted.includes(key) ? "allow" : permState(permissions, key),
     body: { permissions, granted, ...(Object.keys(review).length && { chat_review: review }),

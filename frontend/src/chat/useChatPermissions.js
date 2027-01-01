@@ -58,7 +58,10 @@ export function useChatPermissions({ session, chatKey, messages, kind, base, set
     neverWait: () => update((latest) => withoutPaperWait(latest, user, id)),
     messageId: (history) => !saved && !conversationId(history) ? id : makeId(),
     // Replacing the first user message starts a new conversation.
-    request: (history) => saved && !conversationId(history)
-      ? { permissions: base, granted: [], paper_wait: true } : policy.body,
+    request(history, live) {
+      if (saved && !conversationId(history)) return { permissions: base, granted: [], paper_wait: true };
+      return live && policy.voiceAllowed.length
+        ? { ...policy.body, voice_allowed: policy.voiceAllowed } : policy.body;
+    },
   };
 }

@@ -444,7 +444,7 @@ You can ask a follow-up such as “remove the translation you just added”. Gam
 
 Speak your next request or tap **Stop reading aloud** to interrupt speech. To stop the running Gamma Chat task, say “stop generating” in GPT-Live or use **Stop**. Tap the microphone to mute, or use **End voice mode** to finish the call. A chat request already sent can continue after the call ends.
 
-Moving or grouping windows keeps GPT-Live connected. If you fold Chat or switch to another panel in the group, the microphone stays on unless muted. Use the floating controls to mute or end the call, or tap **GPT-Live** to return to Chat. Closing Chat, hiding the browser tab, manually changing the document or conversation, or switching agents or voice engines ends the call.
+Moving or grouping windows keeps GPT-Live connected. If you fold Chat or switch to another panel in the group, the microphone stays on unless muted. Tap the floating blue circle or **GPT-Live** to return to Chat. You can mute or end the call from the floating controls. The circle stays still when the microphone is muted or your device requests reduced motion. Closing Chat, hiding the browser tab, manually changing the document or conversation, or switching agents or voice engines ends the call.
 
 Under **Settings → AI → Models → Voice** you can change four settings for this browser.
 
@@ -485,7 +485,7 @@ These are the commands available to both voice engines. The permission names mat
 | “Go back” | `go_back` returns to the previous reading position | Show pages |
 | “Highlight this” | `highlight_selection` marks the current PDF text selection | Comments and highlights |
 
-**Before a change**, GPT-Live asks you to approve each Gamma AI edit by default, even in Reviewing or if you previously allowed that tool in ordinary chat. A confirmed voice batch or chat permission can answer matching approval cards for you. A direct highlight needs the same text to stay selected until you confirm. With Realtime, short page commands and “highlight this” also work as direct reader shortcuts. Those shortcuts use your own reader access and act immediately. A highlight requested through a model tool always asks first.
+**Before a change**, GPT-Live asks you to approve each Gamma AI edit by default, even in Reviewing or if you previously allowed that tool on an ordinary chat card. An explicit **Allow** in this chat lets the tool run directly. A confirmed voice batch can answer matching approval cards during the call. A direct GPT-Live highlight needs the same text to stay selected until you confirm. With Realtime, short page commands and “highlight this” also work as direct reader shortcuts. Those shortcuts use your own reader access and act immediately. A highlight requested through a Realtime model tool always asks first.
 
 ### Usage
 
@@ -512,7 +512,9 @@ In a Gamma AI chat, open the permission control beside the model, in GPT-Live or
 
 Choose **Each tool** to customize individual permissions. For example, allow drawing and ask before editing notes. Editing includes creating, moving and deleting notes. **Use default** on a tool restores its account setting. Choosing a mode replaces the individual choices and grants for this conversation. A tool switched off in **Settings → AI → Tools & permissions** stays off.
 
-The same choices apply to typed messages and GPT-Live. A typed reply keeps the settings it started with. GPT-Live can apply a new rule to a matching pending approval. Changing settings cancels an outstanding voice proposal. Whole-document translation, reader confirmations and [agents on your computer](#agents-on-your-computer) have separate controls.
+The same choices apply to typed messages and GPT-Live. A reply keeps the permissions it started with. For example, if you choose **Full access** or explicitly allow drawing in this chat, a drawing requested through GPT-Live can finish without another approval even after you hang up. Use **Stop** in Chat to stop the task.
+
+During a call, GPT-Live can also apply a new rule to a matching pending approval. Changing settings cancels an outstanding voice proposal. Whole-document translation, reader confirmations and [agents on your computer](#agents-on-your-computer) have separate controls.
 
 ## The library agent
 

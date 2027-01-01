@@ -744,7 +744,8 @@ class ApprovalGate:
     gamma/agent_changes.py) a tracked tool (``TRACKED_TOOLS``) usually makes
     a suggestion the person accepts or rejects where it lands. An explicit
     chat rule still applies before that suggestion. A GPT-Live change
-    always goes to the client for its live consent checks.
+    without explicit permission from this chat goes to the client for
+    its live consent checks.
 
     Once runs the call; for the chat or always also allow that permission's
     later calls of this reply; a decline, or no answer, leaves the call

@@ -143,6 +143,9 @@ class AIChatRequest(BaseModel):
     voice_language: str = Field("", pattern=_VOICE_LANGUAGE)
     voice_recent: str = Field("", max_length=512)
     voice_dialogue: list[SpokenTurn] | None = Field(None, max_length=20)
+    # Explicit per-conversation Allow choices for Live. These only confirm
+    # an existing Allow in permissions, never make a new tool available.
+    voice_allowed: list[str] = Field(default_factory=list, max_length=32)
     # Context is PAGES from the user's knowledge base: `pages` (several — a
     # report across pages) or, when empty, the one page of `page_id` (the
     # open page; its PDF, if any, is derived server-side from its document,
@@ -1816,22 +1819,20 @@ def _chat_scope(request: Request, ws: str, user_id: str, payload, runtime=None, 
             names = folder_path(conn, payload.folder)
         if not names:
             raise HTTPException(404, "That folder no longer exists")
+    # Only a personal app session can start a Live call or confirm
+    # conversation permissions for it.
+    personal = (user_id if not request.state.is_guest
+                and not request.query_params.get("share") else None)
+    own = bool(personal) and not is_token(request)
     live_voice = payload.voice and payload.voice_engine == "live"
     states = tool_states(payload.permissions, granted=payload.granted, can_ask=can_ask and bool(user_id),
-                         confirm_changes=live_voice)
+                         confirm_changes=live_voice, voice_allowed=payload.voice_allowed if own else ())
     web = {}
     if states.get("web_search") != "off":
         engine = search_services.web_engine(user_id, runtime, entry)
         web["web_engine"] = engine
         if engine == "ai":
             web["ai_search"] = {"runtime": runtime, "entry": entry, "effort": effort}
-    # The person behind the request, when it is their own: a guest or a share
-    # link has no browser to hand a blocked fetch to and no publisher
-    # sign-ins. Only a live reply can wait on the card a handoff shows.
-    personal = (user_id if not request.state.is_guest
-                and not request.query_params.get("share") else None)
-    # That person in the app: what only they may reach, an integration token may not.
-    own = bool(personal) and not is_token(request)
     registry = request.app.state.extensions
     return {**web, "type": payload.agent_scope, "folder": payload.folder, "folder_path": PATH_SEP.join(names),
             "page_id": payload.page_id, "read_chars": payload.read_char_limit,

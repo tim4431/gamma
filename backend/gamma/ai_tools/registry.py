@@ -127,7 +127,8 @@ def _state_of(perms, tool: dict) -> str:
     return permission_state(perms, tool["perm"], tool["mutating"])
 
 
-def tool_states(perms, *, granted=(), can_ask: bool = True, confirm_changes: bool = False) -> dict:
+def tool_states(perms, *, granted=(), can_ask: bool = True, confirm_changes: bool = False,
+                voice_allowed=()) -> dict:
     """``{permission: "allow" | "ask" | "off"}`` for every permission of the
     registry, read from a request's map (ai_permissions.permission_state:
     a permission left out allows reading and asks before a change). The
@@ -137,12 +138,14 @@ def tool_states(perms, *, granted=(), can_ask: bool = True, confirm_changes: boo
     states = {}
     for t in TOOLS:
         state = _state_of(perms, t)
-        if state == "ask" and t["perm"] in granted:
-            state = "allow"
-        # Live captions have no final-transcript event. Even a standing
-        # grant must not turn a misheard fragment into an unreviewed edit.
+        # A conversation may explicitly allow a Live edit at send time.
+        # Account defaults on their own and typed-only grants still ask.
+        # A disabled permission remains off even if named in either list.
         if confirm_changes and t["mutating"] and state != "off":
-            state = "ask"
+            if not (can_ask and state == "allow" and t["perm"] in voice_allowed and t["perm"] != extensions.ACT):
+                state = "ask"
+        elif state == "ask" and t["perm"] in granted:
+            state = "allow"
         if state == "ask" and not can_ask:
             state = "off"
         states[t["perm"]] = state

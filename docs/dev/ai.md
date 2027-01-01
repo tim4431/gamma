@@ -1761,6 +1761,11 @@ playback. Muting disables the outbound track and discards pending input.
 Stopping speech silences the speaker immediately and appends an instruction
 to stop speaking. “Stop generating” uses the active Gamma reply's Stop handler.
 
+When another panel covers Chat, `VoiceMode.jsx` puts the return button and
+call controls in a floating capsule. Its `VoiceOrb` uses the same input and
+output meter as the docked view. Mute and reduced motion suspend animation.
+Returning to Chat reuses the call.
+
 - [Client delegation](https://developers.openai.com/api/docs/guides/live-delegation)
   supplies a task ID and timestamp. Match the latest caller phrase up to the event's
   offset with a 1.8 second gap limit on the audio timeline. Allow 300 ms
@@ -1806,9 +1811,10 @@ to stop speaking. “Stop generating” uses the active Gamma reply's Stop handl
   seconds. Recheck the chosen item and file before navigation. With search
   allowed, “open” plus an exact PDF title also works without a paper cue.
 - For Gamma AI, `tool_states(confirm_changes=True)` keeps disabled tools
-  off and makes enabled edits ask even with a prior grant. `ApprovalGate`
-  asks once per change, including tracked edits in Reviewing. A request
-  unable to present approvals cannot use those tools.
+  off. A Live request can carry the conversation's explicit
+  [Allow choices](#conversation-permissions) for built-in edits.
+  Other edits ask once per change, including tracked edits in Reviewing.
+  A request unable to present approvals cannot use those tools.
 - `voiceApproval.js` accepts an explicit single-use decision for the one
   active card or reader prompt. Wait for the entire caller phrase, even
   when the delegation splits a negation. Check the time, card identity,
@@ -1834,7 +1840,7 @@ to stop speaking. “Stop generating” uses the active Gamma reply's Stop handl
   first message ID. Rotate it even when New chat replaces another empty
   conversation. Global Off wins. Reset removes both
   kinds of permission decisions and preserves the paper-wait preference.
-  The server still asks for each Live change. On the rendered card, check
+  For a change requiring a card, check
   the current permission, the request's `voice_tools` mapping and the exact
   approval ID before posting `once` or `deny`. A confirmed setting alone
   never implies that an action succeeded.
@@ -2455,6 +2461,7 @@ What it can reach depends on where the chat is opened — every chat declares an
 The request also carries `permissions`, the effective tool map for this
 conversation, `granted`, the permissions this conversation allowed on an
 approval card, and optional `chat_review` for [explicit checks](#conversation-permissions).
+GPT-Live can also send `voice_allowed` for edits explicitly allowed in this conversation.
 Optional `agent_system` is a custom base
 prompt (Settings → AI → Chat › Prompts' "With tools" entry, default
 `ai_tools.AGENT_PROMPT` via `/api/ai/models`). The scope and permission lines
@@ -2752,11 +2759,20 @@ change uses the usual separate voice confirmation.
 `chat_review` is a map of explicit `ask` and `auto` choices. The server
 keeps only entries whose effective state is Ask. For these keys,
 `ApprovalGate` runs the check even when a tracked edit will appear as a
-suggestion. A typed reply takes its settings at send time. A Live change
-always produces a one-time card first, with `addition: true` only for
-eligible additions. The Live client also checks any current proposal,
-the active card, caller speech, mute and current permissions before answering.
-Changing the picker can thus cover a matching pending Live approval.
+suggestion. Both typed and Live replies take their settings at send time.
+
+For a Live turn, `voice_allowed` lists enabled built-in edit permissions
+explicitly set to Allow in this conversation. The server honors a key only
+for a streamed request from a personal app session with the same key set
+to `allow` in `permissions`. An account default or a grant from a chat
+card alone still asks. An explicitly allowed edit runs through normal
+dispatch even after the call ends.
+
+Remaining Live edits use a one-time card, with `addition: true` only for
+eligible additions. During the call the Live client checks the current
+proposal, active card, caller speech, mute and permissions before answering.
+This lets Auto review, a confirmed batch or a new setting cover a matching
+pending approval.
 
 ### Asking before a call (approvals)
 
@@ -3197,7 +3213,9 @@ model in a later turn's history.
 The list (`chat/PlanList.jsx`) sits under the steps pill and outside its
 fold, for both agents' replies. While the reply runs it is open: a check on
 each step done, the spinner on the one under way and an empty circle on the
-rest, with its head, *Plan · 1 of 4 done*. The step under way stands still
+rest, with its head, *Plan · 1 of 4 done*. The three icons share a fixed
+column and stay centered on the first line of a wrapped step.
+The step under way stands still
 while the turn waits on the person (an approval, a paper, an ask), as the
 pill's shield does. Once the reply ends the list folds to its head, which
 opens it again (the transcript's `openActions`, keyed `${i}:plan` as the

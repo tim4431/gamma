@@ -6339,7 +6339,10 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
 .chatPlanSteps { display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-1);
   padding-left: calc(var(--space-5) + var(--space-4)); }
 .chatPlanStep { align-items: flex-start; }
-.chatPlanStep .transferSpin.inline { flex: none; }
+/* A spinning mark and the two SVGs share a column, centered on the first
+   line even when the task wraps or the conversation text is enlarged. */
+.chatPlanStep .chatPlanMark { display: grid; place-items: center; flex: 0 0 14px; height: 1lh; }
+.chatPlanMark .transferSpin.inline { width: 11px; height: 11px; }
 .chatToolActionHead.chatPlanStep .chatPlanText { white-space: normal; overflow-wrap: anywhere; }
 .chatPlanStep.todo { color: var(--text-tertiary); }
 .chatPlanStep.now { color: var(--text-primary); }

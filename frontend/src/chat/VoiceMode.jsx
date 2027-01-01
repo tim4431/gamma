@@ -282,14 +282,19 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
     onClick={() => turns.current?.interrupt()}><StopIcon size={16} /></Control>;
   if (live && reveal) {
     const notice = error ? t("The voice session failed. Try again.")
-      : captions.permissionPrompt || (approving ? t("Waiting for your approval")
+      : captions.permissionPrompt ? t("Waiting for confirmation")
+      : approving ? t("Waiting for your approval")
       : latestActivity(activity)?.failed ? t("Voice activity") + " · " + t("Failed")
-      : captions.working ? t("Working in chat…") : "");
+      : captions.working && !muted && !speaking ? t("Working in chat…") : label;
     return createPortal(
-      <div className={"chatComposerBar chatVoice chatVoiceFloat" + (muted ? " muted" : "")}>
-        <button type="button" className="uiBtn sm chatVoiceText" onClick={reveal} title={t("Open chat")}>
-          <strong>{engine}{!error && " · " + label}</strong>
-          {notice && <span role="status">{notice}</span>}
+      <div className={"chatComposerBar chatVoice chatVoiceFloat" + (muted ? " muted" : "")} role="group" aria-label={engine}>
+        <button type="button" className="chatVoiceReturn" onClick={reveal} title={t("Open chat")}
+          aria-label={t("Open chat")} aria-description={captions.permissionPrompt || notice}>
+          <VoiceOrb level={actions.level} still={!!error || connecting || muted} floating />
+          <span className="chatVoiceText">
+            <strong>{engine}</strong>
+            <span role="status">{notice}</span>
+          </span>
         </button>
         {!error && speaking && interrupt}
         {!error && !connecting && mic}

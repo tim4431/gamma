@@ -49,7 +49,7 @@ function PermissionPanel({ at, policy, busy, live }) {
   };
   const option = (mode, Icon, title, hint, pick, disabled = false) => (
     <MenuItem key={mode} icon={Icon} aria-label={title} aria-description={hint} aria-pressed={policy.mode === mode} disabled={disabled}
-      onClick={pick} trailing={policy.mode === mode && <CheckIcon className="ctxMenuCheck" size={15} />}>
+      onClick={pick} trailing={policy.mode === mode && <CheckIcon className="ctxMenuCheck" size={14} />}>
       <strong>{title}</strong><span className="chatPermissionHint">{hint}</span>
     </MenuItem>
   );

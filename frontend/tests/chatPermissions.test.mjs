@@ -11,6 +11,7 @@ test("the three modes use explicit conversation rules, with a separate inherited
   const typed = resolve(original, base);
   assert.deepEqual(typed.granted, ["draw"]);
   assert.equal(typed.rules.draw, undefined, "a card's grant does not authorize Live");
+  assert.deepEqual(typed.voiceAllowed, [], "account Allow and typed-only grants aren't Live consent");
   assert.equal(typed.mode, "custom");
   let store = change(original, { preset: "ask" }, base);
   const ask = resolve(store, base);
@@ -23,6 +24,7 @@ test("the three modes use explicit conversation rules, with a separate inherited
   store = change(store, { preset: "auto" }, base);
   const review = resolve(store, base);
   assert.equal(review.mode, "auto");
+  assert.deepEqual(review.voiceAllowed, []);
   assert.equal(review.body.permissions.block_edit, "ask", "the baseline remains Ask");
   assert.equal(review.body.chat_review.block_edit, "auto");
   assert.equal(review.body.chat_review.draw, "auto");
@@ -38,6 +40,9 @@ test("the three modes use explicit conversation rules, with a separate inherited
   assert.equal(full.state("extension_act"), "ask");
   assert.equal(full.rules.publisher_cookies, undefined);
   assert.equal(full.rules.delete, undefined, "no folder permissions in a PDF");
+  assert.deepEqual(full.voiceAllowed, ["save", "block_edit", "comment", "draw"]);
+  assert(!resolve(store, { ...base, draw: "off" }).voiceAllowed.includes("draw"));
+  assert.deepEqual(resolve(store, base, "pdf", "ada", "other").voiceAllowed, []);
   assert.equal(full.body.chat_review, undefined);
   assert.equal(resolve(store, { ...base, show: "ask" }).state("show"), "ask", "newly available tools were not authorized");
   assert.equal(resolve(store, { ...base, draw: "off" }).state("draw"), "off");
@@ -57,6 +62,7 @@ test("manual and spoken changes have the same validation and per-tool reset", ()
   assert.deepEqual(resolve(once, base).body, resolve(two, base).body);
   const custom = resolve(once, base);
   assert.equal(custom.mode, "custom");
+  assert.deepEqual(custom.voiceAllowed, ["draw"]);
   for (const rule of [{ preset: "surprise" }, { keys: ["web_search"], mode: "auto" },
     { keys: ["delete"], mode: "allow" }, { keys: ["comment"], mode: "allow" },
     { changes: [...rules.changes, { keys: ["comment"], mode: "ask" }] }]) {
