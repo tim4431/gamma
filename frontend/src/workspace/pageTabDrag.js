@@ -49,7 +49,9 @@ function dropAt(hit, x, y, from, dragged, tabs, layout) {
   const head = strip?.dataset.tabStrip || hit?.closest("[data-tab-head]")?.dataset.tabHead;
   if (head) {
     if (head === from) return null;
-    const item = strip && itemOf(hit);
+    // A gap or the padding above a tab belongs to the nearest insertion
+    // point. Only space beyond the last visible tab appends.
+    const item = strip && (itemOf(hit) || [...strip.querySelectorAll(ITEM)].find((el) => x < el.getBoundingClientRect().right));
     let index = groupById(layout, head)?.tabs.length;
     if (item) {
       const b = item.getBoundingClientRect();

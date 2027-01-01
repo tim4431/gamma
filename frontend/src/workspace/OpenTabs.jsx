@@ -183,7 +183,7 @@ export function OpenTabs({
     const name = group.title.trim();
     return (
       <div key={key} data-motion-key={key} data-strip-group={group.id}
-        className={`stripGroupChip${draggingId === key ? " dragging" : ""}${hint === first ? " dropBefore" : ""}`}
+        className={`stripGroupChip${draggingId === key ? " dragging" : ""}`}
         style={groupTint(group.color)}
         title={group.collapsed ? t("{name}: click to show its tabs, right-click for more", { name: name || t("Unnamed group") })
           : t("{name}: click to hide its tabs, right-click for more", { name: name || t("Unnamed group") })}
@@ -203,8 +203,6 @@ export function OpenTabs({
 
   const tabEl = (tab, end) => {
     const i = tabs.indexOf(tab);
-    // the drop bar before a group's first tab stands before its chip
-    const lead = !!tab.group && tabs[i - 1]?.group?.id !== tab.group.id;
     return (
       <div
         key={tab.id}
@@ -216,7 +214,7 @@ export function OpenTabs({
           if (element) tabElements.current.set(tab.id, element);
           else tabElements.current.delete(tab.id);
         }}
-        className={`tab ${tab.id === activeId ? "active" : ""} ${draggingId === tab.id ? "dragging" : ""} ${tab.pinned ? "pinned" : ""}${tab.group ? " grouped" : ""}${end ? " groupEnd" : ""}${hint === i && !lead ? " dropBefore" : ""}${hint === i + 1 && i === tabs.length - 1 ? " dropAfter" : ""}`}
+        className={`tab ${tab.id === activeId ? "active" : ""} ${draggingId === tab.id ? "dragging" : ""} ${tab.pinned ? "pinned" : ""}${tab.group ? " grouped" : ""}${end ? " groupEnd" : ""}`}
         style={tab.group ? groupTint(tab.group.color) : undefined}
         title={tab.title}
         data-tab-index={i}
@@ -261,11 +259,24 @@ export function OpenTabs({
     );
   };
 
+  const items = drawn.map((item) => (item.group ? chip(item) : tabEl(item.tab, item.end)));
+  if (hint != null) {
+    // Anchor the marker in the visible list. A collapsed group may end
+    // with just its chip, and an empty pane has only the marker.
+    let at = drawn.findIndex(({ first, tab }) => (first ?? tabs.indexOf(tab)) >= hint);
+    if (at < 0) at = items.length;
+    // Dropping on the first member joins its group, just inside the chip.
+    else if (drawn[at].group && drag.drop.over && drawn[at + 1]?.tab?.id === drag.drop.over) at++;
+    // Key the gap so moving the marker never reinserts the tab holding
+    // pointer capture, even when one mouse move crosses the whole strip.
+    items.splice(at, 0, <span key={`gap:${at}`} className="tabInsertion" aria-hidden="true" />);
+  }
+
   return (
     <>
       <div ref={setStrip} role="tablist" data-guide="header.tabs"
         data-tab-strip={groupId}
-        className={`tabStrip${overflow.over && !overflow.atEnd ? " fadeEnd" : ""}${hint === tabs.length ? " dropEnd" : ""}`}
+        className={`tabStrip${overflow.over && !overflow.atEnd && hint == null ? " fadeEnd" : ""}`}
         onKeyDown={onStripKey} onScroll={measure}
         onFocus={(event) => {
           // a press on a tab leaves the focus off the strip: the next key is the page's
@@ -286,7 +297,7 @@ export function OpenTabs({
             glide over its place from the left. */}
         <ListMotion keys={keys} still={still || !acted}
           enter="rise" leave="tab" strip={["role", "aria-selected", "data-strip-group"]}>
-          {drawn.map((item) => (item.group ? chip(item) : tabEl(item.tab, item.end)))}
+          {items}
         </ListMotion>
       </div>
       {overflow.over ? (

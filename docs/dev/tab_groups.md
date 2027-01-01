@@ -219,8 +219,10 @@ release commits a move. A short press still opens the tab.
 
 `workspace/pageTabDrag.js` uses the element under the pointer to choose
 one destination for the preview and the drop. Strips and frames subscribe
-to this preview. A strip marks the insertion point, and a pane highlights
-one half for a split or its whole body for a move. In `tabLayout.js`,
+to this preview. Over a pane's tab strip, a single marker shows the
+insertion point between visible items or just after the last one. The
+page stays clear. Over the page, the preview covers one half for a
+split or the whole body for a move. In `tabLayout.js`,
 `dropZoneAt` picks the nearest edge relative to its drop band or the
 middle. `tabDropZone` then checks the layout. Dragging a pane's last
 tab just across the divider into its neighbour merges them because

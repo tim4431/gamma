@@ -496,6 +496,20 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
       assert(a.x + a.width <= b.x + 1, "the paper is to the right of the notes");
       assertEq(blockOf(page), notes.id, "dragging the paper out leaves the notes live");
       await dragOver(page, tabIn(right, "Split paper"), left.locator(".tabStrip"), { x: 0.9, y: 0.5 });
+      const marker = left.locator(".tabInsertion");
+      const last = await tabIn(left, "Lecture notes").boundingBox();
+      const end = await atRest(marker);
+      assert(Math.abs(end.x + end.width / 2 - last.x - last.width) <= 6, "one marker just after the last tab");
+      assertEq(await page.locator(".tabDropZone, .dropEnd, .tabInsertion").count(), 1, "no second line or page tint");
+      await page.mouse.move(last.x + 10, last.y + last.height / 2);
+      const start = await atRest(marker);
+      assert(Math.abs(start.x + start.width / 2 - last.x) <= 6, "the marker moves to the start of the strip");
+      await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+      await left.locator(".tabDropZone.zone-center").waitFor();
+      assertEq(await marker.count(), 0, "the pane preview replaces the strip marker");
+      await page.mouse.move(last.x + last.width + 10, last.y + last.height / 2);
+      await marker.waitFor();
+      assertEq(await page.locator(".tabDropZone").count(), 0, "only the strip marker returns");
       assertEq(await groups(page).count(), 2, "both groups remain until release");
       await page.mouse.up();
       await until(async () => (await groups(page).count()) === 0, { what: "the empty pane and the split disappear" });
@@ -864,8 +878,14 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
       await name.press("Enter");
       await editor.waitFor({ state: "detached" });
       await shows(strip, "[Reading] Split paper* Lecture notes Reading list");
-      // a tab dragged over a tab of the group joins it there
-      await dragTo(page, tabIn(topbar, "Lecture notes"), tabIn(topbar, "Split paper"), { x: 0.35, y: 0.5 });
+      // Jump back across the source in a single pointer move. Moving
+      // the marker must leave the source tab holding pointer capture.
+      const target = await tabIn(topbar, "Split paper").boundingBox();
+      await dragOver(page, tabIn(topbar, "Lecture notes"), tabIn(topbar, "Reading list"), { x: 0.65, y: 0.5 });
+      await strip.locator(".tabInsertion").waitFor();
+      await page.mouse.move(target.x + target.width * 0.35, target.y + target.height / 2);
+      await strip.locator(".stripGroupChip + .tabInsertion").waitFor();
+      await page.mouse.up();
       await shows(strip, "[Reading] Lecture notes* Split paper* Reading list");
       // another browser of the account shows the group once the tabs reach the server
       await until(async () => ((await user.api("/api/prefs/open-tabs")).value || []).filter((tab) => tab.group?.title === "Reading").length === 2,

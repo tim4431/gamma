@@ -204,7 +204,8 @@ function HostPlacer({ placeRef, kickRef }) {
 // target)` is the strip's own reorder.
 function GroupFrame({ group, framed, live, maximized, barSlot, tabs, activeTabId, onActivate, moves, strip, children }) {
   const drag = useTabDrag();
-  const zone = drag?.drop?.to === group.id && drag.drop.zone;
+  const drop = drag?.drop;
+  const zone = drop?.to === group.id && drop.index == null && drop.zone;
   return (
     <div className={`tabGroup${live ? " live" : ""}${framed ? " framed" : ""}`} data-group-id={group.id} inert={maximized && !live}>
       {framed ? (
