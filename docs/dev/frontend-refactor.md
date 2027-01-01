@@ -38,6 +38,7 @@ does not show comes in chunks of its own, through `lazySurface` and
 |---|---|---|
 | Settings dialog and its panes | on first opening, then stays mounted (`useLatch`) | nothing |
 | Chat dock | with its dock window | the window's frame (`DockPane`), body empty |
+| Voice mode (`chat/VoiceMode.jsx`) | on opening voice mode, preloaded on hover or focus of the waveform. The chat dock includes `voice.css` for the button. PDF status and navigation stay synchronous while read, search, translation and zoom load `pdf/voiceReader.js` on use. | Cancel button |
 | Guide overlay (`guide.css`) | when a tour, offer or finish card first shows, then stays | nothing |
 | Ctrl+P / Ctrl+Shift+P palette | on first opening, then stays | nothing |
 | Import, Export, import review, Recently deleted, Report a problem | while open | nothing |

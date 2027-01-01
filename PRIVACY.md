@@ -83,8 +83,10 @@ needs them. What is sent is limited to what the feature requires:
   microphone audio, including PDF commands. Gamma keeps the key on the
   server and does not record the call. Either engine can receive requested
   PDF text and selections. Completed Realtime exchanges appear in chat.
-  GPT-Live keeps listening while chat works unless you mute it. Its
-  captions are temporary. For follow-ups, Gamma Chat can receive a short
+  GPT-Live keeps listening during standby and while chat works unless you
+  mute it. The browser uses the connection name and session duration to
+  display an estimated voice cost. The estimate and captions are temporary.
+  For follow-ups, Gamma Chat can receive a short
   excerpt of the preceding spoken exchange. Gamma does not add that
   excerpt to saved chat history. Requests sent to chat use your selected
   voice chat model or computer agent, with the usual chat context and storage.

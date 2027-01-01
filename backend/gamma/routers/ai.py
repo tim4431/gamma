@@ -92,7 +92,6 @@ from ..ai_settings import (
     own_entries,
     protocol_choices,
     provider_label,
-    realtime_connection,
     renew_rejected,
     require_ai_runtime,
     save_tool_check,
@@ -103,6 +102,7 @@ from ..ai_settings import (
     transcriber_of,
     update_entry,
     update_provider_entries,
+    voice_connection,
 )
 from ..auth import (can_comment, can_write, is_token, link_ratelimit, require_personal_user_id, require_user_id,
                     require_ws, require_ws_writer)
@@ -610,7 +610,7 @@ def _transcriber(rt: dict) -> dict | None:
 def ai_models(request: Request):
     user_id = require_user_id(request)
     rt = ai_runtime(user_id)
-    voice = not request.state.is_guest and realtime_connection(rt) is not None
+    voice = not request.state.is_guest and voice_connection(rt) is not None
     return {
         "enabled": rt["enabled"],
         # [{id: "<pid>:<model>", provider, provider_name, model, native_pdf, shared, billing,
@@ -640,7 +640,7 @@ def ai_models(request: Request):
         # Older clients read only realtime. Older servers ignore voice_engine,
         # so a new client needs an explicit signal before it can start Live.
         "realtime": voice,
-        "voice_engines": ["realtime", "live"] if voice else [],
+        "voice_engines": ["live", "realtime"] if voice else [],
         # The connection dictation goes through with the chat model as the
         # hint (ai_settings.transcriber_of), null when none can take it:
         # the Speech to text row of Settings → AI → Models names it.
@@ -1497,11 +1497,15 @@ def search_service_test(service: str, request: Request):
 # --- Voice conversations -----------------------------------------------------
 
 _SDP_LIMIT = 64 * 1024
+_LIVE_IDLE_SECONDS = 30
 
 
-class RealtimeRequest(BaseModel):
+class VoiceSessionRequest(BaseModel):
     sdp: str = Field(max_length=_SDP_LIMIT)
+    # An older browser omits the engine and expects the Realtime protocol.
+    # Switch billing and microphone behavior only on an explicit Live offer.
     voice_engine: VoiceEngine = "realtime"
+    standby: bool = False
     language: str = Field("", pattern=_VOICE_LANGUAGE)
     model_hint: str = Field("", max_length=MAX_PICK_LEN)
 
@@ -1516,18 +1520,21 @@ def _audio_sdp(sdp: str) -> bool:
             and "\nm=video " not in sdp and len(sdp.encode()) <= _SDP_LIMIT)
 
 
+# Keep the existing wire path for installed clients of both engines.
 @router.post("/ai/realtime")
-def ai_realtime(payload: RealtimeRequest, request: Request):
+def ai_voice_session(payload: VoiceSessionRequest, request: Request):
     """Negotiate WebRTC for this browser. Only the SDP traverses Gamma.
     The API key stays here and the microphone and reply audio use the peer connection."""
     user_id = require_personal_user_id(request, "Voice mode needs a personal OpenAI API key.")
     if not _audio_sdp(payload.sdp):
         raise HTTPException(400, "Invalid voice session offer.")
-    conf = realtime_connection(ai_runtime(user_id, refresh=False), payload.model_hint)
+    conf = voice_connection(ai_runtime(user_id, refresh=False), payload.model_hint)
     if not conf:
         raise HTTPException(503, "Voice mode needs a personal OpenAI API key in Settings → AI → Models.")
     protocol = ai_protocols.of(conf)
-    req = protocol.voice_request(conf, payload.voice_engine, payload.sdp, payload.language)
+    standby = payload.voice_engine == "live" and payload.standby
+    req = protocol.voice_request(conf, payload.voice_engine, payload.sdp, payload.language,
+                                 idle_timeout_s=_LIVE_IDLE_SECONDS if standby else None)
     # The Live JSON envelope escapes the SDP's line breaks. Validate the
     # extracted answer against the same byte limit as the bare Realtime SDP.
     limit = 2 * _SDP_LIMIT if payload.voice_engine == "live" else _SDP_LIMIT
@@ -1548,7 +1555,12 @@ def ai_realtime(payload: RealtimeRequest, request: Request):
         if isinstance(getattr(error, "reason", error), TimeoutError):
             raise HTTPException(504, "OpenAI did not respond in time.")
         raise HTTPException(502, "Could not connect to OpenAI.")
-    return JSONResponse({"sdp": sdp}, headers={"Cache-Control": "no-store"})
+    result = {"sdp": sdp}
+    if standby:
+        # Name the actual personal connection, even when the chat uses a
+        # subscription or shared key. Never forward the provider's session.
+        result["voice"] = {"provider_name": conf["name"], "idle_timeout_s": _LIVE_IDLE_SECONDS}
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 # --- Voice dictation ----------------------------------------------------------

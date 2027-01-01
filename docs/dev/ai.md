@@ -1150,9 +1150,9 @@ shows a warning pill, and pending uploaded PDFs get the same warning on
 their chips. `/api/ai/models` also says `transcribe`: whether some
 connection takes dictation (`Protocol.transcription` > 0, an OpenAI-protocol
 key, models picked or not). These are the entries `/api/ai/transcribe` picks
-from, and the composer's mic shows only then. The separate `realtime`
-flag says whether the account has a connection for [voice mode](#voice-mode).
-`voice_engines` lists the protocols this server supports for that connection.
+from, and the composer's mic shows only then. `voice_engines` lists the
+protocols available for [voice mode](#voice-mode). The legacy `realtime`
+flag lets older clients detect a personal voice connection.
 The key's access to a particular model is checked when starting the call.
 
 PDF extraction (`gamma/pdf_text.py`, through PyMuPDF) is serialized behind a
@@ -1679,7 +1679,9 @@ a press keeps an on-screen keyboard up.
 
 `chat/VoiceMode.jsx` takes the composer's place during a voice session.
 Settings → AI → Models → Voice stores `voiceModeEnabled` and `voiceEngine`
-in this browser. Realtime API is the default. Switching engines ends the
+in this browser. `chat/voiceEngines.js` defaults to GPT-Live. Keep saved
+choices, including Realtime settings written by older browsers on first use.
+Switching engines ends the
 call and shows the new engine's disclosure before starting another one.
 Turning voice mode off ends the session and hides the waveform. Dictation still
 uses `/api/ai/transcribe` and shares its model with recording transcripts.
@@ -1687,20 +1689,23 @@ All three share **Spoken language**. Auto-detect leaves the language hint
 empty so the speaker can switch languages. Display language resolves to
 the current interface language.
 
-The browser (`chat/realtimeVoice.js`) sends a WebRTC offer to
-`POST /api/ai/realtime` as `{sdp, voice_engine, language, model_hint}`. The server
-selects a personal OpenAI API key with `realtime_connection`, preferring
-the chat model's connection when eligible. The server controls the endpoint,
-model, instructions and voice. It returns only a validated audio SDP answer
-as `{sdp}`, with caching disabled. The key stays on the server. Both engines
+The browser (`chat/voiceSession.js`) sends a WebRTC offer to
+`POST /api/ai/realtime` as `{sdp, voice_engine, language, model_hint}`, adding
+`standby: true` for Live. `voice_connection` picks the personal OpenAI API
+key matching the chat model when eligible, then the first eligible personal
+key. Shared providers and ChatGPT logins are ineligible. The server controls
+the endpoint, model, instructions, idle timeout and voice. It returns a
+validated audio answer `{sdp}` with caching disabled. Live standby requests
+also get `voice: {provider_name, idle_timeout_s}` to display the selected
+connection and track the initial state. The key stays on the server. Both engines
 use the ordered `oai-events` data channel and keep the microphone track
 disabled until the ready event. Audio and events travel directly between
 the browser and OpenAI. The initial offer includes no chat history.
 
 | `voice_engine` | OpenAI exchange | Ready event |
 |---|---|---|
-| `realtime` or omitted | `gpt-realtime-2.1`, multipart `/v1/realtime/calls`, raw SDP answer | `session.created` |
 | `live` | `gpt-live-1.2`, JSON `/v1/live/sessions`, complete ICE offer in `transport.sdp`, answer in the same field | `session.started` |
+| `realtime` or omitted by legacy clients | `gpt-realtime-2.1`, multipart `/v1/realtime/calls`, raw SDP answer | `session.created` |
 
 An older server may ignore the engine field. The client requires
 `voice_engines` to include `live` before opening the mic for GPT-Live.
@@ -1741,12 +1746,30 @@ always asks first. The reader checks annotation access for both direct
 commands and model requests.
 
 The microphone pauses during the agent request and resumes for playback
-unless muted. `chat/voiceTurns.js` runs only completed function calls from a
+unless muted. `chat/realtimeTurns.js` runs only completed function calls from a
 completed response belonging to the current turn. It returns results by call
 ID, limits each question to four calls and disables tools during playback
 of an existing chat answer. A newer utterance cancels pending reader work.
 
 #### GPT-Live
+
+For [WebRTC standby](https://developers.openai.com/api/docs/guides/live-conversations)
+the server sets `wake_policy.type` to `speech` and `idle_timeout_s` to 30.
+The microphone starts at `session.started`. Speech wakes inference on the
+same peer. `session.paused` and `session.resumed` drive the indicator and
+the cost estimate. Usage reports and pauses never extend the browser's
+60-second idle deadline. A wake restarts that timer. An unmuted pending
+chat task keeps its session. Older Live handshakes without standby metadata
+start the estimate in active mode.
+
+`chat/liveUsage.js` uses [audio rates](https://developers.openai.com/api/docs/models/gpt-live-1.2)
+and [cumulative usage](https://developers.openai.com/api/reference/resources/live)
+from `session.usage.updated` and `session.closed`. The elapsed clock starts
+at readiness. Between reports a monotonic clock estimates active and
+standby seconds, counting [the 15-second initialization charge](https://developers.openai.com/api/docs/guides/voice-latency-cost)
+once. Unused prepaid time counts as active. The estimate stays in memory
+and excludes chat and tool charges. The final report can update the cost
+after the user hangs up.
 
 `chat/liveVoice.js` handles client delegation. Live decides when to delegate
 using `live_instructions` in `backend/gamma/ai_voice.py`. The instructions

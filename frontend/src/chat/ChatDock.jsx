@@ -47,6 +47,7 @@ import { filedIn, topPageOf } from "../library/libraryUtils";
 import { extensionIcon } from "../extensions/ExtensionButton";
 import { fileHash, isPdf, pageDocument, pdfFileHash } from "../documents/pageDocument.js";
 import { libraryPaper, paperNavigationRequest, paperResult } from "./voiceLibrary.js";
+import { DEFAULT_VOICE_ENGINE, voiceEngines } from "./voiceEngines.js";
 import { ActionMenu, MenuItem, MenuScope } from "../shared/ui/Menus";
 import { backdropPress, keepSelection } from "../shared/ui/press.js";
 import { useAltVariant } from "../shared/ui/altVariant.js";
@@ -99,14 +100,16 @@ import ModelChip from "./ModelChip.jsx";
 import PlaceChip from "./computer/PlaceChip.jsx";
 import { GAMMA, agentChoice, agentLabel, asksNewChat, gammaAgent, newChatQuestion, pickAgent } from "./agents.js";
 import { canRecord, createRecorder, gestureContext } from "../recording/recorder.js";
-import VoiceMode from "./VoiceMode.jsx";
+import { LazyBoundary, lazySurface } from "../shared/ui/lazy.jsx";
 import { voiceTaskOf } from "./liveDialogue.js";
 import { recentSources } from "./voiceTools.js";
 import { recentNote, scrollTranscript } from "./voicePanels.js";
 import { transcribeSpeech } from "./voiceRecording.js";
 import { transcriptionLanguage } from "../recording/recording.js";
 import { HelpButton } from "../help/HelpButton.jsx";
+import "./voice.css";
 
+const VoiceMode = lazySurface(() => import("./VoiceMode.jsx"));
 const JSON_HEADERS = { "Content-Type": "application/json" };
 // A conversation this tab has nothing of yet (one array, never written).
 const NO_MESSAGES = Object.freeze([]);
@@ -319,7 +322,7 @@ export default function ChatDock({
   // What a message sent while a reply runs does: "steer" or "queue"
   // (Settings → AI → Chat › Sending; chat/enterKey.js followUpSteers).
   chatFollowUpMode = "steer",
-  voiceModeEnabled = true, voiceEngine = "realtime", dictationModel, dictationLang,
+  voiceModeEnabled = true, voiceEngine = DEFAULT_VOICE_ENGINE, dictationModel, dictationLang,
   chatContextChars, setChatContextChars, multiContextChars,
   // openAiKeysEditor({service, entry}?) opens Settings → AI → Models: with
   // `service` the connect dialog set to it (the setup card), with `entry`
@@ -718,14 +721,15 @@ export default function ChatDock({
   const voiceModel = voiceRole?.pick || chatModel;
   // The voice connection uses the same personal key hint as dictation.
   // Only Gamma Chat's delegated turns use the optional task model.
-  const voiceSettings = { voiceEngine, dictationModel, dictationLang, chatModel };
-  const supportsLive = !!aiInfo?.voice_engines?.includes("live");
+  const voiceSettings = { voiceEngine, dictationLang, chatModel };
+  const engines = voiceEngines(aiInfo);
+  const supportsVoice = engines.includes(voiceEngine);
   // Live moves its controls out of a folded or covered dock. A closed
   // window or a different conversation still ends it.
   const voiceVisible = active || voiceEngine === "live";
   useLayoutEffect(() => {
     setVoice(false);
-  }, [session, agent.id, voiceVisible, readOnly, shownChat, closed, dictationLang, voiceModeEnabled, voiceEngine, voiceModel, aiInfo?.realtime, supportsLive]);
+  }, [session, agent.id, voiceVisible, readOnly, shownChat, closed, dictationLang, voiceModeEnabled, voiceEngine, voiceModel, supportsVoice]);
   const voiceDestination = useRef(null);
   useLayoutEffect(() => {
     // Only the specific PDF the caller just asked to open can inherit the
@@ -3041,50 +3045,55 @@ export default function ChatDock({
           </div>
         ) : null}
         {voice && voiceModeEnabled ? (
-          <VoiceMode settings={voiceSettings} available={!!aiInfo?.realtime} supportsLive={supportsLive}
-            setLiveCall={setLiveCall} reveal={!active && voiceVisible ? reveal : null}
-            scope={chatKey} scopeReady={loadedFor === chatKey}
-            computer={onComputer} chatAvailable={!!(onComputer || (canTakeQueued && voiceRole?.state !== "missing"))} onPdf={onVoicePdf}
-            openSettings={openSettings} onSave={saveVoiceTurn}
-            context={voiceContext} permissionChip={permissionChip()} permissionRevision={toolsEnabled && !onComputer ? permissions.revision : null}
-            needsChat={onComputer || !!(chatImages.length || chatFiles.length || chatQuotes.length
-              || chatDocs.length || chatIncludeNotes || chatExtensions.length || chatNotes?.length)}
-            conversation={dictationChat} last={transcriptMessages.at(-1)} busy={replying}
-            approvalAnswered={answeredApprovals.has(transcriptMessages.at(-1)?.approval?.id)}
-            failed={onComputer && lastTurn !== "done"} stop={stop} onEnd={() => setVoice(false)}
-            onVoiceApproval={(id, decision, request) => {
-              const card = request.currentApproval?.();
-              if (decision === "once" && (!toolsEnabled || !card?.perm || !perm(card.perm))) return false;
-              if (onComputer || readOnly || !replying || !request.live || request.controller.signal.aborted
-                || !request.queue || queueKey !== request.queue || !id || card?.id !== id
-                || transcriptMessages.at(-1)?.approval?.id !== id || (decision !== "once" && decision !== "deny")) return false;
-              return decideApproval(card, decision);
-            }}
-            onSteer={(text, request, spoken) => {
-              if (onComputer || !replying || queueKey !== request.queue || chatInput.trim()) return false;
-              const item = { id: makeId(), text };
-              if (!canSteer(item)) return false;
-              request.steers.add(item.id);
-              chatQueue.enqueue(queueKey, item);
-              if (chatQueue.queueOf(queueKey).reply) steerQueued(item.id, spoken);
-              else request.waiting.set(item.id, spoken);
-              return true;
-            }}
-            onAsk={(text, request) => {
-              // Never enqueue an utterance behind a different turn or
-              // replace a draft put in the composer while listening.
-              if (voiceRole?.state === "missing") {
-                request.problem = t("Choose a voice chat model in Settings → AI → Models.");
-                setStatus(request.problem);
-                return false;
-              }
-              if (replying || chatInput.trim() || !(onComputer ? side.ready(text) : canTakeQueued)) {
-                request.problem = t("Voice message not sent. Check the chat and try again.");
-                setStatus(request.problem);
-                return false;
-              }
-              return sendChatMessage({ text, voice: request });
-            }} />
+          <LazyBoundary fallback={<button type="button" className="uiBtn sm" onClick={() => setVoice(false)}>
+            {t("Cancel")}
+          </button>}>
+            <VoiceMode settings={voiceSettings} engines={engines}
+              setLiveCall={setLiveCall} reveal={!active && voiceVisible ? reveal : null}
+              scope={chatKey} scopeReady={loadedFor === chatKey}
+              computer={onComputer} chatAvailable={!!(onComputer || (canTakeQueued && voiceRole?.state !== "missing"))} onPdf={onVoicePdf}
+              openSettings={openSettings} onSave={saveVoiceTurn}
+              onReceipt={(message) => { if (chatKeyRef.current === chatKey) setStatus(message); }}
+              context={voiceContext} permissionChip={permissionChip()} permissionRevision={toolsEnabled && !onComputer ? permissions.revision : null}
+              needsChat={onComputer || !!(chatImages.length || chatFiles.length || chatQuotes.length
+                || chatDocs.length || chatIncludeNotes || chatExtensions.length || chatNotes?.length)}
+              conversation={dictationChat} last={transcriptMessages.at(-1)} busy={replying}
+              approvalAnswered={answeredApprovals.has(transcriptMessages.at(-1)?.approval?.id)}
+              failed={onComputer && lastTurn !== "done"} stop={stop} onEnd={() => setVoice(false)}
+              onVoiceApproval={(id, decision, request) => {
+                const card = request.currentApproval?.();
+                if (decision === "once" && (!toolsEnabled || !card?.perm || !perm(card.perm))) return false;
+                if (onComputer || readOnly || !replying || !request.live || request.controller.signal.aborted
+                  || !request.queue || queueKey !== request.queue || !id || card?.id !== id
+                  || transcriptMessages.at(-1)?.approval?.id !== id || (decision !== "once" && decision !== "deny")) return false;
+                return decideApproval(card, decision);
+              }}
+              onSteer={(text, request, spoken) => {
+                if (onComputer || !replying || queueKey !== request.queue || chatInput.trim()) return false;
+                const item = { id: makeId(), text };
+                if (!canSteer(item)) return false;
+                request.steers.add(item.id);
+                chatQueue.enqueue(queueKey, item);
+                if (chatQueue.queueOf(queueKey).reply) steerQueued(item.id, spoken);
+                else request.waiting.set(item.id, spoken);
+                return true;
+              }}
+              onAsk={(text, request) => {
+                // Never enqueue an utterance behind a different turn or
+                // replace a draft put in the composer while listening.
+                if (voiceRole?.state === "missing") {
+                  request.problem = t("Choose a voice chat model in Settings → AI → Models.");
+                  setStatus(request.problem);
+                  return false;
+                }
+                if (replying || chatInput.trim() || !(onComputer ? side.ready(text) : canTakeQueued)) {
+                  request.problem = t("Voice message not sent. Check the chat and try again.");
+                  setStatus(request.problem);
+                  return false;
+                }
+                return sendChatMessage({ text, voice: request });
+              }} />
+          </LazyBoundary>
         ) : dictation === "rec" ? (
           <div className="chatComposerBar chatRecBar">
             <button className="uiBtn chatCircleBtn chatMicBtn" type="button" onClick={() => finishDictation("cancel")} title={t("Cancel recording")} aria-label={t("Cancel recording")}>
@@ -3232,8 +3241,9 @@ export default function ChatDock({
             <button key="stop" className="uiBtn chatCircleBtn chatStopBtn" type="button" onClick={stop.onClick} title={stop.label} aria-label={stop.label}>
               <StopIcon size={14} />
             </button>
-          ) : voiceModeEnabled && !chatInput.trim() && !dictation && (!closed || aiInfo?.realtime) && !openingSession && !replying ? (
+          ) : voiceModeEnabled && !chatInput.trim() && !dictation && (!closed || engines.length > 0) && !openingSession && !replying ? (
             <button key="voice" className="uiBtn chatCircleBtn chatVoiceBtn" type="button" onMouseDown={keepSelection}
+              onPointerEnter={VoiceMode.preload} onFocus={VoiceMode.preload}
               onClick={() => setVoice(true)} title={t("Start voice mode")} aria-label={t("Start voice mode")}>
               <VoiceIcon size={20} />
             </button>

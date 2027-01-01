@@ -2210,7 +2210,6 @@ export async function chatNavigationScenarios(env) {
     };
     try {
       if (voice) await voiceContext({ live: voice === "live", agent: { ctx, models: await me.api("/api/ai/models") } });
-      if (voice === "live") await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
       await ctx.addInitScript(() => localStorage.setItem("gamma-ai-login-check", "off"));
       const page = await openPage(ctx, `${server.base}/?ws=${me.ws}&page=${pageId}`);
       await page.locator(ready).first().waitFor();
@@ -3215,18 +3214,24 @@ export async function chatNavigationScenarios(env) {
 
   // Drive each voice data channel from the test. The tracks are real Web
   // Audio streams so muting, audio analysis and releasing the mic still run.
-  async function voiceContext({ realtime = true, language, denied = false, agent, live = false, registry = FAKE_AI_MODELS } = {}) {
+  async function voiceContext({ realtime = true, language, denied = false, agent, live = false,
+    savedEngine = live ? null : "realtime", registry = FAKE_AI_MODELS } = {}) {
     // The drawing case keeps the chat route and its approval server live.
-    const models = { ...(agent?.models || registry), transcribe: true, realtime,
-      ...(live && { voice_engines: ["realtime", "live"] }) };
+    const models = { ...(agent?.models || registry), transcribe: true, realtime };
+    if (live) models.voice_engines = ["live", "realtime"];
+    else delete models.voice_engines; // older server, only the Realtime capability flag
     const ctx = agent?.ctx || await streamingContext({}, models);
     if (agent) await fakeAiModels(ctx, models);
     const offers = [];
     await ctx.route("**/api/ai/realtime", (route) => {
       offers.push(route.request().postDataJSON());
-      return route.fulfill({ json: { sdp: offers.at(-1).voice_engine === "live" ? "live-answer" : "answer" } });
+      const offer = offers.at(-1);
+      const json = { sdp: offer.voice_engine === "live" ? "live-answer" : "answer" };
+      if (live && offer.standby) json.voice = { provider_name: "Lab OpenAI", idle_timeout_s: 30 };
+      return route.fulfill({ json });
     });
-    await ctx.addInitScript(({ language, denied }) => {
+    await ctx.addInitScript(({ language, denied, savedEngine }) => {
+      if (savedEngine) localStorage.setItem("gamma-voice-engine", savedEngine);
       if (language) localStorage.setItem("gamma-dictation-lang", language);
       const rt = window.rt = { requests: 0, sent: [], turns: 0 };
       let audio;
@@ -3253,7 +3258,9 @@ export async function chatNavigationScenarios(env) {
         send(data) {
           if (this.readyState !== "open") throw new Error("Data channel is closed");
           rt.sent.push(JSON.parse(data));
-          if (!rt.dropClose && rt.sent.at(-1).type === "session.close") queueMicrotask(() => this.receive("session.closed"));
+          if (!rt.dropClose && rt.sent.at(-1).type === "session.close") {
+            queueMicrotask(() => this.receive("session.closed", { usage: rt.finalUsage }));
+          }
         }
         receive(type, fields) { this.emit("message", { data: JSON.stringify({ type, ...fields }) }); }
         close() {
@@ -3300,6 +3307,10 @@ export async function chatNavigationScenarios(env) {
       rt.event = (type, fields) => rt.peer.channel.receive(type, fields);
       rt.count = (type) => rt.sent.filter((event) => event.type === type).length;
       rt.delegate = (id, words, at) => {
+        if (!rt.awake) {
+          rt.event("session.resumed");
+          rt.awake = true;
+        }
         rt.event("session.input_transcript.delta", { delta: words, start_ms: at - 300, end_ms: at - 100 });
         rt.event("session.delegation.created", { offset_ms: at, delegation: { id, target: "client" } });
       };
@@ -3331,7 +3342,7 @@ export async function chatNavigationScenarios(env) {
           rt.event("output_audio_buffer.stopped", { response_id });
         };
       };
-    }, { language, denied });
+    }, { language, denied, savedEngine });
     return { ctx, offers };
   }
   const listening = (page) => page.waitForFunction(() => window.rt.peer?.channel?.readyState === "open"
@@ -3350,6 +3361,57 @@ export async function chatNavigationScenarios(env) {
     const until = performance.now() + 140;
     do { await frame(); } while (performance.now() < until);
     return start !== canvas.toDataURL();
+  });
+
+  await step("chat navigation: voice mode defaults to Live and shows standby, the paying connection and voice cost", async () => {
+    const { ctx, offers } = await voiceContext({ live: true });
+    const page = await openPage(ctx, server.base + "/?ws=" + alice.ws);
+    try {
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      await button("Start voice mode").click();
+      const intro = page.locator(".chatVoiceIntro");
+      await intro.getByText("GPT-Live", { exact: true }).waitFor();
+      await intro.getByText(/Personal OpenAI API.*\$0\.05.*\$0\.02.*15 seconds/).waitFor();
+      assertEq(await page.evaluate(() => window.rt.requests), 0);
+      assertEq(offers.length, 0);
+      if (flags.keep) await intro.screenshot({ path: `${server.dir}/live-intro.png` });
+      await button("Start listening").click();
+      await listening(page);
+      assertEq(offers[0].voice_engine, "live");
+      assertEq(offers[0].standby, true);
+      const call = page.locator(".chatVoiceLive");
+      const standby = call.getByText("Standby · speak to wake");
+      await standby.waitFor();
+      await call.getByText("Personal API · Lab OpenAI").click();
+      await page.evaluate(() => {
+        window.rt.event("session.resumed");
+        const usage = { seconds: 60, active_seconds: 40, paused_seconds: 20 };
+        window.rt.event("session.usage.updated", { usage });
+        window.rt.event("session.usage.updated", { usage });
+      });
+      await call.getByText("Listening…").waitFor();
+      await call.getByText("Billed as active · 0:40 at $0.05/min").waitFor();
+      await call.getByText("Billed as standby · 0:20 at $0.02/min").waitFor();
+      await call.getByText("≈$0.04").waitFor();
+      if (flags.keep) await call.screenshot({ path: `${server.dir}/live-cost.png` });
+      await button("Mute microphone").click();
+      await call.getByText("Microphone muted").waitFor();
+      await button("Unmute microphone").click();
+      await call.getByText("Listening…").waitFor();
+      await page.evaluate(() => window.rt.event("session.paused"));
+      await standby.waitFor();
+      await listening(page);
+      await page.evaluate(() => {
+        window.rt.event("session.resumed");
+        window.rt.finalUsage = { seconds: 120, active_seconds: 60, paused_seconds: 60 };
+      });
+      await call.getByText("Listening…").waitFor();
+      assertEq(offers.length, 1, "waking does not negotiate or prepay for another call");
+      await button("End voice mode").click();
+      await released(page);
+      await page.getByText("GPT-Live · Estimated voice cost $0.07").waitFor();
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
   });
 
   await step("chat navigation: voice mode acts on final PDF commands and reads the finished answer to a selected passage", async () => {
@@ -3373,6 +3435,8 @@ export async function chatNavigationScenarios(env) {
       await button("Start listening").click();
       await listening(page);
       assertEq(offers[0].sdp, "offer");
+      assertEq(offers[0].voice_engine, "realtime");
+      assert(!offers[0].standby && !await page.locator(".chatVoiceUsage").count());
       assert(!offers[0].language, "auto-detect leaves the language open");
       await page.emulateMedia({ reducedMotion: "no-preference" });
       assert(await orbMoves(page), "the sky inside the orb moves while listening");
@@ -3766,7 +3830,7 @@ export async function chatNavigationScenarios(env) {
     const paper = await alice.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Live", source_url: up.source_url } });
     const voiceModel = { ...FAKE_AI_MODELS.models[0], id: "demo:voice", model: "voice" };
     const registry = aiModelsAnswer([...FAKE_AI_MODELS.models, voiceModel], { voice: voiceModel.id });
-    const { ctx, offers } = await voiceContext({ live: true, language: "zh", registry });
+    const { ctx, offers } = await voiceContext({ live: true, savedEngine: "realtime", language: "zh", registry });
     const steers = [];
     await ctx.route("**/api/ai/chat/steer/live-reply", (route) => {
       steers.push(route.request().postDataJSON());
@@ -3947,7 +4011,6 @@ export async function chatNavigationScenarios(env) {
     } });
     const { ctx } = await voiceContext({ live: true });
     const texts = [];
-    await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
     await ctx.route("**/api/ai/translate/brief", (route) => route.fulfill({
       contentType: "application/x-ndjson", body: `${JSON.stringify({ ready: true })}\n`,
     }));
@@ -4232,7 +4295,6 @@ export async function chatNavigationScenarios(env) {
   await step("chat navigation: voice mode scopes permissions before the first message and isolates even an empty new chat", async () => {
     const notes = await alice.api("/api/pages", { method: "POST", body: { title: "New voice permissions" } });
     const { ctx } = await voiceContext({ live: true });
-    await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
     const page = await openPage(ctx, server.base + "/?ws=" + alice.ws + "&page=" + notes.id);
     const button = (name) => page.getByRole("button", { name, exact: true });
     const shield = page.getByRole("button", { name: "Permissions in this chat · Custom" });
@@ -4281,7 +4343,6 @@ export async function chatNavigationScenarios(env) {
       body: { default_title: "Voice panel targets", source_url: up.source_url } });
     const note = await alice.api("/api/blocks", { method: "POST", body: { parent_id: paper.id, content: "Axis explanation" } });
     const { ctx } = await voiceContext({ live: true });
-    await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
     const steers = [];
     await ctx.route("**/api/ai/chat/steer/panels", (route) => {
       steers.push(route.request().postDataJSON());
@@ -4346,7 +4407,6 @@ export async function chatNavigationScenarios(env) {
     const paper = await alice.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST",
       body: { default_title: "Voice across dock layouts", source_url: up.source_url } });
     const { ctx, offers } = await voiceContext({ live: true });
-    await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
     const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${paper.id}`);
     try {
       const button = (name) => page.getByRole("button", { name, exact: true });
@@ -4487,7 +4547,6 @@ export async function chatNavigationScenarios(env) {
       corrections.push(route.request().postDataJSON());
       return route.fulfill({ json: {} });
     });
-    await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
     const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${notes.id}`);
     try {
       const button = (name) => page.getByRole("button", { name, exact: true });
@@ -4608,7 +4667,7 @@ export async function chatNavigationScenarios(env) {
       { id: "reply", role: "ai", text: "SDB 是 state detection beam 的缩写。" },
     ] } });
     const ctx = await user.context(browser, { locale: "zh-CN" });
-    await fakeAiModels(ctx);
+    await voiceContext({ live: true, agent: { ctx, models: FAKE_AI_MODELS } });
     const page = await openPage(ctx, `${server.base}/?ws=${user.ws}&page=${notes.id}`);
     try {
       const bubble = page.locator(".chatBubble.user");
@@ -4625,13 +4684,28 @@ export async function chatNavigationScenarios(env) {
       if (flags.keep) await bubble.screenshot({ path: `${server.dir}/live-task-expanded-zh.png`, animations: "disabled" });
       await toggle.press("Space");
       await bubble.locator(".chatLiveOriginal").waitFor({ state: "detached" });
+      // No hover or focus preload on a touchscreen.
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      await button("开启语音对话").evaluate((element) => element.click());
+      await page.getByText(/使用个人 OpenAI API.*待机/).waitFor();
+      assertEq(await page.evaluate(() => window.rt.requests), 0);
+      await button("开始聆听").click();
+      await listening(page);
+      const call = page.locator(".chatVoiceLive");
+      await call.getByText("待机中 · 说话唤醒").waitFor();
+      await call.getByText("个人 API · Lab OpenAI").click();
+      await call.getByText(/预付的 15 秒.*仅估算语音费用/).waitFor();
+      await call.getByText(/活跃计费时长/).waitFor();
+      assert(await call.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "cost details fit the narrow Chinese dock");
+      if (flags.keep) await call.screenshot({ path: `${server.dir}/live-cost-zh.png`, animations: "disabled" });
+      await button("结束语音对话").click();
+      await released(page);
       assertNoProblems(page);
     } finally { await ctx.close(); }
   });
 
   await step("chat navigation: voice mode shows Live session failure details and clears them on retry", async () => {
     const { ctx } = await voiceContext({ live: true });
-    await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
     const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}`);
     try {
       const button = (name) => page.getByRole("button", { name, exact: true });
@@ -4656,7 +4730,6 @@ export async function chatNavigationScenarios(env) {
   await step("chat navigation: voice mode drops missed Live corrections and closes even without an acknowledgement", async () => {
     const made = await alice.api("/api/pages", { method: "POST", body: { title: "Pending voice request" } });
     const { ctx } = await voiceContext({ live: true });
-    await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
     await ctx.route("**/api/ai/chat/steer/missed", (route) => route.fulfill({ json: {} }));
     const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${made.id}`);
     try {
@@ -4702,7 +4775,6 @@ export async function chatNavigationScenarios(env) {
     const qubits = await alice.api("/api/blocks/by-doc/" + qubitsUpload.doc_id, { method: "POST",
       body: { default_title: "Transmon Qubits", source_url: qubitsUpload.source_url } });
     const { ctx, offers } = await voiceContext({ live: true });
-    await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
     const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}`);
     try {
       const button = (name) => page.getByRole("button", { name, exact: true });
@@ -4833,8 +4905,7 @@ export async function chatNavigationScenarios(env) {
   });
 
   await step("chat navigation: voice mode refuses a saved Live preference on an old server before capture", async () => {
-    const { ctx, offers } = await voiceContext();
-    await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
+    const { ctx, offers } = await voiceContext({ savedEngine: "live" });
     const page = await openPage(ctx, server.base + "/?ws=" + alice.ws);
     try {
       await page.getByRole("button", { name: "Start dictation" }).waitFor();

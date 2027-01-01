@@ -4,14 +4,17 @@ import { t } from "../shared/i18n/i18n.js";
 import { useStableActions } from "../shared/lib/stableActions.js";
 import { MicIcon, MicOffIcon, StopIcon, XIcon } from "../shared/ui/Icons";
 import { keepSelection } from "../shared/ui/press.js";
-import { canCall, openVoice } from "./realtimeVoice.js";
+import { fmtClock } from "../replay/clock.js";
+import { VOICE_ENGINES } from "./voiceEngines.js";
+import { canCall, openVoice } from "./voiceSession.js";
 import { liveVoice } from "./liveVoice.js";
+import { LIVE_INITIAL_SECONDS, LIVE_RATES } from "./liveUsage.js";
+import { fmtCost, fmtPrice } from "./tokenUsage.js";
 import { askVoiceAgent } from "./voiceCommands.js";
-import { voiceTurns } from "./voiceTurns.js";
+import { realtimeTurns } from "./realtimeTurns.js";
 import { runVoiceTool, voiceTools } from "./voiceTools.js";
 import { activityRow, latestActivity, VoiceActivity } from "./VoiceActivity.jsx";
 import VoiceOrb from "./VoiceOrb.jsx";
-import "./voice.css";
 
 // Changing engines changes the billing and microphone behavior.
 let explained = "";
@@ -33,13 +36,32 @@ function Control({ label, onClick, children, className = "" }) {
   );
 }
 
-export default function VoiceMode({ settings, available, supportsLive, openSettings, setLiveCall, reveal, onPdf, onAsk, onSteer, onSave,
+const estimatedCost = (usd) => (usd >= 0.01 ? "≈" : "") + fmtCost(usd);
+
+function LiveUsage({ usage }) {
+  const { provider, active, paused, cost, elapsed } = usage;
+  const connection = provider ? t("Personal API · {provider}", { provider }) : t("Personal OpenAI API");
+  return (
+    <details className="chatVoiceUsage">
+      <summary>
+        <span className="chatVoiceProvider" title={connection}>{connection}</span>
+        <span className="chatVoicePrice">{fmtClock(elapsed * 1000)} · {estimatedCost(cost)}</span>
+      </summary>
+      <div>{t("Billed as active · {time} at {price}/min", { time: fmtClock(active * 1000), price: fmtPrice(LIVE_RATES.active) })}</div>
+      <div>{t("Billed as standby · {time} at {price}/min", { time: fmtClock(paused * 1000), price: fmtPrice(LIVE_RATES.standby) })}</div>
+      <div>{t("The first {seconds} seconds are prepaid and count toward this call. Voice estimate only. Chat and tools are billed separately.", { seconds: LIVE_INITIAL_SECONDS })}</div>
+    </details>
+  );
+}
+
+export default function VoiceMode({ settings, engines, openSettings, setLiveCall, reveal, onPdf, onAsk, onSteer, onSave, onReceipt,
   needsChat, context, computer, chatAvailable, onEnd, conversation, stop, busy, last, failed, onVoiceApproval, approvalAnswered,
   permissionChip, permissionRevision, scope, scopeReady }) {
   const live = settings.voiceEngine === "live";
-  const engine = live ? "GPT-Live" : "Realtime API";
-  const issue = !available ? t("Connect a personal OpenAI API key in Settings → Models to use voice mode.")
-    : live && !supportsLive ? t("Update your Gamma server or choose Realtime API in Settings → AI → Models.")
+  const engine = VOICE_ENGINES[settings.voiceEngine];
+  const issue = !engines.length ? t("Connect a personal OpenAI API key in Settings → Models to use voice mode.")
+    : !engines.includes(settings.voiceEngine) ? live ? t("Update your Gamma server or choose Realtime API in Settings → AI → Models.")
+      : t("Choose GPT-Live in Settings → AI → Models.")
     : !canCall() ? t("Voice mode needs WebRTC and microphone access over HTTPS or localhost.") : "";
   const [phase, setPhase] = useState("intro");
   const [caption, setCaption] = useState("");
@@ -48,6 +70,7 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
   const [muted, setMuted] = useState(false);
   const [captions, setCaptions] = useState({});
   const [playing, setPlaying] = useState(false);
+  const [usage, setUsage] = useState(null);
   const [turnId, setTurnId] = useState("");
   const call = useRef(null);
   const turns = useRef(null);
@@ -57,11 +80,11 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
   const firstMessage = useRef(false);
   const pending = useRef(null);
 
-  function release() {
+  function release(receipt) {
     clearTimeout(timer.current);
     pending.current?.controller.abort();
     turns.current?.dispose();
-    call.current?.close();
+    call.current?.close(receipt);
     call.current = turns.current = pending.current = null;
   }
 
@@ -82,6 +105,7 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
     send: (event) => call.current?.send(event),
     silence: () => call.current?.silence(),
     onSpeaking: setPlaying,
+    onUsage: setUsage,
     update: (state) => { setCaptions(state); setPhase("listening"); },
     activity(event) {
       const row = activityRow(event);
@@ -165,9 +189,10 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
     setCaption("");
     setTurnId("");
     setPlaying(false);
+    setUsage(null);
     setCaptions({});
     setPhase("connecting");
-    turns.current = live ? liveVoice(actions) : voiceTurns(actions);
+    turns.current = live ? liveVoice(actions) : realtimeTurns(actions);
     call.current = openVoice(settings, actions);
   }
 
@@ -236,7 +261,11 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
     if (!muted) setCaption("");
   }
 
-  const close = <Control label={t("End voice mode")} className="chatVoiceEnd" onClick={actions.end}><XIcon size={16} /></Control>;
+  function hangUp() {
+    release((final) => onReceipt(t("GPT-Live · Estimated voice cost {cost}", { cost: fmtCost(final.cost) })));
+    onEnd();
+  }
+  const close = <Control label={t("End voice mode")} className="chatVoiceEnd" onClick={hangUp}><XIcon size={16} /></Control>;
   if (phase === "intro" && !(reveal && error)) {
     return (
       <div className="chatVoiceIntro">
@@ -252,14 +281,17 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
         </div>}
         {live && <VoiceActivity rows={activity} />}
         <div>{issue || (live
-          ? t("GPT-Live receives audio, requested passages, tool status and short answers. The mic stays on while chat works. OpenAI bills by time, even when muted.")
+          ? t("GPT-Live receives audio, requested passages, tool status and short answers. The mic stays on while chat works. Captions are temporary.")
           : t("OpenAI Realtime receives live audio and chat answers for playback. API charges apply."))}</div>
+        {!issue && live && <div>{t("Personal OpenAI API · {active}/min active, {standby}/min on standby. The first {seconds} seconds are prepaid. Muting doesn’t stop billing.", {
+          active: fmtPrice(LIVE_RATES.active), standby: fmtPrice(LIVE_RATES.standby), seconds: LIVE_INITIAL_SECONDS,
+        })}</div>}
         {!issue && live && <div>{t("Try “next page”, “enable translation” or “open the paper …”. Say “approve once” or “deny” for a pending action.")}</div>}
         {!issue && <div>{live && !chatAvailable ? t("Choose a chat model for document questions and edits.")
-          : live ? t("GPT-Live and Gamma Chat share recent conversation excerpts. Document requests can go to chat automatically. Your chat model may make an extra call to clarify the task.")
+          : live ? t("GPT-Live shares recent excerpts with Gamma Chat. Document requests can be sent and saved there automatically. Chat calls, including task clarification, are billed separately.")
           : t("Voice mode can share requested passages with OpenAI. Document questions and edits use your chat model and its tool permissions.")}</div>}
         <div className="chatVoiceActions">
-          {(issue || error || live) && openSettings ? (
+          {openSettings ? (
             <button type="button" className="uiBtn sm" onClick={() => { actions.end(); openSettings("ai"); }}>{t("Open settings")}</button>
           ) : null}
           {!issue && <button type="button" className="uiBtn primary sm" onMouseDown={keepSelection} onClick={start}>
@@ -275,7 +307,7 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
   const connecting = phase === "connecting";
   const approving = live && captions.working && last?.approval && !approvalAnswered;
   const label = connecting ? t("Connecting…") : muted ? t("Microphone muted") : speaking ? t("Speaking…")
-    : waiting || phase === "thinking" ? t("Thinking…") : t("Listening…");
+    : waiting || phase === "thinking" ? t("Thinking…") : usage?.standby ? t("Standby · speak to wake") : t("Listening…");
   const mic = <Control label={muted ? t("Unmute microphone") : t("Mute microphone")} className={muted ? "danger" : "chatMicBtn"}
     onClick={toggleMute}>{muted ? <MicOffIcon /> : <MicIcon />}</Control>;
   const interrupt = <Control label={t("Stop reading aloud")} className="chatMicBtn"
@@ -292,7 +324,7 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
           aria-label={t("Open chat")} aria-description={captions.permissionPrompt || notice}>
           <VoiceOrb level={actions.level} still={!!error || connecting || muted} floating />
           <span className="chatVoiceText">
-            <strong>{engine}</strong>
+            <strong>{engine}{usage && !error && <span className="chatVoicePrice"> {estimatedCost(usage.cost)}</span>}</strong>
             <span role="status">{notice}</span>
           </span>
         </button>
@@ -311,6 +343,7 @@ export default function VoiceMode({ settings, available, supportsLive, openSetti
         {mic}
         {close}
       </div>
+      {usage && <LiveUsage usage={usage} />}
       <div className="chatVoiceCaptions">
         {captions.input && <><b>{t("You")}</b><span>{captions.input.slice(-140)}</span></>}
         {captions.output && <><b>{engine}</b><span>{captions.output.slice(-140)}</span></>}

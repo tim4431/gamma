@@ -41,7 +41,6 @@ import { PdfPaneFind } from "./PdfPaneFind.jsx";
 import { locateCitation } from "./pdfCitation.js";
 import { charEnd } from "../shared/lib/textnorm.js";
 import { pageSearchText } from "./pageChars.js";
-import { voiceExcerpt, voiceFind, voiceTranslate, voiceZoom } from "./voiceReader.js";
 import { noteBadgeAnchor } from "./noteAnchor.js";
 import { selectionLines } from "./selectionLines.js";
 import { readsBefore, viewportRects } from "./textOrder.js";
@@ -2486,7 +2485,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     setVoiceHit(null);
     return () => { voiceCursorRef.current = null; };
   }, [pdfDoc, url, pageId, ocrRev]);
-  async function readForVoice(pn, current) {
+  async function readForVoice(pn, current, voiceExcerpt) {
     if (!Number.isInteger(pn) || pn < 1 || pn > numPages) return { error: "invalid" };
     try {
       const page = await pdfDoc.getPage(pn);
@@ -2508,24 +2507,29 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       if (!viewer || !pdfDoc || displayedUrl !== url || !numPages || !current()) return { error: "unavailable" };
       const at = viewportPage();
       if (command.type === "status") return { page: at, pages: numPages, zoom: Math.round(scale * 100), flow: pageFlow };
-      if (command.type === "read") return readForVoice(command.page ?? at, current);
-      if (command.type === "translate") {
+      // Page tracking and simple navigation are synchronous. Load the extra
+      // tools only for a call, rechecking the document after the fetch.
+      const tool = (run) => import("./voiceReader.js")
+        .then((reader) => current() ? run(reader) : { error: "unavailable" })
+        .catch(() => ({ error: "unavailable" }));
+      if (command.type === "read") return tool(({ voiceExcerpt }) => readForVoice(command.page ?? at, current, voiceExcerpt));
+      if (command.type === "translate") return tool(({ voiceTranslate }) => {
         if (!cbRef.current.onTranslate || !translateKey) return { error: "unavailable" };
         const page = command.page ?? at;
         if (!Number.isInteger(page) || page < 1 || page > numPages) return { error: "invalid" };
         const state = translateState.buttonState(translateState.snapshot(url), translateKey, page, numPages);
         return voiceTranslate(command.mode, page, state, translateCtlRef?.current);
-      }
-      if (command.type === "find") {
+      });
+      if (command.type === "find") return tool(({ voiceFind }) => {
         if (!searchRef?.current || !scrollToPositionRef.current) return { error: "unavailable" };
         const show = async (hit, signal) => {
           const position = { pageNumber: hit.page, width: hit.pageW, height: hit.pageH, boundingRect: hit.rects[0] };
           await scrollToPositionRef.current({ position, signal, behavior: "auto" });
           if (current()) setVoiceHit(hit);
         };
-        return voiceFind(command, cursor, searchRef.current, show, current).catch(() => ({ error: "unavailable" }));
-      }
-      if (command.type === "zoom") {
+        return voiceFind(command, cursor, searchRef.current, show, current);
+      });
+      if (command.type === "zoom") return tool(({ voiceZoom }) => {
         if (!onZoomTo) return { error: "unavailable" };
         const widths = pageWidthsRef.current, heights = pageHeightsRef.current;
         const next = voiceZoom(command, { scale, across, viewer, fit: () => fitScale(widths, heights),
@@ -2537,7 +2541,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
         }
         onZoomTo(next.value);
         return { zoom: Math.round(next.scale * 100) };
-      }
+      });
       if (command.type === "scroll") {
         const { direction, screens = 1 } = command;
         if (!["up", "down"].includes(direction) || !Number.isFinite(screens) || screens <= 0 || screens > 10) return { error: "invalid" };

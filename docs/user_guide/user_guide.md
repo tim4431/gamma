@@ -401,10 +401,16 @@ Add your own OpenAI API key under **Settings → AI → Models**. Under **Voice 
 
 | Choose | How it works |
 |---|---|
-| **Realtime API** (default) | Best for precise PDF commands. Gamma waits for complete words before acting and pauses the microphone while your chat agent works. Completed conversations appear in chat. OpenAI bills by tokens. |
-| **GPT-Live** | Best for talking through a paper. You can keep speaking or correct yourself while the agent works. You and GPT-Live have separate captions. Only requests sent to chat and their answers stay in the conversation. OpenAI bills by time, even when muted. |
+| **GPT-Live** (default for new browsers) | Keep speaking or correct yourself while the agent works. Captions are temporary. Requests sent to chat and their answers stay in the conversation. OpenAI bills by time. |
+| **Realtime API** | Gamma waits for complete words before acting and pauses the microphone while your chat agent works. Completed conversations appear in chat. OpenAI bills by tokens. |
 
-Your microphone audio goes directly to OpenAI, including when you give a PDF command. When you allow reading, GPT-Live can receive up to four short excerpts from this chat after the call connects. Check your OpenAI account for voice usage. Requests to your chat agent may cost extra.
+Gamma keeps your browser's saved engine. For either engine, it uses the personal OpenAI API key for your chat model if eligible, otherwise the first eligible personal OpenAI key. [ChatGPT and API billing are separate](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform). The call uses your API account even if your chat model is shared.
+
+Speak to wake GPT-Live. After 30 seconds without speech transcripts in either direction, OpenAI can return the call to standby. The microphone stays on so you can continue on the same connection. Gamma ends an idle call after a minute. An unmuted call stays open while Chat is working.
+
+Tap the connection name to see the active and standby times behind the estimated voice cost. [GPT-Live 1.2 audio costs](https://developers.openai.com/api/docs/models/gpt-live-1.2) $0.05 per active minute and $0.02 per standby minute. The [initial 15 seconds](https://developers.openai.com/api/docs/guides/voice-latency-cost) count toward the total. Muting alone leaves billing active. Chat and tools can cost extra. Check [OpenAI usage](https://platform.openai.com/usage) for your account.
+
+Your microphone audio goes directly to OpenAI, including when you give a PDF command. When you allow reading, GPT-Live can receive up to four short excerpts from this chat after the call connects.
 
 Try “read this page” or “open the second citation”. Both engines can request excerpts from your selection or the open PDF. Gamma sends those excerpts to OpenAI. See [which tools each assistant can use](#which-tools-can-each-assistant-use) for examples and permissions.
 
@@ -453,7 +459,7 @@ Moving or grouping windows keeps GPT-Live connected. If you fold Chat or switch 
 Under **Settings → AI → Models → Voice** you can change four settings for this browser.
 
 - **Voice mode** starts on. Turn it off to end the session and hide the waveform. You can still dictate and record.
-- **Voice engine** selects Realtime API or GPT-Live. Your chat model stays the same.
+- **Voice engine** selects GPT-Live or Realtime API. Your chat model stays the same.
 - **Speech to text** selects the transcription model for dictation and recordings.
 - **Spoken language** applies to all three. Leave **Auto-detect** on to switch between languages as you speak. You can also pick a language or choose **Display language** to follow Gamma’s interface.
 

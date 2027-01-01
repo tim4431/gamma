@@ -406,6 +406,9 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
       syncChat();
       return changed();
     }
+    // Speech can wake the same call just before our idle deadline. Allow
+    // time for the first transcript without treating usage pings as speech.
+    if (e.type === "session.resumed" && !muted) return changed();
     const user = e.type === "session.input_transcript.delta";
     if (user || e.type === "session.output_transcript.delta") {
       if (typeof e.delta !== "string" || !e.delta || !Number.isFinite(e.start_ms)

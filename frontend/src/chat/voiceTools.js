@@ -42,7 +42,7 @@ const reader = [
     (c, { direction, screens = 1 }) => c.pdf({ type: "scroll", direction, screens })),
   tool("zoom_pdf", "Change magnification. Supply percent only for percent mode.", "show",
     { mode: choice("in", "out", "fit_width", "fit_page", "percent"), percent: range(20, 800) }, ["mode"],
-    (c, { mode, percent }) => mode === "percent" && !percent ? { error: "invalid" } : c.pdf({ type: "zoom", mode, percent })),
+    (c, { mode, percent }, signal) => mode === "percent" && !percent ? { error: "invalid" } : c.pdf({ type: "zoom", mode, percent, signal })),
   tool("highlight_selection", "Highlight only the live PDF text selection on explicit request. For other passages, regions or drawing, use ask_chat.", "comment",
     {}, [], (c) => c.pdf({ type: "highlight" })),
 ];

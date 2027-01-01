@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { voiceTurns } from "../src/chat/voiceTurns.js";
+import { realtimeTurns } from "../src/chat/realtimeTurns.js";
 import { spokenAnswer } from "../src/chat/spokenAnswer.js";
 
 function call(needsChat = false, handlers = {}) {
   const sent = [], saved = [], asked = [], commands = [];
   let display;
-  const turns = voiceTurns({
+  const turns = realtimeTurns({
     send: (e) => sent.push(e), show: (phase, caption) => { display = [phase, caption]; },
     save: (question, answer) => saved.push([question, answer]),
     needsChat: () => needsChat, ask: (question) => asked.push(question),

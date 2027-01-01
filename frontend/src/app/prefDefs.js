@@ -18,6 +18,7 @@
 import { DEFAULT_PICTURE_BUDGET, MAX_PICTURE_BUDGET } from "../chat/chatPictures.js";
 import { PERMISSION_KEYS, defaultPerm, normalizePerm } from "../chat/chatSettings.js";
 import { EFFORT_ORDER, SPEED_ORDER } from "../chat/modelPrefs.js";
+import { DEFAULT_VOICE_ENGINE, VOICE_ENGINES } from "../chat/voiceEngines.js";
 import { DEFAULT_STYLE } from "../citations/bundledStyles.js";
 import { QUICK_COPY_FORMATS } from "../citations/formats.js";
 import { normalizeTourProgress } from "../guide/triggers.js";
@@ -402,7 +403,7 @@ export const PREFS = {
   // The old persisted default "" becomes auto. "display" now explicitly
   // follows the interface, distinct from the default.
   voiceModeEnabled: flag("gamma-voice-mode", BROWSER, true),
-  voiceEngine: pref("gamma-voice-engine", BROWSER, "realtime", oneOf(["realtime", "live"])),
+  voiceEngine: pref("gamma-voice-engine", BROWSER, DEFAULT_VOICE_ENGINE, oneOf(Object.keys(VOICE_ENGINES))),
   dictationModel: pref("gamma-dictation-model", BROWSER, "gpt-4o-transcribe"),
   dictationLang: pref("gamma-dictation-lang", BROWSER, "auto", { parse: (raw) => raw || undefined }),
 

@@ -4,10 +4,10 @@ Design and implementation, 2026-12-30. Reviewed [voice mode](../dev/ai.md#voice-
 at `2c03662f` against OpenAI's [voice architectures](https://developers.openai.com/api/docs/guides/voice-agents).
 The comparison below is based on the protocols. We have no measurements from paid calls.
 
-## As built
+## Implementation update, 2027-01-01
 
 The [browser setting](../../frontend/src/app/prefDefs.js) defaults to
-Realtime API. [GPT-Live](../../frontend/src/chat/liveVoice.js) uses client
+GPT-Live and preserves existing choices. [GPT-Live](../../frontend/src/chat/liveVoice.js) uses client
 delegation. Only requests sent to chat and their answers join the saved
 conversation. Unclear captions prompt a repeat. A correction can steer
 the active Gamma AI reply. A computer agent gets a confirmed request and
@@ -23,8 +23,8 @@ speech quality and model access still need an OpenAI call.
 
 ## Which one to offer
 
-Keep **Realtime** as the default for reading and precise commands. Offer
-**GPT-Live** for discussion. In Settings → AI → Models → Voice, offer a browser-local
+Offer **GPT-Live** by default. Keep **Realtime** available for complete
+transcripts and saved voice exchanges. In Settings → AI → Models → Voice, offer a browser-local
 **Voice engine** choice and show the current choice before a call.
 
 | Choice | What the reader experiences | Who controls the interaction |
@@ -41,7 +41,8 @@ doesn't establish model access.
 ## Share the audio path, separate the protocols
 
 Keep [the Gamma endpoint](../../backend/gamma/routers/ai.py) and accept an
-allowlisted `voice_engine` (`realtime` by default, or `live`). Keep
+allowlisted `voice_engine` (`live` or `realtime`). An omitted engine preserves
+Realtime for old clients. Keep
 `model_hint` for [personal key selection](../../backend/gamma/ai_settings.py).
 The server owns model IDs, endpoints and prompts. Keep the existing protections
 against shared keys, redirects and credential leaks. Keep voice-only models
@@ -49,11 +50,12 @@ out of [text chat listings](../../backend/gamma/ai_protocols/openai.py).
 
 | Session | Server exchange | Browser |
 |---|---|---|
-| Realtime | Multipart offer to `/v1/realtime/calls`, raw SDP answer | Keep `session.created` and [voiceTurns.js](../../frontend/src/chat/voiceTurns.js). |
+| Realtime | Multipart offer to `/v1/realtime/calls`, raw SDP answer | Keep `session.created` and [realtimeTurns.js](../../frontend/src/chat/realtimeTurns.js). |
 | [Live WebRTC](https://developers.openai.com/api/docs/guides/voice-webrtc?api=live) | JSON with `session` and `transport` to `/v1/live/sessions`, extract `transport.sdp` | Wait for `session.started`. Disable the mic immediately on exit, request `session.close` and allow a bounded wait for `session.closed` before releasing the peer. |
 
-Return validated `{sdp}` for either engine. Share the peer, microphone,
-speaker, meters and teardown in [realtimeVoice.js](../../frontend/src/chat/realtimeVoice.js).
+Return validated `{sdp}` for either engine. The Live standby handshake
+adds a connection label and timeout. Share the peer, microphone,
+speaker, meters and teardown in [voiceSession.js](../../frontend/src/chat/voiceSession.js).
 Start with audio only. Keep the current policy of sending no chat history
 at startup. End on tab hide or a switch of document, account or conversation.
 
@@ -101,7 +103,8 @@ output tokens. Context and input transcription also cost money.
 $0.05 per active audio minute, or $0.50 for ten active minutes, plus
 backend work. [WebRTC standby](https://developers.openai.com/api/docs/guides/voice-latency-cost?voice-api=live)
 costs $0.02 per minute when inference is paused. Muting alone keeps the
-active rate. Include Chat costs for both engines.
+active rate. [The estimate](../../frontend/src/chat/liveUsage.js) follows
+provider usage and counts the first 15 seconds once. Include Chat costs for both engines.
 
 Compare the same English and Chinese requests on each engine. Measure time
 to the first useful answer, command accuracy, unwanted interruptions and

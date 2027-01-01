@@ -1299,10 +1299,12 @@ AI:
     the first AI connection. **Voice mode** (`voiceModeEnabled`, stored
     as `gamma-voice-mode`) starts on. Turning it off ends the current
     session and hides the waveform in chat. Dictation and recording are
-    independent. If `aiInfo.realtime` is false, the switch explains that
+    independent. If `voiceEngines(aiInfo)` is empty, the switch explains that
     voice mode needs the user's own OpenAI API key.
     **Voice engine** (`voiceEngine`, stored as `gamma-voice-engine`) selects
-    **Realtime API** (`realtime`, default) or **GPT-Live** (`live`).
+    **GPT-Live** (`live`, default for new browsers) or **Realtime API**
+    (`realtime`). Preserve either saved choice. Show the active and standby
+    rates from `chat/liveUsage.js` when Live is selected.
     A change ends the active call. The next call explains the new engine's
     microphone behavior and billing. The chat model stays selected.
     **Speech to text** picks the transcription model for dictation and

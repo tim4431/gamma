@@ -139,7 +139,8 @@ test("every preference declares one scope; the profile carries exactly the accou
   // Imported annotations leave the stored PDF by default, so the blocks are
   // the only copy and a block deleted in Gamma is gone from the exports too.
   assert.equal(PREFS.embAnnots.default, "strip");
-  assert.equal(PREFS.voiceEngine.default, "realtime");
+  assert.equal(PREFS.voiceEngine.default, "live");
+  assert.equal(PREFS.voiceEngine.parse("realtime"), "realtime");
   assert.equal(PREFS.voiceEngine.parse("live"), "live");
   assert.equal(PREFS.voiceEngine.parse("unrecognized"), undefined);
 });

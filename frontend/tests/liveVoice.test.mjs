@@ -824,6 +824,38 @@ test("mute clears uncommitted input, close invalidates pending approvals and lat
   assert.deepEqual([c.sent, c.asked, c.ended()], [[], [], 0]);
 });
 
+test("speech wakes the same session near the idle deadline, provider updates do not keep it alive", (t) => {
+  const c = session(t);
+  c.tick(30000);
+  c.event({ type: "session.paused" });
+  c.tick(29500);
+  c.event({ type: "session.resumed" });
+  c.tick(30000);
+  assert.equal(c.ended(), 0);
+  c.event({ type: "session.paused" });
+  c.event({ type: "session.usage.updated", usage: { seconds: 90 } });
+  c.tick(30001);
+  assert.equal(c.ended(), 1);
+  assert.deepEqual(c.asked, []);
+});
+
+test("standby during a long chat job preserves its result without replaying the task on wake", (t) => {
+  const c = session(t);
+  c.input("Explain the derivation", 150);
+  c.delegate("q", 300);
+  c.tick();
+  c.event({ type: "session.paused" });
+  c.tick(90000);
+  assert.equal(c.ended(), 0);
+  assert.equal(c.state().working, true);
+  c.read("Here is the answer.");
+  c.event({ type: "session.resumed" });
+  c.tick();
+  assert.equal(c.asked.length, 1);
+  assert.equal(c.state().working, false);
+  assert.equal(c.sent.filter(e => e.type === "session.commentary.append" && e.delegation_id === "q").length, 1);
+});
+
 test("stopping speech does not cancel a delegated request, and an idle session ends", (t) => {
   let stopped = false;
   const c = session(t, { silence: () => { stopped = true; } });

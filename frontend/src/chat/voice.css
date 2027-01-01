@@ -80,6 +80,37 @@
   line-height: var(--lh-ui);
   color: var(--text-secondary);
 }
+.chatVoiceUsage {
+  padding: 0 var(--space-3) var(--space-2);
+  font-size: var(--fs-2xs);
+  overflow-wrap: anywhere;
+}
+.chatVoiceUsage summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  cursor: pointer;
+}
+.chatVoiceUsage summary::before {
+  content: "";
+  border-inline-start: 0.45em solid currentColor;
+  border-block: 0.3em solid transparent;
+}
+.chatVoiceUsage[open] summary::before { transform: rotate(90deg); }
+.chatVoiceUsage[open] summary { margin-bottom: var(--space-2); }
+.chatVoiceProvider {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.chatVoicePrice {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+.chatVoiceFloat .chatVoicePrice { font-size: var(--fs-2xs); font-weight: 400; }
 .chatVoiceCaptions:not(:empty) {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
