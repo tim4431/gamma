@@ -18,6 +18,7 @@ import {
   isPlaceBlock, isPlainNote, isRegionBlock, placeKeyOf, POSITION_KEY, roughMatchPercent, textSpan,
 } from "../shared/model/blockModel";
 import { lockedRow } from "../vault/notesLock.js";
+import { watchDropFolds } from "./blockDrop.js";
 import { DEFAULT_HIGHLIGHT, darkPageLine } from "../shared/model/palette.js";
 import { blockStyle, isLineStyle } from "../shared/model/markStyle.js";
 import { MarkGlyph } from "../shared/ui/MarkGlyph.jsx";
@@ -43,6 +44,8 @@ import { CitationPill, GammaLinkCard, linePlace } from "../shared/ui/Widgets";
 import { useDockFolded } from "../workspace/DockActions.jsx";
 import { handleMarkdownCopy, selectionMarkdown } from "../shared/lib/markdownCopy.js";
 import { Chevron, Collapse } from "../shared/ui/MotionWidgets";
+import { useAltVariant } from "../shared/ui/altVariant.js";
+import "./blockHover.css";
 import { DiagramFigure, diagramCodeProps } from "../shared/ui/DiagramFigure";
 import { mapOutsideCodeFences, remarkDiagrams, scanDiagramFences, setDiagramWidth } from "../shared/lib/diagramMarkdown.js";
 import { MdObject, ObjectMenuButton, findObject } from "./MdObject";
@@ -91,7 +94,7 @@ import { personColor } from "../collaboration/personColor.js";
 import { ContextMenu, MenuDivider, MenuItem } from "../shared/ui/Menus";
 import { API, apiJson, assetUrl, blockLinkUrl, copyText, withShare } from "../shared/lib/utils";
 import { copyImage } from "../shared/lib/copyImage.js";
-import { BracesIcon, CopyIcon, DuplicateIcon, FolderIcon, GripIcon, MessageSquareIcon, PlusIcon, SheetIcon, SparklesIcon, Trash2Icon } from "../shared/ui/Icons";
+import { ArrowUpIcon, BracesIcon, CopyIcon, DuplicateIcon, FolderIcon, GripIcon, MessageSquareIcon, PlusIcon, SheetIcon, SparklesIcon, Trash2Icon } from "../shared/ui/Icons";
 import { T, t, tn } from "../shared/i18n/i18n.js";
 import { shortCount } from "../comments/comments.js";
 import { guideEvents } from "../guide/events.js";
@@ -883,6 +886,7 @@ const BlockRow = React.memo(function BlockRow({
   near, // where the account is (App's recents and tabs), which the pickers' page ranking weighs
   rootId,
   view,
+  peekOpen,
   inlineSheets,
   onInsertSheet,
   onNewPage,
@@ -922,7 +926,7 @@ const BlockRow = React.memo(function BlockRow({
   // so the caret lands where it was. Kept in the ref the row's own press
   // fills, which the editor reads as it mounts and the row then clears.
   if (editing && !readOnly && !clickPosRef.current && takeClickPos) clickPosRef.current = takeClickPos(block.id) || null;
-  const collapsed = isFolded(block, view);
+  const collapsed = !peekOpen && isFolded(block, view);
   // The hover line in the gap between two of the rendered view's blocks
   // (paragraphs, formulas, lists…) marks where the caret will go when
   // editing starts. {top (its middle, px in the rendered view), half (its
@@ -2302,12 +2306,14 @@ function SortableBlockRow({ block, ...rowProps }) {
     rowProps.onStatus?.(msg);
   };
 
-  // Notion's "+": a new empty block below this one (Alt+click: above) — the
-  // same path as Enter.
+  // The + always adds a sibling, even under an open branch. Alt reverses
+  // both the preview and the click without moving the pointer.
+  const [above, addProps, adding] = useAltVariant();
   function onAddClick(e) {
     e.preventDefault();
     e.stopPropagation();
     if (rowProps.preview) { rowProps.onStartEdit?.(block.id, true, null); return; }
+    addProps.onPointerLeave(); // retire the preview as the new editor opens
     rowProps.onEnterSibling?.(block.id, { above: e.altKey });
     guideEvents.emit("block.created");
   }
@@ -2315,9 +2321,11 @@ function SortableBlockRow({ block, ...rowProps }) {
   return (
     <div className="sortableBlockWrap" data-block-id={block.id} data-motion-key={block.id} data-depth={depth}
       data-line={firstLine(block, rowProps.onSheet)}
+      data-add-preview={adding && !rowProps.preview ? (above ? "above" : "below") : undefined}
+      onDragEnter={(e) => { if (_dragState.grip) rowProps.onBlockDragOver?.(e, block); }}
       onDragOver={(e) => rowProps.onBlockDragOver?.(e, block)}
       onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) rowProps.onBlockDragLeave?.();
+        if (!e.currentTarget.contains(e.relatedTarget)) rowProps.onBlockDragLeave?.(e);
       }}
       onDrop={rowProps.onBlockDrop}>
       {/* Side by side on the row's first line, as in Notion: the "+" (add a
@@ -2328,11 +2336,12 @@ function SortableBlockRow({ block, ...rowProps }) {
             type="button"
             className="addHandle"
             data-guide="notes.addBelow"
+            {...(rowProps.preview ? null : addProps)}
             onClick={onAddClick}
             onMouseDown={(e) => e.preventDefault()}
             aria-label={t("Add a block below (Alt+click: above)")}
             title={t("Click to add a block below\nAlt+click to add above")}
-          ><PlusIcon size={16} /></button>
+          >{above ? <ArrowUpIcon size={16} /> : <PlusIcon size={16} />}</button>
         ) : null}
         <span
           ref={handleRef}
@@ -2604,8 +2613,17 @@ function BlockTree({ rowProps, ...props }) {
   const view = useMemo(() => (folded && openView?.editingId ? { ...openView, editingId: null } : openView), [folded, openView]);
   const prevShared = useRef(null);
   const shared = keepIfSame(prevShared, { ...rest, view }, sameObject);
+  // Only the editable tree owns a drag. Passing one boolean per row keeps
+  // unrelated rows (including the drag source) memoized as branches open.
+  const [peek, setPeek] = useState(null);
+  const { onBlockDragOver, lookupBlock, rootId } = rowProps;
+  useEffect(() => {
+    if (!onBlockDragOver) return;
+    return watchDropFolds(lookupBlock, (ids) => setPeek(ids.size ? { rootId, ids } : null));
+  }, [onBlockDragOver, lookupBlock, rootId]);
   const deletedByParent = useDeletedByParent();
-  const perRow = { refLabelsById, commentCounts, commentOpenFor, foldMoving, selection, deletedByParent };
+  const perRow = { refLabelsById, commentCounts, commentOpenFor, foldMoving, selection, deletedByParent,
+    peek: peek?.rootId === rootId ? peek?.ids : null };
   return <BlockList {...props} rowProps={shared} perRow={perRow} />;
 }
 
@@ -2668,6 +2686,7 @@ function BlockList({ blocks, readOnly, rowProps, perRow, depth = 0, parentId, on
           : depth === 0 && isSheet(block) ? ++sheets : 0;
         const locked = notesLocked && lockedRow(block);
         const selected = underSelected || !!selection?.has(block.id);
+        const peekOpen = !!perRow.peek?.has(block.id);
         return (
         <React.Fragment key={block.id}>
           {/* place: the row's index among its siblings and their count. A
@@ -2677,15 +2696,15 @@ function BlockList({ blocks, readOnly, rowProps, perRow, depth = 0, parentId, on
               removed beside it, is the same block at another place. */}
           <TreeRow shared={rowProps} readOnly={readOnly} locked={locked} block={block} depth={depth} sheetNumber={sheetNumber}
             onSheet={onSheet} refLabels={refLabels} commentCount={commentCount} commentOpen={commentOpen}
-            place={idx} siblings={list.length} zoteroLock={zoteroLock} selected={selected}
+            place={idx} siblings={list.length} zoteroLock={zoteroLock} selected={selected} peekOpen={peekOpen}
             sole={!rowProps.readOnly && !locked && depth === 0 && list.length === 1 && !block.content && !block.children?.length && isPlainNote(block)} />
           {/* The children fold under their row: the person's own toggle
               moves (foldMoving), anything else that folds or opens them (a
               jump revealing a block, another viewer's default) does so at
               once, as does a subtree too large to move smoothly. */}
           {block.children?.length > 0 || live?.parentId === block.id || (drawsDeleted && deletedByParent.has(block.id)) ? (
-            <Collapse className="blockFold" open={!isFolded(block, rowProps.view)}
-              still={foldMoving !== block.id || countBlocks(block.children, FOLD_MOVES_MOST) > FOLD_MOVES_MOST}>
+            <Collapse className="blockFold" open={peekOpen || !isFolded(block, rowProps.view)}
+              still={peekOpen || foldMoving !== block.id || countBlocks(block.children, FOLD_MOVES_MOST) > FOLD_MOVES_MOST}>
               <div className="blockChildren" data-motion-key={`under:${block.id}`}>
                 <BlockList blocks={block.children} readOnly={readOnly} rowProps={rowProps} perRow={perRow} depth={depth + 1} parentId={block.id}
                   onSheet={onSheet || isSheet(block)} zoteroLock={block.properties?.zotero_readonly ? block.id : zoteroLock}

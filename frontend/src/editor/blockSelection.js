@@ -60,18 +60,42 @@ export function stepSelection(blocks, view, sel, dir, extend) {
   return next ? selectOne(next) : sel;
 }
 
-// What the selection acts on, in document order: each selected block whose
-// ancestors are not selected (the blocks under it go with it).
-export function selectionRoots(blocks, ids) {
-  const out = [];
+// Each selected block whose ancestors are not selected (the blocks under
+// it go with it), in document order. The bar also needs the sibling order
+// of the roots. Collect it here rather than searching the tree per root.
+function visitRoots(blocks, ids, visit) {
   const walk = (list) => {
-    for (const b of list || []) {
-      if (ids.has(b.id)) out.push(b.id);
+    for (const [i, b] of (list || []).entries()) {
+      if (ids.has(b.id)) visit(b.id, list, i);
       else walk(b.children);
     }
   };
   if (ids.size) walk(blocks);
+}
+
+export function selectionRoots(blocks, ids) {
+  const out = [];
+  visitRoots(blocks, ids, (id) => out.push(id));
   return out;
+}
+
+// What the edits in blockModel.js can do to this selection. Only a
+// contiguous run can move. Indent requires a sibling above every root,
+// while Outdent leaves just the top-level roots in place.
+export function selectionTools(blocks, ids) {
+  let count = 0, first = null, start = 0, run = true, indent = true, outdent = false;
+  visitRoots(blocks, ids, (_, list, i) => {
+    if (!first) { first = list; start = i; }
+    if (list !== first || i !== start + count) run = false;
+    if (!i) indent = false;
+    if (list !== blocks) outdent = true;
+    count++;
+  });
+  return {
+    count, indent: !!count && indent, outdent,
+    moveUp: run && start > 0,
+    moveDown: !!count && run && start + count < first.length,
+  };
 }
 
 // The selection without the blocks the tree no longer has (a delete,

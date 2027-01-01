@@ -133,6 +133,13 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
   const alice2 = Object.assign(Object.create(Object.getPrototypeOf(alice)), alice, { ws: second.id });
   let ctx, page, pageId;
   const saved = (want, what) => until(async () => same(await tree(alice2, pageId), want), { what: what || `tree ${JSON.stringify(want)}` });
+  const FILLER = (i) => `Filler note ${i}: a line of prose to give the list something to scroll past, long enough to wrap once in the notes.`;
+  const seedNotes = async (title, notes) => {
+    const pg = await alice2.api("/api/pages", { method: "POST", body: { title } });
+    await alice2.api(`/api/pages/${pg.id}/ops`, { method: "POST", body: { client: "e2e", ops: notes.map(([id, content, parent], i) => (
+      { op: "insert", id, parent: parent || pg.id, position: `a${"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[i]}`, content })) } });
+    return pg;
+  };
 
   await step("notes: New page, title, first block, reload persists (non-default workspace)", async () => {
     ctx = await alice2.context(browser);
@@ -198,6 +205,85 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     await closeEditor(page);
     await saved([{ content: "first", children: [{ content: "second", children: [] }] }, { content: "third", children: [] }]);
     assertNoProblems(page);
+  });
+
+  await step("notes: hover previews the new sibling and the rows a fold will hide", async () => {
+    const branch = page.locator(".sortableBlockWrap", { hasText: "first" }).first();
+    const add = branch.locator(".addHandle");
+    const child = row(page, "second"), next = row(page, "third");
+    const tint = (el) => el.evaluate((node) => getComputedStyle(node).backgroundColor);
+    await page.mouse.move(0, 0);
+    await arrived(page.locator(".blockList"));
+    const before = await tint(child), outside = await tint(next);
+    await branch.locator(".collapseBtn").hover();
+    await until(async () => await tint(child) !== before, { what: "folding would hide the child" });
+    assertEq(await tint(next), outside, "the next sibling stays outside the fold preview");
+
+    // Below an open branch means after its last child. Holding Alt while
+    // pointing to the same handle moves only the preview, above the parent.
+    const at = await add.boundingBox();
+    const preview = (side) => branch.evaluate((el, side) => {
+      const where = side === "below" ? el.nextElementSibling : el;
+      const style = getComputedStyle(where, "::after");
+      return el.dataset.addPreview === side && style.content !== "none" && parseFloat(style.height) > 0 && Number(style.opacity) > 0;
+    }, side);
+    await add.hover();
+    await until(() => preview("below"), { what: "a sibling after the children" });
+    await until(async () => await tint(child) === before, { what: "the fold tint clears" });
+    await page.keyboard.down("Alt");
+    try {
+      await until(() => preview("above"), { what: "Alt previews a sibling above the parent" });
+      assert(same(await add.boundingBox(), at), "the + stays under the pointer");
+    } finally { await page.keyboard.up("Alt"); }
+    await until(() => preview("below"), { what: "releasing Alt restores the lower preview" });
+    await page.mouse.move(0, 0);
+    await until(async () => !(await branch.getAttribute("data-add-preview")), { what: "leaving clears the preview" });
+    assertNoProblems(page);
+  });
+
+  await step("notes: the block selection bar counts branches and moves the selected rows together", async () => {
+    const pg = await seedNotes("Selection bar", [
+      ["barA", "Alpha"], ["barB", "Bravo"], ["barKid", "Child", "barB"], ["barC", "Charlie"],
+      ...Array.from({ length: 24 }, (_, i) => [`barF${i}`, FILLER(i)]),
+    ]);
+    const p = await openPage(ctx, `${server.base}/?ws=${second.id}&page=${pg.id}`);
+    try {
+      const bar = p.locator(".blockSelectionBar"), list = p.locator(".blockList");
+      const tool = (action) => bar.locator(`button[data-action="${action}"]`);
+      const extend = (text) => row(p, text).locator(".blockBody").click({ modifiers: ["Shift"] });
+      await editRow(p, "Bravo");
+      await extend("Child");
+      await p.locator(".blockRow.selected").nth(1).waitFor();
+      assert(!await bar.isVisible(), "a parent and its child are one branch");
+      await extend("Charlie");
+      await bar.waitFor();
+      assertEq(await bar.locator(".blockSelectionCount").innerText(), "2", "two branches across three rows");
+      assert(await tool("outdent").isDisabled(), "top-level rows cannot be outdented");
+      await arrived(bar);
+      const pane = await list.boundingBox(), rect = await bar.boundingBox();
+      assert(rect.x >= pane.x && rect.x + rect.width <= pane.x + pane.width, "the bar fits inside the notes pane");
+      const first = await row(p, "Bravo").boundingBox(), last = await row(p, "Charlie").boundingBox();
+      assert(rect.y + rect.height <= first.y || rect.y >= last.y + last.height, "the bar leaves all three selected rows clear");
+      await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+      await bar.waitFor({ state: "hidden" });
+      await list.evaluate((el) => { el.scrollTop = 0; });
+      await tool("indent").click();
+      const top = async () => (await tree(alice2, pg.id)).slice(0, 3);
+      await until(async () => {
+        const [alpha] = await top();
+        return alpha.children[0]?.children[0]?.content === "Child" && alpha.children[1]?.content === "Charlie";
+      }, { what: "the button indented both branches under Alpha" });
+      await p.keyboard.press("Shift+Tab");
+      await until(async () => (await top())[2]?.content === "Charlie", { what: "the selection still takes its keys" });
+      await tool("moveUp").click();
+      await until(async () => (await top())[2]?.content === "Alpha", { what: "the pair moved above Alpha" });
+      assert(await tool("moveUp").isDisabled(), "cannot move past the first row");
+      await arrived(list);
+      await row(p, FILLER(3)).locator(".blockBody").click();
+      await bar.waitFor({ state: "hidden" });
+      assertEq(await p.locator(".blockRow.selected").count(), 0, "a press elsewhere lets them go");
+      assertNoProblems(p);
+    } finally { await p.close(); }
   });
 
   await step("notes: Shift+Enter is a line break; Ctrl+Z inside the editor restores the text", async () => {
@@ -548,6 +634,63 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     await page.keyboard.press("Escape");
     await until(async () => (await page.locator(".titleEdit").count()) === 0, { what: "rename cancelled" });
     assertNoProblems(page);
+  });
+
+  await step("notes: a paused grip can enter a folded branch, cancel, or drop beside a hidden child", async () => {
+    const pg = await seedNotes("Folded drop", [
+      ["peekP", "Parent"], ["peekBranch", "Branch", "peekP"], ["peekA", "Old child", "peekBranch"],
+      ["peekB", "Next child", "peekBranch"], ["peekM", "Moved"],
+    ]);
+    const p = await openPage(ctx, `${server.base}/?ws=${second.id}&page=${pg.id}`);
+    try {
+      const wrap = (id) => p.locator(`.sortableBlockWrap[data-block-id="${id}"]`);
+      const toggle = wrap("peekP").locator(".collapseBtn[aria-expanded]");
+      const inner = wrap("peekBranch").locator(".collapseBtn[aria-expanded]");
+      await inner.click();
+      await wrap("peekA").waitFor({ state: "detached" });
+      await toggle.click();
+      await wrap("peekBranch").waitFor({ state: "detached" });
+      const enter = async () => {
+        await wrap("peekM").hover();
+        const from = await wrap("peekM").locator(".dragHandle").boundingBox();
+        const to = await wrap("peekP").boundingBox();
+        await p.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+        await p.mouse.down();
+        // WebKit needs to see the grip move before it leaves its row.
+        await p.mouse.move(from.x + from.width / 2 + 7, from.y + from.height / 2, { steps: 4 });
+        await p.mouse.move(to.x + 110, to.y + to.height / 2);
+        await p.mouse.move(to.x + 112, to.y + to.height / 2);
+        await wrap("peekBranch").waitFor({ timeout: 4000 });
+        assertEq(await toggle.getAttribute("aria-expanded"), "true", "the branch opens under the stationary pointer");
+        assertEq(await inner.getAttribute("aria-expanded"), "false", "a nested fold keeps its own state");
+      };
+      await enter();
+      await p.keyboard.press("Escape");
+      await p.mouse.up();
+      await wrap("peekBranch").waitFor({ state: "detached", timeout: 4000 });
+      assertEq(await toggle.getAttribute("aria-expanded"), "false", "cancel restores the fold");
+      await enter();
+      const branch = await wrap("peekBranch").boundingBox();
+      await p.mouse.move(branch.x + 100, branch.y + branch.height / 2);
+      await p.mouse.move(branch.x + 101, branch.y + branch.height / 2);
+      await wrap("peekA").waitFor({ timeout: 4000 });
+      const child = await wrap("peekA").boundingBox();
+      await p.mouse.move(child.x + 105, child.y + child.height - 3);
+      await p.mouse.move(child.x + 106, child.y + child.height - 3);
+      await p.locator('[data-block-id="peekA"] + .blockDropPreview').waitFor({ timeout: 4000 });
+      await p.mouse.up();
+      const landed = () => p.waitForFunction(() => document.getAnimations().some((a) =>
+        a.id === "blockMove" && a.effect.target.closest("[data-block-id]")?.dataset.blockId === "peekM"), null, { timeout: 1600 });
+      await landed();
+      await until(async () => (await tree(alice2, pg.id))[0].children[0].children[1]?.content === "Moved", { what: "drop between the children" });
+      assertEq(await toggle.getAttribute("aria-expanded"), "true", "the destination stays open");
+      assertEq(await wrap("peekM").getAttribute("data-depth"), "2", "the moved row is visible in the branch");
+      await arrived(p.locator(".blockList"));
+      await p.keyboard.press("ControlOrMeta+z");
+      await landed();
+      await until(async () => (await tree(alice2, pg.id))[1]?.content === "Moved", { what: "one undo returns the moved row" });
+      assertNoProblems(p);
+    } finally { await p.close(); }
   });
 
   await step("notes: dragging a block highlights its new row and parent only for the duration of the drag (#88)", async () => {
@@ -1239,13 +1382,6 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
   // taller than the rendered view above a formula further down.
   const DRIFT_NOTE = "**式（2.3.1）（修正）**（注意不考虑外力，$a=0$）\n\n$$\n\\begin{aligned}\n\\frac{\\mathrm{d}H}{\\mathrm{d}t}\n={}&-\\int\\boldsymbol{\\xi}\\cdot\\nabla_{\\boldsymbol{x}}(f\\ln f)\\,\\mathrm{d}\\boldsymbol{\\xi}\\,\\mathrm{d}\\boldsymbol{x}\\\\\n&+\\int\\Omega(f)(1+\\ln f)\\,\\mathrm{d}\\boldsymbol{\\xi}\\,\\mathrm{d}\\boldsymbol{x}.\n\\end{aligned}\n\\tag{2.3.1}\n$$\n\n原式第一项的 $\\nabla_{\\boldsymbol{x}}(\\ln f)$ 应修正为 $\\nabla_{\\boldsymbol{x}}(f\\ln f)$，依据链式法则：\n\n$$\n\\nabla_{\\boldsymbol{x}}(f\\ln f)=(1+\\ln f)\\nabla_{\\boldsymbol{x}}f.\n$$";
   const PROSE_NOTE = "定义：以$\\boldsymbol{x}$为中心的空间微元$\\mathrm{d}\\boldsymbol{x}$内，速度在$\\boldsymbol{\\xi}$附近的分子数。";
-  const FILLER = (i) => `Filler note ${i}: a line of prose to give the list something to scroll past, long enough to wrap once in the notes.`;
-  const seedNotes = async (title, notes) => {
-    const pg = await alice2.api("/api/pages", { method: "POST", body: { title } });
-    await alice2.api(`/api/pages/${pg.id}/ops`, { method: "POST", body: { client: "e2e", ops: notes.map(([id, content, parent], i) => (
-      { op: "insert", id, parent: parent || pg.id, position: `a${"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[i]}`, content })) } });
-    return pg;
-  };
 
   await step("notes: opening a block's editor keeps the words on both sides of a wrap in place", async () => {
     // The height can stay the same even when a word drops onto the next line.

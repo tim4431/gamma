@@ -1,0 +1,38 @@
+/* The + marks an empty sibling in the gap. Centre the tint on the boundary
+   without moving the pressed handle or the text on either side. An open
+   branch ends at its fold, at the same indent as the handle's own row. */
+.blockList:not([data-block-drop], .blockSelecting, .noteTextSelection) {
+  [data-add-preview] > .rowHandles > .addHandle {
+    background: var(--accent-bg);
+    color: var(--accent-text);
+  }
+  [data-add-preview="below"] + .blockFold { position: relative; }
+  [data-add-preview="below"]:not(:has(+ .blockFold))::after,
+  [data-add-preview="below"] + .blockFold::after,
+  [data-add-preview="above"]::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    z-index: 1;
+    inset-inline: calc(var(--notes-gutter) - var(--space-8)) 0;
+    bottom: calc(-1 * var(--space-3));
+    height: var(--space-5);
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    animation: fade-in var(--dur-fast) var(--dur-fast) backwards;
+  }
+  [data-add-preview="above"]::after {
+    bottom: auto;
+    top: calc(-1 * var(--space-3));
+    animation-delay: 0s;
+  }
+}
+
+/* A fold is a sibling of its row. Tint only the rows it will hide, down
+   through all open levels. Keep stronger focus and selection fills intact. */
+:where([data-hover=hover]) .blockList:not([data-block-drop], .blockSelecting, .noteTextSelection)
+  :is(.sortableBlockWrap, .blockRowWrap):has(.collapseBtn[aria-expanded="true"]:hover)
+  + .blockFold[data-phase="open"] .blockRow:not(.selected, .focused) {
+  background-color: color-mix(in srgb, var(--accent) 10%, transparent);
+  transition: background-color var(--dur-fast) var(--dur-fast);
+}

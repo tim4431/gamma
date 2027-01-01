@@ -3,7 +3,7 @@
 // the next row's dragover comes first.
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { blockDestination, blockDrop, blockDropZone, moveDroppedBlocks } from "../src/editor/blockDrop.js";
+import { blockDestination, blockDrop, blockDropZone, moveDroppedBlocks, watchDropFolds } from "../src/editor/blockDrop.js";
 import { flattenBlocks } from "../src/shared/model/blockModel.js";
 
 const beside = (edge, above = true, depth = 0, id = "b1", parent = null) => ({
@@ -35,6 +35,48 @@ test("nesting holds through a small wobble but releases back into the gutter or 
 const note = (id, ...children) => ({ id, children });
 const tree = [note("a", note("b", note("c"))), note("d", note("e")), note("f")];
 const byId = new Map(flattenBlocks(tree).map((b) => [b.id, b]));
+
+test("a pause opens only folded grip targets, keeping the path until the drag leaves it", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const pane = new EventTarget();
+  const show = (id, zone = "child") => {
+    const parent = { isConnected: true, closest: () => pane, querySelector: () => true };
+    blockDrop.show({ ...blockDestination(byId, ["f"], id, zone), anchor: { parent, edge: parent } });
+  };
+  const changes = [];
+  const stop = watchDropFolds((id) => byId.get(id), (open) => changes.push([...open].sort()));
+  try {
+    show("d");
+    mock.timers.tick(500);
+    show("a");
+    mock.timers.tick(500);
+    pane.dispatchEvent(new Event("scroll"));
+    mock.timers.tick(500);
+    assert.deepEqual(changes, [], "passing by and auto-scrolling never open a branch");
+    mock.timers.tick(100);
+    show("b");
+    mock.timers.tick(600);
+    show("c", "after");
+    assert.deepEqual(changes, [["a"], ["a", "b"]], "over a grandchild");
+    show("a");
+    assert.deepEqual(changes.at(-1), ["a"], "back up one level");
+    show("d", "before");
+    mock.timers.tick(1000);
+    assert.deepEqual(changes.at(-1), [], "a sibling hit closes the old path without opening a new one");
+    show("d");
+    mock.timers.tick(600);
+    blockDrop.show(null);
+    assert.deepEqual(changes.slice(-2), [["d"], []], "cancel forgets every temporary fold");
+    show("a");
+    stop();
+    mock.timers.tick(600);
+    assert.deepEqual(changes.at(-1), [], "unmount cancels a pending open");
+  } finally {
+    stop();
+    blockDrop.show(null);
+    mock.timers.reset();
+  }
+});
 
 test("the advertised parent and level match the moved roots, including a first child and an outdent", () => {
   for (const [ids, id, zone, want] of [

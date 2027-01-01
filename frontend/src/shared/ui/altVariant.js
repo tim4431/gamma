@@ -60,5 +60,6 @@ export function useAltVariant() {
     onFocus: (e) => setFocused(e.currentTarget.matches(":focus-visible")),
     onBlur: () => setFocused(false),
   };
-  return [engaged && alt, props];
+  // A placement preview (the notes' +) shows either choice while engaged.
+  return [engaged && alt, props, engaged];
 }

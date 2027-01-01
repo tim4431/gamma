@@ -2962,6 +2962,13 @@ The grip takes a press along the full height of the first line. On a
 leaf it also reaches into the unused caret space. A read-only row has
 no handles.
 
+Pointing at **+** or focusing it from the keyboard previews the new
+sibling with a rounded tint just after the whole branch. Holding Alt
+moves the preview above the row and turns the plus into an up arrow.
+The preview takes no space and never intercepts a press. Hovering an
+open fold arrow tints the visible rows it would hide. Both previews
+yield to a drag and to text or box selection.
+
 Dragging the grip dims the note at its old position.
 In [blockDrop.js](../../frontend/src/editor/blockDrop.js) the top
 and bottom 30% of a row (up to 18 px each) place the note before or after
@@ -2979,9 +2986,16 @@ or the selection count. Its text lines up with the notes at the proposed
 depth. A lighter tint marks the receiving parent, so a top-level drop
 shows just the moving row. In the highlighted gap after a leaf, dragging
 16 px right nests the note, and dragging left brings it back to the
-leaf's level. A drop into a folded parent reveals its
-children in the current view. A picture, table or diagram dragged into
+leaf's level. A grip held over the nesting area of a folded row for
+600 ms opens it temporarily. Scrolling restarts the delay. Moving into
+the children keeps their path open, leaving it or cancelling restores
+the previous folds. Dropping among the children reveals the final path
+in this view. A picture, table or diagram dragged into
 the text still gets an insertion line at the gap inside the note.
+
+A move by drag, keyboard or toolbar briefly tints the moved roots at
+their new positions. Undo and redo carry the same IDs so the siblings
+that made room stay quiet. Reduced motion uses a short steady tint.
 
 The comment button and the × (`.rowTools`) stand after the end of the row's
 first line, in a place of their own that is kept while they are out of sight, so
@@ -3152,7 +3166,17 @@ its comment count, so a change of the selection draws only the rows it
 changes. The selection is the viewer's own, like the open editor: never in
 the tree or the room. Blocks the tree loses leave it (`pruneSelection`),
 an editor opening ends it, and a plain press anywhere but a menu lets it
-go. It is mouse only: a finger scrolls and a pen writes.
+go. A finger scrolls and a pen writes.
+
+With two or more independent branches selected,
+[BlockSelectionBar](../../frontend/src/editor/BlockSelectionBar.jsx)
+counts the roots, so a parent and its children count once. It sits
+above or below the selection and docks at the farther edge of a narrow
+pane. Hovering it strengthens the selection tint. The buttons outdent,
+indent, move up or down, duplicate or move to a page. Unavailable moves
+are disabled. The last button opens the same menu as the handle. In a
+very narrow pane Duplicate and Move to page stay in that menu. A
+read-only or locked page shows just Copy.
 
 With notes selected, their keys go before every other handler (a capture
 listener on the window), unless a text field or a menu has the focus:
@@ -3170,8 +3194,8 @@ selection go, this one too, unless a note's editor took it to select its
 note. They are the outliner's own keys, listed
 in `commands.js` `fixedKeys` ([hotkeys.md](hotkeys.md)). Dragging the
 handle of a selected note moves the selection's roots together
-(`_dragState.draggingIds`, `insertBlocks` one after another where the drop
-line says). The handle's menu for several notes has Copy, Add
+(`_dragState.grip.ids`, `insertBlocks` one after another at the
+highlighted position). The handle's menu for several notes has Copy, Add
 to chat, Duplicate, Move to page… (each root after the one before, so they
 keep their order there) and Delete. Every change to the tree is one
 `setBlocks`, so one undo step and one batch for the room, and a locked

@@ -57,6 +57,8 @@ import { OpenTabs } from "../workspace/OpenTabs.jsx";
 import { BlockTree, _dragState } from "../editor/BlockTree";
 import { blockDrop, moveDroppedBlocks, rowDropTarget } from "../editor/blockDrop.js";
 import { BlockDropIndicator } from "../editor/BlockDropIndicator";
+import { BlockSelectionBar } from "../editor/BlockSelectionBar";
+import { flashMovedBlocks } from "../editor/blockMove.js";
 import { ReviewMode } from "../editor/ReviewMode";
 import { noteReview } from "../chat/noteReview.js";
 import { decisionLog } from "../chat/decisionLog.js";
@@ -4620,19 +4622,21 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // `highlights`); a request on the open page bumps pdfJumpReq.
   const pendingJumpRef = useRef(null);
   const [pdfJumpReq, setPdfJumpReq] = useState(0);
-  // Only BlockDropIndicator reads the preview store. Rows and editors can
-  // update it without rendering the whole list on every dragover.
+  // The preview and temporary folds share the target. Rows and editors
+  // can update it without rendering the whole list on every dragover.
   useEffect(() => {
     window._gammaSetDropTarget = blockDrop.show;
-    // Capture even a dragend that misses the source row (#88). A drop
-    // only hides the preview so onBlockDrop can still read its target.
+    // Capture even a dragend that misses the source row (#88).
     const reset = () => {
       _dragState.grip = null;
       _dragState.fragment = null;
       _dragState.dropTarget = null;
       blockDrop.show(null);
     };
-    const hide = () => blockDrop.show(null);
+    // A drop can be addressed to a temporarily opened child. Let React
+    // deliver it before a window-level cleanup can unmount that child.
+    // onBlockDrop clears the preview immediately for a drop in the notes.
+    const hide = () => blockDrop.hideSoon(0);
     window.addEventListener("dragstart", reset, true);
     window.addEventListener("dragend", reset, true);
     window.addEventListener("drop", hide, true);
@@ -4908,6 +4912,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     inert: !!inkUi.tool && inkUi.tool !== "text", onSelect: () => { clearInkSelection(); pictures.deselect(); },
   });
   const blockHistory = useBlockHistory(blocks, setBlocks, {
+    onMoved: (ids) => flashMovedBlocks(liveNotesList(), ids),
     originOf: (tree) => treeOriginRef.current.get(tree),
     linkOf: (tree) => stepLinksRef.current.get(tree),
     pageId: focusedBlockId,
@@ -9612,7 +9617,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         if (locked(action)) return undefined;
         const next = action === "indent" ? replaceNoteRows(tree, rows, indentBlocks(rows, ids)) : outdentBlocks(tree, ids);
         if (next === tree) return undefined;
-        setBlocks(next);
+        blockHistory.move(next, ids);
         // under a parent that may be folded
         setView((v) => ids.reduce((w, id) => revealBlock(next, w, id), v));
         return undefined;
@@ -9622,7 +9627,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         const dir = action === "moveUp" ? -1 : 1;
         if (locked("delete") || (notesLocked && touchesLocked(rows, ids[dir < 0 ? 0 : n - 1], "move", dir))) return undefined;
         const next = replaceNoteRows(tree, rows, moveSiblings(rows, ids, dir));
-        if (next !== tree) setBlocks(next);
+        if (next !== tree) blockHistory.move(next, ids);
         return undefined;
       }
       case "duplicate": {
@@ -11899,8 +11904,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           </div>}
 
           <div className={`blockList${aiScan ? " aiPageRead" : ""}`} ref={notesTextScale.ref} style={notesTextScale.style}
+            onDragEnter={(e) => { if (inNoteGap(e)) rowPropsRef.current?.onBlockDragOver(e, null); }}
             onDragOver={(e) => { if (inNoteGap(e)) rowPropsRef.current?.onBlockDragOver(e, null); }}
-            onDragLeave={(e) => { if (inNoteGap(e)) blockDrop.hideSoon(); }}
+            onDragLeave={(e) => { if (inNoteGap(e)) rowPropsRef.current?.onBlockDragLeave(e); }}
             onDrop={(e) => { if (inNoteGap(e)) rowPropsRef.current?.onBlockDrop(e); }}>
             {notesTextScale.badge}
             {/* Over the library's root: the pages viewed lately, then what is pinned. */}
@@ -12188,7 +12194,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     const next = replaceNoteRows(blocks, noteBlocks, indentBlock(noteBlocks, id));
                     if (next === blocks) return;
                     keepOpenEditor(id);
-                    setBlocks(next);
+                    blockHistory.move(next, [id]);
                     setView((v) => revealBlock(next, v, id)); // its new parent may be folded
                     setFocusedId(id);
                   },
@@ -12197,7 +12203,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     const next = outdentBlock(blocks, id);
                     if (next === blocks) return;
                     keepOpenEditor(id);
-                    setBlocks(next);
+                    blockHistory.move(next, [id]);
                     setFocusedId(id);
                   },
                   onToggle: (id) => {
@@ -12245,7 +12251,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     if (next === blocks) return false;
                     const editor = blockRefs.current[id]?.current;
                     keepEditorThrough(id, editor ? editor.selectionStart : "end");
-                    setBlocks(next);
+                    blockHistory.move(next, [id]);
                     setFocusedId(id);
                     return true;
                   },
@@ -12341,7 +12347,14 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     _dragState.dropTarget = dt;
                     blockDrop.show(dt);
                   },
-                  onBlockDragLeave: () => blockDrop.hideSoon(),
+                  onBlockDragLeave: (e) => {
+                    // Chrome enters a child before leaving its parent. A
+                    // stationary grip may get no further dragover at all.
+                    const to = e.relatedTarget;
+                    if (_dragState.grip && to?.closest && liveNotesList()?.contains(to) &&
+                        (to.matches(".blockList, .blockChildren, .notesTail") || to.closest(".sortableBlockWrap"))) return;
+                    blockDrop.hideSoon();
+                  },
                   onBlockDrop: (e) => {
                     const { dropTarget: dt, grip, fragment: frag } = _dragState;
                     if (!grip && !frag) return;
@@ -12365,8 +12378,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     const next = moveDroppedBlocks(blocks, grip.ids, target);
                     if (next === blocks) return;
                     for (const id of grip.ids) keepOpenEditor(id);
-                    setBlocks(next);
-                    if (target.type === "child") setView((v) => revealUnder(next, v, target.id));
+                    blockHistory.move(next, grip.ids);
+                    // A sibling drop inside a temporarily opened branch
+                    // needs its ancestors too. Use the final tree on release.
+                    if (dt.parentId) setView((v) => revealBlock(next, v, grip.ids[0]));
                   },
                 };
                 rowPropsRef.current = rowProps;
@@ -12396,6 +12411,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     </ListMotion>
                     {notesReplayDock}
                     <BlockDropIndicator />
+                    {blockSel.ids.size > 1 && (
+                      <BlockSelectionBar ids={blockSel.ids} blocks={noteBlocks} run={blockSel.run} readOnly={readOnly || notesLocked} />
+                    )}
                   </>
                 );
               })()

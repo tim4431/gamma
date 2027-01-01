@@ -1,5 +1,5 @@
-// Only BlockDropIndicator reads this store, so dragover never renders the
-// tree. A row's preview carries the placement insertBlocks will use. An
+// BlockDropIndicator draws the target. Only a change of temporary folds
+// reaches the tree. A preview carries the placement insertBlocks will use. An
 // object in the text has {targetId, inside, offset, rect} instead.
 // What a drop does is read from BlockTree.jsx's `_dragState.dropTarget`:
 // hiding the preview (a dragleave, the window's drop) leaves that set,
@@ -42,6 +42,50 @@ export const blockDrop = {
 };
 
 export const useBlockDrop = () => useSyncExternalStore(blockDrop.subscribe, blockDrop.get, () => null);
+
+// Let a grip pause over a closed row to reach its children. Keep the
+// temporary path open as the grip travels down it, including across the
+// gap beside a child. A cancel can then forget the path in one go without
+// touching anyone's fold settings, focus or undo history.
+export function watchDropFolds(lookup, render) {
+  let open = new Set();
+  let timer, pane;
+  function stopWaiting() {
+    clearTimeout(timer);
+    pane?.removeEventListener("scroll", wait);
+    pane = null;
+  }
+  function wait() {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      stopWaiting();
+      const target = blockDrop.get();
+      const id = target?.placement?.id;
+      if (!target?.anchor?.parent?.isConnected || !lookup(id)?.children?.length) return;
+      open = new Set(open).add(id);
+      render(open);
+    }, 600);
+  }
+  const unsubscribe = blockDrop.subscribe(() => {
+    stopWaiting();
+    const target = blockDrop.get();
+    const placement = target?.anchor && target.placement;
+    if (open.size) {
+      const keep = new Set();
+      for (let row = placement && lookup(placement.id); row; row = lookup(row.parentId)) {
+        if (open.has(row.id)) keep.add(row.id);
+      }
+      if (keep.size !== open.size) render(open = keep);
+    }
+    if (placement?.type !== "child" || open.has(placement.id)) return;
+    const row = target.anchor.parent;
+    if (!row?.querySelector('.collapseBtn[aria-expanded="false"]')) return;
+    pane = row.closest(".blockList");
+    pane?.addEventListener("scroll", wait);
+    wait();
+  });
+  return () => { stopWaiting(); unsubscribe(); };
+}
 
 // Reserve both edges and the whole gutter for sorting. Enter the middle
 // of the text to nest. A few pixels of slack keep the preview steady when
