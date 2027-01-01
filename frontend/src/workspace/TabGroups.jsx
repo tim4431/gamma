@@ -15,8 +15,7 @@
 // A view that already runs in its own frame can stay there as `inlineView`
 // when it becomes live. The host then carries only the page's status pill.
 //
-// The page's place splits once, into two panes side by side
-// (docs/research/split-panes.md). Each pane's frame is its strip over its
+// The page's place splits into rows and columns. Each pane's frame is its strip over its
 // body; a line on its strip marks the live one (workspace.css). The end of a strip holds
 // App's topbar items placed in the panes, acting on that pane's page:
 // `strip.actions(group)` for a pane that is not live (buttons standing in
@@ -28,27 +27,17 @@
 // reorder already uses; tabDrag.js says which tab) can be dropped on
 // another group's strip, before the tab it is over (the strip's hint), or on
 // a group's body, where a layer over the page reads the zone the pointer is
-// in. With one group the left or right band splits it on that side, the way
-// VS Code's editor drop target and SiYuan's tab container do
-// (docs/research/tab-groups.md), and the middle is where the tab already
-// is; split, a pane's whole body takes the tab into it. A split's sizes are
-// the layout's, kept through onResize.
+// in. The edges split the pane, the middle moves the tab into it.
+// A split's sizes are the layout's, kept through onResize.
 import React, { useCallback, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { OpenTabs } from "./OpenTabs.jsx";
 import { useTabDrag } from "../shared/ui/tabDrag.js";
-import { activeGroup, groupById } from "./tabLayout.js";
+import { t } from "../shared/i18n/i18n.js";
+import { MinimizeIcon } from "../shared/ui/Icons";
+import { activeGroup, dropZoneAt, groupById } from "./tabLayout.js";
 import "./workspace.css";
-
-// The zone of a group's body the pointer is in: a side band (the lesser of
-// 30% of the width and 220 px), else the middle.
-export function dropZoneAt(rect, x) {
-  const w = rect.width;
-  if (!(w > 0)) return "center";
-  const px = x - rect.left, band = Math.min(w * 0.3, 220);
-  return px < band ? "left" : px > w - band ? "right" : "center";
-}
 
 const UNCLIPPED = Object.freeze({ overflow: "visible" });
 
@@ -64,13 +53,14 @@ export function TabGroups({ layout, liveId, single, tabsOf, live, liveBar, inlin
   // One group drawn alone: the layout's only group, or on a phone (which
   // keeps the arrangement without drawing it) the live one.
   const one = single || layout.root.type === "group";
+  const maximized = !one && !!layout.maximized;
   const alone = one ? (layout.root.type === "group" ? layout.root : groupById(layout, liveId) || activeGroup(layout)) : null;
   const liveGroup = one ? alone.id : liveId;
   const renderNode = (node) => {
     if (node.type === "group") {
       const isLive = node.id === liveGroup;
       return (
-        <GroupFrame key={node.id} group={node} framed={!one} live={isLive} barSlot={!one && !!liveBar} tabs={tabsOf(node)}
+        <GroupFrame key={node.id} group={node} framed={!one} live={isLive} maximized={maximized} barSlot={!one && !!liveBar} tabs={tabsOf(node)}
           activeTabId={isLive && node.tabs.includes(activeTabId) ? activeTabId : node.active}
           onActivate={onActivate} onMoveTab={onMoveTab} onSplit={onSplit} strip={strip}>
           {isLive ? inlineView : renderPane(node)}
@@ -78,19 +68,18 @@ export function TabGroups({ layout, liveId, single, tabsOf, live, liveBar, inlin
       );
     }
     const direction = node.dir === "row" ? "horizontal" : "vertical";
-    // Keyed by its children: a split that gained or lost one lays out afresh
-    // from the layout's sizes, instead of the panels' remembered ones. What
-    // remounts is the frames and the views to read; the live page is in the
-    // host, outside the tree. The panels do not clip (the panels' own style
+    // Keep the split and its children mounted on swap and flip. The panels
+    // re-register with the new order and take their sizes from the layout.
+    // The panels do not clip (the panels' own style
     // does): a popover hung from a pane's strip may reach over the other
     // pane, and each group's body clips its page instead (workspace.css).
     return (
-      <PanelGroup key={node.children.map((child) => child.id).join("|")} direction={direction} className="tabSplit"
+      <PanelGroup key={node.id} direction={direction} className="tabSplit"
         style={UNCLIPPED} onLayout={(sizes) => { onResize(node.id, sizes); kickRef.current?.(); }}>
         {node.children.map((child, i) => (
           <React.Fragment key={child.id}>
-            {i > 0 ? <PanelResizeHandle className={`sash sash-${direction}`} hitAreaMargins={sashMargins} /> : null}
-            <Panel id={child.id} order={i + 1} defaultSize={node.sizes[i]} minSize={10} className="tabSplitPanel" style={UNCLIPPED}>
+            {i > 0 ? <PanelResizeHandle className={`sash sash-${direction}`} disabled={maximized} hitAreaMargins={sashMargins} /> : null}
+            <Panel id={child.id} order={i + 1} defaultSize={node.sizes[i]} minSize={Math.min(10, 100 / node.children.length)} className="tabSplitPanel" style={UNCLIPPED}>
               {renderNode(child)}
             </Panel>
           </React.Fragment>
@@ -102,7 +91,7 @@ export function TabGroups({ layout, liveId, single, tabsOf, live, liveBar, inlin
   // the layout's shape, so no change of shape remounts the host's page.
   return (
     <div className={`tabGroups${one ? " single" : ""}`} ref={rootRef}>
-      <div className="tabGroupsTree">{renderNode(one ? alone : layout.root)}</div>
+      <div className={`tabGroupsTree${maximized ? " maximized" : ""}`}>{renderNode(one ? alone : layout.root)}</div>
       <div className={`tabLiveHost${inlineView ? " overlayOnly" : ""}`} ref={hostRef}>{live}</div>
       {!one && liveBar ? createPortal(<div className="tabLiveBar" ref={setBar} {...strip.headPress?.()}>{liveBar}</div>, document.body) : null}
       <HostPlacer placeRef={placeRef} kickRef={kickRef} />
@@ -216,12 +205,11 @@ function HostPlacer({ placeRef, kickRef }) {
 // while a tab is dragged. The strip's props are App's, the group's tabs and
 // what each strip does with a tab; `strip.onReorder(groupId, dragged,
 // target)` is the strip's own reorder.
-function GroupFrame({ group, framed, live, barSlot, tabs, activeTabId, onActivate, onMoveTab, onSplit, strip, children }) {
+function GroupFrame({ group, framed, live, maximized, barSlot, tabs, activeTabId, onActivate, onMoveTab, onSplit, strip, children }) {
   const drag = useTabDrag();
   const [zone, setZone] = useState(null);
   const zoneFor = (event) => {
-    // Split, the whole body takes the tab; one group, a side band splits it.
-    const z = framed ? "center" : dropZoneAt(event.currentTarget.getBoundingClientRect(), event.clientX);
+    const z = dropZoneAt(event.currentTarget.getBoundingClientRect(), event.clientX, event.clientY);
     // The dragged tab's own group: into its middle is where it is, and the
     // only tab of a group cannot be split off it.
     if (drag?.from === group.id && (z === "center" || tabs.length === 1)) return null;
@@ -236,9 +224,9 @@ function GroupFrame({ group, framed, live, barSlot, tabs, activeTabId, onActivat
     else onSplit(group.id, z, drag.id);
   };
   return (
-    <div className={`tabGroup${live ? " live" : ""}${framed ? " framed" : ""}`} data-group-id={group.id}>
+    <div className={`tabGroup${live ? " live" : ""}${framed ? " framed" : ""}`} data-group-id={group.id} inert={maximized && !live}>
       {framed ? (
-        <div className="tabGroupHead" {...strip.headPress?.()}>
+        <div className="tabGroupHead" {...strip.headPress?.(group.id)}>
           <OpenTabs
             groupId={group.id}
             tabs={tabs}
@@ -258,6 +246,11 @@ function GroupFrame({ group, framed, live, barSlot, tabs, activeTabId, onActivat
             onGroupMenu={strip.onGroupMenu}
           />
           {live ? (barSlot ? <div className="tabLiveBarSlot" data-live-bar-slot="" /> : null) : strip.actions?.(group)}
+          {maximized && live ? (
+            <button type="button" className="iconBtn" aria-label={t("Restore panes")} title={t("Restore panes")} onClick={strip.restorePane}>
+              <MinimizeIcon size={16} />
+            </button>
+          ) : null}
         </div>
       ) : null}
       <div className="tabGroupBody" data-live-slot={live ? "" : undefined}>

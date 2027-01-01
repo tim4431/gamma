@@ -26,8 +26,8 @@ export default {
     { clip: "split-panes", title: T("Two pages side by side"),
       steps: [
         { beat: 0, text: T("Right-click a tab, then **Split right**") },
-        { beat: 2, text: T("Its page opens in a pane of its own; pages open in the marked pane") },
-        { beat: 3, text: T("Click in the other pane to work there: the mark moves with you") },
+        { beat: 2, text: T("Select two papers in the library, right-click and choose **Read side by side**. Each PDF has its own **Find in file** button.") },
+        { beat: 3, text: T("Right-click the active paper’s tab and choose **Keep tools on this paper** to keep Notes and Chat there while you read another PDF.") },
         { beat: 4, text: T("Drag a tab onto the other pane's tabs to move it across") },
       ] },
     { clip: "tab-groups", title: T("Group your tabs"),

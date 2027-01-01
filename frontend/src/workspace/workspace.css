@@ -8,7 +8,11 @@
 .tabGroupsTree > [data-panel-group], .tabSplitPanel > [data-panel-group] { flex: 1; }
 .tabSplitPanel { display: flex; min-width: 0; min-height: 0; }
 .tabGroup { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
-/* The live pane, while there are two: an accent line along the top of its
+/* Expand the live frame over the original split. The other viewers stay
+   at their last measured sizes, and restoring needs no panel resize. */
+.tabGroupsTree.maximized .tabGroup.live { position: absolute; inset: 0; }
+.tabGroupsTree.maximized .tabGroup:not(.live), .tabGroupsTree.maximized .tabSplit > .sash { visibility: hidden; }
+/* The live pane, while split: an accent line along the top of its
    strip, under a drag's drop layers. */
 .tabGroup.framed.live::after {
   content: "";
@@ -83,6 +87,8 @@
 }
 .tabDropZone.zone-left { inset: 0 50% 0 0; }
 .tabDropZone.zone-right { inset: 0 0 0 50%; }
+.tabDropZone.zone-top { inset: 0 0 50% 0; }
+.tabDropZone.zone-bottom { inset: 50% 0 0 0; }
 
 /* The view of a page in a group that is not live (PagePane.jsx): its PDF,
    its notebook, or its notes in the live notes' own markup (div.main

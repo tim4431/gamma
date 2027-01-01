@@ -81,6 +81,17 @@ test("the handwriting commands keep to the strip's selection and clipboard, and 
   assert.deepEqual(calls, ["copy", "all"]);
 });
 
+test("selected text in a reference PDF takes precedence over handwriting in the editing pane", () => {
+  const before = globalThis.window;
+  try {
+    globalThis.window = { getSelection: () => ({ isCollapsed: false }) };
+    for (const id of ["ink.copy", "ink.cut"]) assert.equal(commandById(id).when({ inkSelected: true }), false);
+  } finally {
+    if (before === undefined) delete globalThis.window;
+    else globalThis.window = before;
+  }
+});
+
 // Zotero's Ctrl+Shift+A / C (the desktop app's defaults) copy the picked
 // pages' citation or bibliography, but not from a text field or a note's
 // editor, whose keys they are there.

@@ -1947,15 +1947,16 @@ the outline and the highlight list uses the viewer's marks and actions
 - **Compact layout.** Each tool opens as a full-screen overlay with the
   same title, actions and close button. The desktop layout is preserved
   while drag, fold and grouping controls are hidden.
-- **Tab groups.** Pages stand side by side in the dock's middle, two
-  panes left and right, each with a strip over it, split by a tab's menu,
-  the topbar's right-click or a tab dragged onto a side of the page
+- **Tab groups.** The dock's middle holds a tree of horizontal and vertical
+  splits. A pane has its own tab strip. Readers can split from a tab or
+  bar menu, drag a tab to any edge, or open a reference beside a paper
   ([tab_groups.md](tab_groups.md)). The live pane has a 2 px accent
   line along the top of its strip. The page's own topbar buttons stand at the
   end of each pane's strip, in the
   topbar's own look (`.topbar.paneBar`). The windows stay around the
-  groups, at their own sizes, and follow the page on screen; a press that
-  moves the page on screen to another group moves nothing else.
+  groups at their own sizes. They follow the live paper unless pinned
+  to it for reference reading. Each PDF has its own page counter, find
+  bar, selection, translation and zoom controls.
 
 ### The PDF viewer
 

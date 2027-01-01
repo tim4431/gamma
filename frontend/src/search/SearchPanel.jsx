@@ -38,7 +38,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "re
 import { API, apiJson, jsonInit } from "../shared/lib/utils";
 import {
   BanIcon, BookIcon, CalendarIcon, ChevronDownIcon, ChevronUpIcon, ClockIcon, FileIcon, FlagIcon, FolderIcon, HistoryIcon,
-  LabelIcon, SearchIcon, TextSearchIcon, UserIcon, XIcon,
+  LabelIcon, SearchIcon, SplitColumnsIcon, TextSearchIcon, UserIcon, XIcon,
 } from "../shared/ui/Icons";
 import FileKindIcon from "../shared/ui/FileIcon.jsx";
 import { Chevron, FieldBusy, MorphText } from "../shared/ui/MotionWidgets";
@@ -92,7 +92,7 @@ export function MarkedText({ text, query, opts, lead = 0, parts }) {
 export default function SearchPanel({
   open, onOpenChange, button = true,
   focusedBlockId, openPage = null, homeBlocks, tree,
-  openBlock, openPageLink,
+  openBlock, openPageLink, openBeside,
   pdfSearchRef, scrollToRef, cancelCoarseRestoreRef, setPdfHidden, docNonce,
   onFindMarks, detailsDefault, onDetailsChange, wakeTasks, indexed = "", initialQuery = "",
 }) {
@@ -531,9 +531,23 @@ export default function SearchPanel({
       : r.kind === "picture" ? <span className="searchKindBadge">{t("picture")}</span> : null
   );
   const notePage = (r) => r.page_root_id || r.id;
+  // Open the source in a second pane without taking over the paper being
+  // searched. Keep this a separate button so keyboard and touch work too.
+  const resultRow = (key, id, title, hit, target) => (
+    <div key={key} className="searchResultRow">
+      {hit}
+      {openBeside && id && id !== focusedBlockId ? (
+        <button type="button" className="uiBtn sm iconSq ghost" title={t("Open in other pane")}
+          aria-label={t("Open in other pane")} aria-description={title}
+          onClick={() => { onOpenChange(false); openBeside(id, { title, target }); }}>
+          <SplitColumnsIcon size={14} />
+        </button>
+      ) : null}
+    </div>
+  );
   // A page found by its title alone is its title; `titled` false leaves the title out.
-  const noteRow = (r, titled = true) => (
-    <button key={r.id} className="searchResult" onClick={() => openNoteHit(r)}>
+  const noteRow = (r, titled = true) => resultRow(r.id, notePage(r), r.page_title,
+    <button className="searchResult" onClick={() => openNoteHit(r)}>
       {titled ? resultHead(notePage(r), r.page_title, pageFormat(pagesById.get(notePage(r)))) : null}
       {r.kind === "page" ? null : resultLine(marked(plainSnippet(r.content), markOpts, 50), kindBadge(r))}
     </button>
@@ -545,9 +559,8 @@ export default function SearchPanel({
     const chips = filingChips(tree, b.properties);
     return [...chips.labels, ...chips.flags, ...chips.folders].map((c) => c.name).join(", ");
   };
-  const titleRow = (b, subtitle) => (
+  const titleRow = (b, subtitle) => resultRow(`title-${b.id}`, b.id, b.content,
     <button
-      key={`title-${b.id}`}
       className="searchResult"
       onClick={() => { onOpenChange(false); openBlock(b.id, { restoreScroll: true }); }}
     >
@@ -572,16 +585,15 @@ export default function SearchPanel({
       dir: path.slice(0, Math.max(0, path.lastIndexOf("/"))) };
     const lead = here ? "" : pageLead(r.page_id, page);
     const tags = <>{here ? <span className="searchKindBadge">{t("this file")}</span> : null}{lineTag(r.line)}</>;
-    return (
+    return resultRow(`file-${i}`, r.page_id, r.title,
       <button
-        key={`file-${i}`}
         className="searchResult"
         onClick={() => openFileHit(r)}
         title={t("Open \"{title}\" at line {line}", { title: path || r.title, line: r.line })}
       >
         {leads(fileHits, i, (h) => h.page_id) ? resultHead(r.page_id, r.title, "text", {}, lead, path) : null}
         {resultLine(marked(r.snippet, {}), tags)}
-      </button>
+      </button>, { kind: "line", line: r.line, to: null, quote: "" }
     );
   };
   const notesElsewhereLabel = focusedBlockId ? t("Other notes") : t("Notes");
@@ -781,9 +793,8 @@ export default function SearchPanel({
                 {linkHits.length ? section(t("Reference links"), linkHits.length) : null}
                 {linkHits.map((r, i) => noteRow(r, leads(linkHits, i, notePage)))}
                 {libElsewhere.length ? section(libLabel, libElsewhere.length) : null}
-                {libElsewhere.map((r, i) => (
+                {libElsewhere.map((r, i) => resultRow(`lib-${i}`, r.block_id, r.title,
                   <button
-                    key={`lib-${i}`}
                     className="searchResult"
                     onClick={() => openLibHit(r)}
                     title={t("Open \"{title}\" at page {page} — the match will be highlighted", { title: r.title, page: r.page })}
@@ -791,7 +802,7 @@ export default function SearchPanel({
                     {leads(libElsewhere, i, (h) => h.block_id) ? resultHead(r.block_id, r.title, "pdf", {}) : null}
                     {/* the index's snippet() already marks a cut with "…" */}
                     {resultLine(marked(r.snippet, {}), pageTag(r.page))}
-                  </button>
+                  </button>, { kind: "citation", page: r.page, quote: "" }
                 ))}
                 {fileHits.length ? section(t("Files"), fileHits.length) : null}
                 {fileHits.map(fileRow)}

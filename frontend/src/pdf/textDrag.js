@@ -79,7 +79,7 @@ export function beginTextDrag(press, viewer, onSelected) {
   let x = startX, y = startY, dragging = false, selected = false, raf = 0;
   const extend = () => {
     const at = textAt(x, y);
-    if (!at) return;
+    if (!at || !viewer.contains(at.node)) return;
     if (!anchor?.node.isConnected) anchor = at;
     window.getSelection()?.setBaseAndExtent(anchor.node, anchor.offset, at.node, at.offset);
     selected = true;

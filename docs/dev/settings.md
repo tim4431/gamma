@@ -2936,9 +2936,10 @@ row is `aria-disabled`, so it keeps the focus;
   while it is shown, and *Customize top bar…*, Settings at that item's
   tile.
 
-On the bar itself it has *Split right*, or *Join panes* while split (the
-top bar and the panes' strips, [tab_groups.md](tab_groups.md)), the same
-list in place and *Customize top bar…*. The translate button and a text
+On the bar itself it has *Split right* and *Split down*. Once split,
+*Arrange panes* and *Join panes* appear on the top bar and pane strips
+([tab_groups.md](tab_groups.md)) alongside *Customize top bar…*.
+The translate button and a text
 highlighter have menus of their own, which end with *Arrange ▸*
 (`ArrangeRows`): the move, hide and Customize rows. A row of the
 Extensions menu, or of the extensions in the account menu, opens the menu

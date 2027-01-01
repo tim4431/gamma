@@ -4,9 +4,9 @@ Pages side by side. The open tabs are arranged into groups, each group a
 frame with its own tab strip over its page, as VS Code's editor groups
 and SiYuan's panes are ([the survey](../research/tab-groups.md)). The
 interface calls them panes; Chrome's tab groups, a named run of tabs
-inside a strip, are [strip groups](strip_groups.md). The
-page's place splits once, into two panes left and right, each with its
-own tabs and its own page buttons ([the design](../research/split-panes.md)).
+inside a strip, are [strip groups](strip_groups.md). A page can split
+horizontally or vertically, with a strip and page buttons in each pane
+([the original design](../research/split-panes.md)).
 A reader keeps a PDF in one pane and a notes page of their own in the
 other, and edits the notes while the paper stays in view (issue #153).
 With one group nothing of this shows: the strip stays in the topbar and
@@ -14,20 +14,28 @@ the page fills the work area as it always did.
 
 ## What the user sees
 
-- **Splitting.** A tab's right-click menu offers *Split right*: the tab
-  goes into a pane of its own on the right. A right-click on the topbar's
-  own background offers it for the page on screen. A tab dragged onto the
-  page shows where it would land: a band over the left or right half
-  splits on that side, the middle is where the tab already is. Once split
-  there is no second split: a tab's menu offers *Move to the other pane*
-  instead, a tab dragged onto the other pane's page lights the whole pane
-  and moves into it, and one dragged onto its strip joins it where the bar
-  between its tabs shows. The command palette has *Split right* while
-  there is one group, and *Join panes* (both unbound until the
-  account gives them keys). A tab that is alone in its group splits off an
-  empty pane instead, which shows the library to pick its page. A layout
-  kept in another shape (stacked, or more than two groups) is drawn as it
-  was kept; nothing makes one any more.
+- **Comparing papers.** Choose *Read side by side* on two selected
+  library pages. For a single reference, use *Open in other pane* from
+  the page menu, a search result or an internal link preview. The current
+  page or library stays live. A reference already in another group opens
+  there. Otherwise it goes to the next pane in reading order, wrapping
+  around, or a new pane on the right. Each PDF offers zoom, selection,
+  copying, translation and its own *Find in file* by the page counter.
+- **Splitting.** Choose *Split right* or *Split down* on a tab or its
+  strip, or in the command palette. The only tab in a group stays put
+  and a new pane opens the library. Drag a tab near any edge to split
+  there, into the middle to move it, or onto a strip to place it among
+  the tabs. With two panes, *Move to the other pane* works from the menu.
+  Once split, *Arrange panes* offers further splits, swap, change direction
+  and maximize. A swap exchanges the pane with its next sibling (previous
+  at the end), including a nested split. Direction changes apply to the
+  immediate parent split. *Restore panes* returns to the same arrangement.
+- **Keeping tools with a paper.** *Keep tools on this paper* on the live
+  PDF's tab or the Notes, Chat, Highlights or Outline window pins their
+  shared editing session. Clicking in another PDF or selecting a PDF tab
+  in a reference pane leaves the tools on the pinned page. Click the pin
+  in the live pane to release it. Opening another page in the workbench,
+  using a reference's page actions or joining the panes also releases it.
 - **What splits.** The groups share the page's place, the middle of the
   work area. The [docked windows](ui-design.md#dock-windows) stand around the
   groups as they stand around the page with one group, at their own
@@ -100,8 +108,14 @@ itself when nothing changed, so a caller compares identities.
 - `singleLayout(tabIds, active)`: one group.
 - `groupsOf`, `groupById`, `groupOf(layout, tabId)`, `activeGroup`,
   `tabOrder` (every tab, group by group), `isSingle`.
-- `activate(layout, groupId, tabId?)`: the live group, and what it shows
-  (null: the library).
+- `activate(layout, groupId, tabId?, focus = true)` selects a tab (null
+  for the library). Passing false leaves the live group unchanged.
+- `arrangePane(layout, groupId, action)` exchanges neighbours, changes
+  direction or toggles the temporary `maximized` flag. Normalization
+  drops the flag on reload. The other panes stay mounted and inert.
+- `workspace/openBeside.js` computes the source and destination together.
+  `besideTabs` registers missing tabs in the same update and handles a
+  moved tab's named strip group just as a drag does.
 - `reconcile(layout, tabIds, shownTabId)`: the arrangement follows the
   tabs list and the page on screen. Tabs the list lost leave their groups
   (a group emptied this way goes, as a close would take it), each group's
@@ -146,9 +160,8 @@ itself when nothing changed, so a caller compares identities.
 `TabGroups` draws the tree inside the dock's middle slot (`slot-main`,
 App's work area around it unchanged). A split is a `PanelGroup` of the dock's
 react-resizable-panels, horizontal for a row, with a `Panel` per child
-at the layout's size and a sash between; it is keyed by its children's
-ids, so a split that gained or lost a child lays out afresh from the
-layout's sizes rather than the panels' remembered ones, and its
+at the layout's size and a sash between. Keys follow the split and
+group ids so swapping or turning panes preserves the mounted viewers.
 `onLayout` reports a drag back as `onResize(splitId, sizes)`. A group is
 a `GroupFrame`: its strip (`OpenTabs`, the topbar's component, with
 `groupId` so a drag knows where it came from) over its body. At the end
@@ -191,10 +204,10 @@ phone the live group's).
 `dragstart` also records the tab in `shared/ui/tabDrag.js`, a small
 store every strip and frame reads (the drag's data cannot be read while
 it passes over, only on the drop). While a drag is on, each frame covers
-its body with a drop layer. With one group, `dropZoneAt` reads the zone
-from the pointer in the body: a side band (the lesser of 30% of the
-width and 220 px) or the middle, drawn as a band over the half the tab
-would take; split, the zone is the whole body. The drop calls
+its body with a drop layer. `dropZoneAt` in `tabLayout.js` chooses
+between the four edges and the middle. At a corner the nearest edge
+relative to its drop band wins. The preview covers the half the dropped
+tab would take, or the whole pane for a move into it. The drop calls
 `onSplit(groupId, side, tabId)` or `onMoveTab(tabId, groupId, end)`. The
 dragged tab's own group offers no middle, and no side when the tab is
 its only one. A strip under a tab
@@ -212,7 +225,8 @@ they always did.
 
 ## What a group shows: `workspace/PagePane.jsx`
 
-A group that is not live shows its active tab through `PagePane`, a view
+App loads `PagePane` on demand, preloading it on a split or a request
+to open beside the active paper. A secondary pane uses it to draw a view
 of the page drawn with the live page view's own components, so that a
 press making it live changes nothing on screen. What it shows is the live
 page's rule: `documentView` (`documents/documentView.js`) over the page's
@@ -238,7 +252,17 @@ notes. Unlike the live page, a closed PDF is not mounted here.
   of the page last read (`readPos`), as App's coarse restore lands it.
   Its scroll, across too, is reported as it moves (`onScroll`) and again
   on every press, so the page opens exactly there (App restores `left`
-  as well, and keeps it when a page is left).
+  as well, and keeps it when a page is left). After restore the page
+  under the middle of each viewer also feeds the account's reading
+  progress, keyed by the page id.
+- **Reading tools.** `usePaneReaders` scopes recent trees and find state
+  to the account and workspace. Each `PdfPaneFind` uses its viewer's
+  search and scroll refs. Only the query and match number survive a
+  change of focus, and closing the tab clears them. The parsed documents
+  remain in the PDF viewer's cache. Selection handlers verify both ends
+  are in their viewer. A reference can translate selected text or a page
+  using its own document URL and page id. Edits still go through the
+  live workbench.
 - **A notebook view** shows the sheets in `NotebookViewer`, read-only, at
   the page's zoom (its own once changed, `onZoom`) and its place on them
   (`tabScrollRef`'s `{place}`), which it reports as it scrolls.
@@ -387,12 +411,10 @@ The topbar renders the strip while the layout is one group (or on a
 phone), else an empty strip for the actions to stand right of; each
 framed group's strip is `TabGroups`'s. A strip's *All open tabs* menu is
 `openPopover` `"tabs"` in the topbar and `"tabs:<groupId>"` in a frame.
-The tab menu's *Split right* (one group), *Move to the other pane* and
-*Join panes* (split) rows, the bar menu's *Split right* and *Join
-panes*, and the `app.splitRight` (fewer than two groups) and
-`app.joinGroups` commands (`app/appCommands.js`, group View; the
-context's `phone`, `groups`, `splitTab(side)`, `joinGroups()`) call
-`splitTab`, `moveTabToGroup` and `joinTabGroups`.
+The tab and bar menus use `paneMenu` for the pane under the pointer.
+The command palette offers `app.splitRight`, `app.splitDown` and
+`app.joinGroups` in View. They call the same `splitTab` and
+`joinTabGroups` actions as the menus.
 
 **A pane's buttons.** `TOPBAR.place` takes `split` (`paneSplit`: two
 groups or more, not a phone) and answers `"pane"` for an item shown whose
@@ -435,16 +457,21 @@ the paper's notes throughout, presses a note and finds its editor open,
 unfolds a note in a view and presses its child and finds the child's
 editor open where it was pressed, keeps the arrangement across a reload,
 finds a drag's drop layer over the live group's page, drags a tab over
-the other pane's lower edge and finds the whole pane lit and the tab
-moved into it, closes a group with its last tab, splits from the topbar's
+the other pane's lower edge to stack it, drops a tab in the middle to
+move it, closes a group with its last tab, splits from the topbar's
 right-click and finds the live pane alone marked, Search, Share and the
 View menu at each strip and not on the top bar, opens the other pane's
 Search and finds that pane live with the search under it and the bar
 moved over its strip, finds a query typed there kept when the other pane
-is made live, moves Search to the top bar and back from its right-click, finds no second split in a
-tab's menu while split, joins from a pane strip's right-click, opens an
+is made live, moves Search to the top bar and back from its right-click,
+stacks panes, swaps and rotates a split, maximizes and restores a pane,
+splits again, joins from a pane strip's right-click and opens an
 empty group with the library in it and closes it from its view, and
 leaves a view's group as it is on a right-click or a scrollbar press.
 `tests/barLayout.test.mjs` and `tests/topbarItems.test.mjs` cover the
-places. `select.mjs` runs it for the model and the pane, and every group
+places. `comparePapers.mjs` exercises two PDFs, independent selections,
+searches, zoom and progress, pinning and releasing tools, and opening
+successive references from workspace search. It checks that a page
+translation uses the reference's page id. `select.mjs` runs the
+browser group for the model and the pane and every group
 for the frames.

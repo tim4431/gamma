@@ -1,7 +1,7 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { t } from "../shared/i18n/i18n.js";
 import { ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, ChevronRightIcon, LayoutIcon,
-  SplitColumnsIcon, SplitRowsIcon, TabGroupIcon, UndoIcon, XIcon } from "../shared/ui/Icons";
+  PinIcon, SplitColumnsIcon, SplitRowsIcon, TabGroupIcon, UndoIcon, XIcon } from "../shared/ui/Icons";
 import { checked, ContextMenu, MenuDivider, MenuItem, MenuLabel } from "../shared/ui/Menus";
 import { menuAnchor } from "../shared/ui/placement.js";
 import { doublePress, isMenuKey, menuPress } from "../shared/ui/press.js";
@@ -17,7 +17,7 @@ function LayoutMenu({ pane, panes, tools, dock, move, close, fold, folded, subje
   const { active, side, tabs } = pane;
   const at = tabs.indexOf(subject);
   if (at < 0) return null;
-  const title = tools[subject].title;
+  const { title, pinTools } = tools[subject];
   const grouped = tabs.length > 1;
   const others = panes.filter((p) => p !== pane);
   const same = panes.filter((p) => p.side === side);
@@ -39,6 +39,7 @@ function LayoutMenu({ pane, panes, tools, dock, move, close, fold, folded, subje
     <ContextMenu {...anchor} onClose={dismiss} aria-label={t("Arrange windows")}>
       <MenuItem icon={XIcon} onClick={run(() => close(subject))}>{t("Close {title}", { title })}</MenuItem>
       <MenuItem icon={LayoutIcon} onClick={run(fold)}>{folded ? t("Expand window") : t("Collapse window")}</MenuItem>
+      {pinTools && <MenuItem icon={PinIcon} onClick={run(pinTools.toggle)}>{pinTools.label}</MenuItem>}
       {grouped && <>
         {at > 0 && <MenuItem icon={ArrowLeftIcon} onClick={send({ side, target: tabs[at - 1], after: false, tab: true })}>{t("Move tab left")}</MenuItem>}
         {at + 1 < tabs.length && <MenuItem icon={ArrowRightIcon} onClick={send({ side, target: tabs[at + 1], tab: true })}>{t("Move tab right")}</MenuItem>}
