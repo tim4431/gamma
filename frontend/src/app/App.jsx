@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { TabGroups } from "../workspace/TabGroups";
 import { besideTabs, openBeside } from "../workspace/openBeside.js";
-import { usePaneReaders } from "../workspace/usePaneReaders.js";
+import { usePaneReaders, usePinnedTools } from "../workspace/usePaneReaders.js";
 import { activate as activateGroupIn, activeGroup, arrangePane, groupById, groupOf, groupsOf, isSingle, joinAll, moveTab, moveTabs, normalizeLayout, reconcile as reconcileGroups, removeGroup, removeTab, reorderGroup, resizeSplit, singleLayout, splitGroup, stripTabs, tabOrder } from "../workspace/tabLayout.js";
 import { gatherPanes, isDragged, landTab, moveInStrip, normalizeTabs, stepTarget, takeGroups } from "../workspace/stripGroups.js";
 import { useStripGroups } from "../workspace/useStripGroups.jsx";
@@ -1187,7 +1187,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   useEffect(() => {
     const u = authUser?.user && wsId ? `${authUser.user}@${wsId}` : "";
     tabHistoryRef.current = [];
-    setPaneTarget(null);
     // Leaving the account or workspace (here too when the session expired
     // or another tab signed in): its translation jobs stop and its
     // documents' translations go with it, as does their recognized text and
@@ -2571,7 +2570,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // kept in one step, as the tabs are, so an account switch cannot race a
   // write into the wrong key.
   const [tabLayout, setTabLayout] = useState(() => singleLayout([]));
-  const { paneFind, paneTrees, keepPaneTree } = usePaneReaders(authUser?.user, wsId, openTabs);
+  const { paneFind, paneTrees, keepPaneTree, paneTarget, setPaneTarget, finishPaneTarget } =
+    usePaneReaders(authUser?.user, wsId, openTabs);
   const tabLayoutRef = useRef(tabLayout);
   tabLayoutRef.current = tabLayout;
   function keepTabLayout(next) {
@@ -2697,10 +2697,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // An ordinary comparison leaves the current page (or library) live. A
   // selected pair opens its first page live. Register the new tabs and their
   // panes together so the tabs effect never puts both into the live pane.
-  const [paneTarget, setPaneTarget] = useState(null);
-  const finishPaneTarget = useCallback((id, done) => {
-    setPaneTarget((now) => now?.pageId === id && now === done ? null : now);
-  }, []);
   function openOtherPane(id, { first, target, title } = {}) {
     if (!allowBeside) return;
     PagePane.preload();
@@ -11137,17 +11133,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     peekKey: commandChord("pdf.peekOriginal", keybindings),
     selTranslate: selTranslate ? (selTranslateAuto ? "auto" : "button") : "", translateLangLabel,
   }), [shareMode, readerRequests, translateKey, translateParallel, translateRecall, translateKeep, viewOnly, keybindings, selTranslate, selTranslateAuto, translateLangLabel]);
-  // Pin the tools as a set so notes, outline, highlights and chat always
-  // act on the same paper. Choosing another workbench page releases it.
-  const [toolsPaper, setToolsPaper] = useState(null);
   const canPinTools = !isPhone && !isSingle(tabLayout) && docView.shown && docView.viewer === "pdf" && !!focusedBlockId;
-  const toolsPinned = canPinTools && toolsPaper === focusedBlockId;
-  useEffect(() => {
-    if (toolsPaper && !toolsPinned) setToolsPaper(null);
-  }, [toolsPaper, toolsPinned]);
+  const [toolsPinned, toggleToolsPin] = usePinnedTools(canPinTools ? focusedBlockId : null);
   const pinTools = canPinTools ? {
     label: toolsPinned ? t("Unpin tools from this paper") : t("Keep tools on this paper"),
-    toggle: () => setToolsPaper(toolsPinned ? null : focusedBlockId),
+    toggle: toggleToolsPin,
   } : null;
   const paneShared = useMemo(() => ({
     separateHighlights: appPrefs.separateHighlights,

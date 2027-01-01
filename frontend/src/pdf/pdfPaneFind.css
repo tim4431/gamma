@@ -2,7 +2,7 @@
    the paper (including the outline toggle on the left) interactive. */
 .pdfPaneHead {
   position: absolute;
-  inset: 8px 14px auto;
+  inset: var(--space-4) calc(var(--space-5) + var(--space-1)) auto;
   z-index: var(--z-dock);
   pointer-events: none;
   display: flex;
@@ -25,9 +25,9 @@
   right: 0;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-1);
   padding: var(--space-1);
   width: min(100%, 22rem);
 }
-.pdfPaneFind .searchInput { flex: 1; min-width: 0; font-size: var(--fs-xs); padding: 4px 8px; }
+.pdfPaneFind .searchInput { flex: 1; min-width: 0; font-size: var(--fs-xs); padding: var(--space-2) var(--space-4); }
 .pdfPaneFind .searchFindCount { min-width: 0; max-width: 35%; overflow: hidden; text-overflow: ellipsis; }
