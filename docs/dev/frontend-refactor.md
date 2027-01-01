@@ -41,6 +41,8 @@ does not show comes in chunks of its own, through `lazySurface` and
 | Voice mode (`chat/VoiceMode.jsx`) | on opening voice mode, preloaded on hover or focus of the waveform. The chat dock includes `voice.css` for the button. PDF status and navigation stay synchronous while read, search, translation and zoom load `pdf/voiceReader.js` on use. | Cancel button |
 | Guide overlay (`guide.css`) | when a tour, offer or finish card first shows, then stays | nothing |
 | Ctrl+P / Ctrl+Shift+P palette | on first opening, then stays | nothing |
+| All open tabs popover (`workspace/OpenTabsMenu.jsx`) | preloaded when a tab strip overflows, mounted while open | nothing |
+| Tab group editor (`workspace/StripGroupMenu.jsx`) | when opened or while a new group chip appears | nothing |
 | Import, Export, import review, Recently deleted, Report a problem | while open | nothing |
 | Share popover | while open | nothing |
 | Thread popover (comments) | while open | nothing |

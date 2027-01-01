@@ -148,6 +148,7 @@ export const RULES = [
 
   ["frontend/src/shared/i18n/locales/**", ["i18n", "settings"]],
   ["frontend/src/shared/illustrations/**", GUIDES],
+  ["frontend/src/shared/ui/tabDrag.js", ["tab-groups", "dock-tabs"]],
   ["frontend/src/shared/**", ALL],
   ["frontend/src/app/**", ALL],
   // the panes a document of another format than PDF gets (the code view, the picture, the player,
@@ -162,6 +163,10 @@ export const RULES = [
   // the tab groups' pure model and the read view of a page in a group that is not live
   // (viewers: a code view read in a pane)
   ["frontend/src/workspace/tabLayout.js", ["tab-groups"]],
+  ["frontend/src/workspace/pageTabDrag.js", ["tab-groups"]],
+  ["frontend/src/workspace/OpenTabsMenu.jsx", ["quick-open"]],
+  ["frontend/src/workspace/StripGroupMenu.jsx", ["tab-groups"]],
+  ["frontend/src/workspace/GroupColors.jsx", ["tab-groups", "folders"]],
   ["frontend/src/workspace/openBeside.js", ["tab-groups", "text-search"]],
   ["frontend/src/workspace/usePaneReaders.js", ["tab-groups", "viewers"]],
   ["frontend/src/pdf/PdfPaneFind.jsx", ["tab-groups"]],

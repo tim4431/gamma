@@ -3,7 +3,7 @@
 import { assert, assertEq, assertNoProblems, fakeAiModels, makePdf, openPage, step, until } from "../harness.mjs";
 import { dragSelectPdfText } from "./pdf.mjs";
 
-export async function comparePapers({ server, browser, user }) {
+export async function comparePapers({ server, browser, user, dragOver, dragTo }) {
   async function paper(title) {
     const pdf = makePdf(Array.from({ length: 6 }, (_, i) => [`${title} section ${i + 1}`, "A shared phrase"]));
     const up = await user.upload("/api/uploads", pdf, title + ".pdf", "application/pdf");
@@ -53,6 +53,59 @@ export async function comparePapers({ server, browser, user }) {
       assertEq(new URL(page.url()).searchParams.get("block"), bravo.id);
       assertNoProblems(page);
     } finally { unblock(); await ctx.close(); }
+  });
+
+  await step("tab groups: return a PDF tab just across the divider, split it again and return it through the topbar", async () => {
+    const [alpha, bravo] = await twoTabs();
+    const ctx = await user.context(browser, { viewport: { width: 1660, height: 920 } });
+    try {
+      const page = await openPage(ctx, `${server.base}/?page=${bravo.id}&ws=${user.ws}`);
+      const tab = (title) => page.locator(".topbar .tabStrip .tab", { hasText: title });
+      const main = (title) => page.locator(".tabLiveHost .textLayer span", { hasText: title + " section 1" });
+      const left = page.locator(".tabGroup.framed:not(.live)");
+      const right = page.locator(".tabGroup.framed.live");
+      const rightTab = right.locator(".tabStrip .tab", { hasText: "Bravo" });
+      const both = async () => {
+        await left.locator(".pagePaneViewer .textLayer span", { hasText: "Alpha section 1" }).waitFor();
+        await main("Bravo").waitFor();
+        await rightTab.waitFor();
+        const [a, b] = await Promise.all([left.boundingBox(), right.boundingBox()]);
+        assert(a.x + a.width <= b.x + 1, "Alpha is to the left of Bravo");
+      };
+      const joined = async () => {
+        await page.locator(".tabGroups.single").waitFor();
+        await tab("Alpha").waitFor();
+        await tab("Bravo").waitFor();
+        await main("Bravo").waitFor();
+        assertEq(new URL(page.url()).searchParams.get("block"), bravo.id, "the dragged paper stays open");
+        assertEq(await page.locator(".tabDropLayer, [data-tab-return]").count(), 0, "all drop targets are gone");
+      };
+      await main("Bravo").waitFor();
+      await tab("Bravo").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Split right" }).click();
+      await both();
+      // Just past the divider, the near edge of Alpha would put Bravo
+      // back where it started. The preview should cover the whole pane.
+      await dragOver(page, rightTab, left.locator(".tabGroupBody"), { x: 0.97, y: 0.5 });
+      await left.locator(".tabDropZone.zone-center").waitFor();
+      await page.mouse.up();
+      await joined();
+
+      await dragTo(page, tab("Bravo"), page.locator(".tabGroups"), { x: 0.97, y: 0.5 });
+      await both();
+      await dragOver(page, rightTab, page.locator("[data-tab-return]"), { x: 0.5, y: 0.5 });
+      await page.locator("[data-tab-return].returnHere").waitFor();
+      await left.locator(".tabDropZone.zone-center").waitFor();
+      await page.mouse.up();
+      await joined();
+      await tab("Alpha").click();
+      await main("Alpha").waitFor();
+      assertEq(new URL(page.url()).searchParams.get("block"), alpha.id);
+      await tab("Bravo").click();
+      await main("Bravo").waitFor();
+      assertEq(new URL(page.url()).searchParams.get("block"), bravo.id);
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
   });
 
   await step("tab groups: Split down on the current PDF brings back the previously closed PDF behind it", async () => {

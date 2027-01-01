@@ -24,10 +24,13 @@ the page fills the work area as it always did.
 - **Splitting.** Choose *Split right* or *Split down* on a tab or its
   strip, or in the command palette. This reopens the PDF of the tab
   being split and any paper revealed behind it, even if its PDF was
-  previously closed. The only tab in a group stays put and a new pane
-  opens the library. Drag a tab near any edge to split
-  there, into the middle to move it, or onto a strip to place it among
-  the tabs. With two panes, *Move to the other pane* works from the menu.
+  previously closed. For the only tab in a group, the menu keeps the tab
+  in place and opens the library beside it. A drag from a single pane
+  puts the tab at the highlighted edge and the library on the other side
+  if there are no tabs left. Drag a tab into the middle of another pane
+  or onto its strip to move it. Moving the last tab closes its old pane.
+  With two panes, the vacant top strip also accepts a tab for the other
+  pane, just like *Move to the other pane* in the menu.
   Once split, *Arrange panes* offers further splits, swap, change direction
   and maximize. A swap exchanges the pane with its next sibling (previous
   at the end), including a nested split. Direction changes apply to the
@@ -202,22 +205,22 @@ stands over (App's `shownGroupId`, below). With one group, or on a phone
 (`single`), the one frame is unframed: no strip, the body alone (on a
 phone the live group's).
 
-**Drags.** The strip's reorder already uses the browser's drag; a tab's
-`dragstart` also records the tab in `shared/ui/tabDrag.js`, a small
-store every strip and frame reads (the drag's data cannot be read while
-it passes over, only on the drop). While a drag is on, each frame covers
-its body with a drop layer. `dropZoneAt` in `tabLayout.js` chooses
-between the four edges and the middle. At a corner the nearest edge
-relative to its drop band wins. The preview covers the half the dropped
-tab would take, or the whole pane for a move into it. The drop calls
-`onSplit(groupId, side, tabId)` or `onMoveTab(tabId, groupId, end)`. The
-dragged tab's own group offers no middle, and no side when the tab is
-its only one. A strip under a tab
-from another group shows a bar before the tab the pointer is over (or
-after the last) and takes it on the drop at that place. The store ends
-the drag on the source's `dragend`, and on the window's `drop` and
-`dragend` after React's handlers, since a source the drop unmounts sends
-no `dragend`.
+**Drags.** Page tabs and dock tabs share `trackTabDrag` in
+`shared/ui/tabDrag.js`. It captures the pointer, waits for it to move
+past the drag threshold and scrolls overflowing strips at their ends.
+Escape, a cancelled pointer or loss of focus clears the preview. Only a
+release commits a move. A short press still opens the tab.
+
+`workspace/pageTabDrag.js` uses the element under the pointer to choose
+one destination for the preview and the drop. Strips and frames subscribe
+to this preview. A strip marks the insertion point, and a pane highlights
+one half for a split or its whole body for a move. In `tabLayout.js`,
+`dropZoneAt` picks the nearest edge relative to its drop band or the
+middle. `tabDropZone` then checks the layout. Dragging a pane's last
+tab just across the divider into its neighbour merges them because
+splitting on that edge would reproduce the existing split. The far edge
+still swaps their positions. The drop uses the same split and move
+operations as the menus, including removal of an empty source pane.
 
 **Sizes.** The page view sizes itself to the window (`.main` in app.css);
 in the host it fills the host (`.tabLiveHost > .main` in

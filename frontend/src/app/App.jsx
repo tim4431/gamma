@@ -54,7 +54,7 @@ import {
   useCopied,
   useTextScale,
 } from "../shared/ui/Widgets";
-import { OpenTabs } from "../workspace/OpenTabs.jsx";
+import { OpenTabs, TabReturnStrip } from "../workspace/OpenTabs.jsx";
 import { BlockTree, _dragState } from "../editor/BlockTree";
 import { blockDrop, moveDroppedBlocks, rowDropTarget } from "../editor/blockDrop.js";
 import { BlockDropIndicator } from "../editor/BlockDropIndicator";
@@ -12752,6 +12752,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // an item too, by its own id (topbarLayout.js), as many as there is room for.
   const topBar = toolbars.bars.topbar;
   const paneSplit = !isPhone && !isSingle(tabLayout);
+  const tabMoves = isPhone ? null : { layout: tabLayout, move: moveTabToGroup, split: splitTabGroup };
   const barPlaces = crowdOut(topBar.bar.place(topBar.value, {
     phone: isPhone,
     split: paneSplit,
@@ -13710,6 +13711,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             {isPhone || isSingle(tabLayout) ? (
               <OpenTabs
                 groupId={activeGroup(tabLayout)?.id}
+                moves={tabMoves}
                 tabs={isPhone ? openTabs : groupTabs(activeGroup(tabLayout))}
                 activeId={tabPick || shownTabId}
                 still={tabsReadRef.current.has(openTabs)}
@@ -13724,7 +13726,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                 onContext={(tab, x, y) => { setTabMenu({ id: tab.id, pinned: !!tab.pinned, x, y }); guideEvents.emit("tab.menu"); }}
                 {...stripGroups.strip}
               />
-            ) : <div className="tabStrip" aria-hidden="true" />}
+            ) : <TabReturnStrip />}
             {isPhone ? null : topbarActions}
           </div>
           {statusBarVisible ? <div className="status">{status}</div> : null}
@@ -13899,7 +13901,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       <TabGroups layout={tabLayout} liveId={shownGroupId} single={isPhone} tabsOf={groupTabs} activeTabId={tabPick || shownTabId}
         liveBar={paneLiveBar}
         inlineView={extensions.tab ? extensionSlot(extensions.tab) : null}
-        onActivate={activateTabGroup} onMoveTab={moveTabToGroup} onSplit={splitTabGroup} onResize={resizeTabSplit}
+        onActivate={activateTabGroup} moves={tabMoves} onResize={resizeTabSplit}
         sashMargins={SASH_MARGINS}
         strip={{
           still: tabsReadRef.current.has(openTabs), kindOf: tabKindOf, flagsOf: flags.of,

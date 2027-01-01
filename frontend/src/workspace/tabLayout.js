@@ -70,6 +70,26 @@ export function dropZoneAt(rect, x, y) {
   return dy < height / 2 ? "top" : "bottom";
 }
 
+// Resolve the preview and the operation together. Moving a one-tab
+// neighbour to the edge it already occupies would leave the same split.
+// Crossing that divider instead returns the tab to its neighbour. The far
+// edge can still swap the panes, and perpendicular edges can stack them.
+export function tabDropZone(layout, fromId, toId, side) {
+  const from = groupById(layout, fromId), to = groupById(layout, toId);
+  if (!from || !to) return null;
+  if (from === to) {
+    if (side === "center" || (from.tabs.length === 1 && !isSingle(layout))) return null;
+    return side;
+  }
+  if (side === "center" || !to.tabs.length) return "center";
+  if (from.tabs.length === 1) {
+    const { parent, index } = find(layout.root, toId);
+    const [dir, after] = SIDES[side];
+    if (parent?.dir === dir && parent.children[index + (after ? 1 : -1)] === from) return "center";
+  }
+  return side;
+}
+
 // Change just the split containing this pane. Its child on the other side
 // can itself be a split and moves as a unit. The sash stays in place.
 // Maximizing is temporary: keep the whole tree and its sizes and show

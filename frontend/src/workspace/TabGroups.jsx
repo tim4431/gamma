@@ -23,25 +23,22 @@
 // drawn once like the live page (useLiveBar, below). `strip.headPress()`
 // is a strip's right-click, App's bar menu.
 //
-// A tab dragged from any strip (the browser's drag, which the strip's own
-// reorder already uses; tabDrag.js says which tab) can be dropped on
-// another group's strip, before the tab it is over (the strip's hint), or on
-// a group's body, where a layer over the page reads the zone the pointer is
-// in. The edges split the pane, the middle moves the tab into it.
+// The drag's source strip tracks the pointer. Each frame draws the
+// preview for its pane (pageTabDrag.js).
 // A split's sizes are the layout's, kept through onResize.
-import React, { useCallback, useLayoutEffect, useReducer, useRef, useState } from "react";
+import React, { useCallback, useLayoutEffect, useReducer, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { OpenTabs } from "./OpenTabs.jsx";
-import { useTabDrag } from "../shared/ui/tabDrag.js";
+import { useTabDrag } from "./pageTabDrag.js";
 import { t } from "../shared/i18n/i18n.js";
 import { MinimizeIcon } from "../shared/ui/Icons";
-import { activeGroup, dropZoneAt, groupById } from "./tabLayout.js";
+import { activeGroup, groupById } from "./tabLayout.js";
 import "./workspace.css";
 
 const UNCLIPPED = Object.freeze({ overflow: "visible" });
 
-export function TabGroups({ layout, liveId, single, tabsOf, live, liveBar, inlineView, renderPane, activeTabId, onActivate, onMoveTab, onSplit, onResize,
+export function TabGroups({ layout, liveId, single, tabsOf, live, liveBar, inlineView, renderPane, activeTabId, onActivate, moves, onResize,
   sashMargins, strip }) {
   const rootRef = useRef(null);
   const hostRef = useRef(null);
@@ -62,7 +59,7 @@ export function TabGroups({ layout, liveId, single, tabsOf, live, liveBar, inlin
       return (
         <GroupFrame key={node.id} group={node} framed={!one} live={isLive} maximized={maximized} barSlot={!one && !!liveBar} tabs={tabsOf(node)}
           activeTabId={isLive && node.tabs.includes(activeTabId) ? activeTabId : node.active}
-          onActivate={onActivate} onMoveTab={onMoveTab} onSplit={onSplit} strip={strip}>
+          onActivate={onActivate} moves={moves} strip={strip}>
           {isLive ? inlineView : renderPane(node)}
         </GroupFrame>
       );
@@ -92,8 +89,8 @@ export function TabGroups({ layout, liveId, single, tabsOf, live, liveBar, inlin
   return (
     <div className={`tabGroups${one ? " single" : ""}`} ref={rootRef}>
       <div className={`tabGroupsTree${maximized ? " maximized" : ""}`}>{renderNode(one ? alone : layout.root)}</div>
-      <div className={`tabLiveHost${inlineView ? " overlayOnly" : ""}`} ref={hostRef}>{live}</div>
-      {!one && liveBar ? createPortal(<div className="tabLiveBar" ref={setBar} {...strip.headPress?.()}>{liveBar}</div>, document.body) : null}
+      <div className={`tabLiveHost${inlineView ? " overlayOnly" : ""}`} data-tab-body={liveGroup} ref={hostRef}>{live}</div>
+      {!one && liveBar ? createPortal(<div className="tabLiveBar" data-tab-head={liveGroup} ref={setBar} {...strip.headPress?.()}>{liveBar}</div>, document.body) : null}
       <HostPlacer placeRef={placeRef} kickRef={kickRef} />
     </div>
   );
@@ -205,28 +202,13 @@ function HostPlacer({ placeRef, kickRef }) {
 // while a tab is dragged. The strip's props are App's, the group's tabs and
 // what each strip does with a tab; `strip.onReorder(groupId, dragged,
 // target)` is the strip's own reorder.
-function GroupFrame({ group, framed, live, maximized, barSlot, tabs, activeTabId, onActivate, onMoveTab, onSplit, strip, children }) {
+function GroupFrame({ group, framed, live, maximized, barSlot, tabs, activeTabId, onActivate, moves, strip, children }) {
   const drag = useTabDrag();
-  const [zone, setZone] = useState(null);
-  const zoneFor = (event) => {
-    const z = dropZoneAt(event.currentTarget.getBoundingClientRect(), event.clientX, event.clientY);
-    // The dragged tab's own group: into its middle is where it is, and the
-    // only tab of a group cannot be split off it.
-    if (drag?.from === group.id && (z === "center" || tabs.length === 1)) return null;
-    return z;
-  };
-  const drop = (event) => {
-    event.preventDefault();
-    const z = zoneFor(event);
-    setZone(null);
-    if (!z || !drag) return;
-    if (z === "center") onMoveTab(drag.id, group.id, tabs.length);
-    else onSplit(group.id, z, drag.id);
-  };
+  const zone = drag?.drop?.to === group.id && drag.drop.zone;
   return (
     <div className={`tabGroup${live ? " live" : ""}${framed ? " framed" : ""}`} data-group-id={group.id} inert={maximized && !live}>
       {framed ? (
-        <div className="tabGroupHead" {...strip.headPress?.(group.id)}>
+        <div className="tabGroupHead" data-tab-head={group.id} {...strip.headPress?.(group.id)}>
           <OpenTabs
             groupId={group.id}
             tabs={tabs}
@@ -241,7 +223,7 @@ function GroupFrame({ group, framed, live, maximized, barSlot, tabs, activeTabId
             onClose={strip.onClose}
             onTogglePin={strip.onTogglePin}
             onContext={strip.onContext}
-            onDropTab={(id, index) => onMoveTab(id, group.id, index)}
+            moves={moves}
             onGroupChange={strip.onGroupChange}
             onGroupMenu={strip.onGroupMenu}
           />
@@ -253,19 +235,10 @@ function GroupFrame({ group, framed, live, maximized, barSlot, tabs, activeTabId
           ) : null}
         </div>
       ) : null}
-      <div className="tabGroupBody" data-live-slot={live ? "" : undefined}>
+      <div className="tabGroupBody" data-tab-body={group.id} data-live-slot={live ? "" : undefined}>
         {children}
-        {drag ? (
-          <div className="tabDropLayer" data-drop-group={group.id}
-            onDragEnter={(event) => { event.preventDefault(); setZone(zoneFor(event)); }}
-            onDragOver={(event) => {
-              event.preventDefault();
-              event.dataTransfer.dropEffect = "move";
-              const z = zoneFor(event);
-              setZone((cur) => (cur === z ? cur : z));
-            }}
-            onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setZone(null); }}
-            onDrop={drop}>
+        {drag?.page ? (
+          <div className="tabDropLayer" data-drop-group={group.id}>
             {zone ? <div className={`tabDropZone zone-${zone}`} /> : null}
           </div>
         ) : null}

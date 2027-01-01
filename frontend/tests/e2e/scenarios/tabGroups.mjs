@@ -11,7 +11,7 @@
 // and the two panes' own chrome: the live one marked, the page's topbar
 // buttons at each pane's strip acting on that pane, their place changed
 // from a right-click, and the split's rows in the tab and bar menus.
-import { Account, MAC, launchBrowser, live } from "../harness.mjs";
+import { Account, MAC, atRest, launchBrowser, live } from "../harness.mjs";
 import { closeEditor } from "./notes.mjs";
 import { waitForPdf, wheelNotch } from "./pdf.mjs";
 import { comparePapers } from "./comparePapers.mjs";
@@ -19,7 +19,7 @@ import { comparePapers } from "./comparePapers.mjs";
 export async function tabGroupScenarios({ server, browser, makePdf, step, until, assert, assertEq, assertNoProblems, openPage }) {
   await server.manage("create-user", "tabgroups-user", "tabgroups-pw");
   const user = await new Account(server, "tabgroups-user", "tabgroups-pw").login();
-  await comparePapers({ server, browser, user });
+  await comparePapers({ server, browser, user, dragOver, dragTo });
   // Closing a browser can leave a tab save in flight. Give each step its
   // own workspace so the previous strip can never replace this one's tabs.
   let paper, notes, workspace = 0;
@@ -63,25 +63,25 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
     await until(async () => (await page.locator(live(".topbar .tabStrip .tab")).count()) === 2, { what: "both tabs in the topbar's strip" });
     return page;
   }
-  // A tab's drag over `target` at a point of it: the browser's drag events
-  // with one data store, as the strip and the drop layers see them, and
-  // `drop()` to let go there. The tab is held as its element, so its
-  // dragend reaches it after the drop has moved it elsewhere.
+  // A strip as drawn: a chip as [name], a tab by its title with * when grouped.
+  const drawn = (strip) => strip.locator(live(".stripGroupChip, .tab")).evaluateAll((els) => els.map((el) => (el.classList.contains("tab")
+    ? `${el.querySelector(".tabTitle").textContent}${el.classList.contains("grouped") ? "*" : ""}` : `[${el.querySelector("[role=button]").getAttribute("aria-label")}]`)).join(" "));
+  const shows = (strip, want) => until(async () => (await drawn(strip)) === want
+    && (await strip.locator("[data-moving], [data-entering]").count()) === 0, { what: `the strip shows ${want}, at rest` });
+
+  // Start on the title or chip, clear the drag threshold and hold the
+  // pointer over the target. The drop layers appear only after we move.
   async function dragOver(page, tab, target, at) {
-    const dt = await page.evaluateHandle(() => new DataTransfer());
-    const source = await tab.elementHandle();
-    await source.dispatchEvent("dragstart", { dataTransfer: dt });
-    await target.waitFor();
-    const box = await target.boundingBox();
-    const point = { dataTransfer: dt, clientX: box.x + box.width * at.x, clientY: box.y + box.height * at.y };
-    await target.dispatchEvent("dragenter", point);
-    await target.dispatchEvent("dragover", point);
-    return {
-      drop: async () => {
-        await target.dispatchEvent("drop", point);
-        await source.dispatchEvent("dragend", { dataTransfer: dt }).catch(() => {});
-      },
-    };
+    const handle = tab.locator(".tabTitle, .stripGroupPill");
+    await handle.hover();
+    const [start, end] = await Promise.all([atRest(handle), atRest(target)]);
+    await page.mouse.move(start.x + start.width / 3, start.y + start.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(end.x + end.width * at.x, end.y + end.height * at.y, { steps: 10 });
+  }
+  async function dragTo(page, tab, target, at) {
+    await dragOver(page, tab, target, at);
+    await page.mouse.up();
   }
 
   await step("tab groups: Split right puts the paper in a group of its own, shown to read beside the notes being edited", async () => {
@@ -474,7 +474,40 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
     } finally { await ctx.close(); }
   });
 
-  await step("tab groups: an edge stacks a dragged tab, the middle takes it, closing the last tab removes its pane", async () => {
+  await step("tab groups: drag from the topbar to split right, then drag the last tab back to the other strip", async () => {
+    await freshWorkspace();
+    const ctx = await user.context(browser);
+    const page = await openBoth(ctx);
+    try {
+      const topbar = page.locator(".topbar");
+      const strip = topbar.locator(".tabStrip");
+      await shows(strip, "Split paper Lecture notes");
+      await dragOver(page, tabIn(topbar, "Split paper"), page.locator(".tabGroups"), { x: 0.96, y: 0.5 });
+      await page.locator(".tabDropZone.zone-right").waitFor();
+      assertEq(await groups(page).count(), 0, "the preview leaves the strip intact until release");
+      assertEq(await drawn(strip), "Split paper Lecture notes");
+      await page.mouse.up();
+      await until(async () => (await groups(page).count()) === 2, { what: "the paper splits off to the right" });
+      const left = liveGroup(page), right = readGroup(page);
+      await shows(left.locator(".tabStrip"), "Lecture notes");
+      await shows(right.locator(".tabStrip"), "Split paper");
+      await right.locator('[data-page="1"] .textLayer span').first().waitFor({ timeout: 30000 });
+      const [a, b] = await Promise.all([atRest(left), atRest(right)]);
+      assert(a.x + a.width <= b.x + 1, "the paper is to the right of the notes");
+      assertEq(blockOf(page), notes.id, "dragging the paper out leaves the notes live");
+      await dragOver(page, tabIn(right, "Split paper"), left.locator(".tabStrip"), { x: 0.9, y: 0.5 });
+      assertEq(await groups(page).count(), 2, "both groups remain until release");
+      await page.mouse.up();
+      await until(async () => (await groups(page).count()) === 0, { what: "the empty pane and the split disappear" });
+      await shows(strip, "Lecture notes Split paper");
+      await until(() => blockOf(page) === paper.id, { what: "the returned paper opens in the single pane" });
+      await waitForPdf(page, 1);
+      assertEq(await page.locator(live(".tabDropLayer")).count(), 0, "the drop layers are gone");
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  await step("tab groups: an edge stacks a dragged tab, the middle takes it unless Escape cancels, closing the last tab removes its pane", async () => {
     await freshWorkspace();
     const ctx = await user.context(browser);
     const page = await openBoth(ctx);
@@ -484,26 +517,30 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
       await until(async () => (await groups(page).count()) === 2, { what: "two groups" });
       // while a tab is dragged, what lies under the pointer over the live group is its drop layer,
       // not the page laid over its body
-      const drag = await page.evaluateHandle(() => new DataTransfer());
-      await tabIn(readGroup(page), "Split paper").dispatchEvent("dragstart", { dataTransfer: drag });
-      await liveGroup(page).locator(".tabDropLayer").waitFor();
+      await dragOver(page, tabIn(readGroup(page), "Split paper"), liveGroup(page).locator(".tabGroupBody"), { x: 0.5, y: 0.5 });
+      await liveGroup(page).locator(".tabDropZone.zone-center").waitFor();
       const over = await liveGroup(page).locator(".tabGroupBody").evaluate((body) => {
         const b = body.getBoundingClientRect();
         return !!document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)?.closest(".tabDropLayer");
       });
       assert(over, "the live group's drop layer is over its page");
-      await tabIn(readGroup(page), "Split paper").dispatchEvent("dragend", { dataTransfer: drag });
+      await page.keyboard.press("Escape");
       await until(async () => (await page.locator(live(".tabDropLayer")).count()) === 0, { what: "the drop layers go with the drag" });
+      await page.mouse.up();
+      assertEq(await groups(page).count(), 2, "Escape cancels the move even when released over the other pane");
+      await shows(liveGroup(page).locator(".tabStrip"), "Lecture notes");
+      await shows(readGroup(page).locator(".tabStrip"), "Split paper");
+      assertEq(blockOf(page), notes.id, "the notes stay live");
       // The notes move under the paper. Their former pane disappears.
-      const stack = await dragOver(page, tabIn(liveGroup(page), "Lecture notes"), readGroup(page).locator(".tabDropLayer"), { x: 0.5, y: 0.96 });
+      await dragOver(page, tabIn(liveGroup(page), "Lecture notes"), readGroup(page).locator(".tabGroupBody"), { x: 0.5, y: 0.96 });
       await readGroup(page).locator(".tabDropZone.zone-bottom").waitFor();
-      await stack.drop();
+      await page.mouse.up();
       await until(async () => (await liveGroup(page).boundingBox()).y > (await readGroup(page).boundingBox()).y, { what: "the notes below the paper" });
       assertEq(blockOf(page), notes.id, "the live page went with the tab");
       // Dropping over the middle moves the notes into the paper's group.
-      const dragging = await dragOver(page, tabIn(liveGroup(page), "Lecture notes"), readGroup(page).locator(".tabDropLayer"), { x: 0.5, y: 0.5 });
+      await dragOver(page, tabIn(liveGroup(page), "Lecture notes"), readGroup(page).locator(".tabGroupBody"), { x: 0.5, y: 0.5 });
       await readGroup(page).locator(".tabDropZone.zone-center").waitFor();
-      await dragging.drop();
+      await page.mouse.up();
       await until(async () => (await groups(page).count()) === 0, { what: "one group, unframed" });
       await until(async () => (await page.locator(live(".topbar .tabStrip .tab")).count()) === 2, { what: "both tabs in the topbar's strip" });
       assertEq(blockOf(page), notes.id, "the notes stay on screen");
@@ -737,14 +774,30 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
     } finally { await ctx.close(); await shown.close(); }
   });
 
-  // Chrome's tab groups in the strip (workspace/stripGroups.js, docs/dev/strip_groups.md).
-  // A strip as drawn: a chip as [name], a tab by its title with * when grouped.
-  const drawn = (strip) => strip.locator(live(".stripGroupChip, .tab")).evaluateAll((els) => els.map((el) => (el.classList.contains("tab")
-    ? `${el.querySelector(".tabTitle").textContent}${el.classList.contains("grouped") ? "*" : ""}` : `[${el.querySelector("[role=button]").getAttribute("aria-label")}]`)).join(" "));
-  // …and at rest: a tab still gliding to its place takes no drag (OpenTabs), and
-  // the helper's drag sends one dragover where a hand sends many
-  const shows = (strip, want) => until(async () => (await drawn(strip)) === want
-    && (await strip.locator("[data-moving], [data-entering]").count()) === 0, { what: `the strip shows ${want}, at rest` });
+  await step("tab groups: holding a tab at the end scrolls the strip, and Escape keeps its order", async () => {
+    await freshWorkspace();
+    const tabs = [{ id: notes.id, title: "Lecture notes" }];
+    for (let i = 1; i <= 10; i++) {
+      const title = `Chapter ${i}`;
+      const page = await user.api("/api/pages", { method: "POST", body: { title } });
+      tabs.push({ id: page.id, title });
+    }
+    await user.api("/api/prefs/open-tabs", { method: "PUT", body: { value: tabs } });
+    const ctx = await user.context(browser, { viewport: { width: 1100, height: 800 } });
+    try {
+      const page = await openPage(ctx, `${server.base}/?page=${notes.id}&ws=${user.ws}`);
+      const strip = page.locator(".topbar .tabStrip");
+      const order = tabs.map((tab) => tab.title).join(" ");
+      await shows(strip, order);
+      await dragOver(page, tabIn(page.locator(".topbar"), "Lecture notes"), strip, { x: 0.995, y: 0.5 });
+      await until(() => strip.evaluate((el) => el.scrollLeft > 0), { what: "the strip scrolls under the held pointer" });
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+      await shows(strip, order);
+      assertEq(blockOf(page), notes.id);
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
 
   await step("tab groups: the strip is one Tab stop: the arrows, Home and End walk the tabs, Enter opens one, Ctrl+→ moves it, Delete closes it", async () => {
     await freshWorkspace();
@@ -812,7 +865,7 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
       await editor.waitFor({ state: "detached" });
       await shows(strip, "[Reading] Split paper* Lecture notes Reading list");
       // a tab dragged over a tab of the group joins it there
-      await (await dragOver(page, tabIn(topbar, "Lecture notes"), tabIn(topbar, "Split paper"), { x: 0.5, y: 0.5 })).drop();
+      await dragTo(page, tabIn(topbar, "Lecture notes"), tabIn(topbar, "Split paper"), { x: 0.35, y: 0.5 });
       await shows(strip, "[Reading] Lecture notes* Split paper* Reading list");
       // another browser of the account shows the group once the tabs reach the server
       await until(async () => ((await user.api("/api/prefs/open-tabs")).value || []).filter((tab) => tab.group?.title === "Reading").length === 2,
@@ -823,7 +876,7 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
         await shows(otherPage.locator(".topbar .tabStrip"), "[Reading] Lecture notes* Split paper* Reading list");
       } finally { await other.close(); }
       // a drag over the strip's own padding, short of its end, moves nothing
-      await (await dragOver(page, tabIn(topbar, "Split paper"), strip, { x: 0.02, y: 0.05 })).drop();
+      await dragTo(page, tabIn(topbar, "Split paper"), strip, { x: 0.02, y: 0.01 });
       await page.waitForTimeout(300);
       assertEq(await drawn(strip), "[Reading] Lecture notes* Split paper* Reading list", "nothing moved");
       await page.reload();
@@ -840,7 +893,7 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
       await openNotes(page);
       await shows(strip, "[Reading] Lecture notes* Split paper* Reading list");
       // the chip dragged carries its group past a tab
-      await (await dragOver(page, chip, tabIn(topbar, "Reading list"), { x: 0.5, y: 0.5 })).drop();
+      await dragTo(page, chip, tabIn(topbar, "Reading list"), { x: 0.65, y: 0.5 });
       await shows(strip, "Reading list [Reading] Lecture notes* Split paper*");
       // and Ctrl+← / → from the keyboard, as Chrome's header
       await chip.getByRole("button").focus();
@@ -857,7 +910,7 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
       await move("right").click();
       await shows(strip, "Reading list [Reading] Lecture notes* Split paper*");
       // a tab dragged past a tab outside the group leaves it; the tab menu puts it back, at the group's end
-      await (await dragOver(page, tabIn(topbar, "Split paper"), tabIn(topbar, "Reading list"), { x: 0.5, y: 0.5 })).drop();
+      await dragTo(page, tabIn(topbar, "Split paper"), tabIn(topbar, "Reading list"), { x: 0.35, y: 0.5 });
       await shows(strip, "Split paper Reading list [Reading] Lecture notes*");
       // a tab's menu moves it a place, as its drag over the tab beside it does (stripGroups.test's stepTarget has where it cannot)
       const tabMove = (side) => page.getByRole("menuitem", { name: `Move ${side}`, exact: true });

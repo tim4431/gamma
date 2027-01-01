@@ -6,15 +6,16 @@ import FileIcon from "../shared/ui/FileIcon.jsx";
 import { FlagMarks } from "../library/Flags.jsx";
 import { PinIcon, XIcon } from "../shared/ui/Icons";
 import { useWheelPan } from "../shared/ui/wheelPan";
-import { tabDrag, useTabDrag } from "../shared/ui/tabDrag.js";
+import { dragPageTab, useTabDrag } from "./pageTabDrag.js";
 import { menuPress } from "../shared/ui/press.js";
-import { Popover } from "../shared/ui/Surfaces";
+import { LazyBoundary, lazySurface } from "../shared/ui/lazy.jsx";
 import { Chevron } from "../shared/ui/MotionWidgets";
 import ListMotion from "../shared/ui/ListMotion";
-import { composing } from "../shared/lib/hotkeys.js";
 import { stepIndex } from "../shared/ui/listKeys.js";
 import { t } from "../shared/i18n/i18n.js";
 import { collapseHeir, groupTint, stepTarget, stripRuns } from "./stripGroups.js";
+
+const OpenTabsMenu = lazySurface(() => import("./OpenTabsMenu.jsx"));
 
 // The topbar's tab strip (Chrome-style). Each tab leads with its page's kind
 // icon (`kindOf(id)` → {format, file}: its document's format, "" for none,
@@ -75,31 +76,15 @@ export function OpenTabs({
   onTogglePin,
   onContext,
   groupId = null,
-  onDropTab,
+  moves,
   onGroupChange,
   onGroupMenu,
 }) {
-  // Drag-reorder bookkeeping is private to the strip: the dragged tab's id,
-  // or {group} for a chip, as a ref (read during dragover) with a state twin
-  // for the .dragging style (a chip's as "group:<id>").
-  const dragTab = useRef(null);
-  const [draggingId, setDraggingId] = useState(null);
-  // A tab dragged from another group's strip (workspace/TabGroups.jsx,
-  // tabDrag.js): it is taken on the drop, before the tab it is over (its
-  // left half) or after it, else at the end; `hint` is that index while the
-  // drag is over this strip.
   const drag = useTabDrag();
-  const foreign = !!drag && !!onDropTab && drag.from !== groupId;
-  const [hint, setHint] = useState(null);
-  useEffect(() => { if (!foreign) setHint(null); }, [foreign]);
-  const dropForeign = (event, index) => {
-    event.preventDefault();
-    if (!foreign) return;
-    const id = drag.id;
-    setHint(null);
-    tabDrag.end();
-    onDropTab(id, index);
-  };
+  const draggingId = drag?.from === groupId ? drag.key : null;
+  const hint = drag?.drop?.to === groupId ? drag.drop.index : null;
+  const cancel = useRef(null);
+  useLayoutEffect(() => () => cancel.current?.(), []);
   const stripRef = useRef(null);
   const tabElements = useRef(new Map());
   const wheelPan = useWheelPan();
@@ -137,24 +122,10 @@ export function OpenTabs({
   // The strip stops overflowing (tabs closed): the menu has nothing to add.
   useEffect(() => { if (!overflow.over && menuOpen) onMenuOpenChange?.(false); }, [overflow.over, menuOpen, onMenuOpenChange]);
 
-  // The all-tabs menu: a filter over the titles, ↑↓ to pick, Enter opens.
-  const [filter, setFilter] = useState("");
-  const [pick, setPick] = useState(0);
-  useEffect(() => { if (menuOpen) { setFilter(""); setPick(Math.max(0, tabs.findIndex((tab) => tab.id === activeId))); } }, [menuOpen]); // eslint-disable-line react-hooks/exhaustive-deps
-  const listRef = useRef(null);
-  useEffect(() => {
-    listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
-  }, [pick, menuOpen]);
-  const needle = filter.trim().toLowerCase();
-  const listed = needle ? tabs.filter((tab) => (tab.title || "").toLowerCase().includes(needle)) : tabs;
+  useEffect(() => { if (overflow.over) OpenTabsMenu.preload(); }, [overflow.over]);
   const select = (tab) => {
     // A split can show a selected tab in a pane that isn't live yet.
     if (groupId || tab.id !== activeId) onOpen(tab.id);
-  };
-  const openFromMenu = (tab) => {
-    if (!tab) return;
-    onMenuOpenChange?.(false);
-    select(tab);
   };
   const kindIcon = (tab, size) => {
     const kind = kindOf?.(tab.id);
@@ -203,17 +174,6 @@ export function OpenTabs({
     event.preventDefault();
     event.stopPropagation();
   };
-  // This strip's own drag over a tab, a chip ({group}) or the strip's end (null).
-  const ownDragOver = (event, target) => {
-    const dragged = dragTab.current;
-    if (!dragged || dragged === target || (dragged.group && dragged.group === target?.group)) return;
-    event.preventDefault();
-    // A tab still gliding to the place a swap gave it passes under the
-    // pointer on its way: it is not where it stands, and swapping with it
-    // would only swap back.
-    if (event.currentTarget.hasAttribute("data-moving")) return;
-    onReorder(dragged, target);
-  };
   // The chip: an item as tall as a tab (a drop or a drag takes it like one,
   // and its stretch of the underline stands where the tabs' do) holding the
   // group's pill, the button: the control the keyboard reaches, zoomed with
@@ -223,25 +183,11 @@ export function OpenTabs({
     const name = group.title.trim();
     return (
       <div key={key} data-motion-key={key} data-strip-group={group.id}
-        className={`stripGroupChip${draggingId === key ? " dragging" : ""}${foreign && hint === first ? " dropBefore" : ""}`}
+        className={`stripGroupChip${draggingId === key ? " dragging" : ""}${hint === first ? " dropBefore" : ""}`}
         style={groupTint(group.color)}
         title={group.collapsed ? t("{name}: click to show its tabs, right-click for more", { name: name || t("Unnamed group") })
           : t("{name}: click to hide its tabs, right-click for more", { name: name || t("Unnamed group") })}
-        draggable
-        onDragStart={(event) => {
-          dragTab.current = { group: group.id };
-          setDraggingId(key);
-          event.dataTransfer.effectAllowed = "move";
-          try { event.dataTransfer.setData("application/x-gamma-tab-group", group.id); } catch {}
-        }}
-        onDragEnd={() => { dragTab.current = null; setDraggingId(null); }}
-        onDragOver={(event) => {
-          if (!foreign) { ownDragOver(event, { group: group.id }); return; }
-          event.preventDefault();
-          event.dataTransfer.dropEffect = "move";
-          setHint(first);
-        }}
-        onDrop={(event) => dropForeign(event, hint ?? first)}
+        data-tab-index={first}
         onClick={() => toggleGroup(group)}
         {...menuPress((event) => {
           event.preventDefault();
@@ -270,30 +216,10 @@ export function OpenTabs({
           if (element) tabElements.current.set(tab.id, element);
           else tabElements.current.delete(tab.id);
         }}
-        className={`tab ${tab.id === activeId ? "active" : ""} ${draggingId === tab.id ? "dragging" : ""} ${tab.pinned ? "pinned" : ""}${tab.group ? " grouped" : ""}${end ? " groupEnd" : ""}${foreign && hint === i && !lead ? " dropBefore" : ""}${foreign && hint === i + 1 && i === tabs.length - 1 ? " dropAfter" : ""}`}
+        className={`tab ${tab.id === activeId ? "active" : ""} ${draggingId === tab.id ? "dragging" : ""} ${tab.pinned ? "pinned" : ""}${tab.group ? " grouped" : ""}${end ? " groupEnd" : ""}${hint === i && !lead ? " dropBefore" : ""}${hint === i + 1 && i === tabs.length - 1 ? " dropAfter" : ""}`}
         style={tab.group ? groupTint(tab.group.color) : undefined}
         title={tab.title}
-        draggable
-        onDragStart={(event) => {
-          dragTab.current = tab.id;
-          setDraggingId(tab.id);
-          event.dataTransfer.effectAllowed = "move";
-          try { event.dataTransfer.setData("application/x-gamma-tab", tab.id); } catch {}
-          tabDrag.begin(tab.id, groupId);
-        }}
-        onDragEnd={() => {
-          dragTab.current = null;
-          setDraggingId(null);
-          tabDrag.end();
-        }}
-        onDragOver={(event) => {
-          if (!foreign) { ownDragOver(event, tab.id); return; }
-          event.preventDefault();
-          event.dataTransfer.dropEffect = "move";
-          const box = event.currentTarget.getBoundingClientRect();
-          setHint(event.clientX < box.left + box.width / 2 ? i : i + 1);
-        }}
-        onDrop={(event) => dropForeign(event, hint ?? tabs.length)}
+        data-tab-index={i}
         onClick={() => select(tab)}
         {...menuPress((event) => {
           event.preventDefault();
@@ -338,7 +264,8 @@ export function OpenTabs({
   return (
     <>
       <div ref={setStrip} role="tablist" data-guide="header.tabs"
-        className={`tabStrip${overflow.over && !overflow.atEnd ? " fadeEnd" : ""}${foreign && hint === tabs.length ? " dropEnd" : ""}`}
+        data-tab-strip={groupId}
+        className={`tabStrip${overflow.over && !overflow.atEnd ? " fadeEnd" : ""}${hint === tabs.length ? " dropEnd" : ""}`}
         onKeyDown={onStripKey} onScroll={measure}
         onFocus={(event) => {
           // a press on a tab leaves the focus off the strip: the next key is the page's
@@ -350,23 +277,10 @@ export function OpenTabs({
           }
         }}
         onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(null); }}
-        onDragOver={(event) => {
-          // the strip's own room, past the last tab
-          if (event.target !== event.currentTarget) return;
-          if (!foreign) {
-            // its gaps and padding are the strip too: only past the last
-            // item is its end
-            const items = event.currentTarget.querySelectorAll("[data-motion-key]");
-            const last = items[items.length - 1];
-            if (last && event.clientX > last.getBoundingClientRect().right) ownDragOver(event, null);
-            return;
-          }
-          event.preventDefault();
-          event.dataTransfer.dropEffect = "move";
-          setHint(tabs.length);
-        }}
-        onDragLeave={(event) => { if (foreign && !event.currentTarget.contains(event.relatedTarget)) setHint(null); }}
-        onDrop={(event) => { if (foreign && event.target === event.currentTarget) dropForeign(event, tabs.length); }}>
+        onPointerDown={(event) => {
+          cancel.current?.();
+          cancel.current = dragPageTab(event, groupId, tabs, onReorder, moves);
+        }}>
         {/* Measured in the window: a close that narrows a strip scrolled to
             its end scrolls it back, and the tabs before the one closed
             glide over its place from the left. */}
@@ -388,60 +302,23 @@ export function OpenTabs({
             <span className="tabsMenuCount">{tabs.length}</span>
           </button>
           {menuOpen ? (
-            <Popover className="tabsPopover" role="dialog" aria-label={t("All open tabs")}>
-              <input
-                autoFocus
-                className="searchInput"
-                value={filter}
-                placeholder={t("Find an open tab")}
-                aria-label={t("Find an open tab")}
-                onChange={(event) => { setFilter(event.target.value); setPick(0); }}
-                onKeyDown={(event) => {
-                  if (composing(event)) return;
-                  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                    event.preventDefault();
-                    const step = event.key === "ArrowDown" ? 1 : -1;
-                    setPick((i) => (listed.length ? (i + step + listed.length) % listed.length : 0));
-                  } else if (event.key === "Enter") {
-                    event.preventDefault();
-                    openFromMenu(listed[pick]);
-                  } else if (event.key === "Escape") {
-                    event.preventDefault();
-                    onMenuOpenChange?.(false);
-                  }
-                }}
-              />
-              <div ref={listRef} className="tabsMenuList" role="listbox" aria-label={t("All open tabs")}>
-                {listed.map((tab, i) => (
-                  <div
-                    key={tab.id}
-                    role="option"
-                    aria-selected={i === pick}
-                    className={`tabsMenuRow${tab.id === activeId ? " current" : ""}${i === pick ? " picked" : ""}`}
-                    title={tab.title}
-                    onMouseEnter={() => setPick(i)}
-                    onClick={() => openFromMenu(tab)}
-                  >
-                    {kindIcon(tab, 14)}
-                    <span className="tabsMenuTitle">{tab.title}</span>
-                    <FlagMarks flags={flagsOf(tab.id)} className="tabFlags" />
-                    {tab.group ? <span className="stripGroupDot" style={groupTint(tab.group.color)} title={tab.group.title || t("Unnamed group")} /> : null}
-                    {tab.pinned ? <span className="tabsMenuPin"><PinIcon filled size={14} /></span> : (
-                      <button
-                        className="uiClose uiCloseSm"
-                        onClick={(event) => { event.stopPropagation(); onClose(tab.id); }}
-                        title={t("Close tab")}
-                        aria-label={t("Close {title}", { title: tab.title })}
-                      ><XIcon size={14} /></button>
-                    )}
-                  </div>
-                ))}
-                {!listed.length ? <div className="popoverHint">{t("No open tab matches.")}</div> : null}
-              </div>
-            </Popover>
+            <LazyBoundary>
+              <OpenTabsMenu tabs={tabs} activeId={activeId} kindIcon={kindIcon} flagsOf={flagsOf}
+                select={select} onClose={onClose} onMenuOpenChange={onMenuOpenChange} />
+            </LazyBoundary>
           ) : null}
         </span>
       ) : null}
     </>
+  );
+}
+
+// Keeps the top bar's height while the tabs are in the pane headers.
+export function TabReturnStrip() {
+  const drag = useTabDrag();
+  return (
+    <div className={`tabStrip${drag?.drop?.back ? " returnHere" : ""}`} data-tab-return="" aria-hidden="true">
+      {drag?.drop?.back ? t("Move to the other pane") : null}
+    </div>
   );
 }

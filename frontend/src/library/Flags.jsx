@@ -10,7 +10,7 @@ import { ArrowUpIcon, CheckIcon, LabelIcon, PenIcon, PlusIcon, TrashIcon } from 
 import { menuPress } from "../shared/ui/press.js";
 import { composing } from "../shared/lib/hotkeys.js";
 import { t } from "../shared/i18n/i18n.js";
-import { GroupColorRow } from "../workspace/StripGroupMenu.jsx";
+import { GroupColorRow } from "../workspace/GroupColors.jsx";
 import { FLAG_ICONS, flagIcon, flagTint } from "./flags.js";
 
 // A flag's mark: its glyph filled in its colour (flags.js FLAG_ICONS), 14
