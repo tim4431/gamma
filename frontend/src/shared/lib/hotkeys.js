@@ -23,7 +23,7 @@ const CODE_KEYS = {
   ArrowUp: "ArrowUp", ArrowDown: "ArrowDown", ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight",
 };
 
-const IS_MAC = typeof navigator !== "undefined"
+export const IS_MAC = typeof navigator !== "undefined"
   && /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgentData?.platform || "");
 
 // The key part of a chord in its canonical spelling: letters lowercase,

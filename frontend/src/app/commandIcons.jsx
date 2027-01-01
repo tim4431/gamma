@@ -8,7 +8,7 @@
 // passes for another command (the palette's own ">_" is app.commandPalette's).
 // FIXED_KEY_ICONS covers commands.js's fixedKeys() rows.
 import {
-  ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, BackspaceIcon, BoldIcon, BookIcon, BracesIcon, BugIcon, ChevronDownIcon, ChevronRightIcon,
+  ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, BackspaceIcon, BoldIcon, BookIcon, BracesIcon, BugIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon,
   ChevronUpIcon, ClipboardIcon, CodeIcon, CollapseIcon, CopyIcon, CornerDownLeftIcon, DatabaseIcon, DeleteLineIcon, DuplicateIcon,
   DownloadIcon, ExpandIcon, ExportIcon, FileIcon, FilePlusIcon, FileTextIcon, FlagIcon, FolderFilesIcon, HelpCircleIcon, HighlightIcon,
   ImportIcon, IndentIcon, InfoIcon, InsertAboveIcon, InsertBelowIcon, ItalicIcon, KeyboardIcon, LanguagesIcon, LinkIcon,
@@ -25,6 +25,8 @@ const COMMAND_ICONS = {
   "app.commandPalette": TerminalIcon,
   "app.back": ArrowLeftIcon,
   "app.closeTab": XIcon,
+  "app.nextTab": ChevronRightIcon,
+  "app.previousTab": ChevronLeftIcon,
   "app.undo": UndoIcon,
   "app.redo": RedoIcon,
   "app.saveTextFile": FileTextIcon,

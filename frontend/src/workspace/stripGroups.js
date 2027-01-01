@@ -189,6 +189,19 @@ export function stepTarget(strip, dragged, dir) {
   return beside && moveInStrip(strip, dragged, beside.id) ? beside.id : null;
 }
 
+// The tab Next tab (dir 1) or Previous tab (dir -1) lands on, from the
+// active one, round the ends. `strip` is the tabs in the order the strips
+// show them; a collapsed group's tabs are out of sight, so they are passed
+// over. With no active tab (the library) the step enters at that end. Null
+// where there is nowhere else to go.
+export function cycleTab(strip, activeId, dir) {
+  const shown = strip.filter((tab) => tab.id === activeId || !tab.group?.collapsed);
+  if (!shown.length) return null;
+  const at = shown.findIndex((tab) => tab.id === activeId);
+  const to = at < 0 ? (dir > 0 ? 0 : shown.length - 1) : (at + dir + shown.length) % shown.length;
+  return shown[to].id === activeId ? null : shown[to].id;
+}
+
 // A drag in a strip. `dragged`: a tab id, or {group: id} for a chip.
 // `target`: the tab id it is over, {group: id} for a chip, null for the
 // strip's empty end. A tab takes the place of the tab it is over, as the

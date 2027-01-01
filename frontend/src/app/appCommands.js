@@ -17,7 +17,7 @@
 // and copyCitations(bibliography) (citations/useCitations.js), search(all),
 // palette(prefix), back(), closeTab() (the active tab), canSaveText(), saveTextFile(), undo(redo), renameTitle(), deletePages(), toggleFlag() (the
 // default flag, library/useFlags.jsx), recentlyDeleted(), toggleChat(),
-// toggleComments(), togglePdf(), toggleNotes(), toggleFiles() (the Files
+// stepTab(dir) (the next or previous tab), toggleComments(), togglePdf(), toggleNotes(), toggleFiles() (the Files
 // window; on a phone its overlay), splitTab(side) and joinGroups()
 // with phone (one view at a time: no groups) and groups (how many tab groups),
 // openSettings(pane), exportAs(format),
@@ -34,7 +34,7 @@
 // highlighters, docs/dev/settings.md "Text highlighters"; null where they
 // do not apply): {toggle(), next()} }.
 import { t } from "../shared/i18n/i18n.js";
-import { isTextField } from "../shared/lib/hotkeys.js";
+import { IS_MAC, isTextField } from "../shared/lib/hotkeys.js";
 import { IS_DESKTOP } from "../shared/lib/connector.js";
 import { helpBus } from "../help/helpBus.js";
 
@@ -87,6 +87,9 @@ function findInDialog(dialog) {
   return true;
 }
 const inPalette = (dialog) => dialog.classList.contains("quickOpenOverlay");
+// The control key on every system: a Mac spells it Ctrl in a chord (its Mod
+// is ⌘, and ⌘+Tab is the system's app switcher), elsewhere it is Mod.
+const CONTROL = IS_MAC ? "Ctrl" : "Mod";
 
 export const APP_COMMANDS = [
   // The built-in search over notes, highlights and PDF text — not the
@@ -114,6 +117,13 @@ export const APP_COMMANDS = [
   // The active tab, as the tab's own Close. Ctrl+W is the desktop app's
   // alone: a browser keeps it for its own tab, so there it starts unbound.
   cmd("app.closeTab", t("Close tab"), GROUP_NAVIGATION, IS_DESKTOP ? "Mod-w" : null, (c) => { c.closeTab(); }, { when: (c) => (c.hasTab ?? c.hasPage) && !c.shareMode }),
+  // The tab after or before the active one, as a browser has them, in the
+  // desktop app alone (a browser keeps these keys for its own tabs).
+  // `capture`: App takes them before any field's or editor's own Tab.
+  cmd("app.nextTab", t("Next tab"), GROUP_NAVIGATION, IS_DESKTOP ? `${CONTROL}-Tab` : null, (c) => { c.stepTab(1); },
+    { when: (c) => !c.shareMode, capture: true }),
+  cmd("app.previousTab", t("Previous tab"), GROUP_NAVIGATION, IS_DESKTOP ? `${CONTROL}-Shift-Tab` : null, (c) => { c.stepTab(-1); },
+    { when: (c) => !c.shareMode, capture: true }),
   cmd("app.settings", t("Open settings"), GROUP_NAVIGATION, "Mod-,", (c) => { c.openSettings(); }, { when: (c) => !c.shareMode }),
   cmd("app.extensions", t("Browse extension marketplace"), GROUP_NAVIGATION, null, (c) => { c.openExtensions(); }, { when: (c) => !!c.openExtensions }),
   // Help (help/helpBus.js key): closed, it opens with its search focused;
