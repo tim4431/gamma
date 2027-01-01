@@ -8,7 +8,25 @@ import { MenuButton } from "../shared/ui/Menus";
 import { placeFloating, useFloatingPosition, VIEWPORT_PAD } from "../shared/ui/placement.js";
 import { keepSelection } from "../shared/ui/press.js";
 import { selectionTools } from "./blockSelection.js";
+import { adjacentRows } from "./noteLayout.js";
 import "./blockSelectionBar.css";
+
+// Walk only the neighbouring rows within the toolbar's height, skipping
+// their Markdown subtrees. A short paragraph can leave a clear pocket on
+// the right. Leave headings, pictures and other rich blocks a row of their own.
+function clearOfNotes(list, edge, above, { top, left }, height) {
+  const range = document.createRange();
+  for (const row of adjacentRows(list, edge, !above)) {
+    const r = row.getBoundingClientRect();
+    if (above ? r.bottom <= top : r.top >= top + height) break;
+    if (r.right <= left) continue;
+    const text = row.querySelector(":scope > .blockRow > .blockBody > .blockRendered:only-child > p:only-child");
+    if (!text) return false;
+    range.selectNodeContents(text);
+    if (range.getBoundingClientRect().right + VIEWPORT_PAD > left) return false;
+  }
+  return true;
+}
 
 // Follow the rows actually painted as selected, including a selected
 // parent's children. On a narrow screen stay above the software keyboard.
@@ -23,7 +41,8 @@ function placeBar(el) {
   };
   const rows = list.getElementsByClassName("blockRow selected");
   const first = rows[0]?.getBoundingClientRect(), last = rows[rows.length - 1]?.getBoundingClientRect();
-  const away = !first || last.bottom <= bounds.top || first.top >= bounds.bottom || bounds.right <= bounds.left;
+  const away = !first || last.bottom <= bounds.top || first.top >= bounds.bottom ||
+    bounds.right <= bounds.left || bounds.bottom <= bounds.top;
   el.toggleAttribute("data-away", away);
   if (away) return { left: 0, top: 0 };
   const width = bounds.right - bounds.left;
@@ -32,17 +51,21 @@ function placeBar(el) {
   const r = el.getBoundingClientRect();
   // Keep the buttons under the pointer for repeated moves, then follow
   // the selection again when it leaves.
-  if (el.matches(":hover") && el.style.left) return placeFloating(r, { x: r.left, y: r.top, bounds });
-  // A toolbar that takes most of a narrow pane would hide the next
-  // note (often the one to Shift+click). Dock at the farther edge.
-  if (width < 480 && el.querySelector("[data-action=menu]")) {
-    const above = first.top - bounds.top > bounds.bottom - last.bottom;
-    return placeFloating(r, {
-      x: bounds.left + (width - r.width) / 2,
-      y: above ? bounds.top : bounds.bottom, anchorBottom: !above, bounds,
-    });
+  if (el.matches(":hover") && el.style.left) {
+    return placeFloating(r, { x: parseFloat(el.style.left), y: parseFloat(el.style.top), bounds });
   }
-  return placeFloating(r, { x: first.right, anchorRight: true, y: first.top - 6, anchorBottom: true, flipY: last.bottom + 6, bounds });
+  const center = width < 480 && !!el.querySelector("[data-action=menu]");
+  const x = center ? bounds.left + (width - r.width) / 2 : first.right - r.width;
+  const above = placeFloating(r, { x, y: first.top - 6, anchorBottom: true, bounds });
+  if (above.top + r.height <= first.top && clearOfNotes(list, rows[0], true, above, r.height)) return above;
+  const below = placeFloating(r, { x, y: last.bottom + 6, bounds });
+  if (below.top >= last.bottom && clearOfNotes(list, rows[rows.length - 1], false, below, r.height)) return below;
+  // Leave adjacent text available for Shift+click. Prefer the farther edge.
+  const atBottom = first.top - bounds.top <= bounds.bottom - last.bottom;
+  return placeFloating(r, {
+    x: center ? x : bounds.right - r.width,
+    y: atBottom ? bounds.bottom : bounds.top, anchorBottom: atBottom, bounds,
+  });
 }
 
 function SelectionBar({ tools, run, readOnly }) {

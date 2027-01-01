@@ -1,6 +1,11 @@
-/* Share the text selection bar's surface, tool size and quick fade. The
-   right edge leaves the notes' handles free. A very thin dock wraps. */
-.blockSelectionBar { width: max-content; }
+/* The shared toolbar with a quieter edge over the paper. The list's
+   short lift plays only when a selection first gains its toolbar. */
+.selTools.blockSelectionBar {
+  width: max-content;
+  border-color: color-mix(in srgb, var(--border) 70%, transparent);
+  box-shadow: var(--shadow-1);
+  animation: list-rise var(--dur-base) var(--ease-out);
+}
 .blockSelectionBar .selToolsRow {
   justify-content: center;
   flex-wrap: wrap;

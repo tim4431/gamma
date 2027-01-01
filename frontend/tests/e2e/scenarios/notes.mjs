@@ -132,6 +132,13 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
   const second = await alice.api("/api/workspaces", { method: "POST", body: { name: "Second" } });
   const alice2 = Object.assign(Object.create(Object.getPrototypeOf(alice)), alice, { ws: second.id });
   let ctx, page, pageId;
+  const frames = (p) => p.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  // WebKit can end a native drag immediately if the first move is in
+  // the same frame as the press. Leave the path of that move intact.
+  const pressGrip = async (p) => {
+    await p.mouse.down();
+    await frames(p);
+  };
   const saved = (want, what) => until(async () => same(await tree(alice2, pageId), want), { what: what || `tree ${JSON.stringify(want)}` });
   const FILLER = (i) => `Filler note ${i}: a line of prose to give the list something to scroll past, long enough to wrap once in the notes.`;
   const seedNotes = async (title, notes) => {
@@ -164,7 +171,7 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     // The Enter that confirms an input method's word is the input method's
     // (composing, shared/lib/hotkeys.js): the title stays in its editor.
     await page.locator(".titleEdit").dispatchEvent("keydown", { key: "Enter", code: "Enter", isComposing: true });
-    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await frames(page);
     assertEq(await page.locator(".titleEdit").inputValue(), "Reading list", "a composing Enter leaves the title being edited");
     await page.keyboard.press("Enter");
     await page.waitForSelector(".blockEditorCm .cm-content", { timeout: 5000 });
@@ -225,7 +232,8 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     const preview = (side) => branch.evaluate((el, side) => {
       const where = side === "below" ? el.nextElementSibling : el;
       const style = getComputedStyle(where, "::after");
-      return el.dataset.addPreview === side && style.content !== "none" && parseFloat(style.height) > 0 && Number(style.opacity) > 0;
+      return el.dataset.addPreview === side && style.content === '""' && style.backgroundImage === "none"
+        && parseFloat(style.height) > 0 && Number(style.opacity) > 0;
     }, side);
     await add.hover();
     await until(() => preview("below"), { what: "a sibling after the children" });
@@ -239,6 +247,54 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     await page.mouse.move(0, 0);
     await until(async () => !(await branch.getAttribute("data-add-preview")), { what: "leaving clears the preview" });
     assertNoProblems(page);
+  });
+
+  await step("notes: the selection bar leaves the heading clear and a narrow branch keeps its drop aligned", async () => {
+    const pg = await seedNotes("Outline layout", [
+      ["layoutA", "Alpha"], ["layoutB", "Bravo"], ["layoutC", "Charlie"], ["layoutH", "## Next section"],
+      ["layoutOne", "First child", "layoutH"], ["layoutTwo", "Second child", "layoutOne"],
+      ["layoutThree", "Third child", "layoutTwo"], ["layoutEnd", "Last note"],
+    ]);
+    const p = await openPage(ctx, `${server.base}/?ws=${second.id}&page=${pg.id}`);
+    try {
+      const wrap = (id) => p.locator(`.sortableBlockWrap[data-block-id="${id}"]`);
+      const bar = p.locator(".blockSelectionBar");
+      await editRow(p, "Alpha");
+      await row(p, "Charlie").locator(".blockBody").click({ modifiers: ["Shift"] });
+      await bar.waitFor();
+      await arrived(bar);
+      const separate = await p.locator(".blockRow.selected").evaluateAll((rows) => rows.length === 3 && rows.every((el) => {
+        const style = getComputedStyle(el);
+        return parseFloat(style.borderTopLeftRadius) > 0 && parseFloat(style.borderBottomLeftRadius) > 0;
+      }));
+      assert(separate, "each selected block keeps its own rounded highlight");
+      const heading = await wrap("layoutH").boundingBox(), tools = await bar.boundingBox();
+      assert(tools.y >= heading.y + heading.height || tools.y + tools.height <= heading.y, "the toolbar leaves the heading clear");
+      await p.keyboard.press("Escape");
+      await bar.waitFor({ state: "hidden" });
+      await p.setViewportSize({ width: 380, height: 720 });
+      await p.emulateMedia({ reducedMotion: "reduce" });
+      await arrived(p.locator(".blockList"));
+      const left = async (id) => (await wrap(id).locator(".blockRow").boundingBox()).x;
+      const outer = await left("layoutOne") - await left("layoutH");
+      const inner = await left("layoutThree") - await left("layoutTwo");
+      assert(inner > 0 && inner < outer && outer < 26, "each narrow level uses less horizontal space");
+      const grip = await wrap("layoutEnd").locator(".dragHandle").elementHandle();
+      const drag = await startDrag(p, grip, "Second child");
+      await wrap("layoutTwo").evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        el.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true,
+          clientX: r.left + 110, clientY: r.top + r.height / 2, dataTransfer: window.__e2eDrag.dt }));
+      });
+      const slot = p.locator(".blockDropSlot.child");
+      await slot.waitFor();
+      await arrived(slot);
+      assert(Math.abs((await slot.boundingBox()).x - await left("layoutThree")) < 1, "first-child preview matches the next level");
+      assert(!await p.evaluate(() => document.getAnimations().some((a) => a.id === "block-drop-shift")), "reduced motion skips slides");
+      await drag.finish("drop");
+      await until(async () => Math.abs(await left("layoutEnd") - await left("layoutThree")) < 1, { what: "dropped at the advertised indent" });
+      assertNoProblems(p);
+    } finally { await p.close(); }
   });
 
   await step("notes: the block selection bar counts branches and moves the selected rows together", async () => {
@@ -655,7 +711,7 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
         const from = await wrap("peekM").locator(".dragHandle").boundingBox();
         const to = await wrap("peekP").boundingBox();
         await p.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-        await p.mouse.down();
+        await pressGrip(p);
         // WebKit needs to see the grip move before it leaves its row.
         await p.mouse.move(from.x + from.width / 2 + 7, from.y + from.height / 2, { steps: 4 });
         await p.mouse.move(to.x + 110, to.y + to.height / 2);
@@ -770,7 +826,7 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       await wrap("third").hover();
       const grip = await (await handle("third")).boundingBox();
       await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
-      await page.mouse.down();
+      await pressGrip(page);
       // A quick drag can leave the handle's row in one mouse move.
       await page.mouse.move(x, y);
       await page.mouse.move(x + 1, y);
@@ -835,7 +891,7 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       const grip = await wrap("carry").locator(".dragHandle").boundingBox();
       // The empty space to the right of the dots at the top of a leaf.
       await p.mouse.move(grip.x + grip.width + 3, (await wrap("carry").boundingBox()).y + 1);
-      await p.mouse.down();
+      await pressGrip(p);
       const checkGap = async (id, below = false) => {
         const r = await wrap(id).boundingBox();
         const row = await wrap(id).locator(".blockRow").first().boundingBox();
@@ -1457,7 +1513,6 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     while (list && !/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.parentElement;
     list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top - at;
   }, [id, at]);
-  const frames = (p) => p.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   // The middle of a note's last `$$` formula.
   const lastFormula = (p, id) => p.locator(`.blockRowWrap[data-block-id="${id}"] > .blockRow .blockRendered .katex-display`).last().evaluate((d) => {
     const r = d.getBoundingClientRect();

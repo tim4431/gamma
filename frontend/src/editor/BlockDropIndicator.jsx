@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ArrowDownIcon, ArrowUpIcon, GripIcon } from "../shared/ui/Icons";
 import { Chevron } from "../shared/ui/MotionWidgets";
 import { useBlockDrop } from "./blockDrop.js";
+import { openDropGap } from "./blockMove.js";
 
 // Give the destination a real place in the flow. Only this temporary
 // host moves. The native drag source and all editors stay mounted.
@@ -12,15 +13,27 @@ function BlockPreview({ target }) {
   const [gap] = useState(() => document.createElement("div"));
   const slot = useRef(null);
   const [arrow, setArrow] = useState(null);
+  const lastChange = useRef(-Infinity);
+  const list = edge.closest(".blockList");
 
   useLayoutEffect(() => {
-    const list = edge.closest(".blockList");
     if (!list) return;
     list.dataset.blockDrop = "";
     gap.className = "blockDropPreview";
     gap.setAttribute("aria-hidden", "true");
+    return () => {
+      gap.remove();
+      delete list.dataset.blockDrop;
+    };
+  }, [list, gap]);
+
+  useLayoutEffect(() => {
+    if (!list) return;
+    const oldTop = gap.isConnected ? gap.getBoundingClientRect().top : Infinity;
     if (above) edge.before(gap);
     else edge.after(gap);
+    const finish = openDropGap(list, gap, oldTop, lastChange.current);
+    lastChange.current = performance.now();
 
     // An expanded branch can end below the viewport. Point to its gap
     // until scrolling brings the highlighted block into view.
@@ -35,10 +48,9 @@ function BlockPreview({ target }) {
     list.addEventListener("scroll", updateArrow);
     return () => {
       list.removeEventListener("scroll", updateArrow);
-      gap.remove();
-      delete list.dataset.blockDrop;
+      finish?.();
     };
-  }, [gap, edge, above]);
+  }, [gap, list, edge, above]);
 
   useLayoutEffect(() => {
     if (!parent) return;

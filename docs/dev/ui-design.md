@@ -2912,9 +2912,11 @@ box or a highlight without a note, keeps its word as something to click.
 at most (60rem, on `.sidebar` in app.css, the one place that says it). In a
 wider pane the column stands in the middle, `--notes-margin` from the edge,
 with the scroller still at the pane's, and the row's buttons stand beside it.
-A nested note's text starts a level further in (26 px, `.blockChildren`, whose
-guide line hangs from the middle of its parent's fold caret) and ends where
-every other's does. The title, the labels, "Pages inside", "Linked from" and an
+A nested note starts 26 px further in while the available column is at
+least 380 px wide. Below that width each branch takes 10% of its remaining
+width less 12 px, down to a 14 px indent. Its guide hangs from the middle
+of its parent's fold caret. A first-child preview uses the same width and
+indent as the branch. The title, the labels, "Pages inside", "Linked from" and an
 empty page's invitation start on the text's edge; the title and the labels keep
 the pane's own margin in a pane as narrow as a dock (its title row under
 36rem), where that room is the title's. App's page and a pane's stand-in
@@ -2937,8 +2939,9 @@ long token, preserving spaces, tabs and line breaks. The language badge
 reserves the Copy corner even without a language, so lines below the controls
 use the full width. Copy keeps the original line breaks. In a Markdown file
 the card follows the code view's Wrap setting. Headings are 1.3, 1.15 and 1.05 em,
-all under the page's title, with more room above than below, in a row of their own (`data-line`) and
-inside a note alike. A quote has a 3 px bar at its left; a callout is a tinted
+all under the page's title, with more room above than below. At the start
+of a row (`data-line`) they leave 24, 20 or 12 px above the section, except
+on the first row. A quote has a 3 px bar at its left; a callout is a tinted
 box with its bar and its title in the type's colour, an embedded note a hairline
 box, a table a hairline frame with hairlines inside. A wide table
 squeezes its columns, breaking words where it must, and scrolls only once they
@@ -2967,10 +2970,12 @@ leaf it also reaches into the unused caret space. A read-only row has
 no handles.
 
 Pointing at **+** or focusing it from the keyboard previews the new
-sibling with a rounded tint just after the whole branch. Holding Alt
+sibling as a short tinted block aligned with the row. Holding Alt
 moves the preview above the row and turns the plus into an up arrow.
 The preview takes no space and never intercepts a press. Hovering an
-open fold arrow tints the visible rows it would hide. Both previews
+open fold arrow tints the visible rows it would hide. Its turn, the
+changing height and the rows' fade use the same easing and duration
+(240 ms to open, 160 ms to close). Both previews
 yield to a drag and to text or box selection.
 
 Dragging the grip dims the note at its old position.
@@ -2988,7 +2993,10 @@ subtree cannot receive itself. The preview and the move share one placement.
 shows a single highlighted row with the grip and a preview of the note
 or the selection count. Its text lines up with the notes at the proposed
 depth. A lighter tint marks the receiving parent, so a top-level drop
-shows just the moving row. In the highlighted gap after a leaf, dragging
+shows just the moving row. The slot takes its full space immediately.
+The affected rows slide into place over 100 ms, leaving their hit areas
+stationary. Moving across slots faster than that or requesting reduced
+motion skips the slide. In the highlighted gap after a leaf, dragging
 16 px right nests the note, and dragging left brings it back to the
 leaf's level. A grip held over the nesting area of a folded row for
 600 ms opens it temporarily. Scrolling restarts the delay. Moving into
@@ -2997,8 +3005,9 @@ the previous folds. Dropping among the children reveals the final path
 in this view. A picture, table or diagram dragged into
 the text still gets an insertion line at the gap inside the note.
 
-A move by drag, keyboard or toolbar briefly tints the moved roots at
-their new positions. Undo and redo carry the same IDs so the siblings
+A move by drag, keyboard or toolbar tints the moved roots through their
+glide, then fades the tint over 320 ms. A new move clears the last tint.
+Undo and redo carry the same IDs so the siblings
 that made room stay quiet. Reduced motion uses a short steady tint.
 
 The comment button and the × (`.rowTools`) stand after the end of the row's
@@ -3174,9 +3183,11 @@ go. A finger scrolls and a pen writes.
 
 With two or more independent branches selected,
 [BlockSelectionBar](../../frontend/src/editor/BlockSelectionBar.jsx)
-counts the roots, so a parent and its children count once. It sits
-above or below the selection and docks at the farther edge of a narrow
-pane. Hovering it strengthens the selection tint. The buttons outdent,
+counts the roots, so a parent and its children count once. Each selected
+row keeps its own rounded highlight. The toolbar rises
+4 px on arrival. It sits above or below the selection where adjacent
+text leaves room, otherwise at the farther edge of the pane. Hovering
+it strengthens the selection tint. The buttons outdent,
 indent, move up or down, duplicate or move to a page. Unavailable moves
 are disabled. The last button opens the same menu as the handle. In a
 very narrow pane Duplicate and Move to page stay in that menu. A

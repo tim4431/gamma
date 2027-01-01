@@ -1,6 +1,5 @@
-/* The + marks an empty sibling in the gap. Centre the tint on the boundary
-   without moving the pressed handle or the text on either side. An open
-   branch ends at its fold, at the same indent as the handle's own row. */
+/* Preview a blank sibling at the row's leading edge. Keep the tint out
+   of flow so neither the handle nor the next note moves on hover. */
 .blockList:not([data-block-drop], .blockSelecting, .noteTextSelection) {
   [data-add-preview] > .rowHandles > .addHandle {
     background: var(--accent-bg);
@@ -15,16 +14,28 @@
     pointer-events: none;
     z-index: 1;
     inset-inline: calc(var(--notes-gutter) - var(--space-8)) 0;
-    bottom: calc(-1 * var(--space-3));
+    max-width: 11em;
+    top: 100%;
+    transform: translateY(-50%);
     height: var(--space-5);
-    border-radius: var(--radius-sm);
-    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    border-radius: var(--radius-xs);
+    background: color-mix(in srgb, var(--accent) 13%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 15%, transparent);
     animation: fade-in var(--dur-fast) var(--dur-fast) backwards;
   }
   [data-add-preview="above"]::after {
-    bottom: auto;
-    top: calc(-1 * var(--space-3));
+    top: auto;
+    bottom: 100%;
+    transform: translateY(50%);
     animation-delay: 0s;
+  }
+  /* Use the space before headings and at the end of the notes. An
+     expanded branch ends after its last visible child. */
+  :is([data-add-preview="below"], [data-add-preview="below"] + .blockFold):has(+ :is([data-line="1"], [data-line="2"], .notesTail))::after,
+  [data-add-preview="above"]:is([data-line="1"], [data-line="2"]):not(:first-child)::after {
+    transform: none;
+    height: calc(var(--space-6) + var(--space-2));
+    border-radius: var(--radius-sm);
   }
 }
 

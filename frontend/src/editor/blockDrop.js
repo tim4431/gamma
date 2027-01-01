@@ -218,6 +218,7 @@ export function rowDropTarget(e, block, byId, grip, gapAt) {
   return { ...dest, rect: {
     top: zone === "before" ? box.top : zone === "child" ? box.bottom : branchEnd(row).getBoundingClientRect().bottom,
     left: caret.left + caret.width / 2, right: window.innerWidth - box.right,
+    "--branch-width": `${box.width}px`,
   } };
 }
 
