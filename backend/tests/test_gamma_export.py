@@ -96,6 +96,57 @@ def _merge(client, data):
     return imp.json()
 
 
+def _compressed_folder(data, extra=None):
+    """Compress the folder of an expanded Gamma export in Finder or Files."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as source, zipfile.ZipFile(out, "w") as target:
+        target.writestr("Cafe\u0301/", b"")
+        for name in source.namelist():
+            target.writestr(f"Cafe\u0301/{name}", source.read(name))
+        target.writestr("__MACOSX/Cafe\u0301/._pages.db", b"AppleDouble")
+        target.writestr("Cafe\u0301/uploads/.DS_Store", b"Finder")
+        for name, content in (extra or {}).items():
+            target.writestr(name, content)
+    return out.getvalue()
+
+
+def test_a_recompressed_export_reviews_and_merges_the_same_files(gx_export, tmp_path):
+    from gamma import ws_backup
+    _make_user("gxwrapped", "gxwrappedpw")
+    ws = workspace_of("gxwrapped")
+    archive = tmp_path / "Compressed.zip"
+    archive.write_bytes(_compressed_folder(gx_export["zip"]))
+    plan = ws_backup.preview_zip(ws, archive)
+    paper = next(p for p in plan["pages"] if p["id"] == gx_export["paper"]["id"])
+    assert paper["source_paths"] == ["Café/pages.db", f"Café/uploads/{gx_export['up']['doc_id']}.pdf"]
+    assert set(paper["source_paths"]) <= {e["path"] for e in plan["entries"]}
+    result = ws_backup.restore_zip(ws, archive, "merge", selected=set(paper["selection_ids"]))
+    assert result["pages_added"] == result["uploads_added"] == 1
+    assert result["pages"][0]["source_paths"] == paper["source_paths"]
+    assert result["folder"] == gx_export["folders"]["gxtop/gxfolder"]
+
+
+@pytest.mark.parametrize("extra", [{"Other/pages.db": b"other"}, {"manifest.json": b"{}"}, {"stray.txt": b""}])
+def test_wrapped_exports_never_mix_roots(gx_export, extra, tmp_path):
+    from gamma import ws_backup
+    archive = tmp_path / "Mixed.zip"
+    archive.write_bytes(_compressed_folder(gx_export["zip"], extra))
+    with pytest.raises(ws_backup.BackupError):
+        ws_backup.preview_zip(workspace_of("gdonor"), archive)
+
+
+@pytest.mark.parametrize("manifest, reason", [(None, "no pages.db"), (b'{"format":"other"}', "unsupported backup format")])
+def test_a_wrapper_needs_a_valid_gamma_manifest(gx_export, tmp_path, manifest, reason):
+    from gamma import ws_backup
+    archive = tmp_path / "Other.zip"
+    with zipfile.ZipFile(io.BytesIO(gx_export["zip"])) as source, zipfile.ZipFile(archive, "w") as target:
+        target.writestr("Folder/pages.db", source.read("pages.db"))
+        if manifest:
+            target.writestr("Folder/manifest.json", manifest)
+    with pytest.raises(ws_backup.BackupError, match=reason):
+        ws_backup.preview_zip(workspace_of("gdonor"), archive)
+
+
 def test_gamma_folder_export_carries_its_folders_and_labels(gx_export):
     z = zipfile.ZipFile(io.BytesIO(gx_export["zip"]))
     names = set(z.namelist())

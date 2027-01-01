@@ -360,6 +360,12 @@ def _image_resolver(stored):
 # download, and ``save`` writes it. Adding an export format = adding a
 # builder here; the endpoints, the job and the zip writer stay untouched.
 
+def _file_stem(title: str | None, ext: str) -> str:
+    """An imported page may already have the file's extension in its title."""
+    title = (title or "").strip()
+    return title[:-len(ext)] if title.lower().endswith(ext) else title
+
+
 class _Builder:
     """opts: {"pdf": bool, "highlights": bool, "notes": bool, "comments":
     bool, "notes_at": where an annotated PDF's notes go (``NOTES_AT``),
@@ -477,7 +483,8 @@ class _Builder:
         """The arcname of the page's own file: its title (``vault_name``)
         with ``ext``, unique in its ``directory`` (``unique_name``), and
         placed in ``stems`` so a page inside it goes in its directory."""
-        name = unique_name(self.used, self.directory(page), vault_name(page.get("content") or ""), ext)
+        title = _file_stem(page.get("content"), ext)
+        name = unique_name(self.used, self.directory(page), vault_name(title), ext)
         self.stems[page["id"]] = name[:-len(ext)]
         return name
 
@@ -732,7 +739,7 @@ class _ZoteroBuilder(_Builder):
         pdf_path = self.stored(name)
         if not pdf_path:
             return None, set()
-        pdf_arc = f"files/{n}/{slugify(title, '')}.pdf"
+        pdf_arc = f"files/{n}/{slugify(_file_stem(title, '.pdf'), '')}.pdf"
         highlights, notes = self.opts["highlights"], self.opts["notes"]
         blocks = [block_to_dict(r) for r in rows] if highlights or notes else []
         marks = _collect_marks(blocks) if highlights else []
@@ -1659,6 +1666,7 @@ def annotated_page_pdf(ws: str, blocks: list[dict], block_id: str, *, highlights
     doc_id = pdf_file_hash(view)
     stored = storage.files(ws)
     page_sheets = [] if doc_id else notebook.sheets_of(blocks, block_id)
+    stem = slugify(_file_stem(root.get("content"), ".pdf"), block_id)
     if page_sheets:
         # A page without a PDF exports its sheets of paper: one PDF page
         # each, the paper painted, the text boxes typeset and the
@@ -1674,7 +1682,7 @@ def annotated_page_pdf(ws: str, blocks: list[dict], block_id: str, *, highlights
         with connect_pages_db(ws) as conn:
             pdf_bytes = notebook.notebook_pdf(sheets, resolve_ref=_ref_resolver(conn, reach), pictures=pictures,
                                               stored=stored)
-        return finish_pdf(pdf_bytes, dest), f"{slugify(root.get('content'), block_id)}.pdf", drawn, 0
+        return finish_pdf(pdf_bytes, dest), f"{stem}.pdf", drawn, 0
     if not doc_id:
         raise HTTPException(status_code=400, detail="page has no PDF")
     pdf_path = stored(stored_name(doc_id, ".pdf"))
@@ -1682,7 +1690,7 @@ def annotated_page_pdf(ws: str, blocks: list[dict], block_id: str, *, highlights
         raise HTTPException(status_code=404, detail="PDF not stored on the server")
 
     suffix = "-notes" if notes else "-comments" if comments else "-annotated" if highlights else ""
-    filename = f"{slugify(root.get('content'), block_id)}{suffix}.pdf"
+    filename = f"{stem}{suffix}.pdf"
     action = "annotate PDF"
     try:
         pdf = _translated(pdf_path.read_bytes(), translation, doc_id) if translation is not None else pdf_path

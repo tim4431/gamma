@@ -461,6 +461,7 @@ def slugify(title, block_id):
     """Notion-style filename stem: sanitized title plus a short id suffix so
     same-titled pages never collide."""
     t = _INVALID_FILENAME.sub("", (title or "").strip())
-    t = re.sub(r"\s+", " ", t).strip()[:80].strip() or "Untitled"
+    # Finder and Files hide names beginning with a dot.
+    t = re.sub(r"\s+", " ", t).lstrip(". ")[:80].rstrip() or "Untitled"
     safe_id = re.sub(r"[^A-Za-z0-9_-]", "", block_id or "")[:12]
     return f"{t}-{safe_id}" if safe_id else t
