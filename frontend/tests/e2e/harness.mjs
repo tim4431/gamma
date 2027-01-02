@@ -6,11 +6,11 @@ import { spawn, execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { chromium, firefox, webkit } from "playwright";
 import { Agent, fetch as fetchThrough } from "undici";
-import sidecar from "../../../desktop/lib/sidecar.js";
 import headed from "../../../tools/headed.cjs";
 import { WEBKIT_TOUCH_NOTE, cancelledLoad, clickAfterCancelledTap, touchPoints } from "./webkit.mjs";
 import { chordLabel, chordParts } from "../../src/shared/lib/hotkeys.js";
@@ -85,10 +85,24 @@ const baseEnv = () => Object.fromEntries(Object.entries(process.env).filter(([ke
 // import: uvicorn builds its TLS server context before it imports the app,
 // whose start injects the system's trust store into ssl (gamma/tls_trust.py),
 // and a server context made from that class refuses every handshake.
-const SERVE = "import os, sys, threading, uvicorn; "
-  + "threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start(); "
-  + "uvicorn.run(sys.argv[2], host='127.0.0.1', port=int(sys.argv[1]), "
-  + "**({'ssl_certfile': sys.argv[3], 'ssl_keyfile': sys.argv[4]} if len(sys.argv) > 4 else {}))";
+// Keep the socket from allocation through serving. Probing a free port in
+// Node left a window for another worker to take it and answer our health check.
+const SERVE = `
+import os, socket, sys, threading, uvicorn
+threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start()
+port = int(sys.argv[1])
+while True:
+    sock = socket.create_server(("127.0.0.1", port))
+    # Some systems allocate ports that browsers block (up to 10080).
+    if port or sock.getsockname()[1] > 10080:
+        break
+    sock.close()
+port = sock.getsockname()[1]
+print(port, flush=True)
+sys.stdout = sys.stderr
+tls = dict(ssl_certfile=sys.argv[3], ssl_keyfile=sys.argv[4]) if len(sys.argv) > 4 else {}
+uvicorn.Server(uvicorn.Config(sys.argv[2], port=port, **tls)).run(sockets=[sock])
+`;
 
 // A failed run's folder is kept to be read; a killed run could not remove its own.
 const KEPT_FOR = 3 * 24 * 60 * 60 * 1000;
@@ -176,19 +190,21 @@ export class Server {
       await this.manage("setup");
       await this.manage("set-option", ...Object.entries(this.options).flat().map(String));
     }
-    // As for the desktop server, pick a dynamic port. Asking the OS for
-    // port 0 can yield one that fetch and browsers block (e.g. 6667).
-    this.port = port || await sidecar.pickPort({}, []);
+    this.port = 0;
     this.agent = null;
     const log = fs.openSync(this.logPath, "a");
-    this.proc = spawn(PYTHON, ["-c", SERVE, String(this.port), this.application, ...(this.tls ? [this.tls.cert, this.tls.key] : [])], {
-      cwd: BACKEND, stdio: ["pipe", log, log],
+    this.proc = spawn(PYTHON, ["-c", SERVE, String(port), this.application, ...(this.tls ? [this.tls.cert, this.tls.key] : [])], {
+      cwd: BACKEND, stdio: ["pipe", "pipe", log],
       env: { ...baseEnv(), GAMMA_DATA_DIR: this.dataDir, ...(this.serveApp ? { GAMMA_STATIC_DIR: dist } : {}), TMPDIR: this.tmpDir, PYTHONIOENCODING: "utf-8", GAMMA_UPDATE_CHECK: "off", ...this.env },
     });
-    const t0 = Date.now();
-    while (Date.now() - t0 < 30000) {
-      try { const r = await this.fetch(`${this.base}/api/session`); if (r.status < 500) return; } catch {}
+    createInterface({ input: this.proc.stdout }).once("line", (line) => { this.port = Number(line); });
+    // The socket can accept a connection while the app is still starting.
+    const signal = AbortSignal.timeout(30000);
+    while (!signal.aborted) {
       if (this.proc.exitCode != null) break;
+      if (this.port) {
+        try { const r = await this.fetch(`${this.base}/api/session`, { signal }); if (r.status < 500) return; } catch {}
+      }
       await sleep(200);
     }
     throw new Error(`backend did not come up:\n${this.log().slice(-2000)}`);

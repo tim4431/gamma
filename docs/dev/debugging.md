@@ -1409,10 +1409,14 @@ is there too, as `-closed.jpg`: closing a context or a page during a step
 first keeps its last look. The
 `check` workflow runs the suite on every PR and uploads those folders as the
 `e2e-failures-<shard>` artifact. `harness.mjs` holds the server
-lifecycle (`server.manage(...)` runs `manage.py` on the server's data
-dir, `server.python(script, ...)` any script of `backend/` there: the
-`explorer` group seeds a work folder of 20,000 files with
-`tests/seed_work_folder.py`), `Account` (session cookie + `X-Gamma-Workspace` for API
+lifecycle. The Python child binds its own loopback socket, reports the
+port to the worker and passes the same socket to Uvicorn. This keeps
+another worker from taking the port and answering the readiness check.
+`server.manage(...)` runs `manage.py` on the server's data directory.
+`server.python(script, ...)` runs any script from `backend/` on that same
+directory. The `explorer` group uses it to seed a work folder of 20,000
+files with `tests/seed_work_folder.py`. The harness also provides
+`Account` (session cookie + `X-Gamma-Workspace` for API
 seeding, browser contexts logged in as that account), `makePdf` (a small
 real PDF with a text layer) and `step()`. It also holds two checks of
 where a surface opens. `assertOpensInPlace` reads a menu or card frame by
