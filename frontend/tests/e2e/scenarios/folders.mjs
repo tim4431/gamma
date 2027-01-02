@@ -545,9 +545,10 @@ export async function folderScenarios(env) {
       assertEq(await page.locator(".ctxSubMenu .ctxMenuItem", { hasText: "Starred" }).locator(".ctxMenuKey").textContent(), "1",
         "the first flag's key");
       await page.locator(".ctxSubMenu .ctxMenuItem", { hasText: "Edit flags…" }).click();
-      await editor.waitFor();
-      await editor.getByRole("button", { name: "Good paper", exact: true }).focus();
-      await page.keyboard.press("ArrowLeft");
+      // The editor focuses the name after placement. Let it finish before
+      // moving focus or ArrowLeft can move the caret instead of the flag.
+      await until(() => name.evaluate((el) => el === document.activeElement), { what: "initial flag name focus" });
+      await editor.getByRole("button", { name: "Good paper", exact: true }).press("ArrowLeft");
       const position = async (id) => (await labelWhere((l) => l.id === id)).position;
       await until(async () => (await position(good.id)) < (await position(starred.id)), { what: "Good paper moved before Starred" });
       await page.keyboard.press("Escape");
