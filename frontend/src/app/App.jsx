@@ -205,7 +205,6 @@ import { TOPBAR } from "./topbarItems.js";
 import { crowdOut, extensionItemId } from "./topbarLayout.js";
 import { useToolbars } from "./useToolbars.js";
 import { BarItem, barPress } from "./barPress.js";
-import { ArrangeRows, BarMenu } from "./BarMenu.jsx";
 import { BAR_WORDS } from "./barWords.js";
 import { pageHeaderPlaces } from "./pageHeaderItems.js";
 import { BarMore } from "./BarMore.jsx";
@@ -397,6 +396,9 @@ const McpAuthorization = lazySurface(() => import("../auth/McpConsent"), (m) => 
 const StandbyPage = lazySurface(() => import("../auth/StandbyPage"), (m) => m.StandbyPage);
 const ChatDock = lazySurface(() => import("../chat/ChatDock"));
 const WorkspaceVoice = lazySurface(() => import("../chat/VoiceMode.jsx"), (m) => m.WorkspaceVoice);
+const loadBarMenu = () => import("./BarMenu.jsx");
+const BarMenu = lazySurface(loadBarMenu, (m) => m.BarMenu);
+const ArrangeRows = lazySurface(loadBarMenu, (m) => m.ArrangeRows);
 const SettingsDialog = lazySurface(() => import("../settings/SettingsDialog"));
 const GuideOverlay = lazySurface(() => import("../guide/GuideOverlay"));
 const HelpPanel = lazySurface(() => import("../help/HelpPanel.jsx"));
@@ -448,6 +450,18 @@ const FilesWindow = lazySurface(() => import("../explorer/FilesWindow.jsx"));
 // row, and once the library is idle, since a Pencil, a key or a tour can open
 // it with no button.
 const MarkupToolbar = lazySurface(() => import("../markup/MarkupToolbar"), (m) => m.MarkupToolbar);
+
+// A press can beat the idle preload. Capture Escape and outside clicks
+// immediately, including while a voice call is listening for Escape.
+function BarMenuPending({ menu, close, failed }) {
+  const label = failed ? t("Couldn't load from the server") : t("Loading…");
+  return (
+    <ContextMenu x={menu.x} y={menu.y} flipY={menu.flipY} onClose={close} aria-label={label}>
+      <MenuItem disabled>{label}</MenuItem>
+    </ContextMenu>
+  );
+}
+
 // What a header menu opens, fetched when the pointer or focus reaches its
 // button so nothing waits on the network after the click: the account menu
 // (Settings, Help, Report a problem and, on a phone, the View rows) and the
@@ -4714,6 +4728,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     if (!homeLoaded) return undefined;
     return whenIdle(() => {
       preloadPdfEngine(); preloadCodeHighlight(); QuickOpen.preload(); PagePicker.preload(); MarkupToolbar.preload(); preloadSvgSanitizer();
+      BarMenu.preload(); ArrangeRows.preload();
     }, 1500);
   }, [homeLoaded]);
   // What a drag on the PDF does — text selection (default) or rectangle
@@ -13904,12 +13919,20 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         <ContextMenu x={transMenu.x} y={transMenu.y} onClose={() => setTransMenu(null)} aria-label={t("Translate")}>
           {translateRows(() => setTransMenu(null))}
           <MenuDivider />
-          <ArrangeRows target={targetOf("viewer-tools")} id="translate" close={() => setTransMenu(null)} />
+          <LazyBoundary><ArrangeRows target={targetOf("viewer-tools")} id="translate" close={() => setTransMenu(null)} /></LazyBoundary>
         </ContextMenu>
       )}
       {/* A strip highlighter's menu: its look, name and place in the list. */}
-      <HighlighterMenu hl={textHighlighter} arrange={(close) => <ArrangeRows target={targetOf("viewer-tools")} id="highlighter" close={close} />} />
-      {toolbars.menu ? <BarMenu menu={toolbars.menu} target={targetOf(toolbars.menu.bar)} onClose={toolbars.closeMenu} /> : null}
+      <HighlighterMenu hl={textHighlighter} arrange={(close) => (
+        <LazyBoundary><ArrangeRows target={targetOf("viewer-tools")} id="highlighter" close={close} /></LazyBoundary>
+      )} />
+      {toolbars.menu && (
+        <LazyBoundary fallback={<BarMenuPending menu={toolbars.menu} close={toolbars.closeMenu} failed />}>
+          <React.Suspense fallback={<BarMenuPending menu={toolbars.menu} close={toolbars.closeMenu} />}>
+            <BarMenu menu={toolbars.menu} target={targetOf(toolbars.menu.bar)} onClose={toolbars.closeMenu} />
+          </React.Suspense>
+        </LazyBoundary>
+      )}
 
       <div className="workArea">
       {workspaceVoice.call && (

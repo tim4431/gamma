@@ -3394,6 +3394,13 @@ export async function chatNavigationScenarios(env) {
       assert(!await call.locator(".chatVoiceUsage").isVisible(), "the provider and billing breakdown start folded");
       assert(await call.locator(".chatVoicePrice").isVisible(), "elapsed time and the estimate stay visible");
       if (flags.keep) await composer.screenshot({ path: `${server.dir}/live-standby.png` });
+      const shield = call.getByRole("button", { name: /^Permissions in this chat/ });
+      const panel = page.getByRole("dialog", { name: "Permissions in this chat" });
+      await shield.click();
+      await panel.getByText("Use defaults", { exact: true }).waitFor();
+      await page.keyboard.press("Escape");
+      await panel.waitFor({ state: "hidden" });
+      await listening(page);
       await details.press("Enter");
       await call.getByText("Personal API · Lab OpenAI").waitFor();
       await page.evaluate(() => {
@@ -4649,6 +4656,11 @@ export async function chatNavigationScenarios(env) {
     const user = await new Account(server, "live-toolbar", "live-toolbar-pw").login();
     const ctx = await user.context(browser);
     const { offers } = await voiceContext({ live: true, agent: { ctx, models: FAKE_AI_MODELS } });
+    // Hold the first download, including an idle preload, until the first
+    // menu has been dismissed. A late response must not reopen it.
+    let resume;
+    const download = new Promise((resolve) => { resume = resolve; });
+    await ctx.route("**/assets/BarMenu-*.js", async (route) => { await download; await route.continue(); });
     const page = await openPage(ctx, `${server.base}/?ws=${user.ws}`);
     try {
       const bar = page.locator('.topbar:has([data-guide="header.account"])');
@@ -4662,6 +4674,13 @@ export async function chatNavigationScenarios(env) {
       for (const [label, id] of actions) assert(id && TOPBAR.item(id), `${label} must participate in bar customization`);
       const menu = page.getByRole("menu", { name: "Actions for GPT-Live" });
       const row = (name) => menu.getByRole("menuitem", { name, exact: true });
+      try {
+        await launcher.click({ button: "right" });
+        const waiting = page.getByRole("menu", { name: "Loading…" });
+        await waiting.waitFor();
+        await page.keyboard.press("Escape");
+        await waiting.waitFor({ state: "hidden" });
+      } finally { resume(); }
       await launcher.click({ button: "right" });
       await row("Customize top bar…").waitFor();
       if (flags.keep) await menu.screenshot({ path: `${server.dir}/live-menu.png` });

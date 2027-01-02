@@ -2721,7 +2721,10 @@ feature flag or active call controls its visibility. In `App.jsx` supply
 check to the button, menu and customization list. Let `barPlaces` render
 the action through `BarItem`. Its `data-bar-item` is how `barPress` finds
 the action for right-click, touch and Shift+F10. Keep permanent navigation
-and the account menu separate. Exercise the enabled state in a browser
+and the account menu separate. The handlers are present on first paint.
+The arrangement menu loads on demand or when the library is idle. Until
+it arrives a dismissible menu handles Escape and outside clicks.
+Exercise the enabled state in a browser
 test, including hiding and recovering the command. The `voice mode
 participates in the top bar` scenario in `chatNavigation.mjs` checks
 visible buttons against the registry, including conditional ones.
