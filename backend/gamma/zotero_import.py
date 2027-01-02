@@ -39,6 +39,7 @@ import xml.etree.ElementTree as ET
 
 from . import item_types
 from .bibtex_keys import clean_key
+from .import_zip import macos_metadata
 from .names import join_name
 from .note_markup import LINK_PARTS
 from .zotero_notes import _href, block_elements, note_tree, title_text
@@ -589,9 +590,12 @@ def zip_name_map(zf) -> dict:
     """Candidate spelling → real entry name, tolerant of what zippers actually
     produce: Explorer omits the UTF-8 flag so non-ASCII names arrive as
     cp437 mojibake, some tools write backslash separators, and macOS stores
-    NFD-decomposed unicode."""
+    NFD-decomposed unicode. Skip Finder metadata before matching: a
+    resource fork can have the same extension as a real attachment."""
     out = {}
     for zi in zf.infolist():
+        if macos_metadata(zi.filename.replace("\\", "/")):
+            continue
         cands = {zi.filename}
         if not (zi.flag_bits & 0x800):  # no UTF-8 flag: zipfile decoded cp437
             try:
@@ -714,7 +718,7 @@ def plan_zotero_archive(zf, digests=None, progress=None) -> dict:
     from .storage import display_filename
 
     names = zip_name_map(zf)
-    rdf_names = [n for n in names if n.lower().endswith(".rdf") and not n.startswith("__MACOSX/")]
+    rdf_names = [n for n in names if n.lower().endswith(".rdf")]
     if not rdf_names:
         raise ValueError('no .rdf file in the zip — export from Zotero as "Zotero RDF" with "Export Files"')
     rdf_name = min(rdf_names, key=lambda n: (n.count("/"), len(n), n))
@@ -823,8 +827,7 @@ def plan_zotero_archive(zf, digests=None, progress=None) -> dict:
         name = posixpath.basename(path)
         # Zotero's own files beside an attachment's (.zotero-ft-cache and
         # .zotero-ft-info, its full-text index) are no one's business.
-        if (status != "not_imported" or path.startswith("__MACOSX/") or name == ".DS_Store"
-                or name.startswith(".zotero-")):
+        if status != "not_imported" or macos_metadata(path) or name.startswith(".zotero-"):
             continue
         if zi.filename in beside and zi.filename not in named:
             folder, title, attachment = beside[zi.filename]

@@ -16,6 +16,11 @@ const TEMP_NAME = /^(?:~\$|\.#)|~$|\.(?:tmp|swp)$/i;
 
 // An incoming file is a PDF, by its type or its name (documents/formats.js).
 export const isPdfFile = (file) => file?.type === "application/pdf" || formatOf(file?.name || "").format === "pdf";
+// A file provider can supply a ZIP's type without its extension. A single
+// note or notebook can itself be packaged as a ZIP but has its own reader.
+export const isNoteAppFile = (file) => /\.(?:note|ntb|goodnotes)$/i.test(file?.name || "");
+export const isZipFile = (file) => /\.zip$/i.test(file?.name || "")
+  || (!isNoteAppFile(file) && /^application\/(?:x-)?zip(?:-compressed)?$/i.test(file?.type || ""));
 const isMarkdown = (file) => formatOf(file?.name || "").format === "markdown"
   || /^text\/(?:x-)?markdown$/i.test(file?.type || "");
 

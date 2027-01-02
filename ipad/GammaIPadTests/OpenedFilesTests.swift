@@ -95,14 +95,32 @@ final class OpenedFilesTests: XCTestCase {
     }
 
     @MainActor
+    func testAChangedCopyIsNeverReturnedAsACompleteFile() async throws {
+        let (root, opened) = try store()
+        let source = try file("Paper.pdf", Data("original".utf8), in: root)
+        await opened.take(source)
+        let held = try XCTUnwrap(opened.files.first)
+        for changed in ["short", "longer than expected"] {
+            try Data(changed.utf8).write(to: held.url)
+            XCTAssertNil(opened.chunk(id: held.id, offset: 0))
+        }
+        XCTAssertEqual(try Data(contentsOf: source), Data("original".utf8))
+    }
+
+    @MainActor
     func testAFolderOrAMissingFileIsNotTaken() async throws {
         let (root, opened) = try store()
         let folder = root.appendingPathComponent("Bundle.nbn", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let tookFolder = await opened.take(folder)
+        let link = root.appendingPathComponent("link.pdf")
+        let target = try file("target.pdf", Data("original".utf8), in: root)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+        let tookLink = await opened.take(link)
         let tookMissing = await opened.take(root.appendingPathComponent("gone.pdf"))
         let tookWeb = await opened.take(try XCTUnwrap(URL(string: "https://example.org/a.pdf")))
         XCTAssertFalse(tookFolder)
+        XCTAssertFalse(tookLink)
         XCTAssertFalse(tookMissing)
         XCTAssertFalse(tookWeb)
         XCTAssertTrue(opened.files.isEmpty)

@@ -62,6 +62,22 @@ test("the shell's files are listed, read back whole over several chunks, and let
   await assert.rejects(opened.readOpenedFile({ id: "A", name: "Paper.pdf", size: 22 }), /no longer holds/);
 });
 
+test("an opened file must supply all and only the listed bytes", async () => {
+  hold("short", "Incomplete.md", "six...");
+  try {
+    const [entry] = await opened.listOpenedFiles();
+    await assert.rejects(opened.readOpenedFile({ ...entry, size: entry.size + 1 }), /file size changed/);
+    await assert.rejects(opened.readOpenedFile({ ...entry, size: 4 }), /file size changed/);
+  } finally { await opened.doneWithOpenedFile("short"); }
+});
+
+test("note apps share one review, each archive waits for its own dialog", () => {
+  const batches = (...names) => opened.openedBatches(names.map((name) => ({ name }))).map((batch) => batch.map((f) => f.name));
+  assert.deepEqual(batches(), []);
+  assert.deepEqual(batches("p.pdf", "a.zip", "b.zip"), [["p.pdf", "a.zip"], ["b.zip"]]);
+  assert.deepEqual(batches("a.zip", "n.note", "b.zip", "g.goodnotes"), [["n.note", "g.goodnotes"], ["a.zip"], ["b.zip"]]);
+});
+
 test("what an opened file becomes", () => {
   const kind = (name, type = "") => opened.openedKind({ name, type });
   assert.equal(kind("a.PDF"), "page");

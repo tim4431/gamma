@@ -18,7 +18,8 @@ import { decodeStroke } from "../../../src/ink/ink.js";
 import { newInkStrokes, savedInkStrokes } from "./ink.mjs";
 import { same, tree } from "./notes.mjs";
 import { waitForPdf } from "./pdf.mjs";
-import { openedImport } from "./transfers.mjs";
+import { openDialog, openedImport } from "./transfers.mjs";
+import { filesUpload, zipFolder } from "../../../src/transfers/folderZip.js";
 import { png } from "./pictures.mjs";
 import { IPAD_UA as SHELL_UA, T_SNAP, fakeShell, heldLine, shellPaper as shellPage } from "../shells.mjs";
 import { TOURS } from "../../../src/guide/tours/index.js";
@@ -161,6 +162,115 @@ export async function ipadScenarios({ server, browser, alice, makePdf, step, unt
       await until(async () => (await page.locator(".app.phoneUI").count()) === 0, { what: "landscape leaves the compact shell" });
       await page.locator(".dockSlot .dockWindow").first().waitFor();
       assertEq(await page.locator(".phoneBottomBar").count(), 0, "no bottom bar with the docks");
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  await step("ipad shell: a single PDF and a folder of papers download with their filenames and the Files location", async () => {
+    const folder = await alice.folder("iPad downloads");
+    const papers = [];
+    for (const title of ["First paper.pdf", "Second paper"]) {
+      const bytes = makePdf([[title]]);
+      const up = await alice.upload("/api/uploads", bytes, title.endsWith(".pdf") ? title : `${title}.pdf`, "application/pdf");
+      const paper = await alice.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST",
+        body: { default_title: title, source_url: up.source_url } });
+      await alice.file(paper.id, { folders: ["iPad downloads"] });
+      papers.push({ ...paper, bytes });
+    }
+    const ctx = await alice.context(browser, { hasTouch: true, viewport: { width: 1194, height: 834 }, userAgent: SHELL_UA });
+    await ctx.addInitScript(fakeShell);
+    try {
+      const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&block=${papers[0].id}`);
+      await waitForPdf(page, 1);
+      const location = "Files → On My iPad → Gamma → Downloads";
+      await page.locator('[data-guide="page.document"]').click();
+      const raw = page.waitForEvent("download");
+      await page.getByRole("menuitem", { name: "Download the PDF", exact: true }).click();
+      const pdf = await raw;
+      assertEq(pdf.suggestedFilename(), "First paper.pdf");
+      assert(fs.readFileSync(await pdf.path()).equals(papers[0].bytes), "the original PDF, byte for byte");
+      await page.getByRole("status").filter({ hasText: location }).first().waitFor();
+
+      await page.goto(`${server.base}/?folder=${folder}&ws=${alice.ws}`);
+      await page.waitForSelector(".folderNewBtn");
+      await page.locator('[data-popover="menu"] > button').click();
+      await page.getByRole("menuitem", { name: "Export…", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Export “iPad downloads”" });
+      const button = (name) => dialog.getByRole("button", { name, exact: true });
+      await button("Annotated PDF").click();
+      await button("Next").click();
+      const archive = page.waitForEvent("download");
+      await button("Export").click();
+      const zip = await archive;
+      assertEq(zip.suggestedFilename(), "iPad downloads-annotated.zip");
+      const names = execFileSync(python, ["-c", "import sys, zipfile; print(sorted(zipfile.ZipFile(sys.argv[1]).namelist()))",
+        await zip.path()]).toString().trim();
+      assertEq(names, "['First paper.pdf', 'Second paper.pdf']");
+      await dialog.getByText(location, { exact: false }).waitFor();
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  await step("ipad shell: sharing several ZIPs preserves the current import until it closes", async () => {
+    const zip = (id) => ({ id, name: `${id}.zip`, type: "application/zip", b64: "UEsDBA==" });
+    const ctx = await alice.context(browser, { hasTouch: true, viewport: { width: 1194, height: 834 }, userAgent: SHELL_UA });
+    await ctx.addInitScript(fakeShell, { files: [zip("First"), zip("Second")] });
+    try {
+      const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}`);
+      const chooser = (name) => page.getByRole("dialog", { name: `Import ${name}.zip`, exact: true });
+      const waiting = () => page.evaluate(() => window.e2eHeld.map((f) => f.name).join(","));
+      await chooser("First").waitFor();
+      assertEq(await waiting(), "Second.zip", "the next archive is still held by the app");
+      await page.evaluate((file) => { window.e2eHold(file); return window.gammaNative.receive({ type: "filesOpened" }); }, zip("Third"));
+      for (const name of ["First", "Second", "Third"]) {
+        await chooser(name).waitFor();
+        await page.keyboard.press("Escape");
+        await chooser(name).waitFor({ state: "detached" });
+      }
+      assertEq(await waiting(), "");
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  await step("ipad shell: import a ZIP identified by type and pick Logseq files with mixed-case extensions", async () => {
+    const ctx = await alice.context(browser, { hasTouch: true, viewport: { width: 1194, height: 834 }, userAgent: SHELL_UA });
+    const archive = await zipFolder(filesUpload([new File(["# Shared ZIP note\n\nFrom Files."], "Shared ZIP note.md")], "Notes"));
+    await ctx.addInitScript(fakeShell, { files: [{ id: "archive", name: "Shared notes", type: archive.type,
+      b64: Buffer.from(await archive.arrayBuffer()).toString("base64") }] });
+    try {
+      const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}`);
+      const choose = page.getByRole("dialog", { name: "Import Shared notes", exact: true });
+      await choose.getByText("Markdown notes", { exact: true }).click();
+      await choose.getByRole("button", { name: "Import", exact: true }).click();
+      const review = page.getByRole("dialog", { name: "Review Markdown import", exact: true });
+      await review.getByRole("heading", { name: "Inside the ZIP", exact: true }).waitFor();
+      await review.getByText("Shared ZIP note.md", { exact: true }).first().waitFor();
+      await page.evaluate(() => {
+        window.e2eHold({ id: "later", name: "Later.zip", type: "application/zip", b64: "UEsDBA==" });
+        return window.gammaNative.receive({ type: "filesOpened" });
+      });
+      await review.getByRole("button", { name: "Cancel", exact: true }).click();
+      const later = page.getByRole("dialog", { name: "Import Later.zip", exact: true });
+      await later.waitFor();
+      await page.keyboard.press("Escape");
+      await later.waitFor({ state: "detached" });
+
+      const dialog = await openDialog(page, "Import");
+      await dialog.getByText("Logseq highlights", { exact: true }).click();
+      const chooser = page.waitForEvent("filechooser");
+      await dialog.getByRole("button", { name: "Choose files…", exact: true }).click();
+      const pick = await chooser;
+      assertEq(await pick.element().getAttribute("accept"), "", "an extension filter can disable .edn in Files");
+      assert(pick.isMultiple(), "pick the paper, highlights and notes together");
+      const imported = page.waitForResponse(r => new URL(r.url()).pathname === "/api/import/logseq");
+      await pick.setFiles([
+        { name: "Logseq.PDF", mimeType: "application/pdf", buffer: makePdf([["Logseq on the iPad"]]) },
+        { name: "Logseq.EdN", mimeType: "application/octet-stream", buffer: Buffer.from("{:highlights []}") },
+        { name: "Logseq.MD", mimeType: "text/markdown", buffer: Buffer.from("- A Logseq note\n") },
+      ]);
+      const result = await (await imported).json();
+      assertEq(result.imported, 1, "the optional note arrived too");
+      assertEq((await alice.api(`/api/blocks/${result.block_id}`)).content, "Logseq", "strip the PDF extension regardless of case");
       assertNoProblems(page);
     } finally { await ctx.close(); }
   });

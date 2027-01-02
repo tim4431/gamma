@@ -430,7 +430,7 @@ def import_logseq(
 
     # 4. The page carrying this PDF (one per PDF: looked up and created
     #    under the write lock, like every get-or-create by attachment)
-    title = (pdf.filename or digest).removesuffix(".pdf")
+    title = re.sub(r"\.pdf$", "", pdf.filename or digest, flags=re.IGNORECASE) or digest
     now = page_now()
     actor = actor_of(request)
     with connect_pages_db(ws) as conn:

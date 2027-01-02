@@ -24,6 +24,7 @@ const os = require('os');
 const registry = require('./registry');
 const sidecar = require('./sidecar');
 const keeping = require('./keeping');
+const { copyDocument } = require('./fileClipboard');
 const terminal = require('./terminal');
 
 // The shell's shared names, set by init (main.js "the sections").
@@ -614,7 +615,6 @@ async function relocateFile(wsId, pageId) {
 // before goes, since the clipboard holds one copy at a time. A page whose
 // document has no bytes on the server (a PDF read from its address, a work
 // folder's file too large to keep) is told so.
-let copyDir = '';
 async function copyFileFromPage(wsId, pageId) {
   const shown = ctx.current;
   const origin = ctx.openOrigin();
@@ -629,13 +629,7 @@ async function copyFileFromPage(wsId, pageId) {
   if (!r.ok) throw new Error(r.status === 404 ? 'The server does not keep this page\'s file.' : `The file could not be read: HTTP ${r.status}.`);
   const bytes = Buffer.from(await r.arrayBuffer());
   ctx.stillOn(shown);
-  const stem = String(page.content || '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/[. ]+$/, '').trim().slice(0, 120) || 'Gamma file';
-  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'gamma-copy-'));
-  const file = path.join(dir, stem + doc.ext);
-  await fs.promises.writeFile(file, bytes);
-  if (copyDir) fs.promises.rm(copyDir, { recursive: true, force: true }).catch(() => {});
-  copyDir = dir;
-  await ctx.copyFile(file);
+  const file = await copyDocument(page.content, doc.ext, bytes, ctx.copyFile);
   ctx.showNotice(`${path.basename(file)} is on the clipboard: paste it into a folder or another app.`);
   return file;
 }

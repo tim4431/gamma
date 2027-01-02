@@ -58,6 +58,7 @@ from .documents.model import own_hash, page_document
 from .annotations.kept import held_files
 from .db import (DATA_SCHEMA, PAGES_SCHEMA, account_names, connect_pages_db, connect_users_db, copy_chats,
                  page_now, register_functions, safe_ws_id, ws_dir)
+from .import_zip import entry_name, macos_metadata
 from .logbuf import log
 from .note_app_import import page_kind
 from .note_markup import BLOCK_REF_RE
@@ -271,11 +272,29 @@ def _strip_private(copy: Path) -> None:
         log.warning(f"[backups] {copy.name}: the private tables of a damaged copy could not be emptied: {e}")
 
 
+def _backup_prefix(zf: zipfile.ZipFile) -> str:
+    """Finder and Files wrap a recompressed export in one folder. Accept
+    that wrapper only when both Gamma files are directly inside it and no
+    other content sits beside it. Otherwise use the usual root layout."""
+    prefix = ""
+    has_pages = has_manifest = False
+    for member in zf.infolist():
+        if macos_metadata(member.filename):
+            continue
+        top, slash, path = member.filename.partition("/")
+        if not slash or top in ("", ".", "..") or "\\" in top or (prefix and prefix != top + "/"):
+            return ""
+        prefix = top + "/"
+        has_pages |= path == "pages.db"
+        has_manifest |= path == "manifest.json"
+    return prefix if has_pages and has_manifest else ""
+
+
 def read_manifest(path: Path) -> dict:
     """The manifest of a backup zip, or {} when it has none."""
     try:
         with zipfile.ZipFile(path) as z:
-            return json.loads(z.read("manifest.json"))
+            return json.loads(z.read(_backup_prefix(z) + "manifest.json"))
     except (OSError, KeyError, ValueError, zipfile.BadZipFile):
         return {}
 
@@ -327,7 +346,7 @@ def restore_zip(ws: str, zpath: Path, mode: str = "replace", *, selected: set[st
     folder = _scope_folder(read_manifest(zpath))
     with tempfile.TemporaryDirectory(prefix="gamma-restore-") as td:
         tdir = Path(td)
-        upload_names = _unpack(zpath, tdir, progress)
+        prefix, upload_names = _unpack(zpath, tdir, progress)
         progress(phase="checking")
         _validate(tdir)
         _normalize_copies(tdir)
@@ -338,7 +357,7 @@ def restore_zip(ws: str, zpath: Path, mode: str = "replace", *, selected: set[st
         root = ws_dir(ws)
         review = None
         if selected is not None:
-            review = _review_import(ws, tdir, upload_names)
+            review = _review_import(ws, tdir, upload_names, prefix)
             from .import_review import validate_selection
             validate_selection(selected, (p["selection_ids"][0] for p in review))
             chosen = [p for p in review if p["selection_ids"][0] in selected]
@@ -614,7 +633,7 @@ def _announce(ws: str, pages: list[str] | None = None) -> None:
     ops.notify_commit(ws)
 
 
-def _review_import(ws, tdir, upload_names):
+def _review_import(ws, tdir, upload_names, prefix):
     """Plan the same additive merge, using only the extracted (normalized)
     snapshot. A page entry's ``comments`` counts the comments its blocks
     carry (they come with it). A chat is a bucket's conversations, the
@@ -706,7 +725,7 @@ def _review_import(ws, tdir, upload_names):
                           "selection_ids": [selection_id],
                           "kind": page_kind(destination_props),
                           "action": "skip" if destination_id else "create",
-                          "source_paths": ["pages.db", *[f"uploads/{n}" for n in sorted(uploads)]],
+                          "source_paths": [prefix + "pages.db", *[f"{prefix}uploads/{n}" for n in sorted(uploads)]],
                           "warnings": warnings, "missing": bool(missing),
                           "_blocks": ids, "_tree": tree, "_chats": page_chats, "_uploads": uploads,
                           "_references": references, "_top_folders": top_folders,
@@ -721,8 +740,8 @@ def _review_import(ws, tdir, upload_names):
                     for name in sorted(uploads - available)]
         known = all(key in live_chats for key, _ in held)
         pages.append({"id": chat_id, "title": title, "folders": [["Chats"]], "kind": "chat",
-                      "action": "skip" if known else "create", "selection_ids": [selection_id], "source_paths": ["pages.db"],
-                      "warnings": warnings, "missing": bool(uploads - available),
+                      "action": "skip" if known else "create", "selection_ids": [selection_id],
+                      "source_paths": [prefix + "pages.db"], "warnings": warnings, "missing": bool(uploads - available),
                       "_blocks": set(), "_tree": set(above(chat_id)), "_chats": {chat_id}, "_uploads": uploads})
     return pages
 
@@ -739,32 +758,34 @@ def preview_zip(ws: str, zpath, progress=jobs.no_progress) -> dict:
     from .import_review import archive_entries
     with tempfile.TemporaryDirectory(prefix="gamma-preview-") as td:
         tdir = Path(td)
-        uploads = _unpack(zpath, tdir, progress, files=lambda name: name.endswith(".ink"))
+        prefix, uploads = _unpack(zpath, tdir, progress, files=lambda name: name.endswith(".ink"))
         progress(phase="checking")
         _validate(tdir)
         _normalize_copies(tdir)
         written = {p.name for p in (tdir / "uploads").iterdir() if p.is_file()}  # step 41's converted files too
-        pages = _review_import(ws, tdir, sorted(set(uploads) | written))
+        pages = _review_import(ws, tdir, sorted(set(uploads) | written), prefix)
     with zipfile.ZipFile(zpath) as zf:
         entries = archive_entries(zf)
     return {"pages": [{k: v for k, v in p.items() if not k.startswith("_")} for p in pages],
             "entries": entries, "warnings": [w for p in pages for w in p["warnings"]], "folder": ""}
 
 
-def _unpack(zpath, tdir: Path, progress=jobs.no_progress, files=None) -> list[str]:
+def _unpack(zpath, tdir: Path, progress=jobs.no_progress, files=None) -> tuple[str, list[str]]:
     """The backup's databases and uploads written into ``tdir`` → the
-    uploads' names. ``files`` (a test of an upload's name) writes only the
-    uploads it passes; the names are every upload's all the same."""
+    review's folder prefix and the uploads' names. ``files`` (a test of an
+    upload's name) writes only the uploads it passes. The names include
+    every upload."""
     progress(phase="unpacking")
     try:
         zf = zipfile.ZipFile(zpath)
     except zipfile.BadZipFile:
         raise BackupError("not a zip file")
     with zf:
-        names = set(zf.namelist())
+        prefix = _backup_prefix(zf)
+        names = {n[len(prefix):] for n in zf.namelist() if n.startswith(prefix)}
         if "manifest.json" in names:
             try:
-                fmt = json.loads(zf.read("manifest.json")).get("format")
+                fmt = json.loads(zf.read(prefix + "manifest.json")).get("format")
             except Exception:
                 fmt = None
             if fmt != FORMAT:
@@ -773,7 +794,7 @@ def _unpack(zpath, tdir: Path, progress=jobs.no_progress, files=None) -> list[st
             raise BackupError("not a Gamma backup (no pages.db in the zip)")
         for dbname in ("pages.db", "data.db"):
             if dbname in names:
-                with zf.open(dbname) as src, open(tdir / dbname, "wb") as out:
+                with zf.open(prefix + dbname) as src, open(tdir / dbname, "wb") as out:
                     shutil.copyfileobj(src, out)
         (tdir / "uploads").mkdir()
         # Accept flat uploads/<file> entries only — the exporter never
@@ -786,9 +807,10 @@ def _unpack(zpath, tdir: Path, progress=jobs.no_progress, files=None) -> list[st
             entries = [n for n in entries if files(os.path.basename(n))]
         for i, n in enumerate(entries):
             progress(phase="unpacking", done=i, total=len(entries), unit="files")
-            with zf.open(n) as src, open(tdir / "uploads" / os.path.basename(n), "wb") as out:
+            with zf.open(prefix + n) as src, open(tdir / "uploads" / os.path.basename(n), "wb") as out:
                 shutil.copyfileobj(src, out)
-    return upload_names
+        # Match the source column's name even for decomposed macOS text.
+        return entry_name(zf.getinfo(prefix + "pages.db")).removesuffix("pages.db"), upload_names
 
 
 def _validate(tdir: Path) -> None:

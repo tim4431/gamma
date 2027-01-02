@@ -33,7 +33,7 @@ globalThis.document = {
     return a;
   },
 };
-const { SAVE_CHUNK, dispositionName, hostSaves, saveBlob, saveUrl } = await import("../src/shared/lib/saveFile.js");
+const { SAVE_CHUNK, dispositionName, exportDownloadHint, hostSaves, pdfDownloadName, saveBlob, saveUrl } = await import("../src/shared/lib/saveFile.js");
 
 // The host's side of a save, as the Android app keeps one (shell/Saves.kt):
 // files by id, each chunk appended at its offset, refused or kept whole.
@@ -193,4 +193,27 @@ test("Content-Disposition names the file: its UTF-8 form first, then the plain o
   assert.equal(dispositionName("attachment", "fallback.md"), "fallback.md");
   assert.equal(dispositionName(null, "fallback.md"), "fallback.md");
   assert.equal(dispositionName(""), "");
+});
+
+test("PDF downloads keep one extension and stay visible in Files", () => {
+  assert.equal(pdfDownloadName("Draft 1.PDF "), "Draft 1.pdf");
+  assert.equal(pdfDownloadName(".hidden/test"), "hidden_test.pdf");
+  assert.equal(pdfDownloadName("..."), "paper.pdf");
+  assert.equal(pdfDownloadName("a".repeat(79) + "📄.pdf"), "a".repeat(79) + "📄.pdf");
+});
+
+test("iPad export guidance describes the destination without claiming the download has finished", () => {
+  assert.equal(exportDownloadHint(), "Saved to your downloads.");
+  assert.equal(exportDownloadHint("Paper.pdf"), "Exported Paper.pdf");
+  native.platform = "ipad";
+  try {
+    assert.equal(exportDownloadHint(), "In the share sheet, choose Save to Files, then On My iPad.");
+    native.localDownloads = true;
+    const path = "Find completed downloads in Files → On My iPad → Gamma → Downloads.";
+    assert.equal(exportDownloadHint("Paper.pdf"), path);
+    assert.equal(exportDownloadHint(), path);
+  } finally {
+    native.platform = "android";
+    delete native.localDownloads;
+  }
 });

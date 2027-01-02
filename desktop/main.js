@@ -24,7 +24,7 @@
 // attribute the preload mirrors so the chrome paints in the same theme, and
 // `/api/session` (public HTTP API) for the workspace list.
 
-const { app, BaseWindow, WebContentsView, Menu, Tray, Notification, clipboard, nativeImage, nativeTheme, session, shell, ipcMain, net, dialog, systemPreferences } = require('electron');
+const { app, BaseWindow, WebContentsView, Menu, Tray, Notification, clipboard, ClipboardItem, nativeImage, nativeTheme, session, shell, ipcMain, net, dialog, systemPreferences } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -654,7 +654,7 @@ function copyText(text) {
 let copiedFile = '';
 function copyFile(file) {
   copiedFile = file;
-  return process.env.GAMMA_SHELL_TEST ? Promise.resolve() : fileClipboard.putFile(file, { clipboard });
+  return process.env.GAMMA_SHELL_TEST ? Promise.resolve() : fileClipboard.putFile(file, { clipboard, ClipboardItem });
 }
 
 // The bar view over the content while a dropdown is open. The vault dialog

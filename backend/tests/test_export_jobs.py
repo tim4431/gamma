@@ -60,6 +60,25 @@ def lab(user):
     return pages
 
 
+def test_pdf_titles_get_one_extension_and_stay_unique_in_a_folder(user):
+    folder = make_folder(user, "PDF filenames")
+    for title in ["Paper", "Paper.PDF"]:
+        _pdf_page(user, title, "PDF filenames")
+    job = _export(user, folder=folder, mode="annotated-pdf")
+    with zipfile.ZipFile(io.BytesIO(_download(user, job).content)) as archive:
+        assert sorted(archive.namelist()) == ["Paper 2.pdf", "Paper.pdf"]
+
+
+def test_single_paper_and_zotero_downloads_keep_one_visible_pdf_name(user):
+    paper = _pdf_page(user, ".Journal.PDF", "Named downloads")
+    job = _export(user, page_id=paper["id"], mode="annotated-pdf", highlights=True, notes=False)
+    assert job["artifact"]["name"] == f"{slugify('Journal', paper['id'])}-annotated.pdf"
+    job = _export(user, page_id=paper["id"], mode="zotero-rdf", pdf=True)
+    assert not job["artifact"]["name"].startswith(".")
+    with zipfile.ZipFile(io.BytesIO(_download(user, job).content)) as archive:
+        assert [n.split("/")[-1] for n in archive.namelist() if n.endswith(".pdf")] == ["Journal.pdf"]
+
+
 def test_a_folder_as_annotated_pdfs_in_one_zip(user, lab):
     from pypdf import PdfReader
 

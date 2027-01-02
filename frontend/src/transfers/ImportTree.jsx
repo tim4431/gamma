@@ -97,7 +97,11 @@ function FileRow({ file, library, selected, onSelect, complete, link, boxOf }) {
     <FileIcon size={16} />
     <div className="importFileText">
       {linked ? <button type="button" className="importRowLink" aria-pressed={link.pressed === key}
-        onClick={() => link.onPick(key, file.name)}>{file.name}</button> : <span>{file.name}</span>}
+        onClick={event => {
+          // Safari leaves focus on the previous control when a button is clicked.
+          event.currentTarget.focus({ preventScroll: true });
+          link.onPick(key, file.name);
+        }}>{file.name}</button> : <span>{file.name}</span>}
       {library ? <small>{file.action === "skip" ? t("Already in library") : file.action === "merge" ? (complete ? t("Updated") : t("Update existing page")) : (complete ? t("Imported") : t("New page"))}
         {file.notes ? t(" · {notes} exported note{_s}", { notes: file.notes, _s: file.notes === 1 ? "" : "s" }) : ""}
         {file.attachments ? t(" · {n} attachment{_s}", { n: file.attachments, _s: file.attachments === 1 ? "" : "s" }) : ""}</small>

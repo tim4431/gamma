@@ -2,6 +2,7 @@ import { API, apiJson } from "../shared/lib/utils";
 import { uploadFile } from "../shared/lib/uploadParts";
 import { t, T } from "../shared/i18n/i18n.js";
 import { zipFolder } from "./folderZip.js";
+import { isZipFile } from "./fileRouting.js";
 
 // A Notion export goes to the Markdown reader too, which tells its dialect
 // itself (gamma/markdown_zip_dialects.py): the card and the title are its own.
@@ -24,7 +25,7 @@ export const reviewsImport = (source) => Object.hasOwn(FORMATS, source);
 export function importFormat(source, file) {
   const format = FORMATS[source];
   if (!format) throw new Error("Unsupported import source");
-  return source === "markdown" && !/\.zip$/i.test(file.name) ? { ...format, endpoint: "markdown-file" } : format;
+  return source === "markdown" && !isZipFile(file) ? { ...format, endpoint: "markdown-file" } : format;
 }
 // The dialog's source of a staged review's (an import job's params.source,
 // the endpoint, so a Notion review reopens as Markdown's).
