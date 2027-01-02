@@ -2194,7 +2194,7 @@ export async function chatNavigationScenarios(env) {
   // the server by a scripted stand-in model (scriptedModel), so the server's own rules decide what asks:
   // `say(text, calls, answer)` sends a message whose turn makes `calls` ([name, args], one after the other's
   // answer) and then answers `answer`; `answered(answer)` waits for that answer; `text(id)` reads a note.
-  async function reviewChat(pageId, ready, { suggestTours = false, voice = false } = {}) {
+  async function reviewChat(pageId, ready, { suggestTours = false, voice = false, voiceIntent = false } = {}) {
     const me = await reviewAccount();
     const model = await scriptedModel();
     const provider = (await me.api("/api/ai/providers", { method: "POST", body: { protocol: "openai",
@@ -2209,7 +2209,8 @@ export async function chatNavigationScenarios(env) {
       await model.close();
     };
     try {
-      if (voice) await voiceContext({ live: voice === "live", agent: { ctx, models: await me.api("/api/ai/models") } });
+      if (voice) await voiceContext({ live: voice === "live",
+        agent: { ctx, models: { ...await me.api("/api/ai/models"), voice_intent: voiceIntent } } });
       await ctx.addInitScript(() => localStorage.setItem("gamma-ai-login-check", "off"));
       const page = await openPage(ctx, `${server.base}/?ws=${me.ws}&page=${pageId}`);
       await page.locator(ready).first().waitFor();
@@ -3949,7 +3950,7 @@ export async function chatNavigationScenarios(env) {
 
   await step("chat navigation: voice mode uses Live reader shortcuts and searches the current paper for a related passage", async () => {
     const me = await reviewAccount();
-    const pages = Array.from({ length: 10 }, (_, i) => ["Section " + (i + 1)]);
+    const pages = Array.from({ length: 12 }, (_, i) => ["Section " + (i + 1)]);
     pages[1] = ["Sliding window method"];
     pages[9] = ["Sliding window error 1.4%, global error 1.18%"];
     const up = await me.upload("/api/uploads", makePdf(pages), "voice-paper.pdf", "application/pdf");
@@ -3958,11 +3959,12 @@ export async function chatNavigationScenarios(env) {
     // The note is in scope for a library search, but not for a search of the PDF.
     await me.api("/api/blocks", { method: "POST", body: { parent_id: paper, content: "Sliding window note" } });
     await until(async () => (await me.api("/api/search?q=sliding")).results.length >= 3, { what: "the note and both PDF hits indexed" });
-    const chat = await reviewChat(paper, '.pdfViewer [data-page="1"] .textLayer span', { voice: "live" });
+    const chat = await reviewChat(paper, '.pdfViewer [data-page="1"] .textLayer span', { voice: "live", voiceIntent: true });
     const { page } = chat;
-    const requests = [];
+    const requests = [], intents = [];
     page.on("request", (request) => {
       if (request.url().endsWith("/api/ai/chat")) requests.push(request.postDataJSON());
+      if (request.url().endsWith("/api/ai/voice/intent")) intents.push(request.postDataJSON());
     });
     try {
       const button = (name) => page.getByRole("button", { name, exact: true });
@@ -3976,12 +3978,31 @@ export async function chatNavigationScenarios(env) {
       await button("Start voice mode").click();
       await button("Start listening").click();
       await listening(page);
-      assert((await delegate("status", "What page am I on?")).includes("pages=10"));
-      for (const [id, words, at] of [["forward", "下一页", 2], ["absolute", "帮我翻到第 5 页", 5], ["back", "上一页", 4], ["first", "第一页", 1]]) {
+      assert((await delegate("status", "What page am I on?")).includes("pages=12"));
+      for (const [id, words, at, delta] of [
+        ["forward", "下一页", 2], ["absolute", "帮我翻到第 5 页", 5], ["back", "上一页", 4],
+        ["eleven", "翻到第十一页", 11], ["polite", "你能不能往上滚动两页", 9, -2],
+        ["down", "能不能再往下滚动两页？", 11, 2], ["indirect", "我想倒回去两张纸的位置", 9, -2],
+        ["first", "第一页", 1],
+      ]) {
+        const before = intents.length;
+        if (delta) chat.model.intent({ action: "turn_pdf_pages", args: { delta } });
         assert((await delegate(id, words)).includes("page=" + at));
         await until(async () => await current.inputValue() === String(at), { what: words });
+        assertEq(intents.length - before, delta ? 1 : 0, words + " intent checks");
+        if (delta) {
+          const check = intents.at(-1);
+          assertEq(check.text, words);
+          assertEq(Object.keys(check).sort().join(), "available,model,text", "no history, selections or document");
+          assert(check.available.includes("turn_pdf_pages") && !check.available.includes("highlight_selection"));
+          await page.locator(".chatVoiceActivity summary", { hasText: "Reader · AI intent · turn_pdf_pages" }).waitFor();
+        }
         assertEq(requests.length, 0, words + " bypasses AI Chat");
       }
+      chat.model.intent({ action: "clarify" });
+      assert((await delegate("unclear", "刚才那个方向再来一下")).includes("No action taken"));
+      assertEq(await current.inputValue(), "1", "uncertain intent leaves the reader alone");
+      await page.locator(".chatVoiceActivity summary", { hasText: "Please clarify" }).waitFor();
       assert((await delegate("read", "Read the second page.")).includes("Sliding window method"));
       assertEq(await current.inputValue(), "1", "reading a page leaves the reader in place");
       assert((await delegate("find", "Find the phrase sliding window.")).includes("page=2"));
@@ -3993,7 +4014,9 @@ export async function chatNavigationScenarios(env) {
       const answer = "**滑动窗口法的平均错误率为 1.4%，全局法为 1.18%。**";
       const cited = `${answer} [结果](/?page=${paper}&pdf_page=10) [方法](/?page=${paper}&pdf_page=2)`;
       chat.model.turn([["search_library", { query: "sliding" }]], cited);
+      chat.model.intent({ action: "chat" });
       const spoken = await delegate("related", "找相关内容");
+      assertEq(intents.at(-1).text, "找相关内容", "the model can choose Chat");
       assertEq(requests[0]?.voice_page, 10, "the agent gets the page from the start of the utterance");
       assertEq(requests[0].prompt, "找相关内容");
       const updates = await page.evaluate(() => window.rt.sent.filter((e) => e.delegation_id === "related"));
@@ -5554,6 +5577,7 @@ export async function chatNavigationScenarios(env) {
 // once the one before is answered, then says `answer`.
 function scriptedModel() {
   let calls = [], answer = "Done.", seq = 0;
+  let intent;
   const server = http.createServer((req, res) => {
     let raw = "";
     req.on("data", (chunk) => { raw += chunk; });
@@ -5582,7 +5606,9 @@ function scriptedModel() {
       } else said = chunk({ content: answer }) + chunk({}, "stop");
       if (!body.stream) {
         res.writeHead(200, { "Content-Type": "application/json" });
-        return res.end(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: "Review" }, finish_reason: "stop" }] }));
+        const content = intent ? JSON.stringify(intent) : "Review";
+        intent = null;
+        return res.end(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }] }));
       }
       res.writeHead(200, { "Content-Type": "text/event-stream" });
       res.end(`${said}data: [DONE]\n\n`);
@@ -5591,6 +5617,7 @@ function scriptedModel() {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({
     base: `http://127.0.0.1:${server.address().port}`,
     turn: (next, said) => { calls = next; answer = said; },
+    intent: (next) => { intent = next; },
     close: () => new Promise((closed) => server.close(closed)),
   })));
 }

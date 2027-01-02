@@ -7,6 +7,7 @@ import { panelCall } from "./voicePanels.js";
 import { translationCall } from "./voiceTranslation.js";
 import { askVoiceAgent, hasWords, parseVoiceCommand, readerCall } from "./voiceCommands.js";
 import { liveAnswer, liveProgress, readerResult } from "./liveContext.js";
+import { intentInput, intentResult } from "./voiceIntent.js";
 import { spokenAnswer } from "./spokenAnswer.js";
 
 const wordsOf = (parts) => parts.map((part) => part.delta).join("").trim();
@@ -55,7 +56,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
   const approvals = voiceApprovals(decideApproval);
   const library = voiceLibrary(), dialogue = liveDialogue();
   let input = [], output = [], through = -1, started;
-  let pending, settle, idle, reader, job, offered, scroll, serial = 0;
+  let pending, settle, idle, reader, intent, job, offered, scroll, serial = 0;
   let proposal, expiry, batch;
   let lastRequest, fallback, scopeReady = context?.()?.scopeReady !== false;
   let closed = false, muted = false, seeded = false;
@@ -66,6 +67,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     clearTimeout(idle);
     if (!job || muted) idle = setTimeout(end, 60000);
     update({ input: wordsOf(latest(input)), output: wordsOf(latest(output)), working: !!job,
+      ...(intent && { interpreting: true }),
       ...(proposal && { permissionPrompt: proposal.prompt }),
       ...(reader && { reader: reader.name }) });
   }
@@ -107,7 +109,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     if (pages.at(-1)?.page !== page) pages.push({ at: performance.now() - started, page });
   }
 
-  async function runReader(id, call) {
+  async function runReader(id, call, interpreted = false) {
     const request = new AbortController();
     reader = { name: call.name, request };
     changed();
@@ -119,7 +121,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     }
     if (request.signal.aborted) return;
     reader = null;
-    activity?.({ source: "reader", tool: call.name, error: result?.error, ...(detail && { detail }) });
+    activity?.({ source: "reader", tool: call.name, error: result?.error, ...(interpreted && { interpreted }), ...(detail && { detail }) });
     changed();
     if (result && !result.error && !muted && (call.name === "scroll_chat" || call.name === "scroll_pdf")) {
       scroll = { call, until: performance.now() + SCROLL_FOLLOWUP };
@@ -146,7 +148,32 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     };
     const call = readerCall(command, page, navigation) || panelCall(text, c?.recentNote)
       || translationCall(text, page) || library.command(text, c);
-    return { command, call };
+    return { command, call, last: navigation.last };
+  }
+
+  function cancelIntent() {
+    intent?.abort();
+    intent = null;
+  }
+
+  async function interpret(classify, data) {
+    const request = new AbortController();
+    intent = request;
+    changed();
+    const timeout = setTimeout(() => request.abort(), 6000);
+    let result;
+    try {
+      result = await classify(data, request.signal);
+    } catch {
+      // A failed check must not unexpectedly start a full Chat task.
+      result = null;
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (intent !== request) return { action: "cancelled" };
+    intent = null;
+    changed();
+    return request.signal.aborted ? null : intentResult(data, result, tools());
   }
 
   function recover() {
@@ -279,7 +306,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     if (decision) return applyDecision(id, decision, start);
   }
 
-  function dispatch() {
+  async function dispatch() {
     const { id, at, completed } = pending;
     pending = null;
     // Ordinary requests end at the delegation offset. During approval the
@@ -296,7 +323,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
       if (completed) return deliver(completed.id, completed.content);
       // Live can delegate again while narrating an answer, with a fresh ID
       // and offset but no new caller speech. Never replay or prompt over it.
-      if (!any && lastRequest != null && (job || reader || at - lastRequest <= DUPLICATE_WINDOW)) {
+      if (!any && lastRequest != null && (job || reader || intent || at - lastRequest <= DUPLICATE_WINDOW)) {
         activity?.({ source: "live", ignored: true });
         return;
       }
@@ -330,7 +357,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
       return decide(id, decision, matches ? start : NaN);
     }
     const page = pages.findLast((item) => item.at <= start)?.page;
-    const { command, call } = route(text, page);
+    const { command, call, last } = route(text, page);
     scroll = null;
     if (command.type === "stop") return end();
     if (stopChat(text)) {
@@ -364,6 +391,33 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     if (call) {
       if (completed) deliver(completed.id, completed.content);
       return runReader(id, call);
+    }
+    // Only classify speech already headed to Chat, including a recovered
+    // handoff. An explicit "ask in chat" always bypasses this check.
+    const c = context?.();
+    const data = command.text === text && c?.interpret && intentInput(text, tools(), last);
+    if (data) {
+      // A correction can already be in the buffer by the time the earlier
+      // delegation settles. Treat it like new speech during the check.
+      if (clearSpeech(more)) {
+        changed();
+        if (completed) deliver(completed.id, completed.content);
+        return;
+      }
+      const active = job;
+      const choice = await interpret(c.interpret, data);
+      if (choice?.action === "cancelled" || closed || muted || !scopeReady || approvals.pending() || proposal || active !== job) return;
+      if (choice?.action !== "chat" && completed) deliver(completed.id, completed.content);
+      if (choice?.call) {
+        if (choice.action.includes("_pdf") && page !== currentPage()) {
+          return append("commentary", id, "The page changed. No navigation was applied.");
+        }
+        return runReader(id, choice.call, true);
+      }
+      if (!choice || choice.action === "clarify") {
+        activity?.({ source: "live", error: choice ? "ambiguous" : "intent" });
+        return append("commentary", id, "No action taken. Ask the caller to clarify the request or say ask in chat.");
+      }
     }
     if (job) {
       changed();
@@ -420,6 +474,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
       if (user && e.start_ms <= through) return;
       if (e.event_id && seen.has(e.event_id)) return;
       if (e.event_id) seen.add(e.event_id);
+      if (user && intent && hasWords(e.delta.trim(), true)) cancelIntent();
       if (!muted) dialogue.add(user ? "caller" : "live", e);
       const parts = user ? input : output;
       // Bind the decision to the unique waiting card at caption arrival
@@ -463,6 +518,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
       return release;
     },
     documentChanged(ready) {
+      cancelIntent();
       clearProposal();
       if (job) job.papers = null;
       batch = null;
@@ -560,6 +616,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
       // request on unmute. The disabled microphone track sends silence.
       through = Math.max(through, performance.now() - started, pending?.at ?? -1, input.at(-1)?.end_ms ?? -1);
       if (value) {
+        cancelIntent();
         if (job) job.papers = null;
         clearProposal();
         batch = null;
@@ -576,6 +633,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     },
     dispose() {
       closed = true;
+      cancelIntent();
       clearProposal();
       batch = null;
       clearTimeout(fallback);

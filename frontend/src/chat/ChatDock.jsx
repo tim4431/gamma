@@ -2017,8 +2017,13 @@ export default function ChatDock({
     }
   }
   function voiceContext(readerApproval) {
+    const chat = !onComputer && canTakeQueued && voiceRole?.state !== "missing";
     return {
       live: voiceEngine === "live", papers: pickerPages, panels: !onComputer && voicePanels,
+      chat,
+      interpret: chat && toolsEnabled && aiInfo?.voice_intent ? (input, signal) =>
+        apiJson(`${API}/ai/voice/intent`, { method: "POST", headers: JSON_HEADERS, signal,
+          body: JSON.stringify({ ...input, model: voiceModel || "" }) }) : null,
       history: onComputer ? [] : transcriptMessages,
       policy: !onComputer && !readOnly && toolsEnabled && loadedFor === chatKey ? {
         ...permissions,
@@ -2042,7 +2047,6 @@ export default function ChatDock({
       links: recentSources(transcriptMessages),
       selected: [...pdfSelections, cursorChip?.sel]
         .filter((s) => s?.text && s.kind !== "ink").map((s) => s.text).join("\n"),
-      chat: !onComputer && canTakeQueued && voiceRole?.state !== "missing",
       document: !!focusedBlockId && !folderChat,
       agentHistory: transcriptMessages.some((m) => m.role === "ai" && m.actions?.length && !m.error),
       customPrompt: !!(chatSystem?.trim() || (toolsEnabled && agentSystem?.trim())),

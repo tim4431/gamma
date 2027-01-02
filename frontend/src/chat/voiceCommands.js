@@ -19,7 +19,9 @@ export function askVoiceAgent(text, context) {
   if (!context.chat) return false;
   // A named reader shortcut should reach Realtime's reader tools too,
   // even in a document where an unrecognized request goes to the agent.
-  if (readerCall({ type: "ask", text })) return false;
+  const command = parseVoiceCommand(text);
+  if (command.type === "ask" && command.text !== text.trim()) return true;
+  if (readerCall(command)) return false;
   const phrase = text.normalize("NFKC").toLowerCase().trim().replace(/[.!?。]+$/, "")
     .replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/, "")
     .replace(/^(?:请帮我|请|帮我|麻烦你)\s*/, "");

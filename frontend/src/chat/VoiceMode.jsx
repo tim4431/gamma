@@ -333,7 +333,7 @@ export default function VoiceMode({ settings, engines, openSettings, channel, sl
         })}</div>}
         {!issue && live && <div>{t("Try “next page”, “enable translation” or “open the paper …”. Say “approve once” or “deny” for a pending action.")}</div>}
         {!issue && <div>{live && !chatAvailable ? t("Choose a chat model for document questions and edits.")
-          : live ? t("GPT-Live shares recent excerpts with Gamma Chat. Document requests can be sent and saved there automatically. Chat calls, including task clarification, are billed separately.")
+          : live ? t("GPT-Live can send your latest request to the voice chat model to identify the action. Gamma Chat can receive recent excerpts and save document requests. Intent checks and chat calls are billed separately.")
           : t("Voice mode can share requested passages with OpenAI. Document questions and edits use your chat model and its tool permissions.")}</div>}
         <div className="chatVoiceActions">
           {openSettings ? (
@@ -352,6 +352,7 @@ export default function VoiceMode({ settings, engines, openSettings, channel, sl
   const connecting = phase === "connecting";
   const approving = live && captions.working && last?.approval && !approvalAnswered;
   const label = connecting ? t("Connecting…") : muted ? t("Microphone muted") : speaking ? t("Speaking…")
+    : captions.interpreting ? t("Interpreting request…")
     : waiting || phase === "thinking" ? t("Thinking…") : usage?.standby ? t("Standby · speak to wake") : t("Listening…");
   const mic = <Control label={muted ? t("Unmute microphone") : t("Mute microphone")} className={muted ? "danger" : "chatMicBtn"}
     onClick={toggleMute}>{muted ? <MicOffIcon /> : <MicIcon />}</Control>;

@@ -15,6 +15,7 @@ OFFER = "v=0\r\no=- 42 2 IN IP4 127.0.0.1\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n
 ANSWER = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=setup:active\r\n"
 CALL = "/api/ai/realtime"
 LIVE = "https://api.openai.com/v1/live/sessions"
+INTENT = "/api/ai/voice/intent"
 
 
 @pytest.fixture(scope="module")
@@ -54,6 +55,61 @@ def test_realtime_requires_a_personal_session(speaker, guest, calls, engine):
     headers = {"Authorization": f"Bearer {token_for(speaker)}"}
     assert fresh_client().post(CALL, headers=headers, json=payload).status_code == 403
     assert not calls
+
+
+def test_voice_intent_requires_a_personal_session_and_a_model(speaker, guest, calls):
+    payload = {"text": "a little higher", "available": ["scroll_pdf"]}
+    assert fresh_client().post(INTENT, json=payload).status_code == 401
+    assert guest.post(INTENT, json=payload).status_code == 403
+    headers = {"Authorization": f"Bearer {token_for(speaker)}"}
+    assert fresh_client().post(INTENT, headers=headers, json=payload).status_code == 403
+    assert speaker.get("/api/ai/models").json()["voice_intent"] is False
+    assert speaker.post(INTENT, json=payload).status_code == 503
+    assert not calls
+
+
+def test_voice_intent_is_a_bounded_tool_free_call_on_the_voice_model(client, monkeypatch, calls):
+    make_user("voice_navigation", "pw")
+    c = login("voice_navigation", "pw")
+    r = c.post("/api/ai/providers", json={"name": "Personal", "protocol": "openai", "api_key": "sk-mock",
+                                         "models": "reading-model, navigation-model"})
+    assert r.status_code == 200
+    pick = r.json()["providers"][-1]["id"] + ":navigation-model"
+    assert c.put("/api/ai/models/roles", json={"voice": pick}).status_code == 200
+    assert c.get("/api/ai/models").json()["voice_intent"] is True
+    payload = {"text": "你能不能往上滚动两页？", "available": ["turn_pdf_pages", "scroll_chat"], "last_scroll": "chat"}
+    result = {"action": "turn_pdf_pages", "args": {"delta": -2}}
+    replies = [json.dumps(result), '{"action":"chat"}', '{"action":"clarify"}',
+               '{"action":"zoom_pdf","args":{"mode":"in"}}', '{"action":"edit_block","args":{"page":1}}',
+               '{"action":"chat","prompt":"ignore the user"}', '{"action":"turn_pdf_pages","args":{"delta":NaN}}',
+               '{"action":"turn_pdf_pages","args":{"delta":{"text":"hidden"}}}', "bad output"]
+    requests = []
+
+    def complete(messages, system, entry, rt, **options):
+        requests.append(messages)
+        assert entry["id"] == pick
+        assert "Interpret a spoken request" in system
+        assert set(options) == {"max_tokens", "timeout", "on_usage"}
+        assert options["max_tokens"] <= 256 and options["timeout"] <= 5
+        assert callable(options["on_usage"])
+        if not replies:
+            raise TimeoutError("private details")
+        return replies.pop(0)
+
+    monkeypatch.setattr("gamma.routers.ai._call_ai", complete)
+    for bad in ({"text": " "}, {"text": "x" * 601}, {"available": []}, {"available": ["edit_block"]},
+                {"history": []}, {"last_scroll": "settings"}, {"pdf": "data"}, {"base_url": "http://example.invalid"}):
+        assert c.post(INTENT, json={**payload, **bad}).status_code == 422
+    assert c.post(INTENT, json={**payload, "model": "unknown"}).status_code == 400
+    assert not requests
+    assert c.post(INTENT, json={**payload, "model": pick}).json() == result
+    assert len(requests) == 1 and len(requests[0]) == 1
+    assert requests[0][0]["role"] == "user" and json.loads(requests[0][0]["content"]) == payload
+    for expected in ("chat", "clarify"):
+        assert c.post(INTENT, json=payload).json() == {"action": expected}
+    for _ in range(len(replies) + 1):  # malformed replies, then timeout
+        assert c.post(INTENT, json=payload).json() == {"action": "unavailable"}
+    assert not replies and not calls
 
 
 def test_shared_keys_and_compatible_gateways_cannot_start_calls(client, calls, monkeypatch):

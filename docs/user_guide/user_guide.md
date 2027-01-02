@@ -403,7 +403,7 @@ Add your own OpenAI API key under **Settings → AI → Models**. Under **Voice 
 
 For GPT-Live, you can also use the waveform in the app toolbar or press **Ctrl+Alt+V** (**⌘⌥V** on Mac). All three open the same call.
 
-Try “Next page”, “Go to page five” or “Open the outline”. These commands go straight to the reader or panel. A request like “Go to page five and explain the diagram” goes to AI Chat.
+Try “Next page” or “Open the outline” for an immediate shortcut. From page 11, “Scroll up two pages” takes you to page 9. “Scroll up two screens” moves by twice the height of the view. A request like “Go to page five and explain the diagram” goes to AI Chat.
 
 | Choose | How it works |
 |---|---|
@@ -424,9 +424,11 @@ To jump to exact words, say “find the phrase sliding window”, then “next m
 
 To choose the model Gamma Chat uses for spoken questions, go to **Settings → AI → Models → [What each task uses](#what-each-task-uses) → Voice chat model**. It follows Chat by default. Agents on your computer keep their own model settings.
 
+With GPT-Live and Gamma Chat tools enabled, you can phrase a request naturally, such as “Could you take me back a couple of pages?” For requests outside the shortcuts, your voice chat model can make a short, separately billed call to identify a page turn, scroll, zoom or panel change. It receives the current words, available actions and recent scroll target. The voice cost estimate excludes this check. **Reader · AI intent** in **Voice activity** marks an action selected this way. It uses your current permissions and leaves the chat transcript alone. If Gamma can’t identify the action, rephrase it or say “ask in chat” to skip the check.
+
 With GPT-Live, try “explain Figure 3”, then “just the dashed line” while Gamma AI is working. If the reply can still take your correction, it appears in the same chat. If it misses the reply, check chat and ask again.
 
-GPT-Live and Gamma Chat share recent context. With read permission, Live can pick up where your latest chat messages left off. Gamma Chat can refer to several exchanges from the call, even if you talked directly with Live. For “which paper does it cite?”, your voice chat model can make one extra paid call to identify what you mean.
+GPT-Live and Gamma Chat share recent context. With read permission, Live can pick up where your latest chat messages left off. Gamma Chat can refer to several exchanges from the call, even if you talked directly with Live. After a question goes to Chat, your voice chat model can make a separate paid call to clarify references such as “which paper does it cite?”
 
 When GPT-Live sends a more specific task with your question, the chat bubble shows that **GPT-Live task**. Select **Original words** to check the speech recognition. Both are saved with the message and searchable in the conversation. Copy takes the task. Edit and re-send starts from your own words, which take precedence. If there’s no separate task, the bubble shows your words directly.
 

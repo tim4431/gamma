@@ -1794,11 +1794,27 @@ call controls in a floating capsule. Its `VoiceOrb` uses the same input and
 output meter as the docked view. Mute and reduced motion suspend animation.
 The chevron expands the controls independently. Returning to Chat reuses the call.
 
-Single-purpose navigation such as “next page” or “go to page five” runs
-through `chat/voiceCommands.js` and the active PDF reader. Panel commands
-use `chat/voicePanels.js`. Both paths check permissions before acting and
-leave the chat transcript and any running reply alone. A combined request
-to turn a page and explain a figure goes to Chat.
+Shortcuts such as “next page” and “open notes” use `chat/voiceCommands.js`
+and `chat/voicePanels.js` without another model call. A client delegation
+carries no tool arguments. Before asking or steering Gamma Chat, the client
+can send an unfamiliar request such as “你能不能往上滚动两页？” to
+`POST /api/ai/voice/intent`. This includes eligible recovered handoffs.
+An explicit “ask in chat” skips this step. Computer agents, older servers
+without `voice_intent`, disabled tools and requests over 600 characters
+keep their existing routes.
+
+The endpoint uses the voice chat model and records one short text call.
+It sees only the current phrase, available view actions and optionally the
+last scroll target. It has no tools. It can suggest one relative page turn
+(`delta: -2` here), absolute page, PDF or transcript scroll, zoom or panel
+change. A request to explain a figure or combine navigation with analysis
+belongs to Chat. Only the caller's words can become the new Chat request.
+For uncertainty, invalid output or timeout the client asks for clarification.
+`chat/voiceIntent.js` checks the proposed action against the original offer
+and the current `voiceTools` schemas. The normal tool runner enforces
+permissions. A new utterance, mute, document switch or hangup cancels a
+pending check. If the page changes, drop a late PDF action. Successful
+navigation leaves the transcript and any running reply alone.
 
 - [Client delegation](https://developers.openai.com/api/docs/guides/live-delegation)
   supplies a task ID and timestamp. Match the latest caller phrase up to the event's
@@ -1824,8 +1840,8 @@ to turn a page and explain a figure goes to Chat.
   omit quotes, plus numbered pages and citations (“the second citation”).
   Realtime routing checks the same shortcuts before defaulting to Chat.
   A highlight requires explicit approval and the same selection when
-  the user confirms. Other delegated
-  requests go to the selected agent. A computer agent gets the request
+  the user confirms. After navigation checks, other delegated
+  tasks go to the selected agent. A computer agent gets the request
   only after the user confirms the words and keeps its own permissions.
 - Live adds four client tools. `scroll_chat` moves the transcript and uses
   the same bottom-follow flag as a wheel gesture. `show_panel` reveals Chat

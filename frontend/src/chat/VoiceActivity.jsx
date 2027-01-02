@@ -26,12 +26,14 @@ function repeatRequest(reason) {
 
 // Keep the display separate from the summaries sent to Live. Never
 // retain passages, spoken requests or tool arguments in this list.
-export function activityRow({ source, tool, action, error, problem, detail, reason, ignored, noTools, permission }) {
+export function activityRow({ source, tool, action, error, problem, detail, reason, ignored, noTools, permission, interpreted }) {
   const name = source === "reader" ? t("Reader") : source === "live" ? "GPT-Live" : t("AI Chat");
-  const label = [name, tool || action?.tool].filter(Boolean).join(" · ");
+  const label = [name, interpreted && t("AI intent"), tool || action?.tool].filter(Boolean).join(" · ");
   if (permission) return { label, message: t("Permissions updated"), detail: permissionSummary(permission, true), notice: true };
   if (ignored) return { label, message: t("Skipped a duplicate handoff with no new speech."), ignored: true };
   if (error === "unclear") return { label, message: repeatRequest(reason), notice: true };
+  if (error === "ambiguous") return { label, message: t("Please clarify the action you want."), notice: true };
+  if (error === "intent") return { label, message: t("Couldn’t identify the action. Rephrase or say “ask in chat”."), failed: true };
   if (noTools && !error) return { label, message: t("No tools used"), notice: true };
   if (action) {
     const failed = !!(action.error || action.declined);

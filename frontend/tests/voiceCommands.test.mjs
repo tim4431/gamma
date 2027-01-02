@@ -54,11 +54,13 @@ test("delegated reader commands cover the tool set and leave ambiguous requests 
   ]) {
     const command = parseVoiceCommand(text);
     assert.deepEqual(readerCall(command, 10), { name, arguments: JSON.stringify(args) }, text);
-    if (command.type === "ask") assert.equal(askVoiceAgent(text, context), false, text);
+    assert.equal(askVoiceAgent(text, context), false, text);
     reached.add(name);
   }
   assert.deepEqual(reached, new Set(voiceTools(context).map((t) => t.name).filter((name) => name !== "ask_chat")));
   for (const text of ["Find related content", "Show me the derivation", "Read this page and explain",
+    "你能不能不要往上滚动两页？", "你能不能告诉我怎么往上滚动两页？", "能不能往上滚动两页，再解释图 2？",
+    "你能不能高亮这段话？", "你能不能往上滚动两页会看到什么？", "Could you scroll up two pages and explain it?",
     "Find the word induction and explain it", "Find the phrase proof and highlight it",
     "Read the tenth page and translate it", "Open the second citation and delete it",
     "打开第二个引用然后删掉它", "Find “x” and highlight it", "What happens if I zoom in?", "查找相关内容"]) {

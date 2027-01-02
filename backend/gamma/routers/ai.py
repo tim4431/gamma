@@ -38,7 +38,7 @@ from ..ai_agent import AgentLoop, ApprovalGate, Conversation, Helper, PaperWait
 from ..ai_tools import extensions as extension_tools
 from ..ai_tools.base import READ_CHARS_MAX
 from ..ai_tools.prompt import AGENT_PROMPT, CITATION_PROMPT, agent_system
-from ..ai_voice import SpokenTurn, plan_handoff, spoken_context, voice_context
+from ..ai_voice import SpokenTurn, VoiceIntentRequest, navigation_intent, plan_handoff, spoken_context, voice_context
 from ..ai_tools.registry import (
     DATED_TOOLS,
     chat_tools,
@@ -641,6 +641,7 @@ def ai_models(request: Request):
         # so a new client needs an explicit signal before it can start Live.
         "realtime": voice,
         "voice_engines": ["live", "realtime"] if voice else [],
+        "voice_intent": voice and rt["enabled"],
         # The connection dictation goes through with the chat model as the
         # hint (ai_settings.transcriber_of), null when none can take it:
         # the Speech to text row of Settings → AI → Models names it.
@@ -1518,6 +1519,24 @@ class _NoVoiceRedirects(HTTPRedirectHandler):
 def _audio_sdp(sdp: str) -> bool:
     return (sdp.startswith(("v=0\r\n", "v=0\n")) and "\nm=audio " in sdp and "\0" not in sdp
             and "\nm=video " not in sdp and len(sdp.encode()) <= _SDP_LIMIT)
+
+
+@router.post("/ai/voice/intent")
+def ai_voice_intent(payload: VoiceIntentRequest, request: Request):
+    """A bounded text classification on the voice task model, outside the chat loop."""
+    user_id = require_personal_user_id(request, "Voice intent needs a personal session.")
+    rt = require_ai_runtime(user_id)
+    entry = _resolve_model(rt, payload.model, "voice")
+
+    def classify(messages, system):
+        return _call_ai(messages, system, entry, rt, max_tokens=256, timeout=5,
+                        on_usage=ai_usage.recorder("chat", entry, rt))
+
+    try:
+        return navigation_intent(payload, classify)
+    except (UpstreamError, OSError, http.client.HTTPException):
+        # Let the caller explicitly request Chat if this short pass failed.
+        return {"action": "unavailable"}
 
 
 # Keep the existing wire path for installed clients of both engines.
