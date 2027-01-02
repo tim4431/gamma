@@ -17,7 +17,7 @@
    controls have to share a narrow composer. */
 @container composer (max-width: 395px) {
   .chatPermissionChip .uiSelectChev { display: none; }
-  .chatVoice[data-speaking] .chatPermissionChip .uiSelectLabel > span { display: none; }
+  .chatVoiceLive .chatPermissionChip .uiSelectLabel > span { display: none; }
   .chatVoice .chatPermissionChip .uiSelectBtn { padding-inline: var(--space-2); }
 }
 @container composer (max-width: 306px) {

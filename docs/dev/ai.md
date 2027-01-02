@@ -1685,6 +1685,18 @@ composer open the same call. `WorkspaceVoice` in `chat/VoiceMode.jsx` lives
 above the dock. The active ChatDock publishes its committed actions, scope
 and a slot for the controls. Only the controls move between that slot and
 the floating panel. Realtime stays local to its composer.
+The `live` item in `app/topbarItems.js` uses the same command in the
+account menu when hidden. Its **During a call** mode follows the window's
+call, including while Chat is covered or closed.
+
+`chat/LiveDock.jsx` owns just the **Call details** disclosure. The clock,
+voice estimate, microphone, permissions and end button stay with the
+current status. The compact caption follows the latest speaker by session
+timestamp. The drawer shows both captions, the document, automatic cursor
+context, activity and the connection's billing breakdown. Moving the
+composer's existing cursor chip keeps the same removal action. A pending
+decision, stop action or latest failure stays visible outside the drawer.
+
 Settings → AI → Models → Voice stores `voiceModeEnabled`, `voiceEngine`
 and `liveCheckUnanswered` in this browser. `chat/voiceEngines.js` defaults to GPT-Live. Keep saved
 choices, including Realtime settings written by older browsers on first use.
@@ -1933,8 +1945,8 @@ the usual permissions and leave any running reply alone.
   not count as a failed tool. Record local results before filtering audio
   updates so a failed tool stays visible during a correction and after
   the six routine updates. The list keeps tool names and failure details
-  in component state. The summary distinguishes earlier failures from
-  the latest result. It clears on retry or exit. Local error text never
+  in component state. Earlier failures leave an indicator on **Call details**
+  after a successful action. The log clears on retry or exit. Local error text never
   goes into the audio updates. A chat action's regular step still has
   its arguments and output in the saved conversation.
 - Strip Markdown and citation links from the final answer. Estimate a

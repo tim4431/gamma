@@ -12773,7 +12773,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     split: paneSplit,
     guide: guide.running || !!guide.offer,
     open: openPopover,
-    active: { tasks: !!tasks.badge, inbox: inbox.unread > 0, sync: true, extensions: extensions.launchers.length > 0 },
+    active: { tasks: !!tasks.badge, inbox: inbox.unread > 0, sync: true, live: !!workspaceVoice.call, extensions: extensions.launchers.length > 0 },
   }), toolbars.room);
   const barAt = Object.fromEntries(barPlaces.map((x) => [x.id, x.at]));
   // An item has a button, on the bar or on the panes' strips; else it is a
@@ -12812,6 +12812,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     search: () => !hasButton("search") && (
       <CommandMenuItem key="search" id="app.search" ctx={appCmdRef.current} bindings={keybindings}
         onClick={() => setOpenPopover("search")} />
+    ),
+    live: () => liveLauncher && !hasButton("live") && (
+      <CommandMenuItem key="live" id={TOPBAR.item("live").command} ctx={appCmdRef.current} bindings={keybindings}
+        onPointerEnter={WorkspaceVoice.preload} onRun={() => setOpenPopover(null)} />
     ),
     share: () => !shareHasButton && (sharesPage ? commandRow("app.share") : folderShareable && (
       <MenuItem key="share" icon={LinkIcon} onClick={() => openFolderShare(folderFilter)}>{t("Share this folder")}</MenuItem>
@@ -13041,6 +13045,14 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       </span>
     ) : null),
     view: () => (hasButton("view") ? renderOverflowMenu(false) : null),
+    live: () => liveLauncher && hasButton("live") && (
+      <button className="iconBtn" type="button" aria-label={t("GPT-Live")} title={t("GPT-Live")}
+        aria-pressed={!!workspaceVoice.call} onMouseDown={keepSelection} onClick={workspaceVoice.open}
+        onPointerEnter={WorkspaceVoice.preload} onFocus={WorkspaceVoice.preload}>
+        <VoiceIcon size={16} />
+        <span className="barLabel">{t("GPT-Live")}</span>
+      </button>
+    ),
     extensions: () => (extensionsButton ? (
       <ExtensionsMenu host={extensions} launchers={launchers} top={topBar} open={openPopover === "extensions"}
         onToggle={() => setOpenPopover((p) => (p === "extensions" ? null : "extensions"))}
@@ -13199,14 +13211,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const topbarActions = (
     <>
       {barPlaces.filter((x) => x.at !== "pane").map(barItem)}
-      {liveLauncher && (
-        <button className="iconBtn" type="button" aria-label={t("GPT-Live")} title={t("GPT-Live")}
-          aria-pressed={!!workspaceVoice.call} onMouseDown={keepSelection} onClick={workspaceVoice.open}
-          onPointerEnter={WorkspaceVoice.preload} onFocus={WorkspaceVoice.preload}>
-          <VoiceIcon size={16} />
-          {isPhone && <span className="barLabel">{t("GPT-Live")}</span>}
-        </button>
-      )}
       {accountButton}
     </>
   );
@@ -13601,7 +13605,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const barTarget = {
     topbar: () => ({
       ...topBar, phone: isPhone, words: BAR_WORDS[isPhone ? "phone" : "topbar"],
-      offered: topBar.value.order.filter((id) => (id === "sync" ? syncs : !topBar.bar.item(id).account || inbox.enabled)),
+      offered: topBar.value.order.filter((id) => (id === "sync" ? syncs : id === "live" ? liveLauncher
+        : !topBar.bar.item(id).account || inbox.enabled)),
       // the extensions are rows of the account menu while their own is off the bar
       ...(extensionsButton ? null : { hideWords: { extensions: BAR_WORDS[isPhone ? "phone" : "topbar"].zones.menu[1] } }),
       own: ({ launcher }, close) => launcher && [

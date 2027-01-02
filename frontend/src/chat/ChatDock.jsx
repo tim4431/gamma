@@ -102,7 +102,6 @@ import { GAMMA, agentChoice, agentLabel, asksNewChat, gammaAgent, newChatQuestio
 import { canRecord, createRecorder, gestureContext } from "../recording/recorder.js";
 import { LazyBoundary, lazySurface } from "../shared/ui/lazy.jsx";
 import { voiceTaskOf } from "./liveDialogue.js";
-import { recentSources } from "./voiceTools.js";
 import { recentNote, scrollTranscript } from "./voicePanels.js";
 import { transcribeSpeech } from "./voiceRecording.js";
 import { transcriptionLanguage } from "../recording/recording.js";
@@ -2043,7 +2042,6 @@ export default function ChatDock({
         return scrollTranscript(chatScrollRef.current, chatStickRef, args);
       },
       back: onVoiceBack, openPage: onOpenPage,
-      links: recentSources(transcriptMessages),
       selected: [...pdfSelections, cursorChip?.sel]
         .filter((s) => s?.text && s.kind !== "ink").map((s) => s.text).join("\n"),
       document: !!focusedBlockId && !folderChat,
@@ -2773,6 +2771,23 @@ export default function ChatDock({
     </span>
   ) : null;
 
+  // Keep the same preview, clipping notice and opt-out in the Live dock
+  // as in the text composer. Only the presentation moves during a call.
+  const cursorContext = attaches && cursorChip && (cursorChip.sel ? (
+    <SelChip kind="isCursor" icon="selection" auto label={t("Selection in this note")} text={cursorChip.sel.text}
+      cut={keptOf(cursorChip.sel)}
+      title={[t("The text you selected in this note — the assistant changes only this part."), keptHint(cursorChip.sel), cursorChip.sel.text.slice(0, 2000)].filter(Boolean).join("\n\n")}
+      onRemove={() => setCursorOff(cursorChip.id)}
+      removeTitle={t("Don't send the selection with this message")} />
+  ) : (
+    <SelChip kind="isCursor" icon="cursor" auto label={t("Block at your cursor")}
+      note={t("added automatically, × to leave out")} text={cursorChip.text}
+      title={`${t("Your cursor is on this block — it rides with the message, so \"this block\" means it.")}\n\n${cursorChip.text}`}
+      onRemove={() => setCursorOff(cursorChip.id)}
+      removeTitle={t("Don't send the cursor block with this message")} />
+  ));
+  const liveCursor = voice && voiceModeEnabled && voiceEngine === "live" && cursorContext;
+
   return (
     <>
     <InWindowHeader actions={actions} leadingAction={agentPicker}>{headerContent}</InWindowHeader>
@@ -2958,7 +2973,7 @@ export default function ChatDock({
         onSubmit={(e) => { e.preventDefault(); sendChatMessage(); }}
         onMouseDown={(e) => { if (e.target.closest("button")) e.preventDefault(); }}
       >
-        {pdfSelections.length || chatQuotes.length || (attaches && (chatNotes?.length || cursorChip)) ? (
+        {pdfSelections.length || chatQuotes.length || (attaches && chatNotes?.length) || (cursorContext && !liveCursor) ? (
           <div className="chatSelChips">
             {chatQuotes.map((q, i) => (
               <SelChip key={`q${i}`} kind="isQuote" icon="quote" text={q}
@@ -2967,21 +2982,7 @@ export default function ChatDock({
                 onRemove={() => setChatQuotes((prev) => prev.filter((_, j) => j !== i))}
                 removeTitle={t("Remove this quote")} />
             ))}
-            {attaches && cursorChip ? (
-              cursorChip.sel ? (
-                <SelChip kind="isCursor" icon="selection" auto label={t("Selection in this note")} text={cursorChip.sel.text}
-                  cut={keptOf(cursorChip.sel)}
-                  title={[t("The text you selected in this note — the assistant changes only this part."), keptHint(cursorChip.sel), cursorChip.sel.text.slice(0, 2000)].filter(Boolean).join("\n\n")}
-                  onRemove={() => setCursorOff(cursorChip.id)}
-                  removeTitle={t("Don't send the selection with this message")} />
-              ) : (
-                <SelChip kind="isCursor" icon="cursor" auto label={t("Block at your cursor")}
-                  note={t("added automatically, × to leave out")} text={cursorChip.text}
-                  title={`${t("Your cursor is on this block — it rides with the message, so \"this block\" means it.")}\n\n${cursorChip.text}`}
-                  onRemove={() => setCursorOff(cursorChip.id)}
-                  removeTitle={t("Don't send the cursor block with this message")} />
-              )
-            ) : null}
+            {!liveCursor && cursorContext}
             {pdfSelections.map((s, i) => (
               <SelChip key={`p${i}`} text={s.text} icon="passage"
                 label={s.line ? linesLabel(s.line, s.end)
@@ -3069,7 +3070,7 @@ export default function ChatDock({
             {t("Cancel")}
           </button>}>
             <VoiceView channel={channel} destination={voiceDestination} pdfFile={pdfFile} url={doc?.url} agentId={agent.id}
-              settings={voiceSettings} engines={engines}
+              settings={voiceSettings} engines={engines} cursor={liveCursor} messages={transcriptMessages}
               reveal={!active ? reveal : null} title={pageTitle}
               scope={chatKey} scopeReady={loadedFor === chatKey}
               computer={onComputer} chatAvailable={!!(onComputer || (canTakeQueued && voiceRole?.state !== "missing"))} pdfRef={voicePdfRef}

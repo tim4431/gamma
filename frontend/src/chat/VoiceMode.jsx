@@ -4,7 +4,6 @@ import { t } from "../shared/i18n/i18n.js";
 import { useStableActions } from "../shared/lib/stableActions.js";
 import { ChevronDownIcon, ChevronUpIcon, MicIcon, MicOffIcon, StopIcon, XIcon } from "../shared/ui/Icons";
 import { keepSelection } from "../shared/ui/press.js";
-import { fmtClock } from "../replay/clock.js";
 import { runVoiceReader } from "../pdf/voiceReader.js";
 import { VOICE_ENGINES } from "./voiceEngines.js";
 import { canCall, openVoice } from "./voiceSession.js";
@@ -13,8 +12,9 @@ import { LIVE_INITIAL_SECONDS, LIVE_RATES } from "./liveUsage.js";
 import { fmtCost, fmtPrice } from "./tokenUsage.js";
 import { askVoiceAgent } from "./voiceCommands.js";
 import { realtimeTurns } from "./realtimeTurns.js";
-import { runVoiceTool, voiceTools } from "./voiceTools.js";
+import { recentSources, runVoiceTool, voiceTools } from "./voiceTools.js";
 import { activityRow, latestActivity, VoiceActivity } from "./VoiceActivity.jsx";
+import LiveDock from "./LiveDock.jsx";
 import VoiceOrb from "./VoiceOrb.jsx";
 
 // Changing engines changes the billing and microphone behavior.
@@ -28,32 +28,16 @@ function pdfFeedback(result) {
   return t("Open a PDF to use this command.");
 }
 
-function Control({ label, onClick, children, className = "" }) {
+function Control({ label, onClick, children, pressed, className = "" }) {
   return (
     <button type="button" className={"uiBtn chatCircleBtn " + className}
-      aria-label={label} title={label} onMouseDown={keepSelection} onClick={onClick}>
+      aria-label={label} title={label} aria-pressed={pressed} onMouseDown={keepSelection} onClick={onClick}>
       {children}
     </button>
   );
 }
 
 const estimatedCost = (usd) => (usd >= 0.01 ? "≈" : "") + fmtCost(usd);
-
-function LiveUsage({ usage }) {
-  const { provider, active, paused, cost, elapsed } = usage;
-  const connection = provider ? t("Personal API · {provider}", { provider }) : t("Personal OpenAI API");
-  return (
-    <details className="chatVoiceUsage">
-      <summary>
-        <span className="chatVoiceProvider" title={connection}>{connection}</span>
-        <span className="chatVoicePrice">{fmtClock(elapsed * 1000)} · {estimatedCost(cost)}</span>
-      </summary>
-      <div>{t("Billed as active · {time} at {price}/min", { time: fmtClock(active * 1000), price: fmtPrice(LIVE_RATES.active) })}</div>
-      <div>{t("Billed as standby · {time} at {price}/min", { time: fmtClock(paused * 1000), price: fmtPrice(LIVE_RATES.standby) })}</div>
-      <div>{t("The first {seconds} seconds are prepaid and count toward this call. Voice estimate only. Chat and tools are billed separately.", { seconds: LIVE_INITIAL_SECONDS })}</div>
-    </details>
-  );
-}
 
 export function WorkspaceVoice({ call }) {
   const adapter = useSyncExternalStore(call.subscribe, call.snapshot);
@@ -62,7 +46,7 @@ export function WorkspaceVoice({ call }) {
 
 export default function VoiceMode({ settings, engines, openSettings, channel, slot, title: locationLabel, reveal, pdfRef, onAsk, onSteer, onSave, onReceipt,
   needsChat, context, computer, chatAvailable, onEnd, conversation, stop, busy, last, failed, onVoiceApproval, approvalAnswered,
-  permissionChip, permissionRevision, scope, scopeReady }) {
+  permissionChip, permissionRevision, scope, scopeReady, cursor, messages }) {
   const live = settings.voiceEngine === "live";
   const onPdf = pdfRef && ((command) => runVoiceReader(pdfRef, command));
   const engine = VOICE_ENGINES[settings.voiceEngine];
@@ -125,7 +109,7 @@ export default function VoiceMode({ settings, engines, openSettings, channel, sl
     tools: () => voiceTools(actions.context()),
     context: () => ({
       ...context(live ? (card) => turns.current?.readerApproval(card) : null),
-      scopeReady, pdf: onPdf,
+      scopeReady, pdf: onPdf, links: recentSources(messages),
     }),
     invoke: (item, signal) => pending.current?.confirming ? { error: "awaitingConfirmation" }
       : runVoiceTool(actions.context(), item, signal, actions.context),
@@ -325,6 +309,7 @@ export default function VoiceMode({ settings, engines, openSettings, channel, sl
           {error.detail && <details className="chatErrorDetails"><summary>{t("Details")}</summary><pre>{error.detail}</pre></details>}
         </div>}
         {live && <VoiceActivity rows={activity} />}
+        {cursor}
         <div>{issue || (live
           ? t("GPT-Live receives audio, requested passages, tool status and short answers. The mic stays on while chat works. Captions are temporary.")
           : t("OpenAI Realtime receives live audio and chat answers for playback. API charges apply."))}</div>
@@ -355,7 +340,7 @@ export default function VoiceMode({ settings, engines, openSettings, channel, sl
     : captions.interpreting ? t("Interpreting request…")
     : waiting || phase === "thinking" ? t("Thinking…") : usage?.standby ? t("Standby · speak to wake") : t("Listening…");
   const mic = <Control label={muted ? t("Unmute microphone") : t("Mute microphone")} className={muted ? "danger" : "chatMicBtn"}
-    onClick={toggleMute}>{muted ? <MicOffIcon /> : <MicIcon />}</Control>;
+    pressed={muted} onClick={toggleMute}>{muted ? <MicOffIcon /> : <MicIcon />}</Control>;
   const interrupt = <Control label={t("Stop reading aloud")} className="chatMicBtn"
     onClick={() => turns.current?.interrupt()}><StopIcon size={16} /></Control>;
   if (live && reveal && !expanded) {
@@ -381,30 +366,14 @@ export default function VoiceMode({ settings, engines, openSettings, channel, sl
       </div>, document.body);
   }
   if (live && !connecting) return place(
-    <div className="chatVoiceLive">
-      <div className={"chatComposerBar chatVoice" + (muted ? " muted" : "")} data-speaking={speaking || undefined}>
-        <VoiceOrb level={actions.level} still={muted} />
-        <div className="chatVoiceText"><strong>{engine}</strong><div role="status">{label}</div></div>
-        {permissionChip}
-        {speaking && interrupt}
-        {mic}
-        {close}
-      </div>
-      {usage && <LiveUsage usage={usage} />}
-      {locationLabel && <div className="chatVoiceTarget" title={locationLabel}>{locationLabel}</div>}
-      <div className="chatVoiceCaptions">
-        {captions.input && <><b>{t("You")}</b><span>{captions.input.slice(-140)}</span></>}
-        {captions.output && <><b>{engine}</b><span>{captions.output.slice(-140)}</span></>}
-      </div>
-      {captions.reader && <div className="chatVoiceTask" role="status">{t("Reader")} · {captions.reader}</div>}
-      {captions.working && <div className="chatVoiceTask">
-        <span role="status">{captions.permissionPrompt ? t("Waiting for confirmation")
-          : approving ? t("Say “approve once”, “deny” or “allow in this chat”.") : t("Working in chat…")}</span>
-        {stop && <button type="button" className="uiBtn sm" onClick={stop.onClick}>{stop.label}</button>}
-      </div>}
-      {captions.permissionPrompt && <div className="chatVoicePlan" role="status">{captions.permissionPrompt}</div>}
-      <VoiceActivity rows={activity} />
-    </div>
+    <LiveDock engine={engine} label={label} level={actions.level} muted={muted} usage={usage}
+      price={usage && estimatedCost(usage.cost)} locationLabel={locationLabel} cursor={cursor}
+      captions={captions} activity={activity} approving={approving} stop={stop} floating={!!reveal}>
+      {permissionChip}
+      {speaking && interrupt}
+      {mic}
+      {close}
+    </LiveDock>
   );
   return place(
     <div className={"chatComposerBar chatVoice " + phase + (muted ? " muted" : "")}>

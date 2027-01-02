@@ -77,9 +77,13 @@ test("overlapping speech, out-of-order captions and duplicate events yield one c
   c.input(" this page.", 400, "late");
   c.delegate("job", 600);
   c.input("Explain", 200);
+  assert.equal(c.state().callerLast, true, "delayed words don't replace the latest speaker");
   c.output(", go on.", 500);
   assert.deepEqual(c.state(), { input: "Explain this page.", output: "Sure, go on.", working: false });
   c.input("Next page", 800);
+  assert.equal(c.state().callerLast, true);
+  c.output("…", 700);
+  assert.equal(c.state().callerLast, true, "a late assistant caption stays in the details");
   c.tick();
   c.delegate("job", 900);
   c.tick();

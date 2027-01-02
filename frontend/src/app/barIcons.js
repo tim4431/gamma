@@ -7,13 +7,13 @@
 import { extensionIcon } from "../extensions/ExtensionButton";
 import {
   ActivityIcon, BellIcon, CloudIcon, ExportIcon, FileTextIcon, HighlightIcon, InfoIcon, LanguagesIcon, LinkIcon, MenuIcon, MessageSquareIcon,
-  MicIcon, PaperclipIcon, PenIcon, PlusIcon, PuzzleIcon, SearchIcon, SheetIcon, TextCursorIcon, TrashIcon, ZoomInIcon,
+  MicIcon, PaperclipIcon, PenIcon, PlusIcon, PuzzleIcon, SearchIcon, SheetIcon, TextCursorIcon, TrashIcon, VoiceIcon, ZoomInIcon,
 } from "../shared/ui/Icons";
 
 const BAR_ICONS = Object.freeze({
   topbar: {
     add: PlusIcon, tasks: ActivityIcon, search: SearchIcon, share: LinkIcon, sync: CloudIcon, inbox: BellIcon, view: MenuIcon,
-    extensions: PuzzleIcon,
+    live: VoiceIcon, extensions: PuzzleIcon,
   },
   "page-header": { comment: MessageSquareIcon, attach: PaperclipIcon, info: InfoIcon, export: ExportIcon, delete: TrashIcon },
   "viewer-tools": {

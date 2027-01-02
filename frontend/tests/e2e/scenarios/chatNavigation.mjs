@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import http from "node:http";
 import { Account, FAKE_AI_MODELS, aiModelsAnswer, arrived, clickDockAction, fakeAiModels, guideProgress, live, wanted } from "../harness.mjs";
 import { TOURS } from "../../../src/guide/tours/index.js";
+import { TOPBAR } from "../../../src/app/topbarItems.js";
 import { PERMISSION_KEYS, permState } from "../../../src/chat/chatSettings.js";
 import { dragSelectPdfText, waitForPdf } from "./pdf.mjs";
 
@@ -3387,7 +3388,14 @@ export async function chatNavigationScenarios(env) {
       const call = page.locator(".chatVoiceLive");
       const standby = call.getByText("Standby · speak to wake");
       await standby.waitFor();
-      await call.getByText("Personal API · Lab OpenAI").click();
+      const details = button("Call details");
+      const composer = page.locator(".chatComposer", { has: call });
+      assertEq(await details.getAttribute("aria-expanded"), "false");
+      assert(!await call.locator(".chatVoiceUsage").isVisible(), "the provider and billing breakdown start folded");
+      assert(await call.locator(".chatVoicePrice").isVisible(), "elapsed time and the estimate stay visible");
+      if (flags.keep) await composer.screenshot({ path: `${server.dir}/live-standby.png` });
+      await details.press("Enter");
+      await call.getByText("Personal API · Lab OpenAI").waitFor();
       await page.evaluate(() => {
         window.rt.event("session.resumed");
         const usage = { seconds: 60, active_seconds: 40, paused_seconds: 20 };
@@ -3398,10 +3406,26 @@ export async function chatNavigationScenarios(env) {
       await call.getByText("Billed as active · 0:40 at $0.05/min").waitFor();
       await call.getByText("Billed as standby · 0:20 at $0.02/min").waitFor();
       await call.getByText("≈$0.04").waitFor();
-      if (flags.keep) await call.screenshot({ path: `${server.dir}/live-cost.png` });
+      if (flags.keep) await composer.screenshot({ path: `${server.dir}/live-cost.png` });
+      await details.click();
+      await page.evaluate(() => {
+        window.rt.event("session.input_transcript.delta", { delta: "Can you see my note?", start_ms: 20, end_ms: 90 });
+        window.rt.event("session.output_transcript.delta", { delta: "Yes, I can see the note about the iPad.", start_ms: 100, end_ms: 260 });
+      });
+      await call.locator(".chatVoiceLatest", { hasText: "the iPad" }).waitFor();
+      await button("Stop reading aloud").waitFor();
+      assert(await call.evaluate((el) => el.clientHeight < 80 && el.scrollWidth <= el.clientWidth + 1),
+        "the live dock fits its controls and latest caption in two compact rows");
+      if (flags.keep) await composer.screenshot({ path: `${server.dir}/live-speaking.png` });
+      await details.click();
+      await call.locator(".chatVoiceCaptions", { hasText: "Can you see my note?" }).waitFor();
+      await call.locator(".chatVoiceCaptions", { hasText: "the iPad" }).waitFor();
+      await details.click();
       await button("Mute microphone").click();
       await call.getByText("Microphone muted").waitFor();
+      assertEq(await button("Unmute microphone").getAttribute("aria-pressed"), "true");
       await button("Unmute microphone").click();
+      assertEq(await button("Mute microphone").getAttribute("aria-pressed"), "false");
       await call.getByText("Listening…").waitFor();
       await page.evaluate(() => window.rt.event("session.paused"));
       await standby.waitFor();
@@ -3880,7 +3904,10 @@ export async function chatNavigationScenarios(env) {
       await dialog.getByRole("button", { name: "OK", exact: true }).click();
       await page.waitForFunction(() => window.rt.sent.some((e) => e.delegation_id === "highlight" && e.content.includes("denied")));
       const activity = page.locator(".chatVoiceActivity");
-      await activity.locator("summary", { hasText: /Reader · highlight_selection.*selection changed/ }).waitFor();
+      await page.locator(".chatVoiceNotice.chatVoiceIssue", { hasText: "selection changed" }).waitFor();
+      await button("Call details").click();
+      await activity.locator("li", { hasText: /Reader · highlight_selection.*selection changed/ }).waitFor();
+      await button("Call details").click();
       assertEq(await page.locator('[data-page="2"] [data-hl-id]').count(), 0, "an approval cannot follow a changed selection");
       await dragSelectPdfText(page, 2, "Proof by induction", { moveOn: false });
       await page.evaluate(() => window.rt.delegate("again", "Highlight this", 2800));
@@ -3904,9 +3931,13 @@ export async function chatNavigationScenarios(env) {
         { action: { tool: "search_library", search_scope: "document", kind: "search", hits: 2, summary: "Found two passages", result: "private-result" } },
         { delta: "Checking the proof…" });
       await page.locator(".chatBubble.ai", { hasText: "Checking the proof…" }).waitFor();
-      await activity.locator("summary", { hasText: /AI Chat · search_library.*2 failed/ }).click();
+      await page.locator(".chatVoiceSummary .chatVoiceIssue").waitFor();
+      await button("Call details").click();
+      await activity.getByText("2 failed", { exact: false }).waitFor();
+      await activity.locator("li", { hasText: "AI Chat · search_library" }).waitFor();
       await activity.locator("li", { hasText: /read_page.*Page lookup failed.*private-failure-detail/ }).waitFor();
-      await activity.locator("summary").click();
+      if (flags.keep) await page.locator(".chatVoiceLive").screenshot({ path: `${server.dir}/live-tools.png` });
+      await button("Call details").click();
       const updates = await page.evaluate(() => window.rt.sent.filter((e) => e.delegation_id === "explain"));
       assert(updates.some((e) => e.content.includes("Matches: 2")) && updates.every((e) =>
         e.type === "session.thinking.append" && !e.content.includes("private-")), "only compact tool progress reaches Live");
@@ -3997,14 +4028,16 @@ export async function chatNavigationScenarios(env) {
           assertEq(check.text, words);
           assertEq(Object.keys(check).sort().join(), "available,model,permissions,text", "no history, selections or document");
           assert(check.available.includes("turn_pdf_pages") && !check.available.includes("highlight_selection"));
-          await page.locator(".chatVoiceActivity summary", { hasText: "Reader · AI intent · turn_pdf_pages" }).waitFor();
+          await button("Call details").click();
+          await page.locator(".chatVoiceActivity li").first().filter({ hasText: "Reader · AI intent · turn_pdf_pages" }).waitFor();
+          await button("Call details").click();
         }
         assertEq(requests.length, 0, words + " bypasses AI Chat");
       }
       chat.model.intent({ action: "clarify" });
       assert((await delegate("unclear", "刚才那个方向再来一下")).includes("No action taken"));
       assertEq(await current.inputValue(), "1", "uncertain intent leaves the reader alone");
-      await page.locator(".chatVoiceActivity summary", { hasText: "Please clarify" }).waitFor();
+      await page.locator(".chatVoiceNotice", { hasText: "Please clarify" }).waitFor();
       chat.model.intent({ action: "read_pdf_page", args: { page: 2 } });
       assert((await delegate("read", "Could I hear what is written on the second page?")).includes("Sliding window method"));
       assertEq(await current.inputValue(), "1", "reading a page leaves the reader in place");
@@ -4364,7 +4397,7 @@ export async function chatNavigationScenarios(env) {
       await page.evaluate(() => window.rt.speak("permission", "这个聊天允许画图"));
       await page.locator(".chatVoicePlan", { hasText: "confirm settings" }).waitFor();
       await page.evaluate(() => window.rt.speak("accept", "确认设置"));
-      await page.locator(".chatVoiceActivity summary", { hasText: "Permissions updated" }).waitFor();
+      await page.locator(".chatVoiceNotice", { hasText: "Permissions updated" }).waitFor();
       await button("End voice mode").click();
       await released(page);
       await shield.waitFor();
@@ -4611,6 +4644,51 @@ export async function chatNavigationScenarios(env) {
     }
   });
 
+  await step("chat navigation: voice mode participates in the top bar menu, keyboard and account fallback", async () => {
+    const { ctx, offers } = await voiceContext({ live: true });
+    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}`);
+    try {
+      const bar = page.locator('.topbar:has([data-guide="header.account"])');
+      const launcher = bar.getByRole("button", { name: "GPT-Live", exact: true });
+      await launcher.waitFor();
+      // Start with the actual controls. Iterating TOPBAR alone would miss
+      // a new, conditionally rendered button that bypassed BarItem.
+      const actions = await bar.locator("button:visible").evaluateAll((buttons) => buttons
+        .filter((button) => !button.closest('.tabStrip, .tabsMenuAnchor, [data-guide="header.home"], [data-guide="header.back"], [data-guide="header.account"]'))
+        .map((button) => [button.getAttribute("aria-label"), button.closest("[data-bar-item]")?.dataset.barItem]));
+      for (const [label, id] of actions) assert(id && TOPBAR.item(id), `${label} must participate in bar customization`);
+      const menu = page.getByRole("menu", { name: "Actions for GPT-Live" });
+      const row = (name) => menu.getByRole("menuitem", { name, exact: true });
+      await launcher.click({ button: "right" });
+      await row("Customize top bar…").waitFor();
+      if (flags.keep) await menu.screenshot({ path: `${server.dir}/live-menu.png` });
+      await row("Move earlier").click();
+      await row("Move later").click();
+      await page.keyboard.press("Escape");
+      await launcher.focus();
+      await page.keyboard.press("Shift+F10");
+      await row("Hide in the account menu").click();
+      await launcher.waitFor({ state: "detached" });
+      await bar.locator('[data-guide="header.account"]').click();
+      const inAccount = page.locator('[data-command="app.workspaceVoice"]');
+      await inAccount.waitFor();
+      assert(await inAccount.isEnabled(), "the hidden command is available from the account menu");
+      await page.keyboard.press("Escape");
+      await bar.locator('[data-guide="header.home"]').click({ button: "right" });
+      const item = page.getByRole("menuitemcheckbox", { name: "GPT-Live", exact: true });
+      assertEq(await item.getAttribute("aria-checked"), "false");
+      await item.click();
+      await launcher.waitFor();
+      await page.keyboard.press("Escape");
+      await launcher.click({ button: "right" });
+      await row("Customize top bar…").click();
+      await until(() => page.evaluate(() => document.activeElement?.dataset.setting === "GPT-Live"), { what: "GPT-Live's tile focused" });
+      assertEq(await page.evaluate(() => window.rt.requests), 0, "customizing the launcher never opens the mic");
+      assertEq(offers.length, 0);
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
   await step("chat navigation: voice mode starts outside Chat and ends on a manual paper switch", async () => {
     const papers = [];
     for (const title of ["Voice neutral atoms", "Voice transmon circuits"]) {
@@ -4679,14 +4757,15 @@ export async function chatNavigationScenarios(env) {
       assertEq(await page.evaluate(() => window.chatStream.body.voice_dialogue.length), 0, "exclude Live's overlapping promise");
       await push(page, { model: { ...FAKE_AI_MODELS.models[0], voice_tools: {} } }, { delta: "正文第二页。" });
       await page.evaluate(() => window.chatStream.finish());
-      await activity.locator("summary", { hasText: "No tools used" }).waitFor();
+      await page.locator(".chatVoiceNotice", { hasText: "No tools used" }).waitFor();
       assertEq(await page.locator(".chatBubble.user .chatUserText").innerText(), question, "no new task for a plain transcript");
       await page.evaluate(() => {
         window.chatStream = null;
         window.rt.event("session.delegation.created", { offset_ms: 7000, delegation: { id: "extra", target: "client" } });
       });
-      await activity.locator("summary").click();
+      await button("Call details").click();
       await activity.locator("li", { hasText: "Skipped a duplicate handoff" }).waitFor();
+      await button("Call details").click();
       assert(!await page.evaluate(() => !!window.chatStream || window.rt.sent.some((e) =>
         e.type === "session.commentary.append" && e.delegation_id === "extra")), "no replay or request to repeat");
       await page.evaluate(() => {
@@ -4807,7 +4886,8 @@ export async function chatNavigationScenarios(env) {
       await listening(page);
       const call = page.locator(".chatVoiceLive");
       await call.getByText("待机中 · 说话唤醒").waitFor();
-      await call.getByText("个人 API · Lab OpenAI").click();
+      await button("通话详情").click();
+      await call.getByText("个人 API · Lab OpenAI").waitFor();
       await call.getByText(/预付的 15 秒.*仅估算语音费用/).waitFor();
       await call.getByText(/活跃计费时长/).waitFor();
       assert(await call.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "cost details fit the narrow Chinese dock");
@@ -4863,7 +4943,7 @@ export async function chatNavigationScenarios(env) {
       await page.evaluate(() => window.chatStream.finish());
       await page.waitForFunction(() => window.rt.sent.some((e) => e.type === "session.commentary.append" && e.delegation_id === "correct"));
       assert(!await page.evaluate(() => JSON.stringify(window.rt.sent).includes("Stale answer")));
-      await page.locator(".chatVoiceActivity summary", { hasText: "The reply ended before your correction arrived" }).waitFor();
+      await page.locator(".chatVoiceNotice", { hasText: "The reply ended before your correction arrived" }).waitFor();
       await page.evaluate(() => { window.rt.dropClose = true; });
       await button("End voice mode").click();
       assertEq(await page.evaluate(() => window.rt.mic.readyState), "ended", "the microphone stops before the close timeout");

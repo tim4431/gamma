@@ -68,6 +68,9 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     clearTimeout(idle);
     if (!job || muted) idle = setTimeout(end, 60000);
     update({ input: wordsOf(latest(input)), output: wordsOf(latest(output)), working: !!job,
+      // Captions can arrive out of order. The compact view follows the
+      // speaker on the session timeline, not the last packet received.
+      ...(input.at(-1)?.end_ms > output.at(-1)?.end_ms && { callerLast: true }),
       ...(intent && { interpreting: true }),
       ...(proposal && { permissionPrompt: proposal.prompt }),
       ...(reader && { reader: reader.name }) });

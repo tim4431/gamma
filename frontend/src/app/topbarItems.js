@@ -9,7 +9,8 @@
 // in, and a mode per item:
 // - "always": on the bar;
 // - "auto": on the bar while it has something to say (`active`: a task
-//   running, failed or waiting to be downloaded; an unread Inbox item),
+//   running, failed or waiting to be downloaded; an unread Inbox item;
+//   GPT-Live open in this window),
 //   else a row of the account menu. The sync pill's auto is "on the pages
 //   that sync", which the pill judges itself (collaboration/MirrorPopover.jsx),
 //   so App passes it as active;
@@ -43,7 +44,8 @@ import { T } from "../shared/i18n/locales.js";
 import { defineBar } from "../shared/model/barLayout.js";
 
 // Each item: `id` (its key in the preference), `popover` (App's
-// openPopover name for its panel), `label` (its Settings tile and search
+// openPopover name for its panel) or `command` (a direct launcher),
+// `label` (its Settings tile and search
 // entry; what Settings says about it, its hint and search synonyms, is
 // settings/barItemWords.js, off the first screen), `modes` (the choices
 // offered, listed in the bar's order, which
@@ -90,6 +92,12 @@ export const TOPBAR_ITEMS = Object.freeze([
   {
     id: "view", popover: "menu", label: T("View menu"),
     modes: ["always", "hidden"], phone: false, places: ["top", "pane"], place: "pane",
+  },
+  {
+    id: "live", command: "app.workspaceVoice", label: T("GPT-Live"), account: true,
+    modes: ["always", "auto", "hidden"],
+    labels: { always: T("Always"), auto: T("During a call") },
+    tips: { auto: T("Show on the bar only while GPT-Live is open") },
   },
   {
     id: "extensions", popover: "extensions", label: T("Extensions menu"), account: true,

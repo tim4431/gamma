@@ -51,21 +51,17 @@ export function activityRow({ source, tool, action, error, problem, detail, reas
 // A duplicate belongs in the log without displacing the last result.
 export const latestActivity = (rows) => rows.find((item) => !item.ignored);
 
-export const VoiceActivity = React.memo(function VoiceActivity({ rows }) {
+export const VoiceActivity = React.memo(function VoiceActivity({ rows, inline = false }) {
   if (!rows.length) return null;
   const failed = rows.filter((item) => item.failed).length;
-  const latest = latestActivity(rows);
+  const Container = inline ? "div" : "details";
+  const Heading = inline ? "strong" : "summary";
   return (
-    <details className="chatVoiceActivity">
-      <summary>
-        <span role="status">{t("Voice activity")}
-          {latest && <> · {latest.label}</>}
-          {latest?.notice && <> · {latest.message}</>}
-          {latest?.failed && <span className="chatVoiceIssue"> · {latest.message}</span>}
-          {failed > (latest?.failed ? 1 : 0) && <span className="chatVoiceIssue"> · {latest?.failed
-            ? t("{n} failed", { n: failed }) : t("{n} failed earlier", { n: failed })}</span>}
-        </span>
-      </summary>
+    <Container className="chatVoiceActivity">
+      <Heading>
+        {t("Voice activity")}
+        {failed > 0 && <span className="chatVoiceIssue"> · {t("{n} failed", { n: failed })}</span>}
+      </Heading>
       <ol>
         {rows.map(({ label, message, failed, detail }, i) => (
           <li key={rows.length - i} className={failed ? "chatVoiceIssue" : ""}>
@@ -74,6 +70,6 @@ export const VoiceActivity = React.memo(function VoiceActivity({ rows }) {
           </li>
         ))}
       </ol>
-    </details>
+    </Container>
   );
 });

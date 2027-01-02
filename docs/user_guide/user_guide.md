@@ -403,6 +403,8 @@ Add your own OpenAI API key under **Settings → AI → Models**. Under **Voice 
 
 For GPT-Live, you can also use the waveform in the app toolbar or press **Ctrl+Alt+V** (**⌘⌥V** on Mac). All three open the same call.
 
+Right-click **GPT-Live** or focus it and press **Shift+F10** to move or hide the button. Under **Customize top bar**, choose **During a call** to show it only while GPT-Live is open. When the button is hidden, start a call from **Account & settings** (**More** on a phone).
+
 Try “Next page” or “Open the outline” for an immediate shortcut. From page 11, “Scroll up two pages” takes you to page 9. “Scroll up two screens” moves by twice the height of the view. A request like “Go to page five and explain the diagram” goes to AI Chat.
 
 | Choose | How it works |
@@ -414,7 +416,9 @@ Gamma keeps your browser's saved engine. For either engine, it uses the personal
 
 Speak to wake GPT-Live. After 30 seconds without speech transcripts in either direction, OpenAI can return the call to standby. The microphone stays on so you can continue on the same connection. Gamma ends an idle call after a minute. An unmuted call stays open while Chat is working.
 
-Tap the connection name to see the active and standby times behind the estimated voice cost. [GPT-Live 1.2 audio costs](https://developers.openai.com/api/docs/models/gpt-live-1.2) $0.05 per active minute and $0.02 per standby minute. The [initial 15 seconds](https://developers.openai.com/api/docs/guides/voice-latency-cost) count toward the total. Muting alone leaves billing active. Chat and tools can cost extra. Check [OpenAI usage](https://platform.openai.com/usage) for your account.
+Tap the blue circle or the status in Chat to open **Call details**. You can see both captions, the current document, the connection and the active and standby times behind the estimated voice cost. To leave out the note at your cursor, tap the × on its preview.
+
+[GPT-Live 1.2 audio costs](https://developers.openai.com/api/docs/models/gpt-live-1.2) $0.05 per active minute and $0.02 per standby minute. The [initial 15 seconds](https://developers.openai.com/api/docs/guides/voice-latency-cost) count toward the total. Muting alone leaves billing active. Chat and tools can cost extra. Check [OpenAI usage](https://platform.openai.com/usage) for your account.
 
 Your microphone audio goes directly to OpenAI, including when you give a PDF command. When you allow reading, GPT-Live can receive up to four short excerpts from this chat after the call connects.
 
@@ -436,7 +440,7 @@ When GPT-Live sends a more specific task with your question, the chat bubble sho
 
 A correction during a reply goes straight to that reply with recent context and the PDF page you were on when you started speaking. It appears as a separate message. Muting clears the app’s temporary spoken context.
 
-GPT-Live normally answers casual questions itself. It asks Gamma to handle reader commands, questions about your document and changes to your workspace. Expand **Voice activity** below the captions to see which reader command or chat tool ran and why an action failed. The list lasts for the call. For a request sent to AI Chat, you can also expand the steps above its written answer and select a tool to inspect its inputs and output.
+GPT-Live normally answers casual questions itself. It asks Gamma to handle reader commands, questions about your document and changes to your workspace. Open **Call details** and look under **Voice activity** to see which reader command or chat tool ran and why an action failed. The list lasts for the call. For a request sent to AI Chat, you can also expand the steps above its written answer and select a tool to inspect its inputs and output.
 
 If Live misses a document question, Gamma can send it to Chat automatically after a short pause. You can also say “ask in chat” followed by your question. If a name or acronym looks wrong, spell it aloud. **No tools used** means AI Chat answered without calling a tool. It may already have the relevant page. For a source, ask it to verify both the passage and the bibliography entry.
 

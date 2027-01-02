@@ -2675,7 +2675,7 @@ to `defineBar`:
 
 - [app/topbarItems.js](../../frontend/src/app/topbarItems.js), `TOPBAR`:
   Add, Background tasks, Search, Share, the sync pill, the Inbox, the
-  View menu and Extensions (the menu of what the enabled extensions open,
+  View menu, GPT-Live and Extensions (the menu of what the enabled extensions open,
   [extensions.md](extensions.md#views-and-placement)).
 - [app/pageHeaderItems.js](../../frontend/src/app/pageHeaderItems.js),
   `PAGE_HEADER`: Comments (the page's own thread), Document (the attach
@@ -2703,18 +2703,28 @@ default. Where a strip tool applies is not written by hand:
 ([documents/viewers.js](../../frontend/src/documents/viewers.js)), "In the
 PDF and Picture viewers", with ", on touch screens" for the one marked
 `touch` (Selection mode), and Settings' strip preview fades a tool the
-viewer shown lacks. A topbar
-entry also names the popover it opens and, with `phone: false`, that the
-phone's bottom bar has no room for it. An entry may offer `places`, where
+viewer shown lacks. A topbar entry names its `popover` or `command`.
+Mark it `phone: false` to leave it off the phone's bottom bar.
+An entry may offer `places`, where
 it stands while pages are side by side ([tab_groups.md](tab_groups.md)),
 with `place` its default where that is not the top: `"top"` on the bar, or
 `"pane"` at the end of each pane's tab strip, acting on that pane's page.
 A menu reads them *Show on the top bar*, then *Show in each pane*, for
 every item. Search,
-Share and the View menu default to the panes, Add, Background tasks and
-the Inbox to the top;
-the sync pill and Extensions offer none, so they stay on the bar. The
-viewer's strip has no places.
+Share and the View menu default to the panes. Add, Background tasks and
+the Inbox default to the top. The sync pill, GPT-Live and Extensions are
+window controls and stay on the bar. The viewer's strip has no places.
+
+**Adding a top bar action.** Register the item even if a connection,
+feature flag or active call controls its visibility. In `App.jsx` supply
+`topbarItem` and `barMenuRow` for the same id and apply the same availability
+check to the button, menu and customization list. Let `barPlaces` render
+the action through `BarItem`. Its `data-bar-item` is how `barPress` finds
+the action for right-click, touch and Shift+F10. Keep permanent navigation
+and the account menu separate. Exercise the enabled state in a browser
+test, including hiding and recovering the command. The `voice mode
+participates in the top bar` scenario in `chatNavigation.mjs` checks
+visible buttons against the registry, including conditional ones.
 
 **An extension's button** is an item of the top bar too, `ext:<package
 id>`, for each enabled extension that opens something. `bar.with(items)`
