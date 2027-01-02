@@ -2,11 +2,15 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { flushSync } from "react-dom";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { TabGroups } from "../workspace/TabGroups";
-import PagePane, { keepPaneTree } from "../workspace/PagePane";
-import { activate as activateGroupIn, activeGroup, groupById, groupOf, groupsOf, isSingle, joinAll, moveTab, moveTabs, normalizeLayout, reconcile as reconcileGroups, removeGroup, removeTab, reorderGroup, resizeSplit, singleLayout, splitGroup, stripTabs, tabOrder } from "../workspace/tabLayout.js";
+import PagePane from "../workspace/PagePane.jsx";
+import { besideTabs, openBeside } from "../workspace/openBeside.js";
+import { usePaneReaders, usePinnedTools } from "../workspace/usePaneReaders.js";
+import { activate as activateGroupIn, activeGroup, arrangePane, groupById, groupOf, groupsOf, isSingle, joinAll, moveTab, moveTabs, normalizeLayout, reconcile as reconcileGroups, removeGroup, removeTab, reorderGroup, resizeSplit, singleLayout, splitGroup, stripTabs, tabOrder } from "../workspace/tabLayout.js";
 import { gatherPanes, isDragged, landTab, moveInStrip, normalizeTabs, stepTarget, takeGroups } from "../workspace/stripGroups.js";
 import { useStripGroups } from "../workspace/useStripGroups.jsx";
-import PdfViewer, { openPdfDocument, preloadPdfEngine } from "../pdf/PdfViewer";
+import PdfViewer, { openPdfDocument, PdfOutline, preloadPdfEngine } from "../pdf/PdfViewer";
+import { PdfZoomButtons } from "../pdf/PdfZoomButtons.jsx";
+import { PdfTranslateButton, translationGlyph, translationLit } from "../pdf/PdfTranslateButton.jsx";
 import { preloadCodeHighlight } from "../editor/codeHighlight";
 import { highlightSpot, rangeSpot } from "../pdf/pdfSelectionSpot";
 import { textDragging } from "../pdf/textDrag.js";
@@ -32,7 +36,7 @@ import { DiffLayoutContext } from "../documents/diffLayout.js";
 import { MarkMenuRows, MarkToolsContext } from "../pdf/MarkTools.jsx";
 import { HighlighterMenu, HighlighterRows, HighlighterStrip } from "../pdf/HighlighterStrip.jsx";
 import { useTextHighlighter } from "../pdf/useTextHighlighter.js";
-import { clampZoom } from "../shared/model/zoom.js";
+import { clampZoom, stepZoom } from "../shared/model/zoom.js";
 import { fmtDate, getLocale, resolveLocale, t, T, tn } from "../shared/i18n/i18n.js";
 import { REOPEN_SETTINGS_KEY, resolveSettingsPane, settingsItem } from "../settings/settingsNavigation.js";
 import { useTasks } from "../tasks/useTasks";
@@ -45,15 +49,17 @@ import { pageHostUser, publicPath } from "../shared/lib/slug.js";
 import { API, apiJson, jsonInit, assetUrl, getShareToken, setShareView, withShare, withWorkspace, blockLinkUrl, setCurrentWorkspace, getCurrentWorkspace, setLinkName, makeId, fmtBytes, getDocIdForUrl, metaSourceInfo, resolvePdfUrl, probePdfUrl, setExpectedUser, getExpectedUser, usePersistedState, usePersistedFlag, copyFlavours, copyText, copyRich, escapeHtml } from "../shared/lib/utils";
 import {
   AutoGrowTextarea,
-  BlockDropIndicator,
   GammaNavContext,
   PopoverAnchor,
   useCopied,
   useTextScale,
 } from "../shared/ui/Widgets";
-import { OpenTabs } from "../workspace/OpenTabs.jsx";
+import { OpenTabs, TabReturnStrip } from "../workspace/OpenTabs.jsx";
 import { BlockTree, _dragState } from "../editor/BlockTree";
-import { blockDrop, useBlockDrop } from "../editor/blockDrop.js";
+import { blockDrop, moveDroppedBlocks, rowDropTarget } from "../editor/blockDrop.js";
+import { BlockDropIndicator } from "../editor/BlockDropIndicator";
+import { BlockSelectionBar } from "../editor/BlockSelectionBar";
+import { flashMovedBlocks } from "../editor/blockMove.js";
 import { ReviewMode } from "../editor/ReviewMode";
 import { noteReview } from "../chat/noteReview.js";
 import { decisionLog } from "../chat/decisionLog.js";
@@ -118,10 +124,10 @@ import {
   ActivityIcon, AlertCircleIcon, ArrowDownIcon, ArrowLeftIcon, ArrowUpDownIcon, ArrowUpIcon, BugIcon, CheckIcon, ClipboardIcon, CloudIcon, CopyIcon, DatabaseIcon, DownloadIcon, ExportIcon,
   ExternalLinkIcon, EyeIcon, EyeOffIcon, FileIcon, FileTextIcon, FitPageIcon, FitWidthIcon, HighlightIcon, SquareCheckIcon,
   FilePlusIcon, PaperclipIcon, FolderIcon, FolderOpenIcon, FolderPlusIcon, BranchIcon, HardDriveIcon, HelpCircleIcon, HomeIcon, ImportIcon, IndentIcon, InfoIcon, LabelIcon, OutdentIcon,
-  LanguagesIcon, LanguagesOffIcon, LinkIcon, LogOutIcon, MaximizeIcon, MenuIcon, MinimizeIcon, MoreIcon, MoveVerticalIcon, PenIcon, PinIcon, PlusIcon, QuoteMarkIcon,
+  LanguagesIcon, LinkIcon, LogOutIcon, MaximizeIcon, MenuIcon, MinimizeIcon, MoreIcon, MoveVerticalIcon, PenIcon, PinIcon, PlusIcon, QuoteMarkIcon,
   RectSelectIcon, RefreshIcon, SettingsIcon, SparklesIcon, TextCursorIcon, Trash2Icon, TrashIcon, TypeIcon, UnlinkIcon, UploadIcon,
-  ScissorsIcon, ShareIcon, UserIcon, UsersIcon, XIcon, ZoomInIcon, ZoomOutIcon, NotebookIcon, SheetIcon, MicIcon, MessageSquareIcon, BellIcon,
-  PanelTopIcon, ListIcon, LocateIcon, TextPlusIcon, ScanTextIcon, TextSearchIcon, CloudDownloadIcon, BracesIcon, SplitColumnsIcon, OnePaneIcon,
+  ScissorsIcon, ShareIcon, UserIcon, UsersIcon, XIcon, ZoomInIcon, ZoomOutIcon, NotebookIcon, SheetIcon, MicIcon, VoiceIcon, MessageSquareIcon, BellIcon,
+  PanelTopIcon, ListIcon, LocateIcon, TextPlusIcon, ScanTextIcon, TextSearchIcon, CloudDownloadIcon, BracesIcon, SplitColumnsIcon, SplitRowsIcon, OnePaneIcon, MoveHorizontalIcon,
   StopIcon, GlobeIcon, ChevronRightIcon, FlagIcon, FoldersIcon,
 } from "../shared/ui/Icons";
 import ReportContentHost from "../support/ReportContentHost";
@@ -149,11 +155,7 @@ import {
   flattenBlocks,
   blockPosition,
   blockQuote,
-  isDescendant,
-  findBlockContext,
-  extractBlock,
   insertSibling,
-  insertChild,
   addHighlightAsBlock,
   blocksToHighlights,
   acceptedPosition,
@@ -245,8 +247,8 @@ import { DockPreview } from "../workspace/DockPreview.jsx";
 import { dockPanes } from "../workspace/dockLayout.js";
 import { previewRect } from "../workspace/dockDrag.js";
 import { useDockLayout } from "../workspace/useDockLayout.js";
-import { PdfOutline } from "../pdf/PdfOutline.jsx";
 import { useIsPhone, usePhonePanels } from "./useIsPhone.js";
+import { useWorkspaceVoice } from "./useWorkspaceVoice.js";
 import { PhoneTab } from "./PhoneTab";
 import { useShellBar } from "./useShellBar.js";
 import { inkCommandContext } from "../ink/inkCommands.js";
@@ -394,6 +396,7 @@ import ListMotion from "../shared/ui/ListMotion";
 const McpAuthorization = lazySurface(() => import("../auth/McpConsent"), (m) => m.McpAuthorization);
 const StandbyPage = lazySurface(() => import("../auth/StandbyPage"), (m) => m.StandbyPage);
 const ChatDock = lazySurface(() => import("../chat/ChatDock"));
+const WorkspaceVoice = lazySurface(() => import("../chat/VoiceMode.jsx"), (m) => m.WorkspaceVoice);
 const SettingsDialog = lazySurface(() => import("../settings/SettingsDialog"));
 const GuideOverlay = lazySurface(() => import("../guide/GuideOverlay"));
 const HelpPanel = lazySurface(() => import("../help/HelpPanel.jsx"));
@@ -651,10 +654,6 @@ configureTextSessions({
 // The account's Editing / Reviewing switched in another tab or on another
 // device (the account's nudge, collaboration/usePageCollab.js): read again.
 editingModes.listen(window);
-
-// The drop line over the notes, the one reader of its store
-// (editor/blockDrop.js): a dragover that moves the line renders this alone.
-const BlockDropLine = () => <BlockDropIndicator target={useBlockDrop()} />;
 
 // The share popover's invite box: the account directory as a picker, fetched
 // only while the popover is open (the box mounts with it).
@@ -2574,6 +2573,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // kept in one step, as the tabs are, so an account switch cannot race a
   // write into the wrong key.
   const [tabLayout, setTabLayout] = useState(() => singleLayout([]));
+  const { paneFind, paneTrees, keepPaneTree, paneTarget, setPaneTarget, finishPaneTarget } =
+    usePaneReaders(authUser?.user, wsId, openTabs);
   const tabLayoutRef = useRef(tabLayout);
   tabLayoutRef.current = tabLayout;
   function keepTabLayout(next) {
@@ -2696,12 +2697,42 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       if (shownTabId) goHome(true, true);
     }
   }
+  // Comparisons open the papers even if a reader previously hid a PDF.
+  function revealPanePdf(id, linked = false) {
+    if (!id || !(linked || isPdf(pagesById.get(id)?._doc) || (id === focusedBlockId && pdfUrl))) return;
+    if (pageLayoutsRef.current[id]?.pdfHidden) savePaneSettings(id, { pdfHidden: false });
+    if (id === focusedBlockId && pdfHidden) setPdfHidden(false);
+  }
+  // An ordinary comparison leaves the current page (or library) live. A
+  // selected pair opens its first page live. Register the new tabs and their
+  // panes together so the tabs effect never puts both into the live pane.
+  function openOtherPane(id, { first, target, title } = {}) {
+    if (!allowBeside) return;
+    const prev = tabLayoutRef.current;
+    const next = openBeside(prev, id, first);
+    if (next === prev) return;
+    clearSelection();
+    setPaneTarget(target ? { ...target, pageId: id } : null);
+    const added = (first ? [first, id] : [id]).map((pageId) => {
+      const page = pagesById.get(pageId);
+      revealPanePdf(pageId, pageId === id && target);
+      return { id: pageId, title: (page?.content || (pageId === id && title) || t("Untitled")).slice(0, 60) };
+    });
+    applyLayout(next, { retab: (tabs) => besideTabs(tabs, prev, next, added) });
+  }
   // A group's tabs as its strip shows them (tabLayout.js stripTabs): the
   // list's, in its order, so a strip group's change reorders the list in
   // one render, and the same array while they read the same.
   const keptStripTabs = useMemo(stripTabs, []);
   const groupTabs = (group) => keptStripTabs(openTabs, group);
-  const activateTabGroup = (groupId, tabId, target) => applyLayout(activateGroupIn(tabLayoutRef.current, groupId, tabId), { target });
+  // While tools are pinned, picking another PDF in a reference strip
+  // changes what that strip shows without handing it the editing session.
+  // Explicit page actions (Share, switching to notes, etc.) still open it.
+  const activateTabGroup = (groupId, tabId, target) => {
+    const cur = tabLayoutRef.current;
+    const browse = toolsPinned && cur.active !== groupId && tabId && !target && tabKinds.get(tabId)?.format === "pdf";
+    applyLayout(activateGroupIn(cur, groupId, tabId, !browse), { target });
+  };
   // A tab moved into another pane lands in the strip group it is dropped
   // inside, or keeps or leaves its own (landTab).
   const landIn = (next, tabId) => (tabs) => landTab(tabs, tabId, groupOf(next, tabId)?.tabs || []);
@@ -2710,20 +2741,32 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     applyLayout(next, { retab: landIn(next, tabId) });
   };
   const moveTabsToGroup = (ids, groupId) => applyLayout(moveTabs(tabLayoutRef.current, ids, groupId));
-  const splitTabGroup = (groupId, side, tabId) => {
-    const next = splitGroup(tabLayoutRef.current, groupId, side, tabId);
-    if (next === tabLayoutRef.current) return;
+  const splitTabGroup = (groupId, side, tabId, onlyTab) => {
+    const prev = tabLayoutRef.current;
+    // From the library the strip still has tabs, but no selected page.
+    const start = onlyTab ? activateGroupIn(prev, groupId, onlyTab, false) : prev;
+    const next = splitGroup(start, groupId, side, tabId);
+    if (next === start) return;
     applyLayout(next, { retab: tabId ? landIn(next, tabId) : undefined });
+    // Open the requested paper and the tab exposed behind it even if a
+    // prior session left its PDF closed. Leave unrelated panes alone.
+    if (tabId || onlyTab) {
+      revealPanePdf(tabId || onlyTab);
+      const from = tabId && groupOf(prev, tabId);
+      if (from?.active === tabId) revealPanePdf(groupById(next, from.id)?.active);
+    }
   };
   // A tab into a group of its own beside the one it is in: the tab menu's,
-  // the bar menu's and the palette's Split right. The only tab of a group
+  // the bar menu's and the palette's Split right or down. The only tab of a group
   // opens an empty group beside it instead, where the library shows to
   // pick that group's page.
   const splitTab = (tabId, side) => {
     const g = groupOf(tabLayoutRef.current, tabId);
-    if (g) splitTabGroup(g.id, side, g.tabs.length === 1 ? null : tabId);
+    if (g?.tabs.length === 1) splitTabGroup(g.id, side, null, tabId);
+    else if (g) splitTabGroup(g.id, side, tabId);
   };
   const joinTabGroups = () => applyLayout(joinAll(tabLayoutRef.current));
+  const arrangeTabGroup = (groupId, action) => applyLayout(arrangePane(tabLayoutRef.current, groupId, action));
   // The pane a tab is not in, while there are two (the tab menu's Move to
   // the other pane).
   const otherPane = (tabId) => {
@@ -2757,14 +2800,22 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // reads it (openBlock): its PDF's scroll (tabScrollRef), its notes' top
   // row (notesPlaceRef) and its zoom, the page's own (pageLayoutsRef), so
   // the page made live opens exactly as its view showed it.
-  const paneScroll = useCallback((pageId, entry) => { tabScrollRef.current[pageId] = entry; }, []);
+  const paneScroll = useCallback((pageId, entry, page) => {
+    tabScrollRef.current[pageId] = entry;
+    // A reader can finish a paper without ever focusing its pane. The
+    // viewer reports only after restoring its own position, independently
+    // of any restore the workbench may be doing in another pane.
+    if (page && !shareMode) recordReadPos(pageId, page);
+  }, [shareMode]);
   const paneNotesPlace = useCallback((pageId, place) => { notesPlaceRef.current[pageId] = place; }, []);
-  const paneZoom = useCallback((pageId, zoom) => {
+  function savePaneSettings(pageId, settings) {
     const user = prefsUserRef.current;
-    const cur = pageLayoutsRef.current[pageId];
-    if (!zoom || !user || cur?.pdfScale === zoom) return;
-    pageLayoutsRef.current[pageId] = { ...(cur || {}), pdfScale: zoom };
+    if (!user) return;
+    pageLayoutsRef.current[pageId] = { ...pageLayoutsRef.current[pageId], ...settings };
     try { localStorage.setItem(`gamma-page-layouts:${user}`, JSON.stringify(pageLayoutsRef.current)); } catch {}
+  }
+  const paneZoom = useCallback((pageId, zoom) => {
+    if (zoom && zoom !== pageLayoutsRef.current[pageId]?.pdfScale) savePaneSettings(pageId, { pdfScale: zoom });
   }, []);
   // Last-read positions, synced like tabs so "jump to last read" follows the
   // account across browsers: blockId -> {page, at}. Per-paper entries merged
@@ -3154,10 +3205,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   function paneProps(pageId) {
     const saved = pageLayoutsRef.current[pageId];
     return {
-      pageId, title: openTabs.find((tab) => tab.id === pageId)?.title,
+      pageId, title: openTabs.find((tab) => tab.id === pageId)?.title, kept: paneTrees.get(pageId),
+      listedDoc: pagesById.get(pageId)?._doc,
       overlay: (id, children) => collabRef.current.overlay(id, children),
       scroll: inThisFlow(tabScrollRef.current[pageId]) ? tabScrollRef.current[pageId] : undefined, startPage: readPosRef.current[pageId]?.page || 0,
       zoom: saved?.pdfScale || pdfScale, pdfHidden: !!saved?.pdfHidden, notebookView: nbViewPages.has(pageId),
+      target: paneTarget?.pageId === pageId ? paneTarget : null, onTargetApplied: finishPaneTarget,
       notesPlace: notesPlaceRef.current[pageId], shared: paneShared,
       onScroll: paneScroll, onZoom: paneZoom, onNotesPlace: paneNotesPlace,
     };
@@ -4144,9 +4197,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     ? t("used {model}: the metadata model is unavailable", { model: modelName(aiInfo, data.routed.model) }) : "");
 
   // --- PDF translation (the 文A button in the viewer's zoom column) ---
-  // The viewer starts the jobs (translateCtl), which send translateChunk
-  // below for each chunk and translateBrief for the paper's brief; the
-  // selection popup uses the same chunk request. app/translateClient.js
+  // The viewer starts the jobs (translateCtl), which use paperRequests
+  // below for chunks and the paper's brief. The selection popup and
+  // secondary panes use readerRequests. app/translateClient.js
   // follows the jobs of every document: their background-tasks rows, the
   // reading pill, how they ended. The settings live in Settings → Language
   // and Translation. What is sent: the translation task's model as the
@@ -4583,25 +4636,21 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // `highlights`); a request on the open page bumps pdfJumpReq.
   const pendingJumpRef = useRef(null);
   const [pdfJumpReq, setPdfJumpReq] = useState(0);
-  // The drop line over the notes: editor/blockDrop.js's store, which only
-  // the line reads (BlockDropLine), and BlockTree.jsx's rows and editor
-  // reach through window._gammaSetDropTarget.
+  // The preview and temporary folds share the target. Rows and editors
+  // can update it without rendering the whole list on every dragover.
   useEffect(() => {
     window._gammaSetDropTarget = blockDrop.show;
-    // The indicator is fixed to the viewport, so a drag end the rows miss (a
-    // row re-rendered under the pointer, the dragend of a handle the move
-    // detached) would leave a line hanging over the notes (#88). Every drag
-    // starts and ends clean here; capture, so a new drag is reset before the
-    // handle's onDragStart marks it, and a drop only hides the line —
-    // onBlockDrop still reads _dragState.dropTarget.
+    // Capture even a dragend that misses the source row (#88).
     const reset = () => {
-      _dragState.draggingId = null;
-      _dragState.draggingIds = null;
+      _dragState.grip = null;
       _dragState.fragment = null;
       _dragState.dropTarget = null;
       blockDrop.show(null);
     };
-    const hide = () => blockDrop.show(null);
+    // A drop can be addressed to a temporarily opened child. Let React
+    // deliver it before a window-level cleanup can unmount that child.
+    // onBlockDrop clears the preview immediately for a drop in the notes.
+    const hide = () => blockDrop.hideSoon(0);
     window.addEventListener("dragstart", reset, true);
     window.addEventListener("dragend", reset, true);
     window.addEventListener("drop", hide, true);
@@ -4619,7 +4668,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // A compact overlay has its own selection. Navigating back to the
   // main view never changes the desktop's open tools or their groups.
   const isPhone = useIsPhone();
-  const { phonePanel, setPhonePanel, phoneSeen, liveCall, setLiveCall } = usePhonePanels(isPhone);
+  const allowBeside = !isPhone && !shareMode;
+  const { phonePanel, setPhonePanel, phoneSeen } = usePhonePanels(isPhone);
+  const liveEnabled = !!sessionUser && !shareMode && voiceModeEnabled && voiceEngine === "live";
+  const workspaceVoice = useWorkspaceVoice(chatSession, liveEnabled);
+  const liveLauncher = liveEnabled && !authUser?.is_guest && aiInfo?.voice_engines?.includes("live");
   // Chrome's tab groups in the strips (workspace/useStripGroups.jsx): a phone's one
   // strip holds every tab, and offers no pane.
   const stripGroups = useStripGroups({ tabs: openTabs, updateTabs, shownId: tabPick || shownTabId, closeTabs, moveTabsToPane: moveTabsToGroup,
@@ -4876,6 +4929,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     inert: !!inkUi.tool && inkUi.tool !== "text", onSelect: () => { clearInkSelection(); pictures.deselect(); },
   });
   const blockHistory = useBlockHistory(blocks, setBlocks, {
+    onMoved: (ids) => flashMovedBlocks(liveNotesList(), ids),
     originOf: (tree) => treeOriginRef.current.get(tree),
     linkOf: (tree) => stepLinksRef.current.get(tree),
     pageId: focusedBlockId,
@@ -6007,8 +6061,14 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   function landAgentShow(decided) {
     if (decided?.kind !== "now") return;
     const to = landing(decided.show);
-    if (to.block) openBlockLink(to.block, to.page);
-    else openPageLink(to.page, to.target);
+    if (!to.block) return openPageLink(to.page, to.target);
+    if (to.page === focusedBlockId) {
+      // A request to show a note must also make its row visible. On a
+      // phone, jumping to the PDF anchor would cover the notes again.
+      if (isPhone) return showInNotes(to.block);
+      revealNotes();
+    }
+    openBlockLink(to.block, to.page);
   }
   function handleAgentEvent(ev) {
     // The conversation the dock shows (ChatDock's chatKey).
@@ -6017,7 +6077,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     // not drop the preview this page's own reply is still writing.
     if (ev.type === "done") {
       if (ev.key === focusedBlockId) setAiLive(null);
-      landAgentShow(agentShows.done(ev, dockKey));
+      const decided = agentShows.done(ev, dockKey);
+      if (decided?.show.library_paper) return decided.show;
+      landAgentShow(decided);
       return;
     }
     if (ev.action?.kind === "show") { landAgentShow(agentShows.action(ev, dockKey, focusedBlockId || "")); return; }
@@ -7148,6 +7210,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       if (openSeqRef.current !== seq) return undefined;
       const block = subtreeData.block;
       if (!block) throw new Error("Block not found");
+      // A paper choice can be cancelled or superseded while the
+      // tree loads. Recheck the selected PDF before changing the reader.
+      if (opts?.checkPaper && !opts.checkPaper(block)) return undefined;
       // A link that names a block opens the page it is on, at the block.
       if (opts?.link && block.page_id && block.page_id !== blockId) return openBlock(block.page_id, { ...opts, block: blockId });
       // What this open was asked to land on and then do; a jump or an
@@ -8672,9 +8737,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     // A thread can open without its row. Leave a folded pane (including
     // a group of tabs) folded and let the scroll wait for it to reopen.
     if (keepFold && panes.some((p) => p.tabs.includes("notes") && collapsedWins[p.active])) return;
+    revealNotes();
+  }
+  function revealNotes() {
     // The compact shell brings the notes over the page: their panel, or a
     // page with sheets switches to its notes view.
-    if (isPhone && !centerNotes && hasSheets) setNotebookView(focusedBlockId, false);
+    if (centerNotes) { if (isPhone) setPhonePanel(null); }
+    else if (isPhone && hasSheets) setNotebookView(focusedBlockId, false);
     else revealDock("notes");
   }
 
@@ -8946,7 +9015,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // connection removed): that paper opens under the key it was left under,
   // from what the workspace keeps (pdf/translateRecall.js openKey), and a job
   // on it asks that model, which needs its connection back. A selection
-  // always asks what the settings name (translateSelection).
+  // always asks what the settings name (readerRequests).
   const recalledKey = useMemo(() => (translateNoChatModel && pdfTransFile ? translateRecall?.keyOf(pdfTransFile) ?? null : null),
     [translateNoChatModel, pdfTransFile, translateRecall, recallRead]); // eslint-disable-line react-hooks/exhaustive-deps
   const paperKey = (translateNoChatModel && openKey(recalledKey, translateKey, { noChatModel: true })) || translateKey;
@@ -8961,10 +9030,15 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const sendModelInfo = useModelInfo(effortModel(translateSendModel));
   const paperEffort = sentEffort(translateEffort, paperModelInfo, aiInfo);
   const sendEffort = sentEffort(translateEffort, sendModelInfo, aiInfo);
-  const [translateChunk, translateBrief, translateLookup, translateSelection] = useMemo(() => {
-    const settings = { lang: translateLang, model: paperModel, effort: paperEffort, speed: translateSpeed, keep: translateKeep };
-    const own = paperModel === translateSendModel ? null : chunkRequest({ ...settings, model: translateSendModel, effort: sendEffort });
-    return [chunkRequest(settings), briefRequest(settings), lookupRequest(settings), own];
+  const [paperRequests, readerRequests] = useMemo(() => {
+    const requests = (model, effort) => {
+      const settings = { lang: translateLang, model, effort, speed: translateSpeed, keep: translateKeep };
+      return { onTranslate: chunkRequest(settings), onTranslateBrief: briefRequest(settings), onTranslateLookup: lookupRequest(settings) };
+    };
+    // A model recalled for the open paper belongs only to that paper.
+    // Selections and requests from another pane use the settings' model.
+    const paper = requests(paperModel, paperEffort);
+    return [paper, paperModel === translateSendModel ? paper : requests(translateSendModel, sendEffort)];
   }, [translateLang, paperModel, translateSendModel, paperEffort, sendEffort, translateSpeed, translateKeep]);
   // The translation the viewer shows over the page's PDF, which the page's
   // annotated PDF writes in place of the original text
@@ -9193,12 +9267,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     setStatus(t("Reference linked."));
   }
 
-  // Zoom in/out steps to the next multiple of 20%, anchored on the current
-  // effective scale (so it also works from fit-width, e.g. 87% → 100%).
   function zoomStep(dir) {
-    const cur = Math.round(pdfEffScaleRef.current * 100);
-    const next = dir > 0 ? (Math.floor(cur / 20) + 1) * 20 : (Math.ceil(cur / 20) - 1) * 20;
-    zoomTo(next / 100);
+    zoomTo(stepZoom(pdfEffScaleRef.current, dir));
   }
   // Every zoom change goes through here — buttons, Ctrl+scroll, fit-width —
   // so applying the scale and announcing it can't come apart.
@@ -9566,7 +9636,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         if (locked(action)) return undefined;
         const next = action === "indent" ? replaceNoteRows(tree, rows, indentBlocks(rows, ids)) : outdentBlocks(tree, ids);
         if (next === tree) return undefined;
-        setBlocks(next);
+        blockHistory.move(next, ids);
         // under a parent that may be folded
         setView((v) => ids.reduce((w, id) => revealBlock(next, w, id), v));
         return undefined;
@@ -9576,7 +9646,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         const dir = action === "moveUp" ? -1 : 1;
         if (locked("delete") || (notesLocked && touchesLocked(rows, ids[dir < 0 ? 0 : n - 1], "move", dir))) return undefined;
         const next = replaceNoteRows(tree, rows, moveSiblings(rows, ids, dir));
-        if (next !== tree) setBlocks(next);
+        if (next !== tree) blockHistory.move(next, ids);
         return undefined;
       }
       case "duplicate": {
@@ -9719,6 +9789,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     toggleOutline: () => toggleDock("outline"),
     toggleHighlights: () => toggleDock("highlights"),
     toggleChat: () => toggleDock("chat"),
+    workspaceVoice: liveLauncher ? workspaceVoice.open : null,
     toggleComments: () => toggleDock("comments"),
     togglePdf: () => {
       if (pdfHidden) guideEvents.emit("window.shown", { id: "pdf" });
@@ -11054,6 +11125,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // read during render, so a note edit need not notify every link.
   const navActions = useStableActions({
     openPage: openPageLink, openBlock: openBlockLink, openChange: openChangeAt,
+    openBeside: allowBeside ? openOtherPane : null, currentPage: focusedBlockId,
     openThread: (threadId, blockId, pageId) => openThreadAt(threadId, blockId, pageId || focusedBlockId),
   });
   const gammaNav = useMemo(() => ({ ...navActions, citeSource }), [navActions, citeSource]);
@@ -11072,6 +11144,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // Stable while none of these change, so a view's rows render again only
   // for its own page.
   const pageHeaderBar = toolbars.bars["page-header"];
+  const toolsBar = toolbars.bars["viewer-tools"];
   const paneFnsRef = useRef(null);
   paneFnsRef.current = { onFetchRefs, onCacheRef };
   // How a PDF is read, the same in the live page's viewer and in a tab
@@ -11080,13 +11153,24 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     darkPage: pdfDarkShown, hideEmbeddedAnnots: embAnnots === "hide", pageFlow: pdfFlow, smoothWheel,
     linkPreviewHover: appPrefs.linkPreviewHover,
   }), [pdfDarkShown, embAnnots, pdfFlow, smoothWheel, appPrefs.linkPreviewHover]);
+  const pdfTranslation = useMemo(() => shareMode ? null : ({
+    ...readerRequests, translateKey, translateParallel, translateRecall, translateKeeps: translateKeep && !viewOnly,
+    peekKey: commandChord("pdf.peekOriginal", keybindings),
+    selTranslate: selTranslate ? (selTranslateAuto ? "auto" : "button") : "", translateLangLabel,
+  }), [shareMode, readerRequests, translateKey, translateParallel, translateRecall, translateKeep, viewOnly, keybindings, selTranslate, selTranslateAuto, translateLangLabel]);
+  const canPinTools = !isPhone && !isSingle(tabLayout) && docView.shown && docView.viewer === "pdf" && !!focusedBlockId;
+  const [toolsPinned, toggleToolsPin] = usePinnedTools(canPinTools ? focusedBlockId : null);
+  const pinTools = canPinTools ? {
+    label: toolsPinned ? t("Unpin tools from this paper") : t("Keep tools on this paper"),
+    toggle: toggleToolsPin,
+  } : null;
   const paneShared = useMemo(() => ({
     separateHighlights: appPrefs.separateHighlights,
     refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pages: pageBlocks,
-    textScaleStyle: notesTextScale.style, pdfReading,
+    textScaleStyle: notesTextScale.style, pdfReading, pdfTranslation, paneFind, viewerTools: toolsBar.value,
     canWrite: !viewOnly, labels: !shareMode, review: viewOnly || shareMode ? null : "decide", pageHeader: pageHeaderBar.value, openBarMenu,
     onFetchRefs: (...a) => paneFnsRef.current.onFetchRefs(...a), onCacheRef: (...a) => paneFnsRef.current.onCacheRef(...a),
-  }), [appPrefs.separateHighlights, refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pageBlocks, notesTextScale.style, pdfReading, viewOnly, shareMode, pageHeaderBar.value, openBarMenu]);
+  }), [appPrefs.separateHighlights, refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pageBlocks, notesTextScale.style, pdfReading, pdfTranslation, paneFind, toolsBar.value, viewOnly, shareMode, pageHeaderBar.value, openBarMenu]);
 
   // A share link that can't open yet: sign in (signed-in / specific-people
   // shares), or explain why not. "signin" is the blocked page's own sign-in,
@@ -11248,6 +11332,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // started; highlights keep theirs. A page whose document is no PDF has no
   // notes file: its notes are Gamma's own.
   const notesLocked = vaultNotesLocked(vaultState, doc);
+  // Rows handle their own drops. Only a note grip can land in the gaps
+  // between them, in the indents or on the blank canvas below the tree.
+  const inNoteGap = (e) => !homeMode && !readOnly && !notesLocked && _dragState.grip &&
+    (e.target === e.currentTarget || e.target.matches(".blockChildren, .notesTail"));
   const notesTail = !homeMode && !readOnly && !notesLocked && focusedBlockId ? (
     <div className={"notesTail" + (noteBlocks.length ? "" : " isEmpty")} data-motion-key="tail"
       onMouseDown={(e) => { e.preventDefault(); editTail(); }}>
@@ -11835,7 +11923,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             </div>
           </div>}
 
-          <div className={`blockList${aiScan ? " aiPageRead" : ""}`} ref={notesTextScale.ref} style={notesTextScale.style}>
+          <div className={`blockList${aiScan ? " aiPageRead" : ""}`} ref={notesTextScale.ref} style={notesTextScale.style}
+            onDragEnter={(e) => { if (inNoteGap(e)) rowPropsRef.current?.onBlockDragOver(e, null); }}
+            onDragOver={(e) => { if (inNoteGap(e)) rowPropsRef.current?.onBlockDragOver(e, null); }}
+            onDragLeave={(e) => { if (inNoteGap(e)) rowPropsRef.current?.onBlockDragLeave(e); }}
+            onDrop={(e) => { if (inNoteGap(e)) rowPropsRef.current?.onBlockDrop(e); }}>
             {notesTextScale.badge}
             {/* Over the library's root: the pages viewed lately, then what is pinned. */}
             {homeReady && homeAtRoot && lib.history && recentItems.length ? (
@@ -11945,6 +12037,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   onSelectAll: readOnly ? undefined : blockSel.selectEvery,
                   onHandleSelect: blockSel.handleSelect,
                   dragSelection: blockSel.dragSelection,
+                  notesLocked,
                   onSelectionAction: blockSel.run,
                   view,
                   foldMoving: foldMovesRef.current.get(view),
@@ -12121,7 +12214,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     const next = replaceNoteRows(blocks, noteBlocks, indentBlock(noteBlocks, id));
                     if (next === blocks) return;
                     keepOpenEditor(id);
-                    setBlocks(next);
+                    blockHistory.move(next, [id]);
                     setView((v) => revealBlock(next, v, id)); // its new parent may be folded
                     setFocusedId(id);
                   },
@@ -12130,7 +12223,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     const next = outdentBlock(blocks, id);
                     if (next === blocks) return;
                     keepOpenEditor(id);
-                    setBlocks(next);
+                    blockHistory.move(next, [id]);
                     setFocusedId(id);
                   },
                   onToggle: (id) => {
@@ -12178,7 +12271,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     if (next === blocks) return false;
                     const editor = blockRefs.current[id]?.current;
                     keepEditorThrough(id, editor ? editor.selectionStart : "end");
-                    setBlocks(next);
+                    blockHistory.move(next, [id]);
                     setFocusedId(id);
                     return true;
                   },
@@ -12265,100 +12358,50 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   },
                   onStatus: (msg) => setStatus(msg),
                   onBlockDragOver: (e, block) => {
+                    const { grip, fragment } = _dragState;
+                    if (!grip && !fragment) return;
                     e.preventDefault();
-                    e.dataTransfer.dropEffect = "move";
-                    // Only a block's ⋮⋮ drag or an object frame's drag shows
-                    // where it lands: a link or text selection dragged over
-                    // the notes has no dragend to take the line away again.
-                    // A line moves only when the target, side, depth or
-                    // rectangle changed (blockDrop.show), so a dragover that
-                    // changes none of them renders nothing.
-                    const frag = _dragState.fragment;
-                    if (!_dragState.draggingId && !frag) return;
-                    const wrap = e.currentTarget.closest(".sortableBlockWrap");
-                    const r = wrap ? wrap.getBoundingClientRect() : e.currentTarget.getBoundingClientRect();
-                    const px = e.clientX;
-                    const py = e.clientY;
-                    if (frag) {
-                      // An object: over the row's middle it goes INTO the
-                      // block, at the gap nearest the pointer; near the top
-                      // or bottom edge it becomes a block of its own.
-                      const edge = Math.min(14, Math.max(6, r.height * 0.3));
-                      const rendered = e.currentTarget.querySelector(".blockRendered");
-                      if (rendered && py - r.top > edge && r.bottom - py > edge) {
-                        const gap = dropGapAtPoint(rendered, block.content || "", py);
-                        if (gap) {
-                          const rr = rendered.getBoundingClientRect();
-                          const dt = { targetId: block.id, inside: true, offset: gap.offset, rect: { top: gap.y, left: rr.left, width: rr.width } };
-                          _dragState.dropTarget = dt;
-                          blockDrop.show(dt);
-                          return;
-                        }
-                      }
-                    }
-                    const above = frag ? py < r.top + r.height / 2 : (py - r.top) <= 16;
-                    const td = parseInt((wrap || e.currentTarget).getAttribute("data-depth") || "0", 10);
-                    const nested = (px - r.left) > 62;
-                    const dt = { targetId: block.id, above, depth: nested ? td + 1 : td, rect: { top: r.top, left: r.left, width: r.width, bottom: r.bottom } };
+                    const dt = readOnly || notesLocked ? null
+                      : rowDropTarget(e, block, treeById, grip, fragment && dropGapAtPoint);
+                    e.dataTransfer.dropEffect = dt ? "move" : "none";
                     _dragState.dropTarget = dt;
                     blockDrop.show(dt);
                   },
-                  // Hides the line, deferred (blockDrop.hideSoon). The
-                  // computed target stays — a drop right after a leave still
-                  // lands where the line was; a drop elsewhere goes through
-                  // the window's drop/dragend reset instead.
-                  onBlockDragLeave: () => blockDrop.hideSoon(),
-                  onBlockDrop: (e, block) => {
+                  onBlockDragLeave: (e) => {
+                    // Chrome enters a child before leaving its parent. A
+                    // stationary grip may get no further dragover at all.
+                    const to = e.relatedTarget;
+                    if (_dragState.grip && to?.closest && liveNotesList()?.contains(to) &&
+                        (to.matches(".blockList, .blockChildren, .notesTail") || to.closest(".sortableBlockWrap"))) return;
+                    blockDrop.hideSoon();
+                  },
+                  onBlockDrop: (e) => {
+                    const { dropTarget: dt, grip, fragment: frag } = _dragState;
+                    if (!grip && !frag) return;
                     e.preventDefault();
-                    const dt = _dragState.dropTarget;
                     blockDrop.show(null);
                     _dragState.dropTarget = null;
-                    _dragState.draggingId = null;
-                    const frag = _dragState.fragment;
+                    _dragState.grip = null;
                     _dragState.fragment = null;
-                    const many = _dragState.draggingIds;
-                    _dragState.draggingIds = null;
-                    // A locked page's notes stay where its file has them.
                     if (!dt || readOnly || notesLocked) return;
-                    // Where the indicator's depth puts a dropped block: under
-                    // the target, beside it, or beside one of its ancestors.
-                    const placement = (tree) => {
-                      const ctx = findBlockContext(tree, dt.targetId);
-                      if (!ctx) return null;
-                      if (dt.depth === ctx.depth + 1) return { type: "child", id: dt.targetId };
-                      if (dt.depth === ctx.depth) return { type: "sibling", id: dt.targetId, above: dt.above };
-                      if (dt.depth < ctx.depth && ctx.ancestors[dt.depth]) return { type: "sibling", id: ctx.ancestors[dt.depth], above: dt.above };
-                      return null;
-                    };
+                    const target = dt.inside ? { type: "inside", id: dt.targetId, offset: dt.offset } : dt.placement;
+                    if (!treeById.has(target.id)) return;
                     if (frag) {
                       const found = objectAt(frag.blockId, frag.kind, frag.idx);
-                      const target = dt.inside ? { type: "inside", id: dt.targetId, offset: dt.offset } : placement(blocks);
-                      const next = found && target ? moveObjectInTree(blocks, { sourceId: frag.blockId, obj: found.obj, target }) : null;
-                      if (next) setBlocks(next);
+                      const next = found && moveObjectInTree(blocks, { sourceId: frag.blockId, obj: found.obj, target });
+                      if (next) {
+                        setBlocks(next);
+                        if (target.type === "child") setView((v) => revealUnder(next, v, target.id));
+                      }
                       return;
                     }
-                    // The selection's notes, dragged by one of their handles:
-                    // taken out together, put back one after another.
-                    if (many) {
-                      if (many.some((id) => isDescendant(blocks, id, dt.targetId))) return;
-                      const moved = many.map((id) => findBlock(blocks, id)).filter(Boolean);
-                      const remaining = removeBlocks(blocks, many);
-                      const where = placement(remaining);
-                      if (where) setBlocks(insertBlocks(remaining, where, moved));
-                      return;
-                    }
-                    const sourceId = e.dataTransfer.getData("text/plain");
-                    if (!sourceId || sourceId === dt.targetId) return;
-                    if (isDescendant(blocks, sourceId, dt.targetId)) return;
-                    const extracted = extractBlock(blocks, sourceId);
-                    if (!extracted) return;
-                    const { extracted: sourceBlock, remaining } = extracted;
-                    const where = placement(remaining);
-                    if (!where) return;
-                    const next = where.type === "child"
-                      ? insertChild(remaining, where.id, sourceBlock, false)
-                      : insertSibling(remaining, where.id, sourceBlock, !where.above);
-                    if (next) setBlocks(next);
+                    const next = moveDroppedBlocks(blocks, grip.ids, target);
+                    if (next === blocks) return;
+                    for (const id of grip.ids) keepOpenEditor(id);
+                    blockHistory.move(next, grip.ids);
+                    // A sibling drop inside a temporarily opened branch
+                    // needs its ancestors too. Use the final tree on release.
+                    if (dt.parentId) setView((v) => revealBlock(next, v, grip.ids[0]));
                   },
                 };
                 rowPropsRef.current = rowProps;
@@ -12387,7 +12430,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                       {notesTail}
                     </ListMotion>
                     {notesReplayDock}
-                    <BlockDropLine />
+                    <BlockDropIndicator />
+                    {blockSel.ids.size > 1 && (
+                      <BlockSelectionBar ids={blockSel.ids} blocks={noteBlocks} run={blockSel.run} readOnly={readOnly || notesLocked} />
+                    )}
                   </>
                 );
               })()
@@ -12428,7 +12474,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // window ids only, including dock views supplied by extensions.
   const dockTools = {
     notes: {
-      title: t("Notes"), icon: FileTextIcon, guide: "notes.grip", available: !centerNotes || !!notesPaper,
+      title: t("Notes"), icon: FileTextIcon, guide: "notes.grip", available: !centerNotes || !!notesPaper, pinTools,
       open: notesVisible, show: setNotesVisible,
       render: () => notesPaper ? (
         <PagePane key={notesPaper} dock {...paneProps(notesPaper)}
@@ -12436,22 +12482,47 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       ) : notesWindow,
     },
     chat: {
-      title: t("Chat"), icon: SparklesIcon, guide: "chat.grip", available: !shareMode || !!focusedBlockId,
-      // A call started in the compact layout can land on a desktop
-      // where Chat was closed. Keep its window until the call ends.
-      open: !chatHidden || !!liveCall, show: (v) => setChatHidden(!v), onClose: liveCall?.end,
+      title: t("Chat"), icon: SparklesIcon, guide: "chat.grip", available: !shareMode || !!focusedBlockId, pinTools,
+      // A hidden Chat can still execute tasks for the workspace call.
+      open: !chatHidden, keepAlive: !!workspaceVoice.call, show: (v) => setChatHidden(!v),
       render: (active) => (
         <ChatDock
-          active={active} setLiveCall={setLiveCall} reveal={() => revealDock("chat")}
+          active={active} workspaceVoice={liveEnabled ? workspaceVoice : null} reveal={() => revealDock("chat")}
+          voicePanels={workspaceVoice.call && {
+            panel: (id, show) => {
+              if (!dockTools[id]?.available) return false;
+              if (show) revealDock(id);
+              else if (!isPhone || isDockActive(id)) closeDock(id);
+              return true;
+            },
+            settings: () => openSettingsHome(), search: () => appCmdRef.current.search(true),
+          }}
           session={chatSession}
           readOnly={shareMode}
           canSave={canWriteWorkspace}
           doc={doc} focusedBlockId={focusedBlockId} homeBlocks={knownBlocks} pickerPages={pickerPages} libraryTree={libTree} pageTitle={pageTitle}
           openTabs={documentTabs} recentViews={recentViews}
           onOpenPage={openPageLink}
+          onVoiceNotes={(id) => {
+            if (focusedBlockId !== focusedBlockIdRef.current) return { error: "unavailable" };
+            if (id && !treeById.has(id)) return { error: "notFound" };
+            if (id && separateMark(treeById.get(id), separateKey)) {
+              if (readOnly) return { error: "notFound" };
+              openHighlightNote(id);
+            } else if (id) showInNotes(id);
+            else revealNotes();
+            return { panel: "notes", focused: !!id };
+          }}
+          onLibraryPaper={async (id, checkPaper) => {
+            if (id === focusedBlockId ? !checkPaper(focusedBlock)
+              : !await openBlock(id, { pushNav: true, link: true, checkPaper })) return false;
+            setPdfHidden(false);
+            setPhonePanel(null);
+            return true;
+          }}
           extensionHost={profileOwner && !extensions.off ? extensions : null} personal={!!workspace?.personal}
           pdfSelections={pdfSelections} setPdfSelections={setPdfSelections}
-          onVoicePdf={!homeMode && docView.viewer === "pdf" && docView.shown ? (command) => pdfReaderRef.current?.voice(command) : undefined}
+          voicePdfRef={!homeMode && docView.viewer === "pdf" && docView.shown ? pdfReaderRef : null}
           onVoiceBack={navStackLen ? goBackNav : null}
           chatNotes={chatNotes} setChatNotes={setChatNotes} focusedNote={focusedNote} onSelectionSent={() => setNoteSel(null)}
           chatImages={chatImages} setChatImages={setChatImages} chatPictureBudget={chatPictures}
@@ -12526,9 +12597,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           keeperOf={work.keeperOf} />
       ),
     },
-    highlights: { title: t("Highlights"), icon: HighlightIcon, available: canShowHighlights,
+    highlights: { title: t("Highlights"), icon: HighlightIcon, available: canShowHighlights, pinTools,
       open: highlightsShown, show: setHighlightsShown, render: () => highlightsPanel },
-    outline: { title: t("Table of contents"), shortTitle: t("Outline"), icon: ListIcon, available: canShowOutline,
+    outline: { title: t("Table of contents"), shortTitle: t("Outline"), icon: ListIcon, available: canShowOutline, pinTools,
       open: outlineShown, show: setOutlineShown,
       render: () => <PdfOutline outline={pdfOutline} onNavigate={isPhone ? () => setPhonePanel(null) : undefined} /> },
     ...Object.fromEntries(extensions.docks.map((id) => [id, {
@@ -12694,6 +12765,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // an item too, by its own id (topbarLayout.js), as many as there is room for.
   const topBar = toolbars.bars.topbar;
   const paneSplit = !isPhone && !isSingle(tabLayout);
+  const tabMoves = isPhone ? null : { layout: tabLayout, move: moveTabToGroup, split: splitTabGroup };
   const barPlaces = crowdOut(topBar.bar.place(topBar.value, {
     phone: isPhone,
     split: paneSplit,
@@ -12876,6 +12948,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         tree={libTree}
         openBlock={openBlock}
         openPageLink={openPageLink}
+        openBeside={allowBeside ? openOtherPane : null}
         pdfSearchRef={pdfSearchRef}
         wakeTasks={tasks.wake}
         indexed={indexed}
@@ -13124,6 +13197,14 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const topbarActions = (
     <>
       {barPlaces.filter((x) => x.at !== "pane").map(barItem)}
+      {liveLauncher && (
+        <button className="iconBtn" type="button" aria-label={t("GPT-Live")} title={t("GPT-Live")}
+          aria-pressed={!!workspaceVoice.call} onMouseDown={keepSelection} onClick={workspaceVoice.open}
+          onPointerEnter={WorkspaceVoice.preload} onFocus={WorkspaceVoice.preload}>
+          <VoiceIcon size={16} />
+          {isPhone && <span className="barLabel">{t("GPT-Live")}</span>}
+        </button>
+      )}
       {accountButton}
     </>
   );
@@ -13139,8 +13220,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     if (group.active && !isExtensionTab(group.active)) activateTabGroup(group.id, undefined, { then: id });
     else { activateTabGroup(group.id); setOpenPopover(TOPBAR.item(id).popover); }
   };
-  const paneLiveBar = paneItems.length ? (
+  const paneLiveBar = paneItems.length || toolsPinned ? (
     <div className="topbar paneBar">
+      {toolsPinned && <button type="button" className="iconBtn activeIcon" title={pinTools.label} aria-label={pinTools.label}
+        onClick={pinTools.toggle}><PinIcon size={16} /></button>}
       {paneItems.map(barItem)}
     </div>
   ) : null;
@@ -13171,21 +13254,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // translates or shows a translation, Paper while its panel is open, the
   // rectangle mode); a tour or a hint on screen shows them all, since their
   // steps point at them.
-  const transLit = pdfTransState.running || (pdfTransState.pages > 0 && pdfTransState.shown);
-  // Translate's click, its name for that click and its glyph: stop a running
-  // job; on a translated page show the original or the translation (all
-  // pages); anywhere else translate this page, which also shows the rest.
-  // Its ⋯ row opens its menu instead.
-  const translateClick = () => {
-    if (pdfTransState.running) pdfTranslateCtl.current?.halt();
-    else if (pdfTransState.current) pdfTranslateCtl.current?.setShown(!pdfTransState.shown);
-    else pdfTranslateCtl.current?.translatePage();
-  };
-  const translateAction = pdfTransState.running ? t("Stop translating")
-    : pdfTransState.current ? (pdfTransState.shown ? t("Show original") : t("Show translation"))
-    : t("Translate");
-  const TranslateGlyph = pdfTransState.pages > 0 && !pdfTransState.shown ? LanguagesOffIcon : LanguagesIcon;
-  const translateProgress = Math.round(pdfTransState.progress * 100);
+  const transLit = translationLit(pdfTransState);
+  const TranslateGlyph = translationGlyph(pdfTransState);
   // A PDF highlight's menu rows (its right-click or held finger, and the
   // Highlight flyout of a translated paragraph's menu, where its rects take no
   // pointer): its style (a passage's; a style keeps the menu open for a
@@ -13373,7 +13443,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     notesView: paneTool("notesView") && notebook,
     selectMode: paneTool("selectMode") && touchScreen() && !shareMode && (!!pdfUrl || !!docView.spec?.regions),
   };
-  const toolsBar = toolbars.bars["viewer-tools"];
   const stripPlaces = toolsBar.bar.place(toolsBar.value, {
     guide: guide.running || !!guide.offer,
     pinned: { ink: inkUi.open, record: !!recordingNow, highlighter: textHighlighter.on, translate: transLit, paper: paperMenu, selectMode: areaSelectMode },
@@ -13386,19 +13455,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const FitIcon = fitsPage ? FitPageIcon : FitWidthIcon;
   const fitLabel = fitsPage ? t("Fit page") : t("Fit to width");
   const viewerTool = {
-    zoom: () => (
-      <div className="pdfCtlGroup" data-guide="viewer.zoom">
-        <button onClick={() => zoomStep(-1)} title={t("Zoom out")} aria-label={t("Zoom out")}>
-          <ZoomOutIcon size={16} />
-        </button>
-        <button onClick={() => zoomStep(1)} title={t("Zoom in")} aria-label={t("Zoom in")}>
-          <ZoomInIcon size={16} />
-        </button>
-        <button className="pdfFitWidthBtn" onClick={() => zoomTo("page-width")} title={fitLabel} aria-label={fitLabel}>
-          <FitIcon size={16} />
-        </button>
-      </div>
-    ),
+    zoom: () => <PdfZoomButtons fitsPage={fitsPage} zoomStep={zoomStep} zoomTo={zoomTo} guide />,
     ink: () => (
       <button
         className={inkUi.open ? "modeActive" : ""}
@@ -13430,35 +13487,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       <HighlighterStrip hl={textHighlighter} menuAt={stripMenuAt}
         only={toolsBar.value.modes.highlighter === "hidden" && !guide.running && !guide.offer} />
     ),
-    // While a job runs, the bar under the glyph fills with its progress, in
-    // the place the highlighter's colour takes, so the strip never moves; the
-    // click stops the job, and the stop glyph says so (app.css .pdfTransBtn).
-    translate: () => (
-      <button
-        data-guide="viewer.translate"
-        className={"pdfTransBtn" + (transLit ? " modeActive" : "") + (pdfTransState.running ? " running" : "")}
-        onClick={translateClick}
-        {...menuPress((e) => { e.preventDefault(); openTransMenu(e.currentTarget); })}
-        title={pdfTransState.running
-          ? t("Translating… {progress}% — click to stop (right-click for options)", { progress: translateProgress })
-          : pdfTransState.current
-            ? (pdfTransState.shown
-                ? (commandKeyLabel("pdf.peekOriginal")
-                  ? t("Show the original (all pages; {key} peeks) — right-click for options", { key: commandKeyLabel("pdf.peekOriginal") })
-                  : t("Show the original (all pages) — right-click for options"))
-                : t("Show the translation — right-click for options"))
-            : t("Translate this page into {translateLangLabel} — right-click: whole document & options", { translateLangLabel })}
-        aria-label={translateAction}
-      >
-        <TranslateGlyph size={16} className="pdfTransGlyph" />
-        {pdfTransState.running ? <>
-          <StopIcon size={14} className="pdfTransStop" />
-          <span className="pdfTransBar" aria-hidden="true" data-progress={translateProgress}>
-            <span style={{ width: `${translateProgress}%` }} />
-          </span>
-        </> : null}
-      </button>
-    ),
+    translate: () => <PdfTranslateButton state={pdfTransState} control={pdfTranslateCtl} openMenu={openTransMenu}
+      peekKey={commandKeyLabel("pdf.peekOriginal")} translateLangLabel={translateLangLabel} />,
     paper: () => (
       <button
         data-guide="viewer.paper"
@@ -13534,6 +13564,35 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     ),
   };
   };
+  // The same layout choices on a tab and on its strip. The strip's menu
+  // targets its own pane, even if a different page has the focus.
+  function paneMenu(group, tabId = group?.active) {
+    if (!group || isPhone || shareMode) return [];
+    const item = (key, icon, label, run, title) => (close) => (
+      <MenuItem key={key} icon={icon} title={title} onClick={() => { close(); run(); }}>{label}</MenuItem>
+    );
+    const split = tabId ? [
+      item("split", SplitColumnsIcon, t("Split right"), () => splitTab(tabId, "right"), t("Show this page in a pane of its own, to the right")),
+      item("down", SplitRowsIcon, t("Split down"), () => splitTab(tabId, "bottom")),
+    ] : [];
+    if (!paneSplit) return split;
+    const other = tabId && otherPane(tabId);
+    const arrange = (action) => () => arrangeTabGroup(group.id, action);
+    const layout = tabLayout.maximized ? [item("restore", MinimizeIcon, t("Restore panes"), arrange("restore"))] : [
+      item("swap", MoveHorizontalIcon, t("Swap panes"), arrange("swap")),
+      item("flip", RefreshIcon, t("Change split direction"), arrange("flip")),
+      item("maximize", MaximizeIcon, t("Maximize pane"), arrange("maximize")),
+    ];
+    return [
+      other && item("move", SplitColumnsIcon, t("Move to the other pane"), () => moveTabToGroup(tabId, other.id), t("Show this page in the other pane")),
+      (close) => (
+        <SubMenuItem key="arrange" id="panes" icon={SplitRowsIcon} label={t("Arrange panes")}>
+          {menuGroups(split.map((row) => row(close)), layout.map((row) => row(close)))}
+        </SubMenuItem>
+      ),
+      item("join", OnePaneIcon, t("Join panes"), joinTabGroups, t("Every tab back in one pane")),
+    ].filter(Boolean);
+  }
   // The bars' menu (BarMenu.jsx), asked for on a bar or one of its buttons
   // (barPress.js): the bar it is on as it stands, what applies here and
   // what the menu offers beside moving and hiding.
@@ -13546,13 +13605,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       own: ({ launcher }, close) => launcher && [
         extensionChoices({ host: extensions, launcher, face: !isPhone, close }), [extensionDetails({ host: extensions, launcher, close })],
       ],
-      space: isPhone ? [] : [paneSplit ? (close) => (
-        <MenuItem key="join" icon={OnePaneIcon} title={t("Every tab back in one pane")}
-          onClick={() => { close(); joinTabGroups(); }}>{t("Join panes")}</MenuItem>
-      ) : shownTabId && ((close) => (
-        <MenuItem key="split" icon={SplitColumnsIcon} title={t("Show this page in a pane of its own, to the right")}
-          onClick={() => { close(); splitTab(shownTabId, "right"); }}>{t("Split right")}</MenuItem>
-      ))],
+      space: paneMenu(groupById(tabLayout, toolbars.menu?.groupId || shownGroupId)),
     }),
     "page-header": () => ({
       ...pageHeaderBar, words: BAR_WORDS["page-header"],
@@ -13679,6 +13732,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             {isPhone || isSingle(tabLayout) ? (
               <OpenTabs
                 groupId={activeGroup(tabLayout)?.id}
+                moves={tabMoves}
                 tabs={isPhone ? openTabs : groupTabs(activeGroup(tabLayout))}
                 activeId={tabPick || shownTabId}
                 still={tabsReadRef.current.has(openTabs)}
@@ -13693,7 +13747,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                 onContext={(tab, x, y) => { setTabMenu({ id: tab.id, pinned: !!tab.pinned, x, y }); guideEvents.emit("tab.menu"); }}
                 {...stripGroups.strip}
               />
-            ) : <div className="tabStrip" aria-hidden="true" />}
+            ) : <TabReturnStrip />}
             {isPhone ? null : topbarActions}
           </div>
           {statusBarVisible ? <div className="status">{status}</div> : null}
@@ -13852,6 +13906,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       {toolbars.menu ? <BarMenu menu={toolbars.menu} target={targetOf(toolbars.menu.bar)} onClose={toolbars.closeMenu} /> : null}
 
       <div className="workArea">
+      {workspaceVoice.call && (
+        <LazyBoundary fallback={<button type="button" className="uiBtn sm" onClick={workspaceVoice.end}>{t("Cancel")}</button>}>
+          <WorkspaceVoice call={workspaceVoice.call} />
+        </LazyBoundary>
+      )}
       <PersistentDock id="chat" tool={dockTools.chat}>
       <PanelGroup direction="horizontal" autoSaveId="gamma-work-h" ref={(h) => { panelGroupRefs.current["work-h"] = h; }}>
       {hasSlot("left") ? (
@@ -13868,7 +13927,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       <TabGroups layout={tabLayout} liveId={shownGroupId} single={isPhone} tabsOf={groupTabs} activeTabId={tabPick || shownTabId}
         liveBar={paneLiveBar}
         inlineView={extensions.tab ? extensionSlot(extensions.tab) : null}
-        onActivate={activateTabGroup} onMoveTab={moveTabToGroup} onSplit={splitTabGroup} onResize={resizeTabSplit}
+        onActivate={activateTabGroup} moves={tabMoves} onResize={resizeTabSplit}
         sashMargins={SASH_MARGINS}
         strip={{
           still: tabsReadRef.current.has(openTabs), kindOf: tabKindOf, flagsOf: flags.of,
@@ -13876,10 +13935,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           onMenuOpenChange: (groupId) => setOpenPopover(groupId ? `tabs:${groupId}` : null),
           onReorder: reorderGroupTabs, onClose: closeTab, onTogglePin: toggleTabPinned,
           onContext: (tab, x, y) => { setTabMenu({ id: tab.id, pinned: !!tab.pinned, x, y }); guideEvents.emit("tab.menu"); },
-          actions: paneStandIns, headPress: () => barPress("topbar", openBarMenu, topbarSpace), ...stripGroups.strip,
+          actions: paneStandIns, headPress: (groupId) => barPress("topbar", (menu) => openBarMenu({ ...menu, groupId }), topbarSpace),
+          restorePane: () => arrangeTabGroup(shownGroupId, "restore"), ...stripGroups.strip,
         }}
         renderPane={(group) => (isExtensionTab(group.active) ? extensionSlot(group.active) : group.active ? (
-          <PagePane key={group.active} {...paneProps(group.active)}
+          <PagePane key={group.active} {...paneProps(group.active)} stay={toolsPinned}
             onActivate={(target) => activateTabGroup(group.id, undefined, target)} />
         ) : (
           <div className="pagePaneEmpty">
@@ -13954,6 +14014,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           <PathLinkContext.Provider value={pathLinks}>
           <DocumentPane key={ownPane ? focusedBlockId : "host"} view={docView} surface={viewerSurface} render={{ pdf: () => (
             <PdfViewer url={pdfUrl} highlights={highlights} anchors={anchors}
+              paneFind={paneSplit ? paneFind : null}
               onOutlineChange={setPdfOutline} onToggleOutline={() => toggleDock("outline")} outlineOpen={isDockActive("outline")}
               citation={pageTarget?.kind === "citation" && pageTarget.pageId === focusedBlockId ? pageTarget : null}
               onMarkDone={onMarkDone}
@@ -13963,10 +14024,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               translateKey={paperKey}
               translateScope={pdfTransScope}
               translateParallel={translateParallel}
-              onTranslate={shareMode ? undefined : translateChunk}
-              onTranslateSelection={shareMode ? undefined : translateSelection}
-              onTranslateBrief={shareMode ? undefined : translateBrief}
-              onTranslateLookup={shareMode ? undefined : translateLookup}
+              {...(shareMode ? null : paperRequests)}
+              onTranslateSelection={shareMode ? undefined : readerRequests.onTranslate}
               translateRecall={translateRecall}
               // only a translation the workspace keeps comes back on a reload
               translateKeeps={translateKeep && !viewOnly}
@@ -14752,6 +14811,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           <MenuItem icon={PinIcon} onClick={() => { setTabMenu(null); toggleTabPinned(tabMenu.id); }}>
             {tabMenu.pinned ? t("Unpin tab") : t("Pin tab")}
           </MenuItem>
+          {pinTools && tabMenu.id === focusedBlockId && (
+            <MenuItem icon={PinIcon} onClick={() => { setTabMenu(null); pinTools.toggle(); }}>{pinTools.label}</MenuItem>
+          )}
           {!isExtensionTab(tabMenu.id) && <>
           <MenuItem icon={HomeIcon} title={t("Pinned pages sit in the Pinned strip at the top of the library, on every device")}
             onClick={() => { setTabMenu(null); setPagesPinned([tabMenu.id], !libPinned); }}>
@@ -14777,26 +14839,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           ) : null}
           </>}
           {stripGroups.tabMenuItems(tabMenu.id, () => setTabMenu(null))}
-          {!isPhone ? (
-            // Tab groups (docs/dev/tab_groups.md): one group splits once, this
-            // tab into a pane of its own on the right (the only tab of the
-            // group: an empty pane beside it); split, the tab moves to the
-            // other pane, or every tab goes back into one group.
+          {!isPhone && !shareMode ? (
             <>
               <MenuDivider />
-              {isSingle(tabLayout) ? (
-                <MenuItem icon={SplitColumnsIcon} title={t("Show this page in a pane of its own, to the right")}
-                  onClick={() => { setTabMenu(null); splitTab(tabMenu.id, "right"); }}>{t("Split right")}</MenuItem>
-              ) : (
-                <>
-                  {otherPane(tabMenu.id) ? (
-                    <MenuItem icon={SplitColumnsIcon} title={t("Show this page in the other pane")}
-                      onClick={() => { setTabMenu(null); moveTabToGroup(tabMenu.id, otherPane(tabMenu.id).id); }}>{t("Move to the other pane")}</MenuItem>
-                  ) : null}
-                  <MenuItem icon={OnePaneIcon} title={t("Every tab back in one pane")}
-                    onClick={() => { setTabMenu(null); joinTabGroups(); }}>{t("Join panes")}</MenuItem>
-                </>
-              )}
+              {paneMenu(groupOf(tabLayout, tabMenu.id), tabMenu.id).map((row) => row(() => setTabMenu(null)))}
             </>
           ) : null}
           {lib.organize && !isExtensionTab(tabMenu.id) ? (
@@ -14885,6 +14931,14 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   !many && (
                     <MenuItem key="open" icon={ExternalLinkIcon} keys={chordLabel("Enter")}
                       onClick={() => { close(); clearSelection(); openBlock(homeMenu.id, { restoreScroll: true, pushNav: !!homeMenu.panel }); }}>{t("Open")}</MenuItem>
+                  ),
+                  allowBeside && !many && homeMenu.id !== shownTabId && (
+                    <MenuItem key="beside" icon={SplitColumnsIcon}
+                      onClick={() => { close(); openOtherPane(homeMenu.id); }}>{t("Open in other pane")}</MenuItem>
+                  ),
+                  allowBeside && ids.length === 2 && (
+                    <MenuItem key="compare" icon={SplitColumnsIcon}
+                      onClick={() => { close(); openOtherPane(ids[1], { first: ids[0] }); }}>{t("Read side by side")}</MenuItem>
                   ),
                   !many && lib.organize && !homeMenu.panel && ruled("rename") && !readingPages.has(homeMenu.id) && (
                     <MenuItem key="rename" icon={PenIcon} keys={commandKeyLabel("app.renameTitle")}

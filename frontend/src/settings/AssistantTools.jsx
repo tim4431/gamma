@@ -35,7 +35,10 @@ export const chatKindName = (kind) => { const row = CHAT_KINDS.find((k) => k.kin
 // What a permission's state menu offers: Allow runs the tools without
 // asking, Ask shows an approval card before each call, Off never offers them.
 const STATE_OPTIONS = [
+  ["inherit", T("Use default"), HistoryIcon],
+  ["granted", T("Allowed in this chat"), CheckIcon],
   ["allow", T("Allow"), CheckIcon],
+  ["auto", T("Auto review"), ShieldIcon],
   ["ask", T("Ask"), HelpCircleIcon],
   ["off", T("Off"), BanIcon],
 ];
@@ -149,16 +152,25 @@ export function AgentToolPicker({ kind, rules, onPatch, label = chatKindName(kin
       <span className="agentToolEachName">{preset === "custom" ? t("Custom: each tool") : t("Each tool")}</span>
       <span className="agentToolEachCount">{countsLine(permissionCounts(kind, rules))}</span>
     </button>
-    {each ? PERMISSION_GROUPS.filter(([group]) => groupRows(group, kind).length).map(([group, groupLabel]) => <div key={group} className="agentToolGroupRows">
+    {each ? <ToolRows kind={kind} control={(key, label, hint) => (
+      <PermissionState permKey={key} label={label} hint={hint}
+        rules={rules} onChange={(name, state) => onPatch({ [name]: state })} disabled={disabled} ghost />
+    )} /> : null}
+  </fieldset>;
+}
+
+// The same grouped rows in account Settings and the conversation picker.
+export function ToolRows({ kind, control }) {
+  return PERMISSION_GROUPS.filter(([group]) => groupRows(group, kind).length).map(([group, groupLabel]) => (
+    <div key={group} className="agentToolGroupRows">
       <div className="popoverSection">{t(groupLabel)}</div>
       {groupRows(group, kind).map(({ key, label, hint }) => {
         const Icon = permissionIcon(key);
         return <div key={key} className="chatToolPermRow select">
           <Icon size={14} /><span className="chatToolPermLabel">{t(label)}</span>
-          <PermissionState permKey={key} label={t(label)} hint={t(hint)}
-            rules={rules} onChange={(name, state) => onPatch({ [name]: state })} disabled={disabled} ghost />
+          {control(key, t(label), t(hint))}
         </div>;
       })}
-    </div>) : null}
-  </fieldset>;
+    </div>
+  ));
 }

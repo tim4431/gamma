@@ -5,12 +5,98 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  activate, activeGroup, groupOf, groupsOf, isSingle, joinAll, moveTab, moveTabs, normalizeLayout, reconcile, removeGroup, removeTab,
-  reorderGroup, resizeSplit, singleLayout, splitGroup, stripTabs, tabOrder,
+  activate, activeGroup, arrangePane, dropZoneAt, groupOf, groupsOf, isSingle, joinAll, moveTab, moveTabs, normalizeLayout, reconcile, removeGroup, removeTab,
+  reorderGroup, resizeSplit, singleLayout, splitGroup, stripTabs, tabDropZone, tabOrder,
 } from "../src/workspace/tabLayout.js";
 
 const ids = (layout) => groupsOf(layout).map((g) => g.tabs.join(","));
 const shape = (node) => (node.type === "group" ? node.tabs.join(",") : `${node.dir}(${node.children.map(shape).join(" | ")})`);
+
+test("a tab dropped on any edge splits there, leaving the center for moves", () => {
+  const rect = { left: 10, top: 40, width: 1000, height: 400 };
+  assert.equal(dropZoneAt(rect, 20, 200), "left");
+  assert.equal(dropZoneAt(rect, 999, 200), "right");
+  assert.equal(dropZoneAt(rect, 400, 60), "top");
+  assert.equal(dropZoneAt(rect, 400, 420), "bottom");
+  assert.equal(dropZoneAt(rect, 230, 160), "center", "wide bands stop at 220px");
+  assert.equal(dropZoneAt(rect, 100, 45), "top", "near a corner the nearer edge wins");
+  assert.equal(dropZoneAt({ ...rect, height: 0 }, 14, 40), "center");
+});
+
+test("dragging the last tab back over a divider merges; other edges can still split or swap", () => {
+  const one = singleLayout(["a", "b", "c"], "c");
+  for (const [side, opposite] of [["right", "left"], ["left", "right"], ["top", "bottom"], ["bottom", "top"]]) {
+    const split = splitGroup(one, "g1", side, "c");
+    const from = groupOf(split, "c").id;
+    assert.equal(tabDropZone(split, from, "g1", side), "center");
+    assert.equal(tabDropZone(split, from, "g1", opposite), opposite);
+    assert.equal(tabDropZone(split, "g1", from, opposite), opposite, "two tabs in source");
+    assert.equal(tabDropZone(split, from, from, side), null);
+    const merged = moveTab(split, "c", "g1");
+    assert.equal(isSingle(merged), true);
+    assert.deepEqual(merged.root.tabs, one.root.tabs);
+    assert.equal(activeGroup(merged).active, "c");
+  }
+  const nested = splitGroup(splitGroup(one, "g1", "right", "b"), "g1", "bottom", "c");
+  const from = groupOf(nested, "c").id;
+  assert.equal(tabDropZone(nested, from, "g1", "bottom"), "center");
+  assert.equal(shape(moveTab(nested, "c", "g1").root), "row(a,c | b)");
+  assert.equal(tabDropZone(nested, from, "g1", "left"), "left");
+  assert.equal(tabDropZone(nested, from, "missing", "center"), null);
+});
+
+test("one tab can split off the library and drop back even near its outer edge", () => {
+  const one = singleLayout(["a"], "a");
+  assert.equal(tabDropZone(one, "g1", "g1", "center"), null);
+  assert.equal(tabDropZone(one, "g1", "g1", "right"), "right");
+  const split = splitGroup(one, "g1", "left");
+  const library = activeGroup(split).id;
+  assert.equal(tabDropZone(split, "g1", library, "left"), "center");
+  assert.equal(isSingle(moveTab(split, "a", library)), true);
+});
+
+test("swap and flip preserve each tab, the current page and the split sizes", () => {
+  const one = singleLayout(["a", "b", "c"], "a");
+  assert.equal(arrangePane(one, "g1", "swap"), one);
+  const two = splitGroup(one, "g1", "right", "b");
+  const sized = resizeSplit(two, two.root.id, [65, 35]);
+  assert.equal(splitGroup(sized, "g1", "right", "b"), sized, "dropping where it already is");
+  assert.deepEqual(splitGroup(sized, "g1", "left", "b"), arrangePane(sized, "g1", "swap"), "dragging a pane to the opposite edge");
+  const nested = splitGroup(sized, "g1", "bottom", "c");
+  const swapped = arrangePane(nested, "g1", "swap");
+  assert.equal(shape(swapped.root), "row(col(c | a) | b)");
+  const flipped = arrangePane(swapped, "g1", "flip");
+  assert.equal(shape(flipped.root), "row(row(c | a) | b)", "only the nearest split turns");
+  const outer = arrangePane(flipped, groupOf(flipped, "b").id, "swap");
+  assert.equal(shape(outer.root), "row(b | row(c | a))");
+  assert.equal(activeGroup(outer).active, "a");
+  assert.deepEqual(outer.root.sizes, [65, 35]);
+  assert.equal(shape(nested.root), "row(col(a | c) | b)", "the input stays unchanged");
+  assert.equal(arrangePane(nested, "missing", "flip"), nested);
+});
+
+test("maximize a pane without changing the tree, then restore it or split again", () => {
+  const two = splitGroup(singleLayout(["a", "b", "c"], "a"), "g1", "right", "c");
+  const right = groupOf(two, "c").id;
+  const max = arrangePane(two, right, "maximize");
+  assert.equal(max.maximized, true);
+  assert.equal(activeGroup(max).active, "c");
+  assert.deepEqual(max.root, two.root);
+  assert.deepEqual(arrangePane(max, right, "restore"), activate(two, right));
+  for (const next of [removeTab(max, "c"), splitGroup(max, right, "bottom", "b"), moveTab(max, "b", right),
+    normalizeLayout(max, ["a", "b", "c"]), joinAll(max)]) assert.ok(!next.maximized);
+});
+
+test("a reading tab can change without moving the live page", () => {
+  const two = splitGroup(singleLayout(["a", "b", "c"], "a"), "g1", "right", "c");
+  const right = groupOf(two, "c").id;
+  const before = moveTab(two, "b", right);
+  const after = activate(before, right, "c", false);
+  assert.equal(groupOf(before, "c").active, "b");
+  assert.equal(groupOf(after, "c").active, "c");
+  assert.equal(activeGroup(after).active, "a");
+  assert.equal(activate(after, right, "c", false), after);
+});
 
 test("one group is the whole layout, and splitting it off to a side makes a split of two", () => {
   const one = singleLayout(["a", "b", "c"], "a");

@@ -8,7 +8,11 @@
 .tabGroupsTree > [data-panel-group], .tabSplitPanel > [data-panel-group] { flex: 1; }
 .tabSplitPanel { display: flex; min-width: 0; min-height: 0; }
 .tabGroup { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
-/* The live pane, while there are two: an accent line along the top of its
+/* Expand the live frame over the original split. The other viewers stay
+   at their last measured sizes, and restoring needs no panel resize. */
+.tabGroupsTree.maximized .tabGroup.live { position: absolute; inset: 0; }
+.tabGroupsTree.maximized .tabGroup:not(.live), .tabGroupsTree.maximized .tabSplit > .sash { visibility: hidden; }
+/* The live pane, while split: an accent line along the top of its
    strip, under a drag's drop layers. */
 .tabGroup.framed.live::after {
   content: "";
@@ -48,12 +52,30 @@
 .tabLiveBar > .topbar.paneBar { flex: 1; }
 .tabLiveBar .popoverAnchor { position: static; }
 .tabLiveBar .popover { top: 100%; max-width: calc(var(--bar-right, 100vw) - 16px); }
-.tabGroupHead .tabStrip.dropEnd { box-shadow: inset -2px 0 0 var(--accent-fill); }
-/* Where a tab dragged from another group would go: a bar at the edge of the
-   tab it would stand before (or after the last), or before a strip group's
-   chip. */
-:is(.tab, .stripGroupChip).dropBefore { box-shadow: inset 2px 0 0 var(--accent-fill); }
-.tab.dropAfter { box-shadow: inset -2px 0 0 var(--accent-fill); }
+.tabStrip.returnHere {
+  justify-content: center;
+  color: var(--accent);
+  background: var(--accent-bg);
+  box-shadow: inset 0 0 0 1px var(--accent-fill);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-xs);
+}
+:is(.tab, .stripGroupChip).dragging { cursor: grabbing; }
+/* Centre the dock insertion mark in a gap. Cancel its width and the
+   extra flex gap so neither the tabs nor the pointer target move. */
+.tabInsertion {
+  position: relative;
+  flex: none;
+  align-self: stretch;
+  margin-inline: calc((var(--insertion-width) + var(--tab-gap)) / -2);
+  margin-block: var(--space-2);
+  pointer-events: none;
+  z-index: 1;
+}
+.tabInsertion:first-child { left: calc(var(--space-2) + var(--tab-gap) / 2); }
+.tabInsertion:last-child:not(:first-child) { left: var(--insertion-width); }
+.tabStrip:has(+ .tabsMenuAnchor) .tabInsertion:last-child { left: calc(-1 * var(--space-2) - var(--tab-gap) / 2); }
+.tabInsertion + .tab::before { background: transparent; }
 /* A group that is not live: its active tab reads as quiet as the others, as
    the page in it is a view and not the one being worked on. */
 .tabGroup:not(.live) .tabGroupHead .tab.active { color: var(--text-tertiary); }
@@ -83,6 +105,8 @@
 }
 .tabDropZone.zone-left { inset: 0 50% 0 0; }
 .tabDropZone.zone-right { inset: 0 0 0 50%; }
+.tabDropZone.zone-top { inset: 0 0 50% 0; }
+.tabDropZone.zone-bottom { inset: 50% 0 0 0; }
 
 /* The view of a page in a group that is not live (PagePane.jsx): its PDF,
    its notebook, or its notes in the live notes' own markup (div.main

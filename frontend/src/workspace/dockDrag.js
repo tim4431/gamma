@@ -1,5 +1,5 @@
 import { sameJson } from "../shared/lib/keepIfSame.js";
-import { HOLD_SLOP, swallowClick } from "../shared/ui/press.js";
+import { trackTabDrag } from "../shared/ui/tabDrag.js";
 import { DOCK_SIDES } from "./dockLayout.js";
 
 const contains = (b, x, y) => b && x >= b.left && y >= b.top && x < b.left + b.width && y < b.top + b.height;
@@ -71,23 +71,6 @@ function zoneAt(hit, panes, id, whole, x, y, edges) {
   return { side, after, whole };
 }
 
-// Holding at either end advances an overflowing strip a tab at a time.
-// Hit-test again after the scroll, even if the pointer has stayed still.
-function advanceStrip(hit, x, track) {
-  const strip = hit?.closest(".dockTabs[data-overflow]");
-  if (!strip) return;
-  const box = strip.getBoundingClientRect();
-  const step = strip.firstElementChild.getBoundingClientRect().width;
-  const edge = Math.min(20, step / 3);
-  const dir = x < box.left + edge ? -1 : x > box.right - edge ? 1 : 0;
-  if (!dir) return;
-  const start = strip.scrollLeft;
-  return setTimeout(() => {
-    strip.scrollLeft = start + dir * step;
-    if (strip.scrollLeft !== start) track();
-  }, 280);
-}
-
 function half(b, horizontal, after) {
   const { left, top, width, height } = b;
   return horizontal
@@ -140,57 +123,25 @@ function insertion(zone) {
 export function dragDock(e, id, panes, setPreview, move, whole) {
   e.preventDefault();
   e.stopPropagation();
-  const { currentTarget: handle, pointerId, clientX, clientY } = e;
-  let dragging = false, cancelled = false, ended = false, zone = null, scroll;
+  let zone = null;
   const source = panes.find((p) => p.tabs.includes(id));
   const alone = (whole || source.tabs.length === 1) && !panes.some((p) => p !== source && p.side === source.side);
-  try { handle.setPointerCapture(pointerId); } catch {}
-  function track(ev) {
-    if (ev.pointerId !== pointerId || cancelled) return;
-    const first = !dragging;
-    if (first && Math.hypot(ev.clientX - clientX, ev.clientY - clientY) < HOLD_SLOP) return;
+  function preview(hit, x, y, first) {
     const main = slotRect("main");
     if (!main) return;
-    dragging = true;
     const edges = dockEdges(main);
     if (alone) delete edges[source.side];
-    const hit = document.elementFromPoint(ev.clientX, ev.clientY);
-    clearTimeout(scroll);
-    scroll = advanceStrip(hit, ev.clientX, () => track(ev));
-    const drop = zoneAt(hit, panes, id, whole, ev.clientX, ev.clientY, edges);
+    const drop = zoneAt(hit, panes, id, whole, x, y, edges);
     const next = changesOrder(panes, source, drop) ? drop : null;
     if (!first && sameJson(next, zone)) return;
     zone = next;
     setPreview({ id, edges, zone, area: zone && previewRect(panes, id, zone),
       line: zone?.tab && insertion(zone), reorder: zone?.tab && source.tabs.includes(zone.target) });
   }
-  function key(ev) {
-    if (ev.key !== "Escape") return;
-    ev.stopPropagation();
-    cancelled = true;
-    clearTimeout(scroll);
-    setPreview(null);
-  }
-  function end(ev) {
-    if (ended || (ev?.pointerId != null && ev.pointerId !== pointerId)) return;
-    ended = true;
-    clearTimeout(scroll);
-    window.removeEventListener("pointermove", track);
-    window.removeEventListener("pointerup", end);
-    window.removeEventListener("pointercancel", end);
-    window.removeEventListener("blur", end);
-    window.removeEventListener("keydown", key, true);
-    try { handle.releasePointerCapture(pointerId); } catch {}
-    if (dragging && ev?.type === "pointerup") {
-      swallowClick();
-      if (!cancelled && zone) move(id, zone);
-    }
-    if (dragging) setPreview(null);
-  }
-  window.addEventListener("pointermove", track);
-  window.addEventListener("pointerup", end);
-  window.addEventListener("pointercancel", end);
-  window.addEventListener("blur", end);
-  window.addEventListener("keydown", key, true);
-  return end;
+  return trackTabDrag(e, e.currentTarget, {
+    strip: ".dockTabs[data-overflow]",
+    preview,
+    clear: () => setPreview(null),
+    commit: () => { if (zone) move(id, zone); },
+  });
 }

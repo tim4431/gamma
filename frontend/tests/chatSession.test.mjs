@@ -3,6 +3,19 @@ import { test } from "node:test";
 import { createChatSession } from "../src/chat/chatSession.js";
 
 const question = [{ role: "user", text: "Find a paper" }];
+
+test("permissions configured in an empty dock stay with that conversation until it is replaced", () => {
+  const session = createChatSession(async () => {});
+  const first = session.firstMessageId("paper");
+  session.seen("paper", [], "");
+  assert.notEqual(session.firstMessageId("other"), first);
+  assert.equal(session.firstMessageId("paper"), first);
+  session.forget("paper");
+  const second = session.firstMessageId("paper");
+  assert.notEqual(second, first);
+  session.seen("paper", [{ id: "from-another-tab" }], "1");
+  assert.notEqual(session.firstMessageId("paper"), second);
+});
 const answer = (text, partial = false) => [...question, { role: "ai", text, partial }];
 const deferred = () => {
   let resolve, reject;

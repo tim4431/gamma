@@ -1,6 +1,5 @@
 // The approval card's pure part (chat/ApprovalCard.jsx): what a tool call
-// waiting for the user reads as, and the permissions a conversation allowed
-// for itself. The server sends the card as an {"approval"} line, {id,
+// waiting for the user reads as. The server sends the card as an {"approval"} line, {id,
 // call_id, tool, perm, args, preview, timeout} (gamma/ai_permissions.py),
 // and waits for POST /api/ai/approvals/<id> with a decision: "once" runs the
 // call, "chat" also stops asking in this conversation, "always" also stops
@@ -139,6 +138,7 @@ export function approvalTitle(approval, { titleOf = () => "", permission = "" } 
     case "view_ink": return t("Look at your handwriting");
     case "view_image": return t("Look at a note's pictures");
     case "cite": return t("Look up citation records");
+    case "find_library_paper": return t("Search library PDF titles for “{query}”", { query: args.query || "" });
     case "search_library": return t("Search your library for “{query}”", { query: args.query || "" });
     case "search_papers": return t("Search papers online for “{query}”", { query: args.query || "" });
     case "search_web": return t("Search the web for “{query}”", { query: args.query || "" });
@@ -244,71 +244,4 @@ export function declinedSummary(action, titleOf = () => "") {
     preview: { title: action?.title, mode: action?.mode, to: action?.args?.folder, count: action?.count, extension: action?.extension } },
   { titleOf, permission: action?.tool });
   return `${why}: ${change}`;
-}
-
-// What a conversation decided for itself, kept in this browser per account
-// and conversation (named by its first message's id) and sent with each of
-// its requests. A new chat, or another conversation opened from history,
-// decides afresh. Two decisions live here:
-//
-// - "Allow in this chat" on an approval card: those permissions ride as
-//   `granted` and run without asking again.
-// - "Don't wait in this chat" when skipping a blocked paper: `paper_wait`
-//   goes false, so a later blocked fetch leaves its card under the reply
-//   instead of holding the reply open (chat/FetchHandoffCards.jsx).
-export const GRANTS_KEY = "gamma-ai-chat-grants";
-const MAX_CONVERSATIONS = 100;
-
-export const conversationId = (messages) => (messages || []).find((m) => m?.id)?.id || "";
-const slot = (user, conversation) => `${user || ""}\n${conversation}`;
-
-export function grantsIn(store, user, conversation) {
-  const perms = conversation ? store?.[slot(user, conversation)]?.perms : null;
-  return Array.isArray(perms) ? perms.filter((p) => typeof p === "string") : [];
-}
-
-// Whether this conversation asked not to wait for blocked papers.
-export function waitsForPapers(store, user, conversation) {
-  return !(conversation && store?.[slot(user, conversation)]?.noWait);
-}
-
-// The store with one more decision recorded for the conversation, keeping
-// only the most recently used ones.
-function decided(store, user, conversation, change, now) {
-  if (!conversation) return store || {};
-  const key = slot(user, conversation);
-  const entries = Object.entries({ ...(store || {}),
-    [key]: { ...(store?.[key] || {}), ...change, at: now } })
-    .sort(([, a], [, b]) => (b?.at || 0) - (a?.at || 0)).slice(0, MAX_CONVERSATIONS);
-  return Object.fromEntries(entries);
-}
-
-export function withGrant(store, user, conversation, perm, now = Date.now()) {
-  if (!perm) return store || {};
-  return decided(store, user, conversation,
-    { perms: [...new Set([...grantsIn(store, user, conversation), perm])] }, now);
-}
-
-export function withoutPaperWait(store, user, conversation, now = Date.now()) {
-  return decided(store, user, conversation, { noWait: true }, now);
-}
-
-export function withoutGrants(store, user, conversation) {
-  const next = { ...(store || {}) };
-  const key = slot(user, conversation);
-  const { perms: _perms, ...other } = next[key] || {};
-  if (other.noWait) next[key] = other;
-  else delete next[key];
-  return next;
-}
-
-export function readGrants(storage = globalThis.localStorage) {
-  try {
-    const value = JSON.parse(storage?.getItem(GRANTS_KEY) || "{}");
-    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-  } catch { return {}; }
-}
-
-export function writeGrants(store, storage = globalThis.localStorage) {
-  try { storage?.setItem(GRANTS_KEY, JSON.stringify(store)); } catch { /* storage full or off: asks again */ }
 }

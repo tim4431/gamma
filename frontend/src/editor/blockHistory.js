@@ -236,7 +236,7 @@ function hasBlock(list, id) {
 // changed it (an entry's `mark` is the tick it was pushed at).
 export function createHistory(tree = []) {
   return { undo: [], redo: [], prev: tree, prevCaret: null, prevEditing: null, displaced: null, intent: null, intentLink: null,
-    lastEdit: null, tick: 0, touched: new Map() };
+    moving: null, lastEdit: null, tick: 0, touched: new Map() };
 }
 
 export function historyDepths(s) {
@@ -246,6 +246,7 @@ export function historyDepths(s) {
 export function clearHistory(s, onHistoryDrop) {
   s.undo = [];
   s.redo = [];
+  s.moving = null;
   s.lastEdit = null;
   s.touched = new Map();
   onHistoryDrop?.(Infinity);
@@ -452,6 +453,10 @@ export function observeTree(s, blocks, o, editingId = null) {
   s.intentLink = null;
   const displaced = s.displaced;
   s.displaced = null;
+  // Remember the roots the user moved. A diff alone would also light up
+  // every sibling that merely shifted to make room.
+  const moved = s.moving?.tree === blocks ? s.moving.ids : null;
+  s.moving = null;
   try {
     // The editor of the block being merged into closed: the run ends.
     if (s.lastEdit?.editing && editingId !== s.lastEdit.id) s.lastEdit = null;
@@ -469,9 +474,12 @@ export function observeTree(s, blocks, o, editingId = null) {
       return;
     }
     if (origin) return;
-    const stepped = { tree: prev, caret: displaced, mark: s.tick, ...(intentLink ? { link: intentLink } : {}) };
-    if (intent === "undo") { s.redo.push(stepped); return; }
-    if (intent === "redo") { s.undo.push(stepped); return; }
+    if (intent === "undo" || intent === "redo") {
+      const stack = intent === "undo" ? s.redo : s.undo;
+      stack.push({ tree: prev, caret: displaced, mark: s.tick, ...(intentLink ? { link: intentLink } : {}), ...(moved && { moved }) });
+      if (moved) o.onMoved?.(moved);
+      return;
+    }
     const kind = classifyTransition(prev, blocks);
     if (kind === null) return;
     const now = Date.now();
@@ -500,12 +508,14 @@ export function observeTree(s, blocks, o, editingId = null) {
     // Only the newest entry keeps the redo steps it cleared (a fold may take it back).
     const top = s.undo[s.undo.length - 1];
     if (top?.redo) delete top.redo;
-    s.undo.push({ tree: prev, caret, mark: s.tick, ...(link ? { link } : {}), ...(s.redo.length ? { redo: s.redo } : {}) });
+    s.undo.push({ tree: prev, caret, mark: s.tick, ...(link ? { link } : {}), ...(moved && { moved }),
+      ...(s.redo.length ? { redo: s.redo } : {}) });
     if (s.undo.length > MAX_ENTRIES) {
       s.undo.shift();
       o.onHistoryDrop?.(1);
     }
     s.redo = [];
+    if (moved) o.onMoved?.(moved);
   } finally {
     const live = o.caretRef?.current;
     s.prevCaret = live ? { ...live } : null;
@@ -524,6 +534,7 @@ function restore(s, o, entry, plan, redo, inEditor) {
   // before the restore re-syncs the editor's document).
   s.displaced = caretOf(s, o.editingId, o);
   const caret = inEditor && entry.caret && hasBlock(plan.tree, entry.caret.id) ? entry.caret : null;
+  if (entry.moved && !plan.held) s.moving = { tree: plan.tree, ids: entry.moved };
   o.setBlocks(plan.tree);
   o.onEditing?.(caret?.id || null);
   if (caret) o.onCaret?.(caret);
@@ -583,6 +594,7 @@ export function undoLinked(s, o, link, redo = false) {
 //   editingId   — the block whose editor is open right now (null: none)
 //   onEditing(id) — a restore says which editor should be open afterwards
 //                 (null: none)
+//   onMoved(ids) — after a local move, undo or redo has painted its new rows
 //   linkOf(tree) — the link of the linked step whose half `tree` commits,
 //                 else undefined
 export function useBlockHistory(blocks, setBlocks, opts) {
@@ -621,5 +633,10 @@ export function useBlockHistory(blocks, setBlocks, opts) {
   // to it, made with foldBlocks, then takes that entry away.
   const takesBack = useCallback((tree) => takesBackNewest(st.current, tree), []);
 
-  return { undo, undoLinked: linked, depths, clear, rebase, takesBack };
+  const move = useCallback((tree, ids) => {
+    st.current.moving = { tree, ids };
+    optsRef.current.setBlocks(tree);
+  }, []);
+
+  return { undo, undoLinked: linked, depths, clear, rebase, takesBack, move };
 }

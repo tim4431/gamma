@@ -681,11 +681,11 @@ class Protocol:
         does; ai_protocols.quota's readers word theirs)."""
         return ""
 
-    def realtime(self, conf) -> bool:
+    def supports_voice(self, conf) -> bool:
         """Whether this connection supports voice conversations over WebRTC."""
         return False
 
-    def voice_request(self, conf, engine: str, sdp: str, language: str) -> URLRequest:
+    def voice_request(self, conf, engine: str, sdp: str, language: str, *, idle_timeout_s=None) -> URLRequest:
         """Exchange a browser's SDP offer for an answer from the voice service."""
         raise NotImplementedError
 

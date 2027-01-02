@@ -18,15 +18,22 @@ export function createShows() {
     action(ev, dockKey, openPage) {
       const show = ev?.action?.kind === "show" && !ev.action.error ? ev.action.show : null;
       if (!show?.page_id || ev.key !== dockKey) return null;
-      if (show.page_id === openPage) return { kind: "now", show };
+      // A library navigation has to recheck its file and can carry a Live
+      // call to the new chat. Let ChatDock do that after the reply ends.
+      if (!show.library_paper && show.page_id === openPage) return { kind: "now", show };
       waiting.set(ev.key, show);
       return { kind: "later", show };
     },
     // A reply's done: its last one says whether it ended on its own
-    // (`ended`), a steer's says nothing and keeps what waits.
+    // (`ended`). A steer keeps ordinary shows and drops library switches.
     done(ev, dockKey) {
-      if (ev?.ended === undefined) return null;
+      if (!ev) return null;
       const show = waiting.get(ev.key);
+      if (ev.ended === undefined) {
+        // An accepted correction supersedes a pending library switch.
+        if (show?.library_paper) waiting.delete(ev.key);
+        return null;
+      }
       waiting.delete(ev.key);
       return show && ev.ended && ev.key === dockKey ? { kind: "now", show } : null;
     },

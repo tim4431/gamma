@@ -44,11 +44,11 @@ measures and rules, read from Chromium's source, are in
   *Ungroup* (the tabs stay, in no group), *Move left* and *Move right*,
   *Move group to the other pane* (split) and *Close group*, which closes
   the group's tabs without asking (a closed tab loses nothing).
-- **Dragging in a strip.** A dragged tab takes the place of the tab it
-  passes over, as the strip always did, and that tab's group: over a tab of
-  a group it joins the group, at either end of it too; over a tab in none
-  it leaves its own, unless it is its group's only tab, which carries the
-  group along. A collapsed group is passed whole, never joined, so the
+- **Dragging in a strip.** The bar marks where the tab will land on
+  release. Escape cancels. Dropping on a tab in an open group joins the
+  group, even at either end. Dropping on an ungrouped tab leaves the old
+  group, unless the dragged tab was its only member and carries it along.
+  A collapsed group is passed whole, never joined, so the
   tab never vanishes under the drag. Over a chip it stands just before that
   group, and past the strip's last item at the end, out of any group (the
   strip's gaps and padding are no end). A chip dragged carries its whole
@@ -141,9 +141,10 @@ group whose page is picked (not the first page shown, which a load
 restores), and gives App the tab menu's rows
 (`tabMenuItems(tabId, close)`), what the chips do (`strip`:
 `onGroupChange`, `onGroupMenu`) and the open editor
-(`workspace/StripGroupMenu.jsx`: a `ContextMenu` with `role="none"`
-holding a labelled dialog, its colours the palette's swatches, drawn
-once). It takes `stripOf(tabId)` (the tabs of the strip a tab is in),
+(`workspace/StripGroupMenu.jsx`, loaded on demand). The editor holds a
+labelled dialog in a `ContextMenu` with `role="none"`. It shares the
+swatches in `workspace/GroupColors.jsx` with the flag editor.
+The hook takes `stripOf(tabId)` (the tabs of the strip a tab is in),
 `closeTabs`, `otherPane` (null on a phone), `moveTabsToPane` and `step`
 (App's `stripStep(dragged, dir)`: the move a tab's or a group's *Move
 left* or *Move right* runs, `stepTarget`'s, or null where it cannot go). The
@@ -155,8 +156,8 @@ the editor opens, as the editor is laid out hidden until it is placed.
 (`data-strip-group`, draggable, `menuPress` for the editor) before its run,
 a collapsed run's tabs left out but for the active one. The chips are
 `ListMotion` items, so a collapse sinks the tabs out and the rest glide. A
-chip's drag stays in its strip: it does not enter `tabDrag`, so no pane
-and no page shows a drop layer for it. A tab from the other pane over a
+chip's drag stays in its strip. `pageTabDrag.js` only offers pane targets
+and drop layers for individual tabs. A tab from the other pane over a
 chip shows the drop bar before the chip and lands before the group.
 
 A strip draws its pane's tabs in the list's order (`groupTabs`), which the

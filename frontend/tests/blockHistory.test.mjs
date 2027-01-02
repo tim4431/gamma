@@ -17,6 +17,22 @@ import {
 const N = (id, content = id, children = [], extra = {}) => ({ id, content, properties: {}, children, ...extra });
 const tree = () => [N("a", "a", [N("a1")]), N("b")];
 
+test("a move, undo and redo each mark only the carried root, once", () => {
+  const s = createHistory(tree()), moved = [];
+  let next = s.prev.slice().reverse();
+  const o = { setBlocks: (tree) => { next = tree; }, onMoved: (ids) => moved.push(ids) };
+  s.moving = { tree: next, ids: ["a"] };
+  observeTree(s, next, o);
+  for (const redo of [false, true]) {
+    undoStep(s, o, redo);
+    observeTree(s, next, o);
+  }
+  observeTree(s, next, o, "a");
+  observeTree(s, [N("b", "typing"), next[1]], o, "b");
+  assert.deepEqual(moved, [["a"], ["a"], ["a"]]);
+  assert.deepEqual(historyDepths(s), { undo: 2, redo: 0 });
+});
+
 test("a split or a merge a key made carries the caret it started from, once", () => {
   const s = createHistory([N("a", "abcd")]);
   const caretBeforeRef = { current: { id: "a", from: 2, to: 2, keyed: true } };

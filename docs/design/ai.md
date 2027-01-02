@@ -95,11 +95,12 @@ comment threads and a PDF's text.
 
 With an empty message box, the waveform opens a conversation by voice.
 Typing brings Send back. The microphone beside it still takes dictation.
-The voice controls stay in the composer so you can keep reading the PDF,
-see what you said and interrupt the spoken answer.
+GPT-Live also opens from the toolbar and Ctrl+Alt+V (⌘⌥V on Mac).
+With Chat closed, expand the floating
+controls to check captions, cost and activity. Tap the orb to reveal Chat.
 
-- **Settings → AI → Models → Voice → Voice engine** offers **Realtime API**
-  by default and **GPT-Live** for continuous conversation. Changing the
+- **Settings → AI → Models → Voice → Voice engine** offers **GPT-Live**
+  by default and **Realtime API** as a manual choice. Keep the browser's saved choice. Changing the
   engine ends the call. Show where audio goes and how billing works before
   the first call with each engine.
 - Say “next page”, “scroll down two pages” or “go to page five” to move
@@ -118,11 +119,17 @@ see what you said and interrupt the spoken answer.
   and pauses the mic while the agent works. Completed exchanges stay in chat.
 - **GPT-Live** shows a caption for each speaker and keeps listening during
   a lookup. A spoken correction can steer the running Gamma AI reply.
+  Show the personal connection, elapsed time and estimated audio cost.
+  Expand the cost to see active and standby time. Tell the caller when
+  speaking will wake the session. Keep the estimate on the floating controls.
   Keep those temporary captions separate from the saved chat. A short
   recent exchange can help Gamma Chat resolve a reference. Give Live only
   available tool names or groups and confirmed progress. Ask for
   confirmation before a highlight, a Gamma AI edit or sending a request
   to a computer agent.
+- Apply reader commands to the active document. A manual switch ends the
+  call. Opening a paper by title keeps the call connected and starts with
+  that paper's own history and permissions.
 - Speaking, listening and working in chat can overlap. Interrupt speech
   and stop the task independently. Mute to pause the microphone. Press
   Escape or use the close button to end voice mode.

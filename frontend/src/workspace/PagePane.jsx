@@ -27,7 +27,12 @@
 // with its unsent edits (`overlay`, the collab session's).
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import PdfViewer from "../pdf/PdfViewer";
-import { pageLanding } from "../pdf/pageLayout.js";
+import { PdfZoomButtons } from "../pdf/PdfZoomButtons.jsx";
+import { PdfTranslateButton, translationLit } from "../pdf/PdfTranslateButton.jsx";
+import { docIdOf } from "../pdf/pdfSource";
+import { VIEWER_TOOLS } from "../app/viewerToolItems.js";
+import { stepZoom } from "../shared/model/zoom.js";
+import { pageInMiddle, pageLanding } from "../pdf/pageLayout.js";
 import { NotebookViewer, readPlace } from "../notebook/NotebookViewer";
 import { NoteSheetContext } from "../notebook/NoteSheet";
 import { PageToolsContext } from "../markup/PageTools.jsx";
@@ -40,6 +45,7 @@ import { inkBySheet, sheetsOf } from "../notebook/notebook.js";
 import { BlockTree } from "../editor/BlockTree";
 import { highlightKey, noteRows } from "../editor/noteRows.js";
 import { PageTitle } from "../editor/PageTitle";
+import { StatusPill } from "../shared/ui/StatusPill.jsx";
 import { useWatchPage } from "../chat/noteReview.js";
 import { pageReading, useReading } from "../editor/pageReading.js";
 import { ReviewModeStandIn } from "../editor/ReviewMode";
@@ -69,17 +75,6 @@ const EMPTY = Object.freeze([]);
 const NO_COUNTS = new Map(); // a view shows no comment counts
 const noop = () => {};
 
-// The trees of pages this session had open, as they were when left: a view
-// of one draws at once, before the server's answer.
-const TREES = new Map(); // pageId -> {block, children}
-const TREES_MAX = 24;
-export function keepPaneTree(pageId, block, children) {
-  if (!pageId || !block) return;
-  TREES.delete(pageId);
-  TREES.set(pageId, { block, children: children || [] });
-  while (TREES.size > TREES_MAX) TREES.delete(TREES.keys().next().value);
-}
-
 // The notes' top row and how far into it they are scrolled, as App's
 // captureScrollPos reads the live notes ({id: "" } at the top).
 export function notesPlaceOf(list) {
@@ -96,12 +91,13 @@ export function notesPlaceOf(list) {
 // `shared`: what App lends every view, {refCache, onFetchRefs, onCacheRef,
 // libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pages,
 // textScaleStyle, pdfReading (how a PDF is read: the live page's viewer's
-// darkPage, hideEmbeddedAnnots, pageFlow, smoothWheel, linkPreviewHover), canWrite, labels, review,
+// darkPage, hideEmbeddedAnnots, pageFlow, smoothWheel, linkPreviewHover),
+// pdfTranslation, paneFind, viewerTools, canWrite, labels, review,
 // pageHeader (the page header's layout in effect, app/pageHeaderItems.js)};
 // `canWrite`, the workspace's (the page's own Reading,
 // editor/pageReading.js, is the view's to know: such a page shows as a
 // viewer's).
-export default function PagePane({ pageId, title, dock = false, overlay, scroll, startPage = 0, zoom: zoomIn = "page-width",
+export default function PagePane({ pageId, title, kept, listedDoc, dock = false, stay = false, target, onTargetApplied, overlay, scroll, startPage = 0, zoom: zoomIn = "page-width",
   pdfHidden = false, notebookView = false, notesPlace = null, shared, onScroll, onZoom, onNotesPlace, onActivate }) {
   // The agents' changes on the page shown are read while it shows
   // (chat/noteReview.js), so a press that makes it live finds them drawn.
@@ -109,9 +105,9 @@ export default function PagePane({ pageId, title, dock = false, overlay, scroll,
   const reading = useReading(pageId);
   const canWrite = !!shared?.canWrite && !reading;
   const [page, setPage] = useState(() => {
-    const kept = TREES.get(pageId);
     return kept ? { id: pageId, ...kept, error: "" } : { id: null, block: null, children: EMPTY, error: "" };
   });
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let on = true;
     const since = pageReading.mark();
@@ -122,8 +118,12 @@ export default function PagePane({ pageId, title, dock = false, overlay, scroll,
       setPage({ id: pageId, block: data.block, children: overlay ? overlay(pageId, children) : children, error: "" });
     }, (err) => { if (on) setPage((p) => (p.id ? p : { id: pageId, block: null, children: EMPTY, error: err?.message || String(err) })); });
     return () => { on = false; };
-  }, [pageId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const doc = useMemo(() => pageDocument(page.block), [page.block]);
+  }, [pageId, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A restored tab has no in-memory tree yet. Its library entry already
+  // identifies the PDF, so it can paint while the notes and marks arrive.
+  // The full tree, including a removed or replaced file, takes precedence.
+  const doc = useMemo(() => !page.id && !dock && isPdf(listedDoc) ? listedDoc : pageDocument(page.block),
+    [page, dock, listedDoc]);
   const url = isPdf(doc) ? documentViewerUrl(doc) : "";
   const sheets = useMemo(() => (viewerOf(doc?.format, doc) ? EMPTY : sheetsOf(page.children)), [doc, page.children]);
   // What shows, by the live page's rule (documents/documentView.js): a
@@ -149,6 +149,12 @@ export default function PagePane({ pageId, title, dock = false, overlay, scroll,
     const p = pressRef.current;
     pressRef.current = null;
     if (!p || Math.hypot(event.clientX - p.x, event.clientY - p.y) > PRESS_SLOP) return;
+    if (view.viewer === "pdf" && view.shown) {
+      if (event.target.closest?.(".plainTip, .pdfPageWidget, .pdfCtlBox, .pdfPaneFind, .pdfOutlinePanel")) return;
+      // Even a very short drag can select a word at reading scale.
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed && event.currentTarget.contains(sel.anchorNode)) return;
+    }
     // a control's press is its own, but a highlight's note badge with nothing
     // to do here (PdfViewer lets it through) is the page's
     const control = event.target.closest?.("button, a, input, textarea, select, [role='button'], [role='menuitem']");
@@ -162,7 +168,9 @@ export default function PagePane({ pageId, title, dock = false, overlay, scroll,
     press();
   };
   const activateRef = useRef(onActivate);
-  activateRef.current = onActivate;
+  // A press on a picture, text box or ink has its own activation path.
+  // Respect a pinned paper there as well as on the page background.
+  activateRef.current = stay && view.viewer === "pdf" && view.shown ? noop : onActivate;
   // What a press hands over besides its target: the notes' folds and the
   // zoom the view shows, which the page opens with.
   const foldsRef = useRef(null);
@@ -197,17 +205,27 @@ export default function PagePane({ pageId, title, dock = false, overlay, scroll,
   }), [press, canWrite]);
 
   let body;
-  if (page.error) body = <div className="pagePaneHint">{t("Could not open this page: {message}", { message: page.error })}</div>;
-  else if (!page.id) body = <div className="pagePaneHint" aria-busy="true" />;
+  if (page.error) body = (
+    <div className="pagePaneHint" role="alert">
+      {t("Could not open this page: {message}", { message: page.error })}
+      <button type="button" className="uiBtn sm" onClick={() => {
+        setPage({ id: null, block: null, children: EMPTY, error: "" });
+        setAttempt((n) => n + 1);
+      }}>{t("Retry")}</button>
+    </div>
+  );
+  else if (!page.id && !view.shown) body = <div className="pagePaneHint" role="status" aria-busy="true">{t("Loading…")}</div>;
   else if (view.shown && view.spec?.host) {
     body = <DocumentPane view={view} render={{
       pdf: () => <PdfView pageId={pageId} url={url} fileId={fileHash(doc)} children_={page.children} marks={marks} zoomIn={zoomIn} scroll={scroll} startPage={startPage}
+        target={target} onTargetApplied={onTargetApplied}
         shared={shared} onScroll={onScroll} onZoom={onZoom} reportRef={reportRef} zoomRef={zoomRef} />,
       notebook: () => <BookView pageId={pageId} sheets={sheets} marks={marks} zoomIn={zoomIn} place={scroll?.place}
         onScroll={onScroll} onZoom={onZoom} reportRef={reportRef} zoomRef={zoomRef} />,
     }} />;
   } else if (view.shown) {
     body = <FileView view={view} pageId={pageId} doc={doc} children_={page.children} zoomIn={zoomIn} scroll={scroll}
+      target={target} onTargetApplied={onTargetApplied}
       onScroll={onScroll} onZoom={onZoom} reportRef={reportRef} zoomRef={zoomRef} />;
   } else {
     body = <NotesView pageId={pageId} block={page.block} children_={page.children} flat={flat} title={title} dock={dock} doc={doc}
@@ -229,19 +247,41 @@ export default function PagePane({ pageId, title, dock = false, overlay, scroll,
 // the top of the page it was last read at (`startPage`), as App's coarse
 // restore would land it. `fileId`: the page's stored file, whose recognized
 // words its pages read (pdf/ocrState.js).
-function PdfView({ pageId, url, fileId, children_, marks, zoomIn, scroll, startPage, shared, onScroll, onZoom, reportRef, zoomRef }) {
+function PdfView({ pageId, url, fileId, children_, marks, zoomIn, scroll, startPage, target, onTargetApplied, shared, onScroll, onZoom, reportRef, zoomRef }) {
   const wrapRef = useRef(null);
+  const retryRef = useRef(null);
+  const [loading, setLoading] = useState(null);
+  const searchRef = useRef(null);
+  const translateCtl = useRef(null);
+  const [translation, setTranslation] = useState({});
+  const [citation, setCitation] = useState(null);
+  // Consume a jump only once. The viewer can wait for its own PDF and
+  // position the passage after the normal scroll restore, as on a live page.
+  useEffect(() => {
+    if (!target?.page) return;
+    setCitation(target);
+    onTargetApplied?.(pageId, target);
+  }, [target, onTargetApplied, pageId]);
+  const onMarkDone = useCallback(() => setCitation(null), []);
   const [zoom, setZoom] = useState(zoomIn);
   // The page opens at the zoom the view shows (a press hands it over), and
   // keeps one the reader chose here as its own (pageLayouts).
   zoomRef.current = zoom;
   const zoomTo = (z) => { setZoom(z); onZoom?.(pageId, z); };
   const effRef = useRef(1);
+  const zoomStep = (dir) => zoomTo(stepZoom(effRef.current, dir));
   const restoreRef = useRef(scroll?.top != null ? scroll : startPage > 1 ? { page: startPage } : null);
   const highlights = useMemo(() => pageHighlights(children_, NO_COUNTS), [children_]);
   const scroller = () => wrapRef.current?.querySelector(".pdfViewer");
   const onLoadState = (loadUrl, st) => {
-    if (loadUrl !== url || (st.phase !== "layout" && st.phase !== "rendered")) return;
+    if (loadUrl !== url) return;
+    if (st.phase === "open") setLoading({ spinner: true, msg: t("Preparing document…") });
+    if (st.phase === "error") setLoading({
+      error: true, msg: t("PDF load failed — {error}", { error: st.detail || t("unknown error") }),
+      action: { label: t("Retry"), run: () => retryRef.current?.() },
+    });
+    if (st.phase === "painted") setLoading(null);
+    if (st.phase !== "layout" && st.phase !== "rendered") return;
     const entry = restoreRef.current, el = scroller();
     if (!entry || !el) return;
     if (entry.page) {
@@ -261,7 +301,9 @@ function PdfView({ pageId, url, fileId, children_, marks, zoomIn, scroll, startP
     const report = () => {
       const s = scroller();
       if (!s || restoreRef.current) return;
-      onScroll?.(pageId, { top: s.scrollTop, left: s.scrollLeft, scale: effRef.current, flow: shared?.pdfReading?.pageFlow || "down" });
+      const middle = pageInMiddle(s, s.querySelectorAll("[data-page]"));
+      onScroll?.(pageId, { top: s.scrollTop, left: s.scrollLeft, scale: effRef.current, flow: shared?.pdfReading?.pageFlow || "down" },
+        Number(middle?.dataset.page));
     };
     reportRef.current = report;
     if (!el) return undefined;
@@ -270,9 +312,23 @@ function PdfView({ pageId, url, fileId, children_, marks, zoomIn, scroll, startP
     el.addEventListener("scroll", onScrollEvent, { passive: true });
     return () => { el.removeEventListener("scroll", onScrollEvent); cancelAnimationFrame(raf); reportRef.current = noop; };
   }, [url, pageId, onScroll, reportRef, shared?.pdfReading?.pageFlow]);
+  const tools = VIEWER_TOOLS.place(shared?.viewerTools, { pinned: { translate: translationLit(translation) } })
+    .filter(({ id, at }) => at === "bar" && (id === "zoom" || (id === "translate" && shared?.pdfTranslation)));
   return (
     <div className="viewerWrap pagePaneViewer" ref={wrapRef}>
+      <StatusPill pill={loading} />
+      {tools.length ? (
+        <div className="pdfCtlBox pdfZoomOverlay">
+          {tools.map(({ id }) => id === "zoom"
+            ? <PdfZoomButtons key={id} fitsPage={shared?.pdfReading?.pageFlow === "across"} zoomTo={zoomTo} zoomStep={zoomStep} />
+            : <PdfTranslateButton key={id} state={translation} control={translateCtl} />)}
+        </div>
+      ) : null}
       <PdfViewer url={url} highlights={highlights} marks={marks} pdfScaleValue={zoom}
+        selectable searchRef={searchRef} paneFind={shared?.paneFind} retryRef={retryRef}
+        citation={citation} onMarkDone={onMarkDone}
+        {...shared?.pdfTranslation} translateScope={{ url, pageId, file: fileId, stored: !!docIdOf(url) }}
+        translateCtlRef={translateCtl} onTranslateState={setTranslation}
         onEffectiveScale={(s) => { effRef.current = s; }} onZoomTo={zoomTo} onLoadState={onLoadState}
         {...shared?.pdfReading} pageId={pageId} fileId={fileId} />
     </div>
@@ -287,7 +343,7 @@ function PdfView({ pageId, url, fileId, children_, marks, zoomIn, scroll, startP
 // as the page's own (onZoom). The picture's regions are the page's, under
 // image_position (app/treeDerived.js pageHighlights), drawn as made on the
 // version the page shows now.
-function FileView({ view, pageId, doc, children_, zoomIn, scroll, onScroll, onZoom, reportRef, zoomRef }) {
+function FileView({ view, pageId, doc, children_, zoomIn, scroll, target, onTargetApplied, onScroll, onZoom, reportRef, zoomRef }) {
   const [zoom, setZoom] = useState(zoomIn);
   zoomRef.current = zoom;
   const [place] = useState(scroll);
@@ -295,8 +351,9 @@ function FileView({ view, pageId, doc, children_, zoomIn, scroll, onScroll, onZo
   const regions = useMemo(() => pageHighlights(children_, NO_COUNTS, positionKeyOf(doc), fileHash(doc)), [children_, doc]);
   const surface = useMemo(() => ({
     doc, fileUrl, pageId, readOnly: true, preview: true, place, onPlace: (p) => onScroll?.(pageId, p), reportRef, regions,
+    mark: target?.kind === "line" ? target : null, onMarkDone: (done) => onTargetApplied?.(pageId, done || target),
     scale: { value: zoom, onZoomTo: (z) => { setZoom(z); onZoom?.(pageId, z); }, onEffectiveScale: noop },
-  }), [doc, fileUrl, pageId, place, onScroll, reportRef, regions, zoom, onZoom]);
+  }), [doc, fileUrl, pageId, place, onScroll, reportRef, regions, zoom, onZoom, target, onTargetApplied]);
   return (
     <div className="viewerWrap pagePaneViewer">
       <DocumentPane view={view} surface={surface} />

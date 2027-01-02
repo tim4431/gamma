@@ -143,6 +143,7 @@ back with `ai_revert.revert_change` ([mcp.md](mcp.md) "Undoing a change").
 | `view_image` | View pages and handwriting | folder + page | Look at the pictures a note block embeds (`![alt](/api/uploads/…)` in its markdown), or a picture block's own, all of them or one by index |
 | `cite` | Read pages | folder + page | The citation records kept with pages: the paper metadata, its BibTeX and the slide citation, for up to 50 pages |
 | `search_library` | Search library | folder + page | Full-text search over the reachable pages' notes AND their documents' text; note hits name the block id and page, PDF hits the page number, file hits the file's path and line. `search_pdfs` is its deprecated alias (replay only) |
+| `find_library_paper` | Search library | folder + page | Find a library PDF by title across the current workspace for navigation in the signed-in app. A unique match can be opened with `show_page`. |
 | `search_papers` | Search online | folder + page | Scholarly search outside the library — Crossref, arXiv and OpenAlex at once, or a direct DOI / arXiv-id lookup — returning merged registry records (citation count, the start of the abstract) with the `doi:` / `arXiv:` string `fetch_paper` takes; an optional year filter and citation or recency order |
 | `related_papers` | Search online | folder + page | One step through OpenAlex's citation graph from a DOI, arXiv id or exact title: the works it cites, the works citing it, or related works, most cited first |
 | `search_web` | Search online | folder + page | General web search through the account's engine (Brave Search, Tavily, SearXNG or the chat's own AI connection), narrowed to the past day, week, month or year and to one site when asked: titles, URLs, the page's date when the engine reports one, and snippets, as leads for `fetch_url` (a paper's for `fetch_paper`). Offered only when an engine is available |
@@ -2293,6 +2294,30 @@ user asks for. MCP offers them at a connection's Edit level, asking first
 as its note tools do (in Reviewing, as suggestions, asking nobody) ([mcp.md](mcp.md) "Editing notes"); there, with no
 reply to revert from, a result says `undo_change` takes a misplaced drawing
 back (`_placed_after`, [mcp.md](mcp.md) "Undoing a change").
+
+### find_library_paper (both scopes)
+
+The signed-in app offers `find_library_paper(query)` for navigation
+requests and in Full access. ChatDock sends `opens_library_papers` with
+`shows_pages`. The server requires a personal streaming session and
+both Search library and Show pages. Each tool follows its own approval
+rule. Guests, share links, tokens, MCP, helpers and context exports do
+not receive this capability.
+
+The lookup checks live library PDFs in this workspace by title. A single
+exact match wins over longer titles. Multiple matches return up to three
+titles for clarification. The action carries their page IDs in the same
+order so Live can accept a spoken choice. A unique match records the page, title and file
+in `paper_targets` for this reply only. The tool returns the title and
+page ID. It never adds a page to `context_pages` or changes the reach of
+full-text search, reading or editing.
+
+For a matching `show_page(page_id)`, the server checks the title and PDF
+again and returns `library_paper: true` on the show. A passage, note or
+region still requires ordinary page access. After a successful reply
+`agentShows.done` hands the request back to ChatDock, which checks the
+file as the page opens. A correction, stopped reply or different active chat
+cancels the switch. GPT-Live can follow the switch without reconnecting.
 
 ### show_page (both scopes)
 

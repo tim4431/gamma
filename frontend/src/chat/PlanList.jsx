@@ -35,9 +35,11 @@ export default function PlanList({ plan, live = false, spin = live, open = false
             const state = stepState(step, live);
             return (
               <div key={i} role="listitem" className={`chatToolActionHead plain chatPlanStep ${state}`}>
-                {state === "done" ? <CheckIcon size={14} />
-                  : state === "now" && spin ? <span className="transferSpin inline" aria-hidden="true" />
-                    : <CircleIcon size={14} />}
+                <span className="chatPlanMark" aria-hidden="true">
+                  {state === "done" ? <CheckIcon size={14} />
+                    : state === "now" && spin ? <span className="transferSpin inline" />
+                      : <CircleIcon size={14} />}
+                </span>
                 <span className="srOnly">{STATE_WORDS[state]()}</span>
                 <span className="chatPlanText">{step.text}</span>
               </div>

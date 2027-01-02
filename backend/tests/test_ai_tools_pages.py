@@ -6,7 +6,7 @@ id, read inside the chat's folder."""
 import re
 import secrets
 
-from conftest import doc_props, folder_names, make_folder, make_label
+from conftest import doc_props, folder_names, make_folder, make_label, make_page
 from gamma.ai_tools import reading
 from gamma.ai_tools.registry import agent_tools, run_agent_tool
 
@@ -1022,6 +1022,42 @@ def test_backlinks_list_the_notes_the_chat_reaches(org):
     c.post("/api/blocks", json={"parent_id": near, "content": "| [[pg_and_more1\\|cell]] |\n| --- |"})
     found = c.get("/api/blocks/pg_and_more1/backlinks").json()["backlinks"]
     assert sorted(b["content"].split("[[")[0] for b in found) == ["the ", "| "]
+
+
+def test_find_library_paper_grants_only_one_revalidated_navigation_in_the_current_reply(org):
+    c, ids = org
+    ws, scope = ids["ws"], {"type": "page", "page_id": ids["note"], "app": True, "paper_targets": {}}
+    first = make_page(c, "A Transmon-Qubits Guide", doc_props("a3" * 12, name="secret-file.pdf"))["id"]
+    second = make_page(c, "Transmon Qubits", doc_props("a4" * 12))["id"]
+    note = make_page(c, "Transmon Qubits")["id"]
+    target = {"page_id": second}
+
+    def run(name, args, where=scope):
+        return run_agent_tool(ws, where, name, args)
+
+    try:
+        find = "find_library_paper"
+        assert run(find, {"query": "Transmon"}, {**scope, "paper_targets": None})[1]["error"]
+        assert run(find, {"query": "Transmon"}, {**scope, "app": False})[1]["error"]
+        assert run(find, {"query": "??? "})[1]["error"]
+        assert run(find, {"query": "secret-file"})[1]["hits"] == 0
+        text, action = run(find, {"query": "transmon"})
+        assert action["hits"] == 2 and "Guide" in text and "Ask which" in text
+        assert set(action["paper_choices"]) == {first, second}
+        assert first not in text and second not in text and note not in text and "secret-file" not in text
+        assert run("show_page", target)[1]["error"]
+        text, action = run(find, {"query": "《Transmon　Qubits》"})
+        assert action["hits"] == 1 and second in text and "Guide" not in text and "a4" * 12 not in text
+        assert run("show_page", target)[1]["show"] == {**target, "library_paper": True}
+        for name, args in [("show_page", {**target, "pdf_page": 2}), ("show_page", {"page_id": first}),
+                           ("read_page", target), ("create_block", {"parent_id": second, "content": "a note"})]:
+            assert run(name, args)[1]["error"], name
+        assert run("show_page", target, {**scope, "paper_targets": {}})[1]["error"]
+        assert c.put(f"/api/blocks/{second}", json={"properties": doc_props("a5" * 12)}).status_code == 200
+        assert "changed" in run("show_page", target)[0]
+    finally:
+        for pid in (first, second, note):
+            c.delete(f"/api/blocks/{pid}")
 
 
 def test_show_page_rejects_mixed_and_invalid_regions(org):

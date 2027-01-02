@@ -1299,10 +1299,12 @@ AI:
     the first AI connection. **Voice mode** (`voiceModeEnabled`, stored
     as `gamma-voice-mode`) starts on. Turning it off ends the current
     session and hides the waveform in chat. Dictation and recording are
-    independent. If `aiInfo.realtime` is false, the switch explains that
+    independent. If `voiceEngines(aiInfo)` is empty, the switch explains that
     voice mode needs the user's own OpenAI API key.
     **Voice engine** (`voiceEngine`, stored as `gamma-voice-engine`) selects
-    **Realtime API** (`realtime`, default) or **GPT-Live** (`live`).
+    **GPT-Live** (`live`, default for new browsers) or **Realtime API**
+    (`realtime`). Preserve either saved choice. Show the active and standby
+    rates from `chat/liveUsage.js` when Live is selected.
     A change ends the active call. The next call explains the new engine's
     microphone behavior and billing. The chat model stays selected.
     **Speech to text** picks the transcription model for dictation and
@@ -2936,9 +2938,10 @@ row is `aria-disabled`, so it keeps the focus;
   while it is shown, and *Customize top bar…*, Settings at that item's
   tile.
 
-On the bar itself it has *Split right*, or *Join panes* while split (the
-top bar and the panes' strips, [tab_groups.md](tab_groups.md)), the same
-list in place and *Customize top bar…*. The translate button and a text
+On the bar itself it has *Split right* and *Split down*. Once split,
+*Arrange panes* and *Join panes* appear on the top bar and pane strips
+([tab_groups.md](tab_groups.md)) alongside *Customize top bar…*.
+The translate button and a text
 highlighter have menus of their own, which end with *Arrange ▸*
 (`ArrangeRows`): the move, hide and Customize rows. A row of the
 Extensions menu, or of the extensions in the account menu, opens the menu

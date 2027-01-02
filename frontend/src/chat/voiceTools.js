@@ -1,9 +1,11 @@
 import { gammaLinksIn, isSourceLink } from "../shared/model/gammaLinks.js";
+import { openLibraryPaper } from "./voiceLibrary.js";
 
 const positive = { type: "integer", minimum: 1, maximum: 100000 };
 const range = (minimum, maximum) => ({ type: "integer", minimum, maximum });
 const choice = (...values) => ({ type: "string", enum: values });
 const query = { type: "string", minLength: 1, maxLength: 200 };
+const screens = { type: "number", minimum: 0.1, maximum: 10 };
 
 // One allowlist drives both the schemas sent to OpenAI and the client-side
 // checks. Never accept an arbitrary page id, URL, chat prompt or API route.
@@ -14,6 +16,22 @@ function tool(name, description, permission, properties, required, run) {
   };
 }
 
+const libraryPaper = tool("open_library_paper", "Open a PDF by title in the current library. Ask the caller to choose if ambiguous.", ["search", "show"],
+  { query, cancel: choice("yes"), ask: choice("title") }, [], openLibraryPaper);
+const chatScroll = tool("scroll_chat", "Scroll the chat transcript without changing the document or sending a message.", "show",
+  { direction: choice("up", "down", "top", "bottom"), screens }, ["direction"],
+  (c, args, signal) => c.scrollChat(args, signal));
+const panel = tool("show_panel", "Reveal Chat or this document's notes. Optionally focus the note just saved.", "show",
+  { panel: choice("notes", "chat"), focus: choice("recent") }, ["panel"],
+  (c, args) => args.panel === "chat" ? c.showChat() : c.openNotes(args.focus ? c.recentNote : null));
+const controlPanel = tool("control_panel", "Show or hide a reading panel, or open Settings or global search.", "show",
+  { panel: choice("outline", "highlights", "comments", "files", "chat", "notes", "settings", "search"),
+    action: choice("show", "hide") }, ["panel", "action"],
+  (c, { panel, action }) => {
+    if (panel === "settings" || panel === "search") c.panels[panel]();
+    else if (!c.panels.panel(panel, action === "show")) return { error: "unavailable" };
+    return { panel, hidden: action === "hide" };
+  });
 const reader = [
   tool("get_reader_state", "Get the current PDF page, total pages, zoom percent and layout.", "view", {}, [],
     (c) => c.pdf({ type: "status" })),
@@ -28,14 +46,17 @@ const reader = [
   tool("turn_pdf_pages", "Move relative to the current page. Negative delta moves back.", "show",
     { delta: range(-1000, 1000) }, ["delta"], (c, { delta }, signal) => delta ? c.pdf({ type: "move", delta, signal }) : { error: "invalid" }),
   tool("scroll_pdf", "Scroll the open PDF by one or more screens.", "show",
-    { direction: choice("up", "down"), screens: range(1, 10) }, ["direction"],
+    { direction: choice("up", "down"), screens }, ["direction"],
     (c, { direction, screens = 1 }) => c.pdf({ type: "scroll", direction, screens })),
   tool("zoom_pdf", "Change magnification. Supply percent only for percent mode.", "show",
     { mode: choice("in", "out", "fit_width", "fit_page", "percent"), percent: range(20, 800) }, ["mode"],
-    (c, { mode, percent }) => mode === "percent" && !percent ? { error: "invalid" } : c.pdf({ type: "zoom", mode, percent })),
+    (c, { mode, percent }, signal) => mode === "percent" && !percent ? { error: "invalid" } : c.pdf({ type: "zoom", mode, percent, signal })),
   tool("highlight_selection", "Highlight only the live PDF text selection on explicit request. For other passages, regions or drawing, use ask_chat.", "comment",
     {}, [], (c) => c.pdf({ type: "highlight" })),
 ];
+const translation = tool("translate_pdf", "Control the open PDF's translated view using the reader's translation settings.", ["read", "show"],
+  { mode: choice("page", "document", "hide", "off", "stop"), page: positive }, ["mode"],
+  (c, { mode, page }, signal) => c.pdf({ type: "translate", mode, page, signal }));
 const selection = tool("read_selection", "Read the passages currently selected in the reader or notes.", "read", {}, [],
   (c) => ({ text: c.selected }));
 const citations = tool("list_citations", "List numbered sources in the latest chat answer with citations.", "read", {}, [],
@@ -64,6 +85,7 @@ export function recentSources(messages) {
 
 function offered(context) {
   const list = context.pdf ? [...reader] : [];
+  if (context.live && context.pdf) list.push(translation);
   if (context.selected) list.push(selection);
   if (context.links.length) {
     list.push(citations);
@@ -71,6 +93,10 @@ function offered(context) {
   }
   if (context.back) list.push(back);
   if (context.chat) list.push(chat);
+  if (context.live && context.openPaper && context.papers) list.push(libraryPaper);
+  if (context.live && context.scrollChat) list.push(chatScroll);
+  if (context.live && (context.showChat || context.openNotes)) list.push(panel);
+  if (context.live && context.panels) list.push(controlPanel);
   return list.filter(({ permissions }) => permissions.every((key) => context.permission(key) !== "off"));
 }
 
@@ -79,6 +105,7 @@ export const voiceTools = (context) => offered(context).map((item) => item.schem
 function valid(value, schema) {
   if (!schema) return false;
   if (schema.type === "integer") return Number.isSafeInteger(value) && value >= schema.minimum && value <= schema.maximum;
+  if (schema.type === "number") return Number.isFinite(value) && value >= schema.minimum && value <= schema.maximum;
   if (schema.enum) return schema.enum.includes(value);
   return typeof value === "string" && value.trim().length > 0 && value.length <= schema.maxLength;
 }
@@ -94,16 +121,44 @@ export async function runVoiceTool(context, call, signal, current = () => contex
     || Object.entries(args).some(([k, value]) => !Object.hasOwn(properties, k) || !valid(value, properties[k]))) return { error: "invalid" };
 
   let latest = context;
+  const recent = entry === panel && args.focus ? context.recentNote : null;
   const approved = new Set();
+  if (entry === controlPanel && args.action === "hide" && ["settings", "search"].includes(args.panel)) return { error: "invalid" };
+  if (entry === chatScroll && args.screens != null && ["top", "bottom"].includes(args.direction)) return { error: "invalid" };
+  if (entry === panel && (args.panel === "chat" ? !context.showChat || args.focus
+    : !context.openNotes || (args.focus && !context.recentNote))) return { error: "unavailable" };
+  if (entry === libraryPaper) {
+    if (Object.keys(args).length !== 1) return { error: "invalid" };
+    if (args.cancel) return { paperCancelled: true };
+    if (args.ask) return { needsPaperTitle: true };
+  }
+  if (entry === translation || entry === libraryPaper) {
+    if (args.mode !== "page" && args.page != null) return { error: "invalid" };
+    // One task-specific prompt covers both permissions.
+    // Always confirm a whole-document job, which can incur many requests.
+    const whole = args.mode === "document";
+    if (whole || entry.permissions.some((p) => context.permission(p) === "ask")) {
+      const prompt = whole ? "translate_pdf_document" : entry.schema.name;
+      if (!await context.confirm(entry.permissions[0], signal, prompt) || signal.aborted) return { error: "denied" };
+      latest = current();
+      if (!offered(latest).includes(entry)) return { error: "unavailable" };
+      for (const p of entry.permissions) approved.add(p);
+    }
+  }
   for (const permission of entry.permissions) {
+    if (approved.has(permission)) continue;
     if (permission !== "comment" && latest.permission(permission) !== "ask") continue;
-    if (!await latest.confirm(permission, signal) || signal.aborted) return { error: "denied" };
+    const prompt = entry === controlPanel || entry === panel ? "workspace_ui" : undefined;
+    if (!await latest.confirm(permission, signal, prompt) || signal.aborted) return { error: "denied" };
     approved.add(permission);
     latest = current();
     if (!offered(latest).includes(entry)) return { error: "unavailable" };
   }
   if (entry.permissions.some((p) => latest.permission(p) === "ask" && !approved.has(p))) return { error: "denied" };
-  const result = await entry.run(context, args, signal);
+  if (entry === panel && (args.panel === "chat" ? !latest.showChat
+    : !latest.openNotes || (args.focus && latest.recentNote !== recent))) return { error: "unavailable" };
+  const useLatest = [libraryPaper, chatScroll, panel, controlPanel].includes(entry);
+  const result = await entry.run(useLatest ? latest : context, args, signal, call);
   if (!result || signal.aborted) return { error: "unavailable" };
   const limit = Math.min(4000, context.readLimit || 4000);
   if (result.text?.length > limit) return { ...result, text: result.text.slice(0, limit), truncated: true };

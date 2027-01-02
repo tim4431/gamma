@@ -1855,7 +1855,11 @@ at the end. Reopening a closed tab restores its position.
 `DockHeader` in `workspace/DockHeader.jsx` draws the same tabs for a
 single tool, several tools or a folded bar. Each tab has a title button
 and a separate, labelled close button inside the same visual tab.
-A line marks the selected tool. In a narrow strip the other labels
+A line marks the selected tool. A mouse click or tap leaves keyboard focus
+off the strip. Arrow keys move it to the selected title. When an external
+control such as the GPT-Live return button activates another tab, release
+focus left on the old title or its close button. Leave the reader's
+selection and focus in other windows alone. In a narrow strip the other labels
 give way to icons first, with tooltips and accessible names retained.
 If the icons and close buttons alone exceed the strip, it fits a whole
 number of tabs, scrolls the selection into view and shows the overflow
@@ -1929,28 +1933,34 @@ the outline and the highlight list uses the viewer's marks and actions
   width. For a coarse pointer, `SASH_MARGINS` in App.jsx adds 6 px on
   each side. The library's default 15 px covered the header grip and close
   button.
-- **Scrollbars.** The Library and Notes share a full-width `.blockList`.
+- **Scrollbars.** The main lists in Files, Comments, Highlights, Table of
+  contents, Chat, Library and Notes share `scrollbar-gutter: stable` in
+  app.css, as does the folder browser. Opening a folder or adding a row
+  keeps the text width and the positions of counts and menus unchanged.
+  Overlay scrollbars take no space. Apply the rule to the scrolling list
+  itself so the window header keeps its full width.
+  The Library and Notes share a full-width `.blockList`.
   Its scrollbar sits at the pane edge like the PDF viewer's, even after
   resizing. The list pads its content by 12 px on every side, inside the
   scroller, so a row scrolls on to the bar above and below rather than
   end short of it (`scroll-padding-block` keeps the 12 px over a row
-  scrolled into view, and a landing on a row leaves them too), and reserves
-  the scrollbar gutter so the rows stay put as the list grows. The title
+  scrolled into view, and a landing on a row leaves them too). The title
   has its own 12 px margins. The notes follow the pane's width even
   in a narrow tab group. Page actions wrap below the title when the two
   no longer fit together, and row tools can wrap below the text.
 - **Compact layout.** Each tool opens as a full-screen overlay with the
   same title, actions and close button. The desktop layout is preserved
   while drag, fold and grouping controls are hidden.
-- **Tab groups.** Pages stand side by side in the dock's middle, two
-  panes left and right, each with a strip over it, split by a tab's menu,
-  the topbar's right-click or a tab dragged onto a side of the page
+- **Tab groups.** The dock's middle holds a tree of horizontal and vertical
+  splits. A pane has its own tab strip. Readers can split from a tab or
+  bar menu, drag a tab to any edge, or open a reference beside a paper
   ([tab_groups.md](tab_groups.md)). The live pane has a 2 px accent
   line along the top of its strip. The page's own topbar buttons stand at the
   end of each pane's strip, in the
   topbar's own look (`.topbar.paneBar`). The windows stay around the
-  groups, at their own sizes, and follow the page on screen; a press that
-  moves the page on screen to another group moves nothing else.
+  groups at their own sizes. They follow the live paper unless pinned
+  to it for reference reading. Each PDF has its own page counter, find
+  bar, selection, translation and zoom controls.
 
 ### The PDF viewer
 
@@ -2902,9 +2912,11 @@ box or a highlight without a note, keeps its word as something to click.
 at most (60rem, on `.sidebar` in app.css, the one place that says it). In a
 wider pane the column stands in the middle, `--notes-margin` from the edge,
 with the scroller still at the pane's, and the row's buttons stand beside it.
-A nested note's text starts a level further in (26 px, `.blockChildren`, whose
-guide line hangs from the middle of its parent's fold caret) and ends where
-every other's does. The title, the labels, "Pages inside", "Linked from" and an
+A nested note starts 26 px further in while the available column is at
+least 380 px wide. Below that width each branch takes 10% of its remaining
+width less 12 px, down to a 14 px indent. Its guide hangs from the middle
+of its parent's fold caret. A first-child preview uses the same width and
+indent as the branch. The title, the labels, "Pages inside", "Linked from" and an
 empty page's invitation start on the text's edge; the title and the labels keep
 the pane's own margin in a pane as narrow as a dock (its title row under
 36rem), where that room is the title's. App's page and a pane's stand-in
@@ -2927,8 +2939,9 @@ long token, preserving spaces, tabs and line breaks. The language badge
 reserves the Copy corner even without a language, so lines below the controls
 use the full width. Copy keeps the original line breaks. In a Markdown file
 the card follows the code view's Wrap setting. Headings are 1.3, 1.15 and 1.05 em,
-all under the page's title, with more room above than below, in a row of their own (`data-line`) and
-inside a note alike. A quote has a 3 px bar at its left; a callout is a tinted
+all under the page's title, with more room above than below. At the start
+of a row (`data-line`) they leave 24, 20 or 12 px above the section, except
+on the first row. A quote has a 3 px bar at its left; a callout is a tinted
 box with its bar and its title in the type's colour, an embedded note a hairline
 box, a table a hairline frame with hairlines inside. A wide table
 squeezes its columns, breaking words where it must, and scrolls only once they
@@ -2952,9 +2965,50 @@ the parent's guide line, which they cover while they show. At the top level it
 sits over the left padding of `.blockList`, which keeps the "+" visible and
 clear of the adjacent sash's 6 px touch margin. A row's text therefore
 stands 12 px further right than the drag/menu handle alone needed.
-A read-only row has no handles. `onBlockDragOver` counts
-in the same 12 px: a drop nests past the row's text edge, 62 px from the row's
-box, and `BlockDropIndicator`'s line starts 40 px in, 22 px short of that edge.
+The grip takes a press along the full height of the first line. On a
+leaf it also reaches into the unused caret space. A read-only row has
+no handles.
+
+Pointing at **+** or focusing it from the keyboard previews the new
+sibling as a short tinted block aligned with the row. Holding Alt
+moves the preview above the row and turns the plus into an up arrow.
+The preview takes no space and never intercepts a press. Hovering an
+open fold arrow tints the visible rows it would hide. Its turn, the
+changing height and the rows' fade use the same easing and duration
+(240 ms to open, 160 ms to close). Both previews
+yield to a drag and to text or box selection.
+
+Dragging the grip dims the note at its old position.
+In [blockDrop.js](../../frontend/src/editor/blockDrop.js) the top
+and bottom 30% of a row (up to 18 px each) place the note before or after
+the entire branch. Moving 8 px into the middle of the text makes it the
+first child. The target tolerates 2 px of vertical drift and 4 px back
+towards the gutter. The grip column reorders at the row's own level.
+Moving left into a branch's indent places the note after that branch.
+The space above a heading accepts a sibling before it. The blank area
+below the tree puts the note after the last top-level branch. A selected
+subtree cannot receive itself. The preview and the move share one placement.
+
+[BlockDropIndicator](../../frontend/src/editor/BlockDropIndicator.jsx)
+shows a single highlighted row with the grip and a preview of the note
+or the selection count. Its text lines up with the notes at the proposed
+depth. A lighter tint marks the receiving parent, so a top-level drop
+shows just the moving row. The slot takes its full space immediately.
+The affected rows slide into place over 100 ms, leaving their hit areas
+stationary. Moving across slots faster than that or requesting reduced
+motion skips the slide. In the highlighted gap after a leaf, dragging
+16 px right nests the note, and dragging left brings it back to the
+leaf's level. A grip held over the nesting area of a folded row for
+600 ms opens it temporarily. Scrolling restarts the delay. Moving into
+the children keeps their path open, leaving it or cancelling restores
+the previous folds. Dropping among the children reveals the final path
+in this view. A picture, table or diagram dragged into
+the text still gets an insertion line at the gap inside the note.
+
+A move by drag, keyboard or toolbar tints the moved roots through their
+glide, then fades the tint over 320 ms. A new move clears the last tint.
+Undo and redo carry the same IDs so the siblings
+that made room stay quiet. Reduced motion uses a short steady tint.
 
 The comment button and the × (`.rowTools`) stand after the end of the row's
 first line, in a place of their own that is kept while they are out of sight, so
@@ -3125,7 +3179,19 @@ its comment count, so a change of the selection draws only the rows it
 changes. The selection is the viewer's own, like the open editor: never in
 the tree or the room. Blocks the tree loses leave it (`pruneSelection`),
 an editor opening ends it, and a plain press anywhere but a menu lets it
-go. It is mouse only: a finger scrolls and a pen writes.
+go. A finger scrolls and a pen writes.
+
+With two or more independent branches selected,
+[BlockSelectionBar](../../frontend/src/editor/BlockSelectionBar.jsx)
+counts the roots, so a parent and its children count once. Each selected
+row keeps its own rounded highlight. The toolbar rises
+4 px on arrival. It sits above or below the selection where adjacent
+text leaves room, otherwise at the farther edge of the pane. Hovering
+it strengthens the selection tint. The buttons outdent,
+indent, move up or down, duplicate or move to a page. Unavailable moves
+are disabled. The last button opens the same menu as the handle. In a
+very narrow pane Duplicate and Move to page stay in that menu. A
+read-only or locked page shows just Copy.
 
 With notes selected, their keys go before every other handler (a capture
 listener on the window), unless a text field or a menu has the focus:
@@ -3143,8 +3209,8 @@ selection go, this one too, unless a note's editor took it to select its
 note. They are the outliner's own keys, listed
 in `commands.js` `fixedKeys` ([hotkeys.md](hotkeys.md)). Dragging the
 handle of a selected note moves the selection's roots together
-(`_dragState.draggingIds`, `insertBlocks` one after another where the drop
-line says). The handle's menu for several notes has Copy, Add
+(`_dragState.grip.ids`, `insertBlocks` one after another at the
+highlighted position). The handle's menu for several notes has Copy, Add
 to chat, Duplicate, Move to page… (each root after the one before, so they
 keep their order there) and Delete. Every change to the tree is one
 `setBlocks`, so one undo step and one batch for the room, and a locked

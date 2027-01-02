@@ -45,7 +45,7 @@ function draw(ctx, pixels, time, volume) {
   ctx.putImageData(pixels, 0, 0);
 }
 
-export default function VoiceOrb({ still, level }) {
+export default function VoiceOrb({ still, level, floating = false }) {
   const canvas = useRef(null);
   const time = useRef(0);
   useEffect(() => {
@@ -62,11 +62,14 @@ export default function VoiceOrb({ still, level }) {
       const target = level();
       // Follow syllables quickly, then let the surface settle more slowly.
       volume += (target - volume) * (target > volume ? 0.5 : 0.16);
+      if (floating) ctx.canvas.style.setProperty("--voice-level", volume.toFixed(2));
       time.current += ms * (0.00036 + 0.0018 * volume);
       draw(ctx, pixels, time.current, volume);
     }
     function update() {
       cancelAnimationFrame(frame);
+      if (floating) ctx.canvas.style.removeProperty("--voice-level");
+      volume = 0;
       draw(ctx, pixels, time.current, 0);
       if (still || motion.matches) return;
       last = performance.now();
@@ -78,6 +81,6 @@ export default function VoiceOrb({ still, level }) {
       motion.removeEventListener("change", update);
       cancelAnimationFrame(frame);
     };
-  }, [level, still]);
+  }, [level, still, floating]);
   return <canvas className="chatVoiceOrb" width={size} height={size} ref={canvas} aria-hidden="true" />;
 }

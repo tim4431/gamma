@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import http from "node:http";
 import { Account, FAKE_AI_MODELS, aiModelsAnswer, arrived, clickDockAction, fakeAiModels, guideProgress, live, wanted } from "../harness.mjs";
 import { TOURS } from "../../../src/guide/tours/index.js";
+import { PERMISSION_KEYS, permState } from "../../../src/chat/chatSettings.js";
 import { dragSelectPdfText, waitForPdf } from "./pdf.mjs";
 
 // The chat's place as its reader sees it, put in the page (so a frame's
@@ -1093,6 +1094,27 @@ export async function chatNavigationScenarios(env) {
       await plan.filter({ hasText: "Plan · 0 of 3 done" }).waitFor();
       assertEq(await plan.locator(".chatPlanStep").count(), 3);
       assertEq(await plan.locator(".chatPlanStep.now .transferSpin").count(), 1, "the step under way spins");
+      await page.evaluate((event) => window.chatStream.push(event), { plan: [
+        { text: "核对图 1(a) 和笔记页", status: "completed" },
+        { text: "用画笔重绘能级与跃迁", status: "in_progress" },
+        { text: "补上标注并检查每个标注的位置，确保没有遮挡原先的图例和标题", status: "pending" },
+      ] });
+      await plan.filter({ hasText: "Plan · 1 of 3 done" }).waitFor();
+      const aligned = () => plan.locator(".chatPlanStep").evaluateAll((steps) => {
+        const first = steps[0].querySelector(".chatPlanText").getBoundingClientRect();
+        return steps.every((step) => {
+          const icon = step.querySelector("svg, .transferSpin").getBoundingClientRect();
+          const text = step.querySelector(".chatPlanText");
+          const line = text.getBoundingClientRect();
+          const mid = line.top + Number.parseFloat(getComputedStyle(text).lineHeight) / 2;
+          return Math.abs(first.left - line.left) < 0.5 && Math.abs(mid - (icon.top + icon.height / 2)) < 1;
+        });
+      });
+      assert(await aligned(), "all three states line up with the first line even when a step wraps");
+      if (flags.keep) await plan.screenshot({ path: `${server.dir}/live-plan.png`, animations: "disabled" });
+      await plan.evaluate((el) => el.style.setProperty("--text-scale", "1.4"));
+      assert(await aligned(), "the icon column stays put at a larger reading size");
+      await plan.evaluate((el) => el.style.removeProperty("--text-scale"));
       await page.evaluate((event) => window.chatStream.push(event), planned(["completed", "completed", "in_progress"]));
       await plan.filter({ hasText: "Plan · 2 of 3 done" }).waitFor();
       await page.evaluate(({ id, title }) => {
@@ -1114,6 +1136,7 @@ export async function chatNavigationScenarios(env) {
       assertEq(await head.getAttribute("aria-expanded"), "true");
       await plan.locator(".chatPlanStep.todo").filter({ hasText: "Say what changed" }).waitFor();
       assertEq(await plan.locator(".transferSpin").count(), 0, "nothing spins once it ended");
+      assert(await aligned(), "the static plan keeps the same columns");
       // kept on the reply as it was shown, with how long the reply worked
       await until(async () => {
         const saved = (await alice.api("/api/chats/home")).messages?.at(-1);
@@ -2067,7 +2090,7 @@ export async function chatNavigationScenarios(env) {
       await until(async () => !(await card.count()), { what: "the card goes once the call ran" });
       await push({ delta: "Added it." });
       await finish();
-      const chip = page.getByRole("button", { name: "Allowed in this chat: Edit note blocks. Ask again", exact: true });
+      const chip = page.locator(".chatComposer").getByRole("button", { name: "Permissions in this chat · Custom", exact: true });
       await chip.waitFor();
       if (flags.keep) await page.locator(".chatComposer").screenshot({ path: `${server.dir}/approval-granted.png`, animations: "disabled" });
       // A narrow chat: the send button stays inside the composer.
@@ -2088,7 +2111,8 @@ export async function chatNavigationScenarios(env) {
       // 2. The conversation's grant rides along; a read set to ask is declined.
       await clickDockAction(page, "chat", "Chat settings");
       const popover = page.locator(".chatSettingsPop");
-      await popover.locator(".chatGrantList", { hasText: "Edit note blocks" }).waitFor();
+      await popover.getByRole("button", { name: "Permissions in this chat · Custom" }).waitFor();
+      await popover.getByText("Account defaults").waitFor();
       await popover.getByRole("button", { name: /^Each tool/ }).click();
       await popover.getByRole("button", { name: "Fetch documents", exact: true }).click();
       await page.locator(".uiSelectMenu").getByRole("menuitemradio", { name: "Ask", exact: true }).click();
@@ -2122,7 +2146,12 @@ export async function chatNavigationScenarios(env) {
 
       // 3. Asking again for the chat, then "Always allow" sets it in Settings.
       await chip.click();
-      await until(async () => !(await chip.count()), { what: "the chip goes once the chat asks again" });
+      const panel = page.getByRole("dialog", { name: "Permissions in this chat" });
+      await panel.getByRole("button", { name: "Custom: each tool" }).click();
+      assertEq(await panel.getByRole("button", { name: "Edit note blocks" }).innerText(), "Allow typed requests");
+      await panel.getByRole("button", { name: "Permissions in this chat" }).click();
+      await panel.getByRole("button", { name: "Use defaults" }).click();
+      await until(async () => !(await chip.count()), { what: "the custom grant is gone once the chat asks again" });
       const third = await send("Add one more line", 3);
       assertEq(JSON.stringify(third.granted), "[]");
       await push({ step: { id: "c-a3", tool: "edit_block", args: edit } });
@@ -2181,7 +2210,6 @@ export async function chatNavigationScenarios(env) {
     };
     try {
       if (voice) await voiceContext({ live: voice === "live", agent: { ctx, models: await me.api("/api/ai/models") } });
-      if (voice === "live") await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
       await ctx.addInitScript(() => localStorage.setItem("gamma-ai-login-check", "off"));
       const page = await openPage(ctx, `${server.base}/?ws=${me.ws}&page=${pageId}`);
       await page.locator(ready).first().waitFor();
@@ -2205,6 +2233,130 @@ export async function chatNavigationScenarios(env) {
       throw err;
     }
   }
+
+  await step("chat navigation: permission picker scopes Ask, Auto review, Full access and individual overrides to one chat", async () => {
+    const me = await reviewAccount();
+    const notes = await me.api("/api/pages", { method: "POST", body: { title: "Chat permissions" } });
+    const note = await me.api("/api/blocks", { method: "POST", body: { parent_id: notes.id, content: "Draft text" } });
+    const chat = await reviewChat(notes.id, ".blockRowWrap");
+    const { page } = chat;
+    // A new account may write its built-in defaults to the profile while
+    // the chat is open. Compare actual permission states in every kind.
+    const defaults = async () => {
+      const perms = (await me.api("/api/prefs/profile")).value?.agentPerms;
+      return JSON.stringify(["notes", "pdf", "folder"].map((kind) => PERMISSION_KEYS.map((key) => permState(perms?.[kind], key))));
+    };
+    const before = await defaults();
+    const bodies = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/api/ai/chat")) bodies.push(request.postDataJSON());
+    });
+    const composer = page.locator(".chatComposer");
+    const chip = (name) => composer.getByRole("button", { name: "Permissions in this chat · " + name, exact: true });
+    const panel = page.getByRole("dialog", { name: "Permissions in this chat" });
+    const option = (name) => panel.getByRole("button", { name, exact: true });
+    const card = page.locator(".chatApproval").getByRole("button", { name: "Allow once", exact: true });
+    const append = ["edit_block", { block_id: note.id, mode: "append", content: "Extra" }];
+    const patch = (find, content) => ["edit_block", { block_id: note.id, mode: "patch", find, content }];
+    try {
+      await chip("Default").click();
+      assertEq(await option("Use defaults").getAttribute("aria-pressed"), "true");
+      if (flags.keep) await page.screenshot({ path: `${server.dir}/permission-picker.png`, animations: "disabled" });
+      await option("Auto review").click();
+      await chip("Auto review").waitFor();
+      await chat.say("Add then revise", [append, patch("Draft", "Reviewed")], "Both checked.");
+      await card.waitFor();
+      assertEq(await chat.text(note.id), "Draft text\nExtra", "only the additive call ran");
+      assertEq(bodies[0].chat_review.block_edit, "auto");
+      await card.click();
+      await chat.answered("Both checked.");
+      assertEq(await chat.text(note.id), "Reviewed text\nExtra");
+      await chip("Auto review").click();
+      await option("Full access").click();
+      await option("Cancel").click();
+      assertEq(await option("Auto review").getAttribute("aria-pressed"), "true");
+      await option("Full access").click();
+      if (flags.keep) await panel.screenshot({ path: `${server.dir}/permission-full.png`, animations: "disabled" });
+      await option("Allow full access").click();
+      await chip("Full access").waitFor();
+      await chat.say("Change the first word", [patch("Reviewed", "Final")], "Directly applied.");
+      await chat.answered("Directly applied.");
+      assertEq(await chat.text(note.id), "Final text\nExtra");
+      assertEq(bodies[1].permissions.block_edit, "allow");
+      assertEq(bodies[1].permissions.extension_act || "ask", "ask");
+      assert(!bodies[1].chat_review);
+      await chip("Full access").click();
+      await option("Each tool").click();
+      const pick = async (label, state) => {
+        await option(label).click();
+        await page.locator(".uiSelectMenu").getByRole("menuitemradio", { name: state, exact: true }).click();
+      };
+      await pick("Draw on pages", "Off");
+      await pick("Edit note blocks", "Ask");
+      await chip("Custom").waitFor();
+      assertEq(await option("Draw on pages").innerText(), "Off");
+      assertEq(await option("Edit note blocks").innerText(), "Ask");
+      if (flags.keep) await panel.screenshot({ path: `${server.dir}/permission-tools.png`, animations: "disabled" });
+      await page.keyboard.press("Escape");
+      await chat.say("Another change", [patch("Final", "Revised")], "Custom setting.");
+      await card.waitFor();
+      assertEq(bodies.at(-1).permissions.draw, "off");
+      assertEq(bodies.at(-1).chat_review.block_edit, "ask");
+      await card.click();
+      await chat.answered("Custom setting.");
+      await chip("Custom").click();
+      await option("Ask").click();
+      await chip("Ask").waitFor();
+      await chat.say("Append again", [append], "Asked first.");
+      await card.waitFor();
+      assertEq(bodies.at(-1).chat_review.draw, "ask", "mode replaces individual overrides");
+      await card.click();
+      await chat.answered("Asked first.");
+      assertEq(await defaults(), before, "the conversation picker leaves the account alone");
+      await until(async () => (await me.api("/api/chats/" + notes.id)).messages.at(-1)?.text === "Asked first.",
+        { what: "the conversation is saved" });
+      await page.reload();
+      await chip("Ask").waitFor();
+      await page.getByRole("button", { name: "New chat", exact: true }).click();
+      await chip("Default").waitFor();
+      assertNoProblems(page);
+    } finally { await chat.close(); }
+  });
+
+  await step("chat navigation: Chinese permission picker keeps globally disabled tools off and isolates paper windows", async () => {
+    await server.manage("create-user", "permission-zh", "permission-zh-pw");
+    const user = await new Account(server, "permission-zh", "permission-zh-pw").login();
+    await user.api("/api/prefs/profile", { method: "PATCH", body: { set: {
+      language: "zh", agentPerms: { notes: { draw: "off" } },
+    } } });
+    const first = await user.api("/api/pages", { method: "POST", body: { title: "谐振腔" } });
+    const other = await user.api("/api/pages", { method: "POST", body: { title: "参考文献" } });
+    const ctx = await user.context(browser, { locale: "zh-CN" });
+    await fakeAiModels(ctx);
+    const page = await openPage(ctx, `${server.base}/?ws=${user.ws}&page=${first.id}`);
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const panel = page.getByRole("dialog", { name: "本次聊天的权限" });
+    try {
+      await button("本次聊天的权限 · 默认").click();
+      await button("自动审核").click();
+      await button("本次聊天的权限 · 自动审核").click();
+      if (flags.keep) await panel.screenshot({ path: `${server.dir}/permission-zh.png`, animations: "disabled" });
+      await button("完全访问").click();
+      await button("允许完全访问").click();
+      await button("本次聊天的权限 · 完全访问").click();
+      await button("逐个工具").click();
+      const draw = panel.getByRole("button", { name: "在页面上绘图" });
+      assert(await draw.isDisabled(), "the chat cannot re-enable drawing");
+      assertEq(await draw.innerText(), "关");
+      assertEq(await panel.getByRole("button", { name: "编辑笔记块" }).innerText(), "允许");
+      await page.keyboard.press("Escape");
+      const otherPage = await openPage(ctx, `${server.base}/?ws=${user.ws}&page=${other.id}`);
+      await otherPage.getByRole("button", { name: "本次聊天的权限 · 默认" }).waitFor();
+      await button("本次聊天的权限 · 完全访问").waitFor();
+      assertNoProblems(otherPage);
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
 
   await step("chat navigation: in Editing a note edit waits on its card and lands as written, no diff in the note; its row in the reply shows the diff there, until × or Esc hides it", async () => {
     const me = await reviewAccount();
@@ -3062,18 +3214,24 @@ export async function chatNavigationScenarios(env) {
 
   // Drive each voice data channel from the test. The tracks are real Web
   // Audio streams so muting, audio analysis and releasing the mic still run.
-  async function voiceContext({ realtime = true, language, denied = false, agent, live = false, registry = FAKE_AI_MODELS } = {}) {
+  async function voiceContext({ realtime = true, language, denied = false, agent, live = false,
+    savedEngine = live ? null : "realtime", registry = FAKE_AI_MODELS } = {}) {
     // The drawing case keeps the chat route and its approval server live.
-    const models = { ...(agent?.models || registry), transcribe: true, realtime,
-      ...(live && { voice_engines: ["realtime", "live"] }) };
+    const models = { ...(agent?.models || registry), transcribe: true, realtime };
+    if (live) models.voice_engines = ["live", "realtime"];
+    else delete models.voice_engines; // older server, only the Realtime capability flag
     const ctx = agent?.ctx || await streamingContext({}, models);
     if (agent) await fakeAiModels(ctx, models);
     const offers = [];
     await ctx.route("**/api/ai/realtime", (route) => {
       offers.push(route.request().postDataJSON());
-      return route.fulfill({ json: { sdp: offers.at(-1).voice_engine === "live" ? "live-answer" : "answer" } });
+      const offer = offers.at(-1);
+      const json = { sdp: offer.voice_engine === "live" ? "live-answer" : "answer" };
+      if (live && offer.standby) json.voice = { provider_name: "Lab OpenAI", idle_timeout_s: 30 };
+      return route.fulfill({ json });
     });
-    await ctx.addInitScript(({ language, denied }) => {
+    await ctx.addInitScript(({ language, denied, savedEngine }) => {
+      if (savedEngine) localStorage.setItem("gamma-voice-engine", savedEngine);
       if (language) localStorage.setItem("gamma-dictation-lang", language);
       const rt = window.rt = { requests: 0, sent: [], turns: 0 };
       let audio;
@@ -3100,7 +3258,9 @@ export async function chatNavigationScenarios(env) {
         send(data) {
           if (this.readyState !== "open") throw new Error("Data channel is closed");
           rt.sent.push(JSON.parse(data));
-          if (!rt.dropClose && rt.sent.at(-1).type === "session.close") queueMicrotask(() => this.receive("session.closed"));
+          if (!rt.dropClose && rt.sent.at(-1).type === "session.close") {
+            queueMicrotask(() => this.receive("session.closed", { usage: rt.finalUsage }));
+          }
         }
         receive(type, fields) { this.emit("message", { data: JSON.stringify({ type, ...fields }) }); }
         close() {
@@ -3147,8 +3307,16 @@ export async function chatNavigationScenarios(env) {
       rt.event = (type, fields) => rt.peer.channel.receive(type, fields);
       rt.count = (type) => rt.sent.filter((event) => event.type === type).length;
       rt.delegate = (id, words, at) => {
+        if (!rt.awake) {
+          rt.event("session.resumed");
+          rt.awake = true;
+        }
         rt.event("session.input_transcript.delta", { delta: words, start_ms: at - 300, end_ms: at - 100 });
         rt.event("session.delegation.created", { offset_ms: at, delegation: { id, target: "client" } });
+      };
+      rt.speak = (id, words) => {
+        rt.clock = Math.max((rt.clock || 0) + 1000, Math.ceil(performance.now()) + 1200);
+        rt.delegate(id, words, rt.clock);
       };
       rt.say = (transcript, draft = transcript) => {
         const item_id = "item-" + ++rt.turns;
@@ -3174,9 +3342,12 @@ export async function chatNavigationScenarios(env) {
           rt.event("output_audio_buffer.stopped", { response_id });
         };
       };
-    }, { language, denied });
+    }, { language, denied, savedEngine });
     return { ctx, offers };
   }
+  // The library's composer can appear while the note is still loading.
+  // Wait for the new page's conversation before starting its first call.
+  const emptyPageChat = (page) => page.locator(".chatPanel .chatEmpty", { hasText: "about this page" }).waitFor();
   const listening = (page) => page.waitForFunction(() => window.rt.peer?.channel?.readyState === "open"
     && window.rt.mic.readyState === "live" && window.rt.mic.enabled);
   const released = (page) => page.waitForFunction(() => window.rt.peer.connectionState === "closed"
@@ -3186,6 +3357,65 @@ export async function chatNavigationScenarios(env) {
     await page.waitForFunction((count) => window.rt.count("response.create") === count, n);
     await page.evaluate((words) => window.rt.reply(words), text);
   };
+  const orbMoves = (page) => page.locator(".chatVoiceOrb").evaluate(async (canvas) => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    await frame();
+    const start = canvas.toDataURL();
+    const until = performance.now() + 140;
+    do { await frame(); } while (performance.now() < until);
+    return start !== canvas.toDataURL();
+  });
+
+  await step("chat navigation: voice mode defaults to Live and shows standby, the paying connection and voice cost", async () => {
+    const { ctx, offers } = await voiceContext({ live: true });
+    const page = await openPage(ctx, server.base + "/?ws=" + alice.ws);
+    try {
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      await button("Start voice mode").click();
+      const intro = page.locator(".chatVoiceIntro");
+      await intro.getByText("GPT-Live", { exact: true }).waitFor();
+      await intro.getByText(/Personal OpenAI API.*\$0\.05.*\$0\.02.*15 seconds/).waitFor();
+      assertEq(await page.evaluate(() => window.rt.requests), 0);
+      assertEq(offers.length, 0);
+      if (flags.keep) await intro.screenshot({ path: `${server.dir}/live-intro.png` });
+      await button("Start listening").click();
+      await listening(page);
+      assertEq(offers[0].voice_engine, "live");
+      assertEq(offers[0].standby, true);
+      const call = page.locator(".chatVoiceLive");
+      const standby = call.getByText("Standby · speak to wake");
+      await standby.waitFor();
+      await call.getByText("Personal API · Lab OpenAI").click();
+      await page.evaluate(() => {
+        window.rt.event("session.resumed");
+        const usage = { seconds: 60, active_seconds: 40, paused_seconds: 20 };
+        window.rt.event("session.usage.updated", { usage });
+        window.rt.event("session.usage.updated", { usage });
+      });
+      await call.getByText("Listening…").waitFor();
+      await call.getByText("Billed as active · 0:40 at $0.05/min").waitFor();
+      await call.getByText("Billed as standby · 0:20 at $0.02/min").waitFor();
+      await call.getByText("≈$0.04").waitFor();
+      if (flags.keep) await call.screenshot({ path: `${server.dir}/live-cost.png` });
+      await button("Mute microphone").click();
+      await call.getByText("Microphone muted").waitFor();
+      await button("Unmute microphone").click();
+      await call.getByText("Listening…").waitFor();
+      await page.evaluate(() => window.rt.event("session.paused"));
+      await standby.waitFor();
+      await listening(page);
+      await page.evaluate(() => {
+        window.rt.event("session.resumed");
+        window.rt.finalUsage = { seconds: 120, active_seconds: 60, paused_seconds: 60 };
+      });
+      await call.getByText("Listening…").waitFor();
+      assertEq(offers.length, 1, "waking does not negotiate or prepay for another call");
+      await button("End voice mode").click();
+      await released(page);
+      await page.getByText("GPT-Live · Estimated voice cost $0.07").waitFor();
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
 
   await step("chat navigation: voice mode acts on final PDF commands and reads the finished answer to a selected passage", async () => {
     const file = makePdf([["First"], ["Second"], ["Proof by induction"], ["Fourth"]]);
@@ -3208,24 +3438,18 @@ export async function chatNavigationScenarios(env) {
       await button("Start listening").click();
       await listening(page);
       assertEq(offers[0].sdp, "offer");
+      assertEq(offers[0].voice_engine, "realtime");
+      assert(!offers[0].standby && !await page.locator(".chatVoiceUsage").count());
       assert(!offers[0].language, "auto-detect leaves the language open");
-      const orbMoves = () => page.locator(".chatVoiceOrb").evaluate(async (canvas) => {
-        const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-        await frame();
-        const start = canvas.toDataURL();
-        const until = performance.now() + 140;
-        do { await frame(); } while (performance.now() < until);
-        return start !== canvas.toDataURL();
-      });
       await page.emulateMedia({ reducedMotion: "no-preference" });
-      assert(await orbMoves(), "the sky inside the orb moves while listening");
+      assert(await orbMoves(page), "the sky inside the orb moves while listening");
       await page.emulateMedia({ reducedMotion: "reduce" });
-      assert(!await orbMoves(), "the orb respects reduced motion");
+      assert(!await orbMoves(page), "the orb respects reduced motion");
       await page.emulateMedia({ reducedMotion: "no-preference" });
       if (flags.keep) await page.locator(".chatPanel").screenshot({ path: `${server.dir}/voice-listen.png` });
       await button("Mute microphone").click();
       assert(await page.evaluate(() => !window.rt.mic.enabled), "mute disables the outbound track");
-      assert(!await orbMoves(), "the orb rests when muted");
+      assert(!await orbMoves(page), "the orb rests when muted");
       await button("Unmute microphone").click();
       await listening(page);
       await say(page, "highlight this");
@@ -3609,7 +3833,7 @@ export async function chatNavigationScenarios(env) {
     const paper = await alice.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Live", source_url: up.source_url } });
     const voiceModel = { ...FAKE_AI_MODELS.models[0], id: "demo:voice", model: "voice" };
     const registry = aiModelsAnswer([...FAKE_AI_MODELS.models, voiceModel], { voice: voiceModel.id });
-    const { ctx, offers } = await voiceContext({ live: true, language: "zh", registry });
+    const { ctx, offers } = await voiceContext({ live: true, savedEngine: "realtime", language: "zh", registry });
     const steers = [];
     await ctx.route("**/api/ai/chat/steer/live-reply", (route) => {
       steers.push(route.request().postDataJSON());
@@ -3695,6 +3919,7 @@ export async function chatNavigationScenarios(env) {
       await page.evaluate(() => window.rt.delegate("correction", "Just the last step", Math.max(5400, Math.ceil(performance.now()) + 500)));
       await until(() => steers.length === 1, { what: "spoken follow-up reaches the running reply" });
       assertEq(steers[0].text, "Just the last step");
+      assertEq(steers[0].voice_page, 2, "the correction includes its own physical page");
       await push(page, { steered: { ids: [steers[0].id] } }, { delta: "I will try again. " },
         { action: { kind: "read", tool: "read_page", summary: "Read page two", pdf_pages: [2, 2] } },
         { delta: "**Induction.** $a+b$" });
@@ -3752,6 +3977,11 @@ export async function chatNavigationScenarios(env) {
       await button("Start listening").click();
       await listening(page);
       assert((await delegate("status", "What page am I on?")).includes("pages=10"));
+      for (const [id, words, at] of [["forward", "下一页", 2], ["absolute", "帮我翻到第 5 页", 5], ["back", "上一页", 4], ["first", "第一页", 1]]) {
+        assert((await delegate(id, words)).includes("page=" + at));
+        await until(async () => await current.inputValue() === String(at), { what: words });
+        assertEq(requests.length, 0, words + " bypasses AI Chat");
+      }
       assert((await delegate("read", "Read the second page.")).includes("Sliding window method"));
       assertEq(await current.inputValue(), "1", "reading a page leaves the reader in place");
       assert((await delegate("find", "Find the phrase sliding window.")).includes("page=2"));
@@ -3781,6 +4011,57 @@ export async function chatNavigationScenarios(env) {
     } finally { await chat.close(); }
   });
 
+  await step("chat navigation: voice mode starts and hides Live PDF translation and approves a full document by voice", async () => {
+    const file = makePdf([["The sample absorbs light."], ["The sensor records photons."]]);
+    const up = await alice.upload("/api/uploads", file, "voice-translation.pdf", "application/pdf");
+    const paper = await alice.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: {
+      default_title: "Voice PDF translation", source_url: up.source_url,
+    } });
+    const { ctx } = await voiceContext({ live: true });
+    const texts = [];
+    await ctx.route("**/api/ai/translate/brief", (route) => route.fulfill({
+      contentType: "application/x-ndjson", body: `${JSON.stringify({ ready: true })}\n`,
+    }));
+    await ctx.route("**/api/ai/translate", (route) => {
+      const body = route.request().postDataJSON();
+      texts.push(...body.texts);
+      const translations = body.texts.map((text) => "译:" + text);
+      return route.fulfill({ contentType: "application/x-ndjson",
+        body: `${JSON.stringify({ translations, model: "demo:model", cached: false })}\n` });
+    });
+    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${paper.id}`);
+    try {
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      // Live may keep speaking without producing a client delegation.
+      const speak = (words) => page.evaluate((delta) => {
+        const start = Math.ceil(performance.now());
+        window.rt.event("session.input_transcript.delta", { delta, start_ms: start, end_ms: start + 200 });
+      }, words);
+      await waitForPdf(page);
+      await button("Start voice mode").click();
+      await button("Start listening").click();
+      await listening(page);
+      await speak("启用翻译");
+      const overlay = page.locator('[data-page="1"] .pdfTransText', { hasText: "译:The sample" });
+      await overlay.waitFor();
+      await speak("关闭翻译");
+      await overlay.waitFor({ state: "hidden" });
+      await speak("翻译全文");
+      const dialog = page.getByRole("alertdialog", { name: "Voice mode" });
+      await dialog.getByText(/Translate the entire PDF/).waitFor();
+      assertEq(texts.length, 1, "only the current page was sent before approval");
+      await speak("批准");
+      await dialog.waitFor({ state: "hidden" });
+      await until(() => texts.some((text) => text.includes("sensor")), { what: "the second page translated after approval" });
+      await overlay.waitFor();
+      assertEq(texts.length, 2, "the cached page was reused");
+      assert(!await page.evaluate(() => !!window.chatStream), "reader controls never start a chat");
+      await button("End voice mode").click();
+      await released(page);
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
   await step("chat navigation: voice mode requires one-time approval for a Live edit even in Reviewing", async () => {
     const me = await reviewAccount();
     const notes = await me.api("/api/pages", { method: "POST", body: { title: "Review a Live edit" } });
@@ -3788,33 +4069,353 @@ export async function chatNavigationScenarios(env) {
     await me.api("/api/prefs/ai-review", { method: "PUT", body: { value: true } });
     const chat = await reviewChat(notes.id, `.blockRowWrap[data-block-id="${note.id}"]`, { voice: "live" });
     const { page } = chat;
+    const decisions = [], steers = [], questions = [];
+    page.on("request", (request) => {
+      const url = request.url();
+      if (url.includes("/api/ai/approvals/")) decisions.push(request.postDataJSON().decision);
+      if (url.includes("/api/ai/chat/steer/")) steers.push(request.postDataJSON());
+      if (url.endsWith("/api/ai/chat")) questions.push(request.postDataJSON().prompt);
+    });
     try {
       const button = (name) => page.getByRole("button", { name, exact: true });
       await button("Start voice mode").click();
       await button("Start listening").click();
       await listening(page);
-      chat.model.turn([["edit_block", { block_id: note.id, mode: "patch", find: "First", content: "Second" }]], "Updated the draft.");
-      await page.evaluate(() => window.rt.delegate("edit", "Change first to second in the note", 800));
       const card = page.locator(".chatApproval");
-      await card.getByRole("button", { name: "Allow once", exact: true }).waitFor({ timeout: 15000 });
+      const allow = card.getByRole("button", { name: "Allow once", exact: true });
+      chat.model.turn([["edit_block", { block_id: note.id, mode: "patch", find: "First", content: "Old" }]], "Left the draft alone.");
+      await page.evaluate(() => window.rt.delegate("proposal", "Change first to old in the note", 800));
+      await allow.waitFor({ timeout: 15000 });
+      // Assistant speech is never a decision. A delegated refusal goes to
+      // the waiting card, not to the chat's queue of follow-up messages.
+      await page.evaluate(() => {
+        const at = Math.ceil(performance.now()) + 1500;
+        window.rt.event("session.output_transcript.delta", { delta: "批准", start_ms: at - 800, end_ms: at - 500 });
+        window.rt.delegate("reject", "不允许", at);
+      });
+      await chat.answered("Left the draft alone.");
+      await page.waitForFunction(() => window.rt.sent.some((e) => e.content === "Left the draft alone."));
+      assertEq(decisions.join(), "deny");
+      assertEq(await chat.text(note.id), "First draft");
+      chat.model.turn([["edit_block", { block_id: note.id, mode: "patch", find: "First", content: "Second" }]], "Updated the draft.");
+      await page.evaluate(() => window.rt.delegate("edit", "Change first to second in the note", Math.ceil(performance.now()) + 2300));
+      await allow.waitFor({ timeout: 15000 });
       assertEq(await chat.text(note.id), "First draft");
       assertEq(await card.getByRole("button", { name: /Allow in this chat|Always allow/ }).count(), 0);
-      await card.getByRole("button", { name: "Allow once", exact: true }).click();
+      // No model delegation this time. The user's completed utterance
+      // answers the new card through the same server route as a click.
+      await page.evaluate(() => {
+        const at = Math.ceil(performance.now()) + 3000;
+        window.rt.event("session.input_transcript.delta", { delta: "批", start_ms: at, end_ms: at + 200 });
+        window.rt.event("session.input_transcript.delta", { delta: "准", start_ms: at + 200, end_ms: at + 400 });
+      });
       await chat.answered("Updated the draft.");
       await page.waitForFunction(() => window.rt.sent.some((e) => e.delegation_id === "edit" && e.content === "Updated the draft."));
       assertEq(await chat.text(note.id), "Second draft");
+      assertEq(decisions.join(), "deny,once", "each voice decision answers exactly one pending tool");
+      assertEq(steers.length, 0, "voice decisions never steer the running reply");
+      assertEq(questions.length, 2, "voice decisions never start another chat");
       await button("End voice mode").click();
       await released(page);
       assertNoProblems(page);
     } finally { await chat.close(); }
   });
 
-  await step("chat navigation: voice mode keeps GPT-Live connected while rearranging windows and stops when Chat closes", async () => {
+  await step("chat navigation: full access keeps a Live sheet drawing running after ending the call", async () => {
+    const me = await reviewAccount();
+    const notes = await me.api("/api/pages", { method: "POST", body: { title: "Live paper drawing" } });
+    const sheet = await me.api("/api/blocks", { method: "POST", body: { parent_id: notes.id, content: "",
+      properties: { sheet: { width: 595.28, height: 841.89, color: "#ffffff", pattern: "blank", spacing: 24, line: "#c8d1dc" } } } });
+    const chat = await reviewChat(notes.id, ".blockRowWrap", { voice: "live" });
+    const { page } = chat;
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const chip = (mode) => button("Permissions in this chat · " + mode);
+    const drawing = ["draw", { sheet_id: sheet.id, shapes: [
+      { kind: "line", from: [0.2, 0.3], to: [0.8, 0.3] }, { kind: "arrow", from: [0.5, 0.6], to: [0.5, 0.3] },
+    ] }];
+    const ink = async () => (await me.api(`/api/blocks/${notes.id}/subtree`)).block.children.find((b) => b.id === sheet.id).children;
+    let release;
+    const hold = new Promise((resolve) => { release = resolve; });
+    let request;
+    await page.route("**/api/ai/chat", async (route) => {
+      request = route.request().postDataJSON();
+      await hold;
+      await route.continue();
+    });
+    try {
+      await chip("Default").click();
+      await button("Full access").click();
+      await button("Allow full access").click();
+      await chip("Full access").waitFor();
+      await button("Start voice mode").click();
+      await button("Start listening").click();
+      await listening(page);
+      chat.model.turn([drawing], "Drew the transition.");
+      await page.evaluate(() => window.rt.delegate("sheet", "请在空白笔记纸上画出能级与跃迁。", 800));
+      await until(() => !!request, { what: "a Live drawing in progress" });
+      assertEq(request.voice_engine, "live");
+      assertEq(request.permissions.draw, "allow");
+      assert(request.voice_allowed.includes("draw"), "this chat explicitly allows the drawing");
+      assert(!request.voice_allowed.includes("extension_act"));
+      await button("End voice mode").click();
+      await released(page);
+      await chip("Full access").waitFor();
+      release();
+      const card = page.locator(".chatApproval");
+      await card.or(page.locator(".chatBubble.ai", { hasText: "Drew the transition." })).first().waitFor({ timeout: 15000 });
+      if (flags.keep) await page.screenshot({ path: `${server.dir}/live-full-drawing.png`, animations: "disabled" });
+      assertEq(await card.count(), 0, "ending the microphone must not undo the chat's Full access");
+      await chat.answered("Drew the transition.");
+      assertEq((await ink()).length, 1, "the drawing was applied exactly once");
+      assertNoProblems(page);
+    } finally { release(); await chat.close(); }
+  });
+
+  await step("chat navigation: voice mode approves a counted batch then changes and resets this chat's permissions", async () => {
+    const me = await reviewAccount();
+    const notes = await me.api("/api/pages", { method: "POST", body: { title: "Scoped Live edits" } });
+    const note = await me.api("/api/blocks", { method: "POST", body: { parent_id: notes.id, content: "Draft A B C D E" } });
+    const chat = await reviewChat(notes.id, ".blockRowWrap", { voice: "live" });
+    const { page } = chat;
+    const decisions = [], requests = [], steers = [];
+    page.on("request", (req) => {
+      if (req.url().includes("/api/ai/approvals/")) decisions.push([req.url(), req.postDataJSON().decision]);
+      if (req.url().includes("/api/ai/chat/steer/")) steers.push(req.postDataJSON());
+      if (req.url().endsWith("/api/ai/chat")) requests.push(req.postDataJSON());
+    });
+    const say = (id, text) => page.evaluate(([i, s]) => window.rt.speak(i, s), [id, text]);
+    const edit = (find, content) => ["edit_block", { block_id: note.id, mode: "patch", find, content }];
+    const approval = page.locator(".chatApproval").getByRole("button", { name: "Allow once", exact: true });
+    const settings = page.locator(".chatVoicePlan", { hasText: "confirm settings" });
+    try {
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      await button("Start voice mode").click();
+      await button("Start listening").click();
+      await listening(page);
+      chat.model.turn([edit(" A", " one"), edit(" B", " two"), edit(" C", " three")], "Batch complete.");
+      await say("batch", "分别改三次笔记");
+      await approval.waitFor();
+      await say("two", "批准这两项");
+      await settings.waitFor();
+      assert((await settings.textContent()).includes("2 approvals"));
+      assertEq(decisions.length, 0, "a proposal alone grants nothing");
+      await say("confirm-two", "确认设置");
+      await until(() => decisions.length >= 2, { what: "two submissions to the real approval server" });
+      await until(async () => (await chat.text(note.id)) === "Draft one two C D E", { what: "two operations applied" });
+      await page.locator(".chatApproval", { hasText: "three" }).waitFor();
+      await say("deny-third", "拒绝");
+      await chat.answered("Batch complete.");
+      assertEq(await chat.text(note.id), "Draft one two C D E");
+      assertEq(decisions.map((e) => e[1]).join(), "once,once,deny");
+      chat.model.turn([edit(" D", " four")], "Fourth done.");
+      await say("fourth", "修改第四处");
+      await approval.waitFor();
+      await say("rules", "这个聊天里允许编辑笔记和画图，高亮每次询问，关闭联网搜索");
+      await settings.waitFor();
+      assert((await settings.textContent()).includes("deleting"));
+      assertEq(decisions.length, 3);
+      await say("confirm-rules", "确认设置");
+      await chat.answered("Fourth done.");
+      await page.waitForFunction(() => window.rt.sent.some((e) => e.content === "Fourth done."));
+      chat.model.turn([edit(" E", " five")], "Fifth done.");
+      await say("fifth", "修改第五处");
+      await chat.answered("Fifth done.");
+      await page.waitForFunction(() => window.rt.sent.some((e) => e.content === "Fifth done."));
+      assertEq(requests.at(-1).permissions.block_edit, "allow");
+      assertEq(requests.at(-1).permissions.draw, "allow");
+      assertEq(requests.at(-1).permissions.comment, "ask");
+      assertEq(requests.at(-1).permissions.web_search, "off");
+      assertEq(await chat.text(note.id), "Draft one two C four five");
+      assertEq(requests.at(-1).voice_allowed.join(), "block_edit,draw");
+      assertEq(decisions.map((e) => e[1]).join(), "once,once,deny,once", "the fifth edit needs no approval round trip");
+      assertEq(new Set(decisions.map((e) => e[0])).size, decisions.length, "one POST per unique approval id");
+      await say("reset", "撤销这个聊天的授权");
+      await settings.waitFor();
+      await say("confirm-reset", "确认设置");
+      await settings.waitFor({ state: "hidden" });
+      await button("End voice mode").click();
+      await released(page);
+      await chat.say("Change the last remaining letter", [edit(" C", " three")], "Last done.");
+      await approval.waitFor();
+      assertEq(requests.at(-1).permissions.block_edit || "ask", "ask");
+      assertEq(steers.length, 0, "no permission setting steers a request");
+      assertEq(requests.length, 4, "one chat request for each real task");
+      await approval.click();
+      await chat.answered("Last done.");
+      assertNoProblems(page);
+    } finally { await chat.close(); }
+  });
+
+  await step("chat navigation: voice mode and the permission picker agree on additions and pending edits", async () => {
+    const me = await reviewAccount();
+    const notes = await me.api("/api/pages", { method: "POST", body: { title: "Live and the permission picker" } });
+    const note = await me.api("/api/blocks", { method: "POST", body: { parent_id: notes.id, content: "Draft" } });
+    const chat = await reviewChat(notes.id, ".blockRowWrap", { voice: "live" });
+    const { page } = chat;
+    const decisions = [];
+    page.on("request", (req) => {
+      if (req.url().includes("/api/ai/approvals/")) decisions.push([req.url(), req.postDataJSON().decision]);
+    });
+    const say = (id, text) => page.evaluate(([i, s]) => window.rt.speak(i, s), [id, text]);
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const chip = (mode) => button("Permissions in this chat · " + mode);
+    const proposal = page.locator(".chatVoicePlan", { hasText: "confirm settings" });
+    try {
+      await chip("Default").click();
+      await button("Auto review").click();
+      await button("Start voice mode").click();
+      await button("Start listening").click();
+      await listening(page);
+      await chip("Auto review").waitFor();
+      chat.model.turn([["edit_block", { block_id: note.id, mode: "append", content: "Body" }],
+        ["edit_block", { block_id: note.id, mode: "patch", find: "Draft", content: "Final" }]], "Reviewed both.");
+      await say("work", "加上一段后再改第一行");
+      await page.locator(".chatApproval", { hasText: "Final" }).waitFor();
+      assertEq(await chat.text(note.id), "Draft\nBody");
+      assertEq(decisions.length, 1);
+      await say("full", "这个聊天改成完全访问");
+      await proposal.waitFor();
+      await chip("Auto review").click();
+      if (flags.keep) await page.screenshot({ path: `${server.dir}/permission-live.png`, animations: "disabled" });
+      await button("Ask").click();
+      await chip("Ask").waitFor();
+      await proposal.waitFor({ state: "hidden" });
+      await say("stale", "确认设置");
+      await page.waitForFunction(() => window.rt.sent.some((e) => e.content?.includes("No permissions changed")));
+      assertEq(decisions.length, 1, "a stale voice confirmation does not overrule a click");
+      await say("switch", "在这个聊天里启用完全访问权限");
+      await proposal.waitFor();
+      await say("confirmed", "确认设置");
+      await chat.answered("Reviewed both.");
+      assertEq(await chat.text(note.id), "Final\nBody");
+      assertEq(decisions.map((d) => d[1]).join(), "once,once");
+      assertEq(new Set(decisions.map((d) => d[0])).size, 2, "only one answer per waiting call");
+      await chip("Full access").waitFor();
+      await button("End voice mode").click();
+      await released(page);
+      await chip("Full access").click();
+      await button("Use defaults").click();
+      await chip("Default").waitFor();
+      assertNoProblems(page);
+    } finally { await chat.close(); }
+  });
+
+  await step("chat navigation: voice mode scopes permissions before the first message and isolates even an empty new chat", async () => {
+    const notes = await alice.api("/api/pages", { method: "POST", body: { title: "New voice permissions" } });
+    const { ctx } = await voiceContext({ live: true });
+    const page = await openPage(ctx, server.base + "/?ws=" + alice.ws + "&page=" + notes.id);
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const shield = page.getByRole("button", { name: "Permissions in this chat · Custom" });
+    const setDrawing = async (first) => {
+      await button("Start voice mode").click();
+      if (first) await button("Start listening").click();
+      await listening(page);
+      await page.evaluate(() => window.rt.speak("permission", "这个聊天允许画图"));
+      await page.locator(".chatVoicePlan", { hasText: "confirm settings" }).waitFor();
+      await page.evaluate(() => window.rt.speak("accept", "确认设置"));
+      await page.locator(".chatVoiceActivity summary", { hasText: "Permissions updated" }).waitFor();
+      await button("End voice mode").click();
+      await released(page);
+      await shield.waitFor();
+    };
+    const fresh = async () => {
+      const archived = page.waitForResponse((r) => r.url().endsWith("/api/chat-history/archive"));
+      await button("New chat").click();
+      await archived;
+      await shield.waitFor({ state: "detached", timeout: 3000 });
+    };
+    try {
+      await emptyPageChat(page);
+      await setDrawing(true);
+      await ask(page, "My first typed question");
+      assertEq(await page.evaluate(() => window.chatStream.body.permissions.draw), "allow");
+      assert(!await page.evaluate(() => "voice_allowed" in window.chatStream.body), "typed requests keep their usual permissions");
+      await push(page, { delta: "Typed answer" });
+      await page.evaluate(() => window.chatStream.finish());
+      await until(async () => (await alice.api("/api/chats/" + notes.id)).messages.length === 2, { what: "first typed chat saved" });
+      await shield.waitFor();
+      await fresh();
+      await setDrawing(false);
+      await fresh();
+      await ask(page, "Unrelated question");
+      assertEq(await page.evaluate(() => window.chatStream.body.permissions.draw || "ask"), "ask");
+      await push(page, { delta: "Unrelated answer" });
+      await page.evaluate(() => window.chatStream.finish());
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  await step("chat navigation: voice mode scrolls the transcript or PDF mid-reply and reveals a folded note", async () => {
+    const file = makePdf(Array.from({ length: 6 }, (_, i) => ["Scroll targets page " + (i + 1)]));
+    const up = await alice.upload("/api/uploads", file, "voice-panels.pdf", "application/pdf");
+    const paper = await alice.api("/api/blocks/by-doc/" + up.doc_id, { method: "POST",
+      body: { default_title: "Voice panel targets", source_url: up.source_url } });
+    const note = await alice.api("/api/blocks", { method: "POST", body: { parent_id: paper.id, content: "Axis explanation" } });
+    const { ctx } = await voiceContext({ live: true });
+    const steers = [];
+    await ctx.route("**/api/ai/chat/steer/panels", (route) => {
+      steers.push(route.request().postDataJSON());
+      return route.fulfill({ json: {} });
+    });
+    const page = await openPage(ctx, server.base + "/?ws=" + alice.ws + "&page=" + paper.id);
+    const say = async (id, text) => {
+      await page.evaluate(([i, s]) => window.rt.speak(i, s), [id, text]);
+      await page.waitForFunction((i) => window.rt.sent.some((e) =>
+        e.delegation_id === i && e.type === "session.commentary.append"), id);
+    };
+    try {
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      await waitForPdf(page);
+      await button("Start voice mode").click();
+      await button("Start listening").click();
+      await listening(page);
+      const pdfTop = () => page.locator(".pdfViewer").evaluate((el) => el.scrollTop);
+      const chatTop = () => page.locator(".chatMessages").evaluate((el) => el.scrollTop);
+      await page.evaluate(() => window.rt.speak("answer", "请总结补充材料"));
+      await page.waitForFunction(() => !!window.chatStream);
+      await push(page, { steer: "panels" }, { model: { ...FAKE_AI_MODELS.models[0], voice_tools: { edit_block: "block_edit" } } },
+        { delta: "Analysis of the supplement.\n\n".repeat(90) });
+      await until(async () => await chatTop() > 900, { what: "long transcript follows the streaming answer" });
+      const top = await pdfTop(), bottom = await chatTop();
+      await say("up", "这个AI Chat刚刚说了啥,往上一点");
+      const after = await chatTop();
+      assert(after < bottom - 30, "the transcript moved up");
+      assertEq(await pdfTop(), top, "the PDF did not move");
+      await push(page, { delta: "Streaming the next part.\n\n".repeat(10) });
+      await page.locator(".chatBubble.ai", { hasText: "Streaming the next part." }).waitFor();
+      assert(Math.abs(await chatTop() - after) < 5, "a delta did not pull the transcript to the bottom");
+      await say("again", "继续");
+      assert(await chatTop() < after - 30, "continue uses the same panel and direction");
+      await say("down", "论文往下滑");
+      const moved = await pdfTop();
+      assert(moved > top + 100, "explicit PDF overrides the previous target");
+      await say("pdf-again", "往下滑。继续");
+      assert(await pdfTop() > moved + 100, "punctuation does not turn the shortcut into a steer");
+      assertEq(steers.length, 0);
+      await push(page, { action: { kind: "edit", tool: "edit_block", page_id: paper.id, block_id: note.id,
+        summary: "Edited a note" } }, { delta: "Saved the note." });
+      await page.evaluate(() => window.chatStream.finish());
+      await page.waitForFunction(() => window.rt.sent.some((e) => e.content === "Saved the note."));
+      await page.getByRole("tab", { name: "Notes", exact: true }).click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Collapse window", exact: true }).click();
+      await page.locator('.collapsedBar [data-dock-tab="notes"]').waitFor();
+      await say("notes", "打开笔记给我看看");
+      await page.locator(".blockRowWrap", { hasText: "Axis explanation" }).waitFor();
+      assert(await page.evaluate(() => window.rt.sent.some((e) => e.delegation_id === "notes" && e.content.includes("recent note"))));
+      await say("chat", "回到 AI Chat");
+      await page.locator(".chatVoiceLive").waitFor();
+      assertEq(await page.evaluate(() => window.rt.requests), 1);
+      await button("End voice mode").click();
+      await released(page);
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  await step("chat navigation: voice mode keeps GPT-Live connected while rearranging and closing Chat", async () => {
     const up = await alice.upload("/api/uploads", makePdf([["Voice across dock layouts"]]), "voice-layout.pdf", "application/pdf");
     const paper = await alice.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST",
       body: { default_title: "Voice across dock layouts", source_url: up.source_url } });
     const { ctx, offers } = await voiceContext({ live: true });
-    await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
     const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${paper.id}`);
     try {
       const button = (name) => page.getByRole("button", { name, exact: true });
@@ -3837,9 +4438,68 @@ export async function chatNavigationScenarios(env) {
       await tab("Notes").click();
       assertEq(await tab("Notes").getAttribute("aria-selected"), "true");
       await button("End voice mode").waitFor();
+      const floating = page.locator(".chatVoiceFloat");
+      const orb = floating.locator(".chatVoiceOrb");
+      const concentric = () => floating.evaluate((el) => {
+        const box = el.getBoundingClientRect(), radius = box.height / 2;
+        const centered = (selector, x) => {
+          const b = el.querySelector(selector).getBoundingClientRect();
+          return Math.abs(b.left + b.width / 2 - x) < 0.75 && Math.abs(b.top + b.height / 2 - box.top - radius) < 0.75;
+        };
+        return centered(".chatVoiceOrb", box.left + radius) && centered(".chatVoiceEnd", box.right - radius);
+      });
+      const returned = async () => {
+        await floating.waitFor({ state: "hidden" });
+        assertEq(await tab("Chat").getAttribute("aria-selected"), "true");
+        assert(!await tab("Notes").evaluate((el) => el.matches(":focus")), "no focus left on the hidden tab's title");
+      };
+      await orb.waitFor();
+      assert(await concentric(), "the orb and end button share the centers of the rounded ends");
+      await floating.getByText("GPT-Live").click();
+      await returned();
+      // The reader selection survives floating controls. A keyboard focus ring
+      // belongs on Notes while selected, and must leave it on a Live return.
+      await tab("Chat").press("ArrowLeft");
+      await orb.waitFor();
+      assert(await tab("Notes").evaluate((el) => el.matches(":focus-visible")), "arrow navigation keeps keyboard focus visible");
+      await page.evaluate(() => window.rt.speak("away", "请总结这篇论文"));
+      await page.waitForFunction(() => !!window.chatStream);
+      await floating.getByText("Working in chat…").waitFor();
+      assert(await concentric(), "the longer working label keeps both centers");
+      await orb.click();
+      await returned();
+      if (flags.keep) await page.screenshot({ path: `${server.dir}/live-return.png`, animations: "disabled" });
+      await tab("Notes").click();
+      await orb.waitFor();
+      assert(!await tab("Notes").evaluate((el) => el.matches(":focus-visible")), "a mouse click does not revive the old ring");
+      if (flags.keep) await page.screenshot({ path: `${server.dir}/live-notes-click.png`, animations: "disabled" });
+      await push(page, { delta: "Summary ready." });
+      await page.evaluate(() => window.chatStream.finish());
+      await floating.getByText("Listening…").waitFor();
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      assert(await orbMoves(page), "the floating orb stays animated over Notes");
+      if (flags.keep) await floating.screenshot({ path: `${server.dir}/live-float.png`, animations: "disabled" });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      assert(!await orbMoves(page), "the floating orb respects reduced motion");
+      assertEq(await orb.evaluate((el) => el.style.getPropertyValue("--voice-level")), "");
+      await page.emulateMedia({ reducedMotion: "no-preference" });
       await button("Mute microphone").click();
       assert(!await page.evaluate(() => window.rt.mic.enabled), "mute works while Notes covers Chat");
-      await tab("Chat").click();
+      await floating.getByText("Microphone muted").waitFor();
+      assert(!await orbMoves(page), "the floating orb rests when muted");
+      const typography = await page.evaluate(() => ({ lang: document.documentElement.lang,
+        scale: document.documentElement.style.getPropertyValue("--ui-scale") }));
+      const setType = (type) => page.evaluate(({ lang, scale }) => {
+        document.documentElement.lang = lang;
+        document.documentElement.style.setProperty("--ui-scale", scale);
+      }, type);
+      for (const lang of ["en", "zh"]) for (const scale of [0.7, 1, 1.6]) {
+        await setType({ lang, scale: String(scale) });
+        assert(await concentric(), "aligned floating controls with " + lang + " typography at interface scale " + scale);
+      }
+      await setType(typography);
+      await orb.click();
+      await returned();
       await button("Unmute microphone").waitFor();
       await arrange("Collapse window");
       await page.locator('.collapsedBar [data-dock-tab="chat"]').waitFor();
@@ -3850,7 +4510,13 @@ export async function chatNavigationScenarios(env) {
       const desktop = page.viewportSize();
       await page.setViewportSize({ width: 620, height: 760 });
       await page.locator(".phoneBottomBar").waitFor();
-      await page.locator(".chatVoiceFloat").getByRole("button", { name: "Unmute microphone" }).waitFor();
+      await floating.getByRole("button", { name: "Unmute microphone" }).waitFor();
+      await page.setViewportSize({ width: 320, height: 640 });
+      const box = await floating.boundingBox();
+      assert(box.x >= 0 && box.x + box.width <= 320, "the whole control fits on a narrow phone");
+      assert(box.y + box.height <= (await page.locator(".phoneBottomBar").boundingBox()).y, "navigation stays clear");
+      assert(await concentric(), "the compact layout keeps the end circles centered");
+      if (flags.keep) await floating.screenshot({ path: `${server.dir}/live-float-muted.png`, animations: "disabled" });
       await page.setViewportSize(desktop);
       await page.locator(".chatComposer").getByRole("button", { name: "Unmute microphone" }).waitFor();
       assert(await page.evaluate((original) => window.rt.peer === original && window.rt.requests === 1
@@ -3860,6 +4526,16 @@ export async function chatNavigationScenarios(env) {
       await listening(page);
       assertEq(offers.length, 1);
       await button("Close Chat").click();
+      await floating.waitFor();
+      await listening(page);
+      await button("Expand voice controls").click();
+      await page.locator(".chatVoicePanel .chatVoiceUsage").waitFor();
+      await button("Collapse voice controls").click();
+      await floating.waitFor();
+      await page.keyboard.press("Control+Alt+v");
+      await page.locator(".chatVoicePanel").waitFor();
+      assertEq(offers.length, 1, "expanding controls does not reconnect");
+      await button("End voice mode").click();
       await released(page);
       assertEq(await page.evaluate(() => window.rt.count("session.close")), 1);
       await page.setViewportSize({ width: 620, height: 760 });
@@ -3873,6 +4549,8 @@ export async function chatNavigationScenarios(env) {
       await page.locator(".phoneBottomBar").waitFor();
       assertEq(offers.length, 2, "the compact call survives a layout with Chat previously closed");
       await button("Close Chat").click();
+      await floating.waitFor();
+      await button("End voice mode").click();
       await released(page);
       assertEq(await page.evaluate(() => window.rt.count("session.close")), 2);
       assertNoProblems(page);
@@ -3882,12 +4560,59 @@ export async function chatNavigationScenarios(env) {
     }
   });
 
+  await step("chat navigation: voice mode starts outside Chat and ends on a manual paper switch", async () => {
+    const papers = [];
+    for (const title of ["Voice neutral atoms", "Voice transmon circuits"]) {
+      const pdf = makePdf([[title], ["Second page"]]);
+      const upload = await alice.upload("/api/uploads", pdf, title + ".pdf", "application/pdf");
+      papers.push(await alice.api(`/api/blocks/by-doc/${upload.doc_id}`, { method: "POST",
+        body: { default_title: title, source_url: upload.source_url } }));
+    }
+    const [source, target] = papers;
+    const { ctx, offers } = await voiceContext({ live: true });
+    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${source.id}`);
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const speak = (id, text) => page.evaluate(([i, words]) => window.rt.speak(i, words), [id, text]);
+    try {
+      await waitForPdf(page);
+      await button("Close Chat").click();
+      await button("GPT-Live").click();
+      await page.locator(".chatVoicePanel .chatVoiceIntro").waitFor();
+      assertEq(offers.length, 0, "the toolbar brings up consent without opening a microphone");
+      await button("Start listening").click();
+      await listening(page);
+      await speak("open", "打开文库里的 Voice transmon circuits");
+      await until(() => new URL(page.url()).searchParams.get("block") === target.id, { what: "explicit library command" });
+      await waitForPdf(page);
+      await listening(page);
+      await speak("next", "翻页");
+      await until(async () => await page.locator('.pdfPageWidget input:visible').inputValue() === "2", { what: "direct page turn" });
+      assert(!await page.evaluate(() => !!window.chatStream), "opening and turning a page do not create Chat tasks");
+      await page.locator(".tabTitle").filter({ hasText: "Voice neutral atoms" }).first().click();
+      await until(() => new URL(page.url()).searchParams.get("block") === source.id, { what: "manual switch back" });
+      await released(page);
+      assertEq(offers.length, 1, "manual navigation does not start another call");
+      assertEq(await page.evaluate(() => window.rt.count("session.close")), 1);
+      assertEq(await button("End voice mode").count(), 0);
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      for (const paper of papers) await alice.api(`/api/blocks/${paper.id}`, { method: "DELETE" });
+    }
+  });
+
   await step("chat navigation: voice mode recovers a Live source question and keeps its follow-up in context", async () => {
+    const notes = await alice.api("/api/pages", { method: "POST", body: { title: "Live source check" } });
     const { ctx } = await voiceContext({ live: true });
-    await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
-    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}`);
+    const corrections = [];
+    await ctx.route("**/api/ai/chat/steer/voice-task", (route) => {
+      corrections.push(route.request().postDataJSON());
+      return route.fulfill({ json: {} });
+    });
+    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${notes.id}`);
     try {
       const button = (name) => page.getByRole("button", { name, exact: true });
+      await emptyPageChat(page);
       await button("Start voice mode").click();
       await button("Start listening").click();
       await listening(page);
@@ -3897,14 +4622,14 @@ export async function chatNavigationScenarios(env) {
         window.rt.event("session.input_transcript.delta", { delta, start_ms: 600, end_ms: 4200 });
         window.rt.event("session.output_transcript.delta", { delta: "我再查一下正文。", start_ms: 4600, end_ms: 5600 });
       }, question);
-      await page.getByText("Not sent to chat", { exact: true }).waitFor();
-      assert(!await page.evaluate(() => !!window.chatStream), "Live speech alone cannot run a tool");
-      await button("Send to AI Chat").click();
       await page.waitForFunction(() => !!window.chatStream);
+      assertEq(await button("Send to AI Chat").count(), 0, "the caller does not need a mouse");
       assertEq(await page.evaluate(() => window.chatStream.body.prompt), question);
+      assertEq(await page.evaluate(() => window.chatStream.body.voice_dialogue.length), 0, "exclude Live's overlapping promise");
       await push(page, { model: { ...FAKE_AI_MODELS.models[0], voice_tools: {} } }, { delta: "正文第二页。" });
       await page.evaluate(() => window.chatStream.finish());
       await activity.locator("summary", { hasText: "No tools used" }).waitFor();
+      assertEq(await page.locator(".chatBubble.user .chatUserText").innerText(), question, "no new task for a plain transcript");
       await page.evaluate(() => {
         window.chatStream = null;
         window.rt.event("session.delegation.created", { offset_ms: 7000, delegation: { id: "extra", target: "client" } });
@@ -3925,11 +4650,118 @@ export async function chatNavigationScenarios(env) {
       await page.waitForFunction(() => !!window.chatStream);
       const body = await page.evaluate(() => window.chatStream.body);
       assertEq(body.prompt, "它引用的是哪篇论文？");
-      assertEq(body.voice_recent, "User: " + question + "\nVoice: 第2页定义了 SDB。");
-      await push(page, { delta: "没有单独的引文。" });
+      assert(body.voice_dialogue.some((turn) => turn.speaker === "caller" && turn.text === question));
+      assert(body.voice_dialogue.some((turn) => turn.speaker === "live" && turn.text.includes("第2页定义了 SDB。")));
+      assert(!body.voice_dialogue.some((turn) => turn.text.includes("它引用的是哪篇论文")));
+      // A spoken correction can precede the chat's first response packet.
+      await page.evaluate(() => window.rt.delegate("specific", "只核对正文定义", 15000));
+      await page.waitForFunction(() => window.rt.sent.some((e) => e.delegation_id === "specific"));
+      const task = "检查 SDB 的定义和引文";
+      await push(page, { model: { ...FAKE_AI_MODELS.models[0], voice_task: task } },
+        { steer: "voice-task" });
+      const row = page.locator(".chatBubbleRow.user:has(.chatLiveRequest)");
+      const main = row.locator(".chatBubble > .chatUserText");
+      const toggle = row.getByRole("button", { name: "Original words", exact: true });
+      const original = row.locator(".chatLiveOriginal");
+      await main.waitFor();
+      assertEq(await main.innerText(), task, "the first packet updates the bubble before the answer");
+      assertEq(await toggle.getAttribute("aria-expanded"), "false");
+      assert(!(await row.innerText()).includes(body.prompt), "the transcript starts folded");
+      assertEq(await page.getByText(task, { exact: true }).count(), 1, "no repeated task in the voice bar");
+      await until(() => corrections.length === 1, { what: "the early correction joins the same task" });
+      assertEq(corrections[0].text, "只核对正文定义");
+      assert(corrections[0].voice_dialogue.some((turn) => turn.text.includes("它引用的是哪篇论文")));
+      await push(page, { steered: { ids: [corrections[0].id] } }, { delta: "没有单独的引文。" });
       await page.evaluate(() => window.chatStream.finish());
-      await page.waitForFunction(() => window.rt.sent.some((e) => e.type === "session.commentary.append" && e.delegation_id === "cite"));
+      await page.waitForFunction(() => window.rt.sent.some((e) => e.type === "session.commentary.append" && e.delegation_id === "specific"));
       await button("End voice mode").click();
+      await released(page);
+      await until(async () => {
+        const { messages } = await alice.api(`/api/chats/${notes.id}`);
+        return messages.at(-1)?.text === "没有单独的引文。" && messages.filter((m) => m.voiceTask).length === 1
+          && messages.some((m) => m.text === body.prompt && m.voiceTask === task && !m.voice_dialogue)
+          && messages.some((m) => m.steered && m.text === "只核对正文定义" && !m.voiceTask);
+      }, { what: "one task with the initial question, separate from the correction" });
+      await page.reload();
+      await main.waitFor();
+      assertEq(await main.innerText(), task);
+      await toggle.click();
+      await original.waitFor();
+      assertEq(await original.innerText(), body.prompt);
+      await toggle.click();
+      await original.waitFor({ state: "detached" });
+      await page.evaluate(() => Object.defineProperty(navigator, "clipboard",
+        { configurable: true, value: { writeText: async (s) => { window.copied = s; } } }));
+      await row.hover();
+      await row.getByTitle("Copy message").click();
+      assertEq(await page.evaluate(() => window.copied), task);
+      await row.getByTitle("Edit original words and re-send (removes later messages)").click();
+      const edit = page.locator(".chatEditTextarea");
+      assertEq(await edit.inputValue(), body.prompt);
+      await edit.press("Escape");
+      await clickDockAction(page, "chat", "Find in this conversation");
+      const find = page.locator(".chatFindRow input");
+      await find.fill("定义和引文");
+      await page.locator(".chatBubbleRow.findHit .chatLiveRequest").waitFor();
+      assertEq(await toggle.getAttribute("aria-expanded"), "false");
+      await find.fill(body.prompt);
+      await original.waitFor();
+      await find.press("Escape");
+      await ask(page, "What was the original question?");
+      const next = await page.evaluate(() => window.chatStream.body);
+      assert(next.history.some((m) => m.text === body.prompt));
+      assert(!JSON.stringify(next.history).includes(task), "the task cannot become an earlier user instruction");
+      await push(page, { delta: "About a citation." });
+      await page.evaluate(() => window.chatStream.finish());
+      await page.locator(".chatBubble.ai", { hasText: "About a citation." }).waitFor();
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  await step("chat navigation: voice mode shows a saved GPT-Live task and its original words in a narrow Chinese chat", async () => {
+    await server.manage("create-user", "task-zh", "task-zh-pw");
+    const user = await new Account(server, "task-zh", "task-zh-pw").login();
+    await user.api("/api/prefs/profile", { method: "PATCH", body: { set: { language: "zh" } } });
+    const notes = await user.api("/api/pages", { method: "POST", body: { title: "原子态探测" } });
+    const task = "核对论文中 SDB 的首次定义，查看该段是否标注了引文，并在参考文献中确认出处。";
+    const text = "那它的出处在哪儿？";
+    await user.api(`/api/chats/${notes.id}`, { method: "PUT", body: { messages: [
+      { id: "spoken", role: "user", text, voiceTask: task },
+      { id: "reply", role: "ai", text: "SDB 是 state detection beam 的缩写。" },
+    ] } });
+    const ctx = await user.context(browser, { locale: "zh-CN" });
+    await voiceContext({ live: true, agent: { ctx, models: FAKE_AI_MODELS } });
+    const page = await openPage(ctx, `${server.base}/?ws=${user.ws}&page=${notes.id}`);
+    try {
+      const bubble = page.locator(".chatBubble.user");
+      const toggle = bubble.getByRole("button", { name: "原话", exact: true });
+      await toggle.waitFor();
+      assertEq(await bubble.locator(":scope > .chatUserText").innerText(), task);
+      assertEq(await toggle.getAttribute("aria-expanded"), "false");
+      if (flags.keep) await bubble.screenshot({ path: `${server.dir}/live-task-zh.png`, animations: "disabled" });
+      await toggle.press("Enter");
+      await bubble.locator(".chatLiveOriginal").waitFor();
+      assertEq(await bubble.locator(".chatLiveOriginal").innerText(), text);
+      assertEq(await toggle.getAttribute("aria-expanded"), "true");
+      assert(await bubble.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "task and transcript fit in the bubble");
+      if (flags.keep) await bubble.screenshot({ path: `${server.dir}/live-task-expanded-zh.png`, animations: "disabled" });
+      await toggle.press("Space");
+      await bubble.locator(".chatLiveOriginal").waitFor({ state: "detached" });
+      // No hover or focus preload on a touchscreen.
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      await button("开启语音对话").evaluate((element) => element.click());
+      await page.getByText(/使用个人 OpenAI API.*待机/).waitFor();
+      assertEq(await page.evaluate(() => window.rt.requests), 0);
+      await button("开始聆听").click();
+      await listening(page);
+      const call = page.locator(".chatVoiceLive");
+      await call.getByText("待机中 · 说话唤醒").waitFor();
+      await call.getByText("个人 API · Lab OpenAI").click();
+      await call.getByText(/预付的 15 秒.*仅估算语音费用/).waitFor();
+      await call.getByText(/活跃计费时长/).waitFor();
+      assert(await call.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "cost details fit the narrow Chinese dock");
+      if (flags.keep) await call.screenshot({ path: `${server.dir}/live-cost-zh.png`, animations: "disabled" });
+      await button("结束语音对话").click();
       await released(page);
       assertNoProblems(page);
     } finally { await ctx.close(); }
@@ -3937,7 +4769,6 @@ export async function chatNavigationScenarios(env) {
 
   await step("chat navigation: voice mode shows Live session failure details and clears them on retry", async () => {
     const { ctx } = await voiceContext({ live: true });
-    await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
     const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}`);
     try {
       const button = (name) => page.getByRole("button", { name, exact: true });
@@ -3962,11 +4793,11 @@ export async function chatNavigationScenarios(env) {
   await step("chat navigation: voice mode drops missed Live corrections and closes even without an acknowledgement", async () => {
     const made = await alice.api("/api/pages", { method: "POST", body: { title: "Pending voice request" } });
     const { ctx } = await voiceContext({ live: true });
-    await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
     await ctx.route("**/api/ai/chat/steer/missed", (route) => route.fulfill({ json: {} }));
     const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${made.id}`);
     try {
       const button = (name) => page.getByRole("button", { name, exact: true });
+      await emptyPageChat(page);
       await button("Start voice mode").click();
       await button("Start listening").click();
       await listening(page);
@@ -3995,9 +4826,150 @@ export async function chatNavigationScenarios(env) {
     }
   });
 
+  await step("chat navigation: voice mode opens a library PDF by spoken choice and keeps Live on the new chat", async () => {
+    const papers = [];
+    for (const system of ["tweezers", "lattices"]) {
+      const title = "Neutral atom readout in " + system;
+      const up = await alice.upload("/api/uploads", makePdf([[title]]), system + ".pdf", "application/pdf");
+      const { id } = await alice.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST",
+        body: { default_title: title, source_url: up.source_url } });
+      papers.push({ id, title });
+    }
+    const qubitsUpload = await alice.upload("/api/uploads", makePdf([["Transmon Qubits"]]), "transmon.pdf", "application/pdf");
+    const qubits = await alice.api("/api/blocks/by-doc/" + qubitsUpload.doc_id, { method: "POST",
+      body: { default_title: "Transmon Qubits", source_url: qubitsUpload.source_url } });
+    const { ctx, offers } = await voiceContext({ live: true });
+    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}`);
+    try {
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      await button("Start voice mode").click();
+      await button("Start listening").click();
+      await listening(page);
+      await page.evaluate(() => window.rt.delegate("papers", "打开文库里的 Neutral atom readout", 1100));
+      const result = await page.waitForFunction(() => window.rt.sent.find((e) =>
+        e.type === "session.commentary.append" && e.delegation_id === "papers")?.content);
+      const matches = await result.jsonValue();
+      assert(papers.every(({ title, id }) => matches.includes(title) && !matches.includes(id)), "only matching titles reach Live");
+      const second = papers.sort((a, b) => matches.indexOf(a.title) - matches.indexOf(b.title))[1];
+      await page.evaluate(() => window.rt.delegate("choose", "第二篇", 3400));
+      await until(() => new URL(page.url()).searchParams.get("block") === second.id, { what: "spoken paper choice opens" });
+      await waitForPdf(page);
+      await listening(page);
+      assertEq(offers.length, 1, "navigation retains the existing Live call");
+      assert(!await page.evaluate(() => !!window.chatStream), "navigation does not create a chat message");
+      await page.evaluate(() => window.rt.delegate("follow", "请解释这篇论文的主要结果", 6500));
+      await page.waitForFunction(() => !!window.chatStream);
+      const body = await page.evaluate(() => window.chatStream.body);
+      assertEq(body.page_id, second.id);
+      assertEq(body.chat_key, second.id);
+      assert(!JSON.stringify(body).includes("第二篇"), "the previous scope is not quoted in the new chat");
+      await push(page, { delta: "Readout results." });
+      await page.evaluate(() => window.chatStream.finish());
+      await page.waitForFunction(() => window.rt.sent.some((e) => e.type === "session.commentary.append" && e.delegation_id === "follow"));
+      await page.evaluate(() => {
+        window.chatStream = null;
+        window.rt.clock = 9000;
+        window.rt.speak("other", "打开文库中另一篇论文");
+      });
+      await page.waitForFunction(() => window.rt.sent.some((e) => e.delegation_id === "other" && e.content.includes("title")));
+      await page.evaluate(() => window.rt.speak("title", "Transmon qubits ,transmon"));
+      await until(() => new URL(page.url()).searchParams.get("block") === qubits.id, { what: "title-only follow-up opens the other PDF" });
+      await waitForPdf(page);
+      await listening(page);
+      assert(!await page.evaluate(() => !!window.chatStream), "title request did not query the previous paper");
+      assertEq(offers.length, 1);
+      await button("End voice mode").click();
+      await released(page);
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  await step("chat navigation: Live and AI Chat open another library PDF by title from a single paper", async () => {
+    const me = await reviewAccount();
+    const makePaper = async (title) => {
+      const pdf = await me.upload("/api/uploads", makePdf([[title]]), "article.pdf", "application/pdf");
+      return (await me.api(`/api/blocks/by-doc/${pdf.doc_id}`, { method: "POST",
+        body: { default_title: title, source_url: pdf.source_url } })).id;
+    };
+    const source = await makePaper("Readout experiments");
+    const target = await makePaper("Transmon Qubits");
+    const handbook = await makePaper("Transmon Qubits handbook");
+    const chat = await reviewChat(source, '.pdfViewer [data-page="1"] .textLayer span', { voice: "live" });
+    const { page } = chat;
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const chip = (mode) => button("Permissions in this chat · " + mode);
+    const requests = [];
+    page.on("request", (req) => {
+      if (req.url().endsWith("/api/ai/chat")) requests.push(req.postDataJSON());
+    });
+    const say = (id, text) => page.evaluate(([i, s]) => window.rt.speak(i, s), [id, text]);
+    const switched = async (id) => {
+      await until(() => new URL(page.url()).searchParams.get("block") === id, { what: "library paper opened " + id });
+      await waitForPdf(page);
+      await listening(page);
+    };
+    try {
+      await chip("Default").click();
+      await button("Full access").click();
+      await button("Allow full access").click();
+      await chip("Full access").waitFor();
+      await button("Start voice mode").click();
+      await button("Start listening").click();
+      await listening(page);
+      const peer = await page.evaluateHandle(() => window.rt.peer);
+      // Explicit Chat requests go through the real agent loop. A scoped
+      // show_page alone cannot reach the other paper.
+      chat.model.turn([["find_library_paper", { query: "Transmon Qubits" }],
+        ["show_page", { page_id: target }]], "Opening the match.");
+      await say("chat-open", "在聊天里问，请打开《Transmon Qubits》这篇论文。若有多篇匹配，请向用户确认。");
+      await switched(target);
+      await page.waitForFunction(() => window.rt.sent.some((e) => e.delegation_id === "chat-open"
+        && e.type === "session.commentary.append" && e.content.includes("Transmon Qubits")));
+      assertEq(requests.length, 1);
+      assertEq(requests[0].page_id, source);
+      assert(requests[0].opens_library_papers && !requests[0].pages.includes(target));
+      await chip("Default").waitFor();
+      const history = await me.api(`/api/chats/${source}`);
+      const actions = history.messages.at(-1).actions;
+      assertEq(actions.map((a) => a.tool).join(), "find_library_paper,show_page");
+      assert(actions.every((a) => !a.error) && actions[1].show.library_paper, "an exact title outranks a related title");
+      chat.model.turn([], "This is the Transmon paper.");
+      await say("about-target", "这篇论文讲什么？");
+      await chat.answered("This is the Transmon paper.");
+      await page.waitForFunction(() => window.rt.sent.some((e) => e.delegation_id === "about-target" && e.type === "session.commentary.append"));
+      assertEq(requests.at(-1).page_id, target);
+      assertEq(requests.at(-1).chat_key, target);
+      assert(!JSON.stringify(requests.at(-1).voice_dialogue).includes("Readout experiments"));
+      await say("return", "帮我把文库里的 Readout experiments 打开一下。");
+      await switched(source);
+      await chip("Full access").waitFor();
+      await say("direct", "你能不能帮我把 Library 里的 Transmon Qubits 这篇 paper 打开一下吗？");
+      await switched(target);
+      assertEq(requests.length, 2, "simple commands do not go through Chat");
+      chat.model.turn([["find_library_paper", { query: "Transmon" }]], "Which one?");
+      await say("which", "在聊天里问，打开文库里的 Transmon 那篇。");
+      const choices = await page.waitForFunction(() => window.rt.sent.find((e) => e.delegation_id === "which"
+        && e.type === "session.commentary.append" && e.content.includes("handbook"))?.content);
+      const list = await choices.jsonValue();
+      assert(!list.includes(handbook) && !list.includes(target) && list.includes('"Transmon Qubits"'));
+      assertEq(new URL(page.url()).searchParams.get("block"), target, "multiple matches do not change the reader");
+      await say("pick", list.indexOf("handbook") > list.indexOf('"Transmon Qubits"') ? "第二篇" : "第一篇");
+      await switched(handbook);
+      assertEq(requests.length, 3, "an ordinal after a Chat lookup goes straight to the reader");
+      assert(await peer.evaluate((p) => p === window.rt.peer), "the same Live call survives both routes");
+      await button("End voice mode").click();
+      await released(page);
+      await chat.say("Open the paper Readout experiments", [["find_library_paper", { query: "Readout experiments" }],
+        ["show_page", { page_id: source }]], "Opening Readout experiments.");
+      await until(() => new URL(page.url()).searchParams.get("block") === source, { what: "typed Chat opens a library paper" });
+      await chip("Full access").waitFor();
+      assert(requests.at(-1).opens_library_papers && !requests.at(-1).voice);
+      assertNoProblems(page);
+    } finally { await chat.close(); }
+  });
+
   await step("chat navigation: voice mode refuses a saved Live preference on an old server before capture", async () => {
-    const { ctx, offers } = await voiceContext();
-    await ctx.addInitScript(() => localStorage.setItem("gamma-voice-engine", "live"));
+    const { ctx, offers } = await voiceContext({ savedEngine: "live" });
     const page = await openPage(ctx, server.base + "/?ws=" + alice.ws);
     try {
       await page.getByRole("button", { name: "Start dictation" }).waitFor();

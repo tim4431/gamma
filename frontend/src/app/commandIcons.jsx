@@ -13,9 +13,9 @@ import {
   DownloadIcon, ExpandIcon, ExportIcon, FileIcon, FilePlusIcon, FileTextIcon, FlagIcon, FolderFilesIcon, HelpCircleIcon, HighlightIcon,
   ImportIcon, IndentIcon, InfoIcon, InsertAboveIcon, InsertBelowIcon, ItalicIcon, KeyboardIcon, LanguagesIcon, LinkIcon,
   MarkdownIcon, MergeIcon, MessageSquareIcon, OutdentIcon, OutlineIcon, PaperclipIcon, PaperIcon, PencilIcon, PlusIcon, QuoteMarkIcon,
-  RectSelectIcon, RedoIcon, ScissorsIcon, SearchIcon, SettingsIcon, SigmaIcon, SlashIcon, SparklesIcon, SplitColumnsIcon, SquareCheckIcon,
+  RectSelectIcon, RedoIcon, ScissorsIcon, SearchIcon, SettingsIcon, SigmaIcon, SlashIcon, SparklesIcon, SplitColumnsIcon, SplitRowsIcon, SquareCheckIcon,
   StrikethroughIcon, TerminalIcon, TextCursorIcon, TextQuoteIcon, TextSearchIcon, Trash2Icon, UnderlineIcon, UndoIcon, UsersIcon, XIcon,
-  ListIcon, PuzzleIcon, ZapIcon,
+  ListIcon, PuzzleIcon, VoiceIcon, ZapIcon,
 } from "../shared/ui/Icons";
 
 const COMMAND_ICONS = {
@@ -30,6 +30,7 @@ const COMMAND_ICONS = {
   "app.saveTextFile": FileTextIcon,
   "app.renameTitle": PencilIcon,
   "app.toggleChat": SparklesIcon, // the View menu's AI Chat
+  "app.workspaceVoice": VoiceIcon,
   "app.toggleComments": MessageSquareIcon,
   "app.togglePdf": PaperIcon,
   "app.toggleOutline": ListIcon,
@@ -37,6 +38,7 @@ const COMMAND_ICONS = {
   "app.toggleNotes": OutlineIcon,
   "app.toggleFiles": FolderFilesIcon, // as the Files window's
   "app.splitRight": SplitColumnsIcon,
+  "app.splitDown": SplitRowsIcon,
   "app.joinGroups": MergeIcon,
   "app.settings": SettingsIcon,
   "app.extensions": PuzzleIcon,

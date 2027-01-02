@@ -1150,9 +1150,9 @@ shows a warning pill, and pending uploaded PDFs get the same warning on
 their chips. `/api/ai/models` also says `transcribe`: whether some
 connection takes dictation (`Protocol.transcription` > 0, an OpenAI-protocol
 key, models picked or not). These are the entries `/api/ai/transcribe` picks
-from, and the composer's mic shows only then. The separate `realtime`
-flag says whether the account has a connection for [voice mode](#voice-mode).
-`voice_engines` lists the protocols this server supports for that connection.
+from, and the composer's mic shows only then. `voice_engines` lists the
+protocols available for [voice mode](#voice-mode). The legacy `realtime`
+flag lets older clients detect a personal voice connection.
 The key's access to a particular model is checked when starting the call.
 
 PDF extraction (`gamma/pdf_text.py`, through PyMuPDF) is serialized behind a
@@ -1677,9 +1677,16 @@ a press keeps an on-screen keyboard up.
 
 ### Voice mode
 
-`chat/VoiceMode.jsx` takes the composer's place during a voice session.
+`app/useWorkspaceVoice.js` owns one GPT-Live call per signed-in workspace
+window. The toolbar, `app.workspaceVoice` (Ctrl+Alt+V or ⌘⌥V) and the chat
+composer open the same call. `WorkspaceVoice` in `chat/VoiceMode.jsx` lives
+above the dock. The active ChatDock publishes its committed actions, scope
+and a slot for the controls. Only the controls move between that slot and
+the floating panel. Realtime stays local to its composer.
 Settings → AI → Models → Voice stores `voiceModeEnabled` and `voiceEngine`
-in this browser. Realtime API is the default. Switching engines ends the
+in this browser. `chat/voiceEngines.js` defaults to GPT-Live. Keep saved
+choices, including Realtime settings written by older browsers on first use.
+Switching engines ends the
 call and shows the new engine's disclosure before starting another one.
 Turning voice mode off ends the session and hides the waveform. Dictation still
 uses `/api/ai/transcribe` and shares its model with recording transcripts.
@@ -1687,20 +1694,23 @@ All three share **Spoken language**. Auto-detect leaves the language hint
 empty so the speaker can switch languages. Display language resolves to
 the current interface language.
 
-The browser (`chat/realtimeVoice.js`) sends a WebRTC offer to
-`POST /api/ai/realtime` as `{sdp, voice_engine, language, model_hint}`. The server
-selects a personal OpenAI API key with `realtime_connection`, preferring
-the chat model's connection when eligible. The server controls the endpoint,
-model, instructions and voice. It returns only a validated audio SDP answer
-as `{sdp}`, with caching disabled. The key stays on the server. Both engines
+The browser (`chat/voiceSession.js`) sends a WebRTC offer to
+`POST /api/ai/realtime` as `{sdp, voice_engine, language, model_hint}`, adding
+`standby: true` for Live. `voice_connection` picks the personal OpenAI API
+key matching the chat model when eligible, then the first eligible personal
+key. Shared providers and ChatGPT logins are ineligible. The server controls
+the endpoint, model, instructions, idle timeout and voice. It returns a
+validated audio answer `{sdp}` with caching disabled. Live standby requests
+also get `voice: {provider_name, idle_timeout_s}` to display the selected
+connection and track the initial state. The key stays on the server. Both engines
 use the ordered `oai-events` data channel and keep the microphone track
 disabled until the ready event. Audio and events travel directly between
 the browser and OpenAI. The initial offer includes no chat history.
 
 | `voice_engine` | OpenAI exchange | Ready event |
 |---|---|---|
-| `realtime` or omitted | `gpt-realtime-2.1`, multipart `/v1/realtime/calls`, raw SDP answer | `session.created` |
 | `live` | `gpt-live-1.2`, JSON `/v1/live/sessions`, complete ICE offer in `transport.sdp`, answer in the same field | `session.started` |
+| `realtime` or omitted by legacy clients | `gpt-realtime-2.1`, multipart `/v1/realtime/calls`, raw SDP answer | `session.created` |
 
 An older server may ignore the engine field. The client requires
 `voice_engines` to include `live` before opening the mic for GPT-Live.
@@ -1741,12 +1751,30 @@ always asks first. The reader checks annotation access for both direct
 commands and model requests.
 
 The microphone pauses during the agent request and resumes for playback
-unless muted. `chat/voiceTurns.js` runs only completed function calls from a
+unless muted. `chat/realtimeTurns.js` runs only completed function calls from a
 completed response belonging to the current turn. It returns results by call
 ID, limits each question to four calls and disables tools during playback
 of an existing chat answer. A newer utterance cancels pending reader work.
 
 #### GPT-Live
+
+For [WebRTC standby](https://developers.openai.com/api/docs/guides/live-conversations)
+the server sets `wake_policy.type` to `speech` and `idle_timeout_s` to 30.
+The microphone starts at `session.started`. Speech wakes inference on the
+same peer. `session.paused` and `session.resumed` drive the indicator and
+the cost estimate. Usage reports and pauses never extend the browser's
+60-second idle deadline. A wake restarts that timer. An unmuted pending
+chat task keeps its session. Older Live handshakes without standby metadata
+start the estimate in active mode.
+
+`chat/liveUsage.js` uses [audio rates](https://developers.openai.com/api/docs/models/gpt-live-1.2)
+and [cumulative usage](https://developers.openai.com/api/reference/resources/live)
+from `session.usage.updated` and `session.closed`. The elapsed clock starts
+at readiness. Between reports a monotonic clock estimates active and
+standby seconds, counting [the 15-second initialization charge](https://developers.openai.com/api/docs/guides/voice-latency-cost)
+once. Unused prepaid time counts as active. The estimate stays in memory
+and excludes chat and tool charges. The final report can update the cost
+after the user hangs up.
 
 `chat/liveVoice.js` handles client delegation. Live decides when to delegate
 using `live_instructions` in `backend/gamma/ai_voice.py`. The instructions
@@ -1759,10 +1787,21 @@ and can overlap. There is no final transcript event. Display captions
 separately, keep them in memory only and use the audio track to detect
 playback. Muting disables the outbound track and discards pending input.
 Stopping speech silences the speaker immediately and appends an instruction
-to stop speaking. Stopping the chat task uses the chat's own Stop button.
+to stop speaking. “Stop generating” uses the active Gamma reply's Stop handler.
 
-- Only a `session.delegation.created` targeting `client` authorizes an
-  automatic handoff. Match the latest caller phrase up to the event's
+When another panel covers Chat, `VoiceMode.jsx` puts the return button and
+call controls in a floating capsule. Its `VoiceOrb` uses the same input and
+output meter as the docked view. Mute and reduced motion suspend animation.
+The chevron expands the controls independently. Returning to Chat reuses the call.
+
+Single-purpose navigation such as “next page” or “go to page five” runs
+through `chat/voiceCommands.js` and the active PDF reader. Panel commands
+use `chat/voicePanels.js`. Both paths check permissions before acting and
+leave the chat transcript and any running reply alone. A combined request
+to turn a page and explain a figure goes to Chat.
+
+- [Client delegation](https://developers.openai.com/api/docs/guides/live-delegation)
+  supplies a task ID and timestamp. Match the latest caller phrase up to the event's
   offset with a 1.8 second gap limit on the audio timeline. Allow 300 ms
   for late fragments once clear words arrive, up to 2.4 seconds total.
   With only filler, punctuation or missing captions, send an empty thinking
@@ -1771,11 +1810,11 @@ to stop speaking. Stopping the chat task uses the chat's own Stop button.
   input after the wait, skip the extra handoff during a job or within
   ten seconds of the last request. Otherwise explain missing, stale or
   unclear captions and ask for a repeat.
-- If the current caption remains unsent for 2.4 seconds, show **Send to
-  AI Chat** for 15 seconds for a complete preview of up to 140 characters.
-  A click consumes that exact phrase once through the usual chat approval
-  path, bypassing reader shortcuts. Use a null delegation ID for this
-  caller-initiated request. Both paths use the page at speech onset.
+- For requests Live missed, wait for 1.8 seconds of caller silence.
+  Recover explicit reader and app commands, approvals, recognizable
+  document questions and requests for Chat. Use a null delegation ID.
+  Both paths consume the same caller buffer once and use the page at
+  speech onset. Only caller input can drive these paths.
 - Live receives the names of available reader shortcuts at startup and
   when a delegation finds the list has changed. Only the Realtime API
   needs function schemas. Whole commands for page movement, zoom, scrolling,
@@ -1788,12 +1827,65 @@ to stop speaking. Stopping the chat task uses the chat's own Stop button.
   the user confirms. Other delegated
   requests go to the selected agent. A computer agent gets the request
   only after the user confirms the words and keeps its own permissions.
+- Live adds four client tools. `scroll_chat` moves the transcript and uses
+  the same bottom-follow flag as a wheel gesture. `show_panel` reveals Chat
+  or Notes. Both require Show pages. A specific recent note must be the
+  unique successful block created, edited or highlighted in the last completed
+  reply on this page. Recheck its identity and membership before opening it.
+  Other named notes go to Chat for lookup and `show_page`. A scroll can
+  interrupt a running reply without steering it. An explicit panel wins,
+  then the last successful scroll within 15 seconds, then the PDF if open.
+  A bare “continue” can repeat only that recent scroll.
+- `translate_pdf` uses the viewer's existing
+  translation controller with read and show permissions. It defaults to the
+  page at speech onset. A whole document needs explicit confirmation.
+  `open_library_paper` matches accessible PDF titles in the current workspace
+  with search and show permissions, separately from the page agent's search
+  scope. Keep a request for the title or up to three candidates for 30
+  seconds. Recheck the chosen item and file before navigation. With search
+  allowed, “open” plus an exact PDF title also works without a paper cue.
+  An explicit request to ask Chat goes through the regular chat agent.
+  [Library PDF navigation](ai_tools.md#find_library_paper-both-scopes)
+  lets that agent find the title and request the same checked switch
+  after its reply. Keep the call, reset the dialogue and load the target
+  conversation's own permissions before the next question.
 - For Gamma AI, `tool_states(confirm_changes=True)` keeps disabled tools
-  off and makes enabled edits ask even with a prior grant. `ApprovalGate`
-  asks once per change, including tracked edits in Reviewing. A request
-  unable to present approvals cannot use those tools.
+  off. A Live request can carry the conversation's explicit
+  [Allow choices](#conversation-permissions) for built-in edits.
+  Other edits ask once per change, including tracked edits in Reviewing.
+  A request unable to present approvals cannot use those tools.
+- `voiceApproval.js` accepts an explicit single-use decision for the one
+  active card or reader prompt. Wait for the entire caller phrase, even
+  when the delegation splits a negation. Check the time, card identity,
+  current permissions and reply before applying the decision. Chat uses
+  the same endpoint as a click. Never pass a decision through task
+  rewriting, steering or the computer agent confirmation.
+- `voicePermissions.js` parses the caller's scope, count, named permission
+  groups and states into a proposal. Reject the whole proposal on an
+  unknown, repeated or unavailable group in a mixed request. Read back the
+  concrete settings, including the reach of `block_edit`. A separate
+  “confirm settings” utterance within
+  30 seconds must still match the proposal, conversation, job and pending
+  card. A count includes the current card. With no named group a reply
+  batch is bound to the current tool. Pause automatic approval while caller
+  speech is unsettled. End the batch on “stop batch approvals”, mute, stop,
+  steer, document switch, reply completion or disconnect. Conversation settings
+  share the [conversation permission picker](#conversation-permissions)
+  and its per-account, first-message storage. Ask, Auto review and Full
+  access expand to the same rules whether spoken or picked. Changing a
+  setting invalidates a pending voice proposal or batch. Keep these
+  explicit settings separate from
+  ordinary “Allow in this chat” grants. An empty conversation reserves the
+  first message ID. Rotate it even when New chat replaces another empty
+  conversation. Global Off wins. Reset removes both
+  kinds of permission decisions and preserves the paper-wait preference.
+  For a change requiring a card, check
+  the current permission, the request's `voice_tools` mapping and the exact
+  approval ID before posting `once` or `deny`. A confirmed setting alone
+  never implies that an action succeeded.
 - A follow-up can [steer](#queue-and-steer) only the active reply to the
-  original voice request. Remove any unaccepted correction before the queue
+  original voice request. Hold an early correction until the reply ID
+  arrives. Remove any unaccepted correction before the queue
   can send it as a separate turn. Suppress playback of a superseded answer.
 - The model event carries `voice_tools`, a map from the selected model's
   enabled tools to permission groups. Only group names go to Live up front.
@@ -1802,14 +1894,16 @@ to stop speaking. Stopping the chat task uses the chat's own Stop button.
   short, silent `session.thinking.append` updates from those groups, tool
   attempts, approvals and results. It sends no query, raw tool log or link.
   Deduplicate consecutive updates and limit routine updates to six per
-  delegation. Approval requests and decisions can still get through.
+  delegation. A waiting card without a matching rule prompts the caller
+  via `session.commentary.append`.
 - **Voice activity** shows reader commands, chat actions and handoff
   outcomes in this call. A completed Gamma Chat request without actions
   shows **No tools used**. A skipped handoff or request to repeat does
   not count as a failed tool. Record local results before filtering audio
   updates so a failed tool stays visible during a correction and after
   the six routine updates. The list keeps tool names and failure details
-  in component state. It clears on retry or exit. Local error text never
+  in component state. The summary distinguishes earlier failures from
+  the latest result. It clears on retry or exit. Local error text never
   goes into the audio updates. A chat action's regular step still has
   its arguments and output in the saved conversation.
 - Strip Markdown and citation links from the final answer. Estimate a
@@ -1831,12 +1925,30 @@ system prompt, context, citations, tool registry and approvals.
 The newest message gets the voice guidance and physical page number.
 [The PDF budget](ai_context.md) makes room for that page. In a page chat
 with a document, spoken searches default to [the current file](ai_tools.md#search_library-both-scopes).
-For a Live follow-up with a reference to an earlier exchange, `voice_recent`
-can quote up to 180 characters of the caller and 300 of the reply from the
-past 30 seconds. Keep the last consumed question separate from actionable
-captions so a follow-up or spelling correction can refer to it even with
-no spoken answer. Use the quoted text only to resolve references. It stays
-out of saved history, typed turns, steers and computer agent requests.
+At startup, when read permission allows, Live receives up to four recent
+chat excerpts (200 characters each). `liveDialogue.js` separately tracks the
+call's caller and Live captions, reader results and spoken chat answers.
+Gamma Chat requests and corrections carry the prior exchanges in
+`voice_dialogue` (up to 20 entries of 600 characters, 6,000 total from the
+client). This includes speech that never triggered a delegation. The
+current utterance stays separate. The buffer clears on mute, document
+switch and disconnect. It stays out of saved history and computer agent
+requests. Older clients can still send `voice_recent`.
+
+When there is prior dialogue or chat history, `plan_handoff` uses a
+short, metered call on the selected voice chat model without tools or
+attachments. It resolves the current request into a task. The same draft
+goes into the current turn as an untrusted interpretation and into the
+stream's `model.voice_task`. The caller's original question takes precedence.
+ChatDock keeps a distinct task as `voiceTask` on the opening user message,
+even when a correction is already in flight. ChatTranscript shows it as
+plain text in the bubble, with the original `text` in a disclosure.
+Only `text` is replayed as user speech or used for editing and retries.
+A malformed or unavailable draft falls back to the dialogue itself and
+the bubble shows the original question.
+Corrections go straight to the active reply with that context and a new
+`voice_page` captured at the start of the correction. This avoids using
+the original page after the user scrolls during a long reply.
 For source questions, ask Chat to verify terminology, the passage and its
 bibliography entry before attributing a claim. The voice prompt alone
 does not guarantee that a model will call a tool.
@@ -1868,12 +1980,15 @@ its folder makes Chat unavailable immediately, so the departing pane
 never requests the library's home conversation with the share link.
 While another tool covers Chat or the pane is folded, Live renders its
 controls outside the inert panel.
-`usePhonePanels` keeps a Live call mounted across the compact breakpoint
-and handles an explicit close on a phone. Realtime ends when Chat becomes
-inactive. A drag or menu can consume Escape before the voice handler.
+The Chat adapter stays mounted in its detached portal while the call is
+active, including across the compact breakpoint. Realtime ends when Chat
+becomes inactive. A drag or menu can consume Escape before the voice handler.
 
-Hiding the browser tab, closing Chat or changing the document, conversation
-or agent ends the session. Capture and playback stop immediately. A
+Closing Chat leaves Live connected. The adapter ends the call before
+publishing actions for a different document, file or agent. A validated
+library jump is the exception for a new document. A manual conversation
+switch, hiding the browser tab, signing out, changing workspace or voice
+engine, or ending voice mode stops capture and playback immediately. A
 connected Live call sends `session.close` and waits up to three seconds
 for `session.closed` before releasing the peer.
 
@@ -2383,9 +2498,11 @@ What it can reach depends on where the chat is opened — every chat declares an
   reading only, and every tool reaches the pages attached with @
   ([ai_tools.md](ai_tools.md)).
 
-The request also carries `permissions`, the tool map of the chat's KIND with
-one state per permission (see below), and `granted`, the permissions this
-conversation allowed on an approval card. Optional `agent_system` is a custom base
+The request also carries `permissions`, the effective tool map for this
+conversation, `granted`, the permissions this conversation allowed on an
+approval card, and optional `chat_review` for [explicit checks](#conversation-permissions).
+GPT-Live can also send `voice_allowed` for edits explicitly allowed in this conversation.
+Optional `agent_system` is a custom base
 prompt (Settings → AI → Chat › Prompts' "With tools" entry, default
 `ai_tools.AGENT_PROMPT` via `/api/ai/models`). The scope and permission lines
 are always appended mechanically to the base prompt, so a custom prompt can
@@ -2495,8 +2612,8 @@ is opened in: `AgentToolPicker` in `settings/AssistantTools.jsx`, grouped
 rows with the same state menus and presets. It is bound to the same map, so
 a change in either place is the same change.
 `ChatDock` derives its kind from its props (`organizeFolder` set → folder;
-else a PDF document, `isPdf(doc)` → pdf; else notes) and sends that kind's map as the
-request's `permissions`.
+else a PDF document, `isPdf(doc)` → pdf, else notes). The account map for
+that kind supplies the defaults for the conversation.
 
 One permission per capability: List pages (`list_pages`, the folder tree
 `list_folders` and Recently deleted `list_deleted`), Read pages (`read_page`, the page and folder chats
@@ -2504,8 +2621,9 @@ One permission per capability: List pages (`list_pages`, the folder tree
 `backlinks`, and `export`, a file for the user), Read note blocks, View pages
 and handwriting (`view` → `view_pdf_page`, a rendered page picture for a
 scan or a figure, `view_ink`, the user's handwriting, and `view_image`, the
-pictures a note embeds), Search library (`search_library` — notes, PDF text and text files; the stored key is
-still `search`), Show pages (`show` → `show_page`, which acts in the app), Search online (`web_search` → `search_papers`,
+pictures a note embeds), Search library (`search_library` for notes and
+documents, `find_library_paper` for PDF titles in the app, both under
+`search`), Show pages (`show` → `show_page`, which acts in the app), Search online (`web_search` → `search_papers`,
 `related_papers` and, when the account has a web engine for this chat,
 `search_web`), Fetch documents (`web_read` → `fetch_paper`, `fetch_url` and,
 with the helper switch on, `read_paper`; the web tools are
@@ -2649,6 +2767,56 @@ A test of the gate puts the real `_checked_tools` back with monkeypatch and
 clears `_tool_check_locks` and `_tool_check_retry`, as that file's
 `_real_gate` fixture does.
 
+### Conversation permissions
+
+The shield in the composer, GPT-Live and **Chat settings → Permissions in
+this chat** opens `ChatPermissionChip.jsx`. The account picker below it
+edits defaults for a kind of chat. Computer agents keep their own approval
+system. `useChatPermissions.js` owns the conversation id, storage writes
+and notifications across docks and browser tabs. `chatPermissions.js`
+resolves the same policy for the UI, chat payload and GPT-Live. Replacing
+the first message starts with defaults. An empty chat reserves its first
+message id so the user can choose before typing.
+
+The three modes expand to a snapshot of enabled permission keys. Picking
+one replaces existing grants and overrides. Off in Settings always wins.
+The picker can also override one group or restore its default. The card's
+**Allow in this chat** remains a separate grant for ordinary chat requests.
+Full access takes an extra confirmation in the picker. A spoken mode
+change uses the usual separate voice confirmation.
+
+- **Ask** sets change permissions to `ask`, even in Reviewing.
+- **Auto review** keeps the ordinary wire state `ask` and sets
+  `chat_review[key]` to `auto` for notes, drawings and comments. Other
+  changes still ask. `ai_permissions.is_addition` checks the actual tool
+  and arguments for `create_block`, `edit_block` in `append` or `prepend`
+  mode, `highlight`, `draw` and `add_text_box`. An eligible ordinary call
+  runs through normal dispatch and records `approval: "auto"`. No model
+  sees a separate review request.
+- **Full access** allows the enabled built-in tools, including deletions.
+  When Search library and Show pages are enabled, the app can look up
+  a PDF title across the workspace and open it in its own conversation.
+  It grants no additional extension or journal sign-in access. Existing
+  workspace, page mode, scope and tool availability checks still apply.
+
+`chat_review` is a map of explicit `ask` and `auto` choices. The server
+keeps only entries whose effective state is Ask. For these keys,
+`ApprovalGate` runs the check even when a tracked edit will appear as a
+suggestion. Both typed and Live replies take their settings at send time.
+
+For a Live turn, `voice_allowed` lists enabled built-in edit permissions
+explicitly set to Allow in this conversation. The server honors a key only
+for a streamed request from a personal app session with the same key set
+to `allow` in `permissions`. An account default or a grant from a chat
+card alone still asks. An explicitly allowed edit runs through normal
+dispatch even after the call ends.
+
+Remaining Live edits use a one-time card, with `addition: true` only for
+eligible additions. During the call the Live client checks the current
+proposal, active card, caller speech, mute and permissions before answering.
+This lets Auto review, a confirmed batch or a new setting cover a matching
+pending approval.
+
 ### Asking before a call (approvals)
 
 A call of a tool whose permission is Ask waits for the user
@@ -2769,10 +2937,10 @@ The two grants:
 - **Allow in this chat** is kept per account and conversation in this
   browser: localStorage `gamma-ai-chat-grants`, keyed by the conversation's
   first message id, the 100 most recent conversations. It is sent as
-  `granted` with every request of that conversation, and the composer shows
-  an **Allowed in this chat** chip (a shield; its tooltip lists the grants);
-  **Ask again** removes these tool grants and keeps the separate choice
-  about waiting for blocked papers. Each chat has its own grants.
+  `granted` with requests of that conversation. The shield shows **Custom**.
+  **Each tool** identifies those grants as **Allow typed requests**.
+  **Use defaults** clears both explicit overrides and card grants and keeps
+  the separate choice about waiting for blocked papers.
 - **Always allow** sets the permission to Allow for the chat's kind in the
   account preference, the same change as in Settings.
 
@@ -3088,7 +3256,9 @@ model in a later turn's history.
 The list (`chat/PlanList.jsx`) sits under the steps pill and outside its
 fold, for both agents' replies. While the reply runs it is open: a check on
 each step done, the spinner on the one under way and an empty circle on the
-rest, with its head, *Plan · 1 of 4 done*. The step under way stands still
+rest, with its head, *Plan · 1 of 4 done*. The three icons share a fixed
+column and stay centered on the first line of a wrapped step.
+The step under way stands still
 while the turn waits on the person (an approval, a paper, an ask), as the
 pill's shield does. Once the reply ends the list folds to its head, which
 opens it again (the transcript's `openActions`, keyed `${i}:plan` as the
@@ -3138,9 +3308,9 @@ every suggestion, whoever made it. See the
   - Every change the person makes to a page from their own session is
     written at once and journaled open, authored by them ("A person's
     changes", below).
-  - A tracked tool's change is written at once, without asking. The chat
-    shows no card, and MCP sends no question. A permission set to Off still
-    blocks the tool: it is not armed.
+  - By default, a tracked tool's change is written at once. MCP sends no
+    question. GPT-Live and explicit [conversation permissions](#conversation-permissions)
+    can still require a card before the suggestion. Off still blocks the tool.
   - Both are suggestions, drawn where they landed until someone who edits
     the page accepts or rejects them.
   - So is each hunk a turn of an agent on this computer changes in a work

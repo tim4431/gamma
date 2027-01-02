@@ -40,7 +40,7 @@ import { BLOCKS_TYPE } from "./blockClipboard.js";
 // A press here does what it always did: a button, a link, a field, the
 // handle (its click and its drag are the row's), a page of paper in the
 // notes (it is written on), an image, table or diagram (it selects itself).
-const INERT = "button, a, input, textarea, select, .dragHandle, .addHandle, .noteSheet, .mdObject";
+const INERT = "button, a, input, textarea, select, .dragHandle, .addHandle, .noteSheet, .mdObject, .blockSelectionBar";
 // A press in a menu keeps the selection: the handle's menu acts on it.
 const KEEPS = "[role=\"menu\"], .ctxMenu";
 // What keeps its keys while notes are selected: a menu open, or the focus
@@ -116,12 +116,14 @@ export function useBlockSelection({ enabled, blocks, editing, list, tree, view, 
       if (next.head) rowOf(o.list(), next.head)?.scrollIntoView({ block: "nearest" });
     };
     // The handle's menu for the selection: a click on its first note's ⋮⋮,
-    // where a click of the mouse opens it.
-    const openMenu = (id) => {
+    // where a click of the mouse opens it, or at the selection bar's ⋯.
+    const openMenu = (id, at) => {
       const handle = opts.current.list()?.querySelector(`.sortableBlockWrap[data-block-id="${CSS.escape(id)}"] > .rowHandles > .dragHandle`);
       if (!handle) return;
       const r = handle.getBoundingClientRect();
-      handle.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: r.left + r.width / 2, clientY: r.bottom }));
+      handle.dispatchEvent(new MouseEvent("click", {
+        bubbles: true, clientX: at?.clientX ?? r.left + r.width / 2, clientY: at?.clientY ?? r.bottom,
+      }));
     };
     // An action on the selection, from its keys, the handle's menu or the
     // clipboard's events (`data`).
@@ -132,7 +134,7 @@ export function useBlockSelection({ enabled, blocks, editing, list, tree, view, 
       if (action === "extendUp" || action === "extendDown") return step(action === "extendUp" ? -1 : 1, true);
       const ids = roots();
       if (!ids.length) return;
-      if (action === "menu") return openMenu(ids[0]);
+      if (action === "menu") return openMenu(ids[0], data);
       if (action === "edit") {
         set(NO_SELECTION);
         o.edit(cur.ids.has(cur.head) ? cur.head : ids[0]);
