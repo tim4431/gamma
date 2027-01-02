@@ -874,6 +874,11 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     await saved([{ content: "first", children: [{ content: "second", children: [] }] }, { content: "third", children: [] }], "promoted");
     await preview.waitFor({ state: "detached" });
     assertEq(await page.locator(".blockList[data-block-drop]").count(), 0, "the release restores the hover controls");
+    // The drop revealed the children only for this view. Reload to check
+    // the saved fold, then reopen it for later edits of "second".
+    await page.reload();
+    await wrap("first").locator('.collapseBtn[aria-expanded="false"]').click();
+    await wrap("second").waitFor();
     assertNoProblems(page);
   });
 
