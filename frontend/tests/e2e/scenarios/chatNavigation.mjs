@@ -3345,6 +3345,9 @@ export async function chatNavigationScenarios(env) {
     }, { language, denied, savedEngine });
     return { ctx, offers };
   }
+  // The library's composer can appear while the note is still loading.
+  // Wait for the new page's conversation before starting its first call.
+  const emptyPageChat = (page) => page.locator(".chatPanel .chatEmpty", { hasText: "about this page" }).waitFor();
   const listening = (page) => page.waitForFunction(() => window.rt.peer?.channel?.readyState === "open"
     && window.rt.mic.readyState === "live" && window.rt.mic.enabled);
   const released = (page) => page.waitForFunction(() => window.rt.peer.connectionState === "closed"
@@ -4322,6 +4325,7 @@ export async function chatNavigationScenarios(env) {
       await shield.waitFor({ state: "detached", timeout: 3000 });
     };
     try {
+      await emptyPageChat(page);
       await setDrawing(true);
       await ask(page, "My first typed question");
       assertEq(await page.evaluate(() => window.chatStream.body.permissions.draw), "allow");
@@ -4608,6 +4612,7 @@ export async function chatNavigationScenarios(env) {
     const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${notes.id}`);
     try {
       const button = (name) => page.getByRole("button", { name, exact: true });
+      await emptyPageChat(page);
       await button("Start voice mode").click();
       await button("Start listening").click();
       await listening(page);
@@ -4792,6 +4797,7 @@ export async function chatNavigationScenarios(env) {
     const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${made.id}`);
     try {
       const button = (name) => page.getByRole("button", { name, exact: true });
+      await emptyPageChat(page);
       await button("Start voice mode").click();
       await button("Start listening").click();
       await listening(page);
