@@ -5,6 +5,7 @@
 // <a download> name, so the Android app takes the file over the bridge: a
 // blob in chunks, base64 each (`save`, `saveData`, `saveDone`), a URL by
 // itself (`saveUrl`), which the host fetches with the page's cookies.
+import { t } from "../i18n/i18n.js";
 import { nativeHost, postToHost } from "./host.js";
 
 // Raw bytes per saveData: just under 2 MiB and a multiple of 3, so only the
@@ -13,6 +14,23 @@ import { nativeHost, postToHost } from "./host.js";
 export const SAVE_CHUNK = 2097150;
 
 export const hostSaves = () => Boolean(nativeHost()?.save);
+
+// Files and Finder often supply the original extension as part of a page
+// title. Keep one .pdf and avoid a hidden name or a split surrogate pair.
+export function pdfDownloadName(title) {
+  const stem = title.trim().replace(/\.pdf$/i, "").replace(/^[. ]+/, "").replace(/[\\/:*?"<>|]/g, "_");
+  return (Array.from(stem).slice(0, 80).join("").trimEnd() || "paper") + ".pdf";
+}
+
+// The iPad takes the download in WebKit. The dialog knows when it was
+// requested, but only the app knows when the file reaches Files.
+export function exportDownloadHint(filename = "") {
+  const host = nativeHost();
+  if (host?.platform !== "ipad") return filename ? t("Exported {filename}", { filename }) : t("Saved to your downloads.");
+  return host.localDownloads
+    ? t("Find completed downloads in Files → On My iPad → Gamma → Downloads.")
+    : t("In the share sheet, choose Save to Files, then On My iPad.");
+}
 
 // The name a response asks to be saved as: Content-Disposition's UTF-8
 // filename* first, then its filename, else `fallback`.

@@ -26,12 +26,14 @@ function repeatRequest(reason) {
 
 // Keep the display separate from the summaries sent to Live. Never
 // retain passages, spoken requests or tool arguments in this list.
-export function activityRow({ source, tool, action, error, problem, detail, reason, ignored, noTools, permission }) {
+export function activityRow({ source, tool, action, error, problem, detail, reason, ignored, noTools, permission, interpreted }) {
   const name = source === "reader" ? t("Reader") : source === "live" ? "GPT-Live" : t("AI Chat");
-  const label = [name, tool || action?.tool].filter(Boolean).join(" · ");
+  const label = [name, interpreted && t("AI intent"), tool || action?.tool].filter(Boolean).join(" · ");
   if (permission) return { label, message: t("Permissions updated"), detail: permissionSummary(permission, true), notice: true };
   if (ignored) return { label, message: t("Skipped a duplicate handoff with no new speech."), ignored: true };
   if (error === "unclear") return { label, message: repeatRequest(reason), notice: true };
+  if (error === "ambiguous") return { label, message: t("Please clarify the action you want."), notice: true };
+  if (error === "intent") return { label, message: t("Couldn’t identify the action. Rephrase or say “ask in chat”."), failed: true };
   if (noTools && !error) return { label, message: t("No tools used"), notice: true };
   if (action) {
     const failed = !!(action.error || action.declined);
@@ -49,21 +51,17 @@ export function activityRow({ source, tool, action, error, problem, detail, reas
 // A duplicate belongs in the log without displacing the last result.
 export const latestActivity = (rows) => rows.find((item) => !item.ignored);
 
-export const VoiceActivity = React.memo(function VoiceActivity({ rows }) {
+export const VoiceActivity = React.memo(function VoiceActivity({ rows, inline = false }) {
   if (!rows.length) return null;
   const failed = rows.filter((item) => item.failed).length;
-  const latest = latestActivity(rows);
+  const Container = inline ? "div" : "details";
+  const Heading = inline ? "strong" : "summary";
   return (
-    <details className="chatVoiceActivity">
-      <summary>
-        <span role="status">{t("Voice activity")}
-          {latest && <> · {latest.label}</>}
-          {latest?.notice && <> · {latest.message}</>}
-          {latest?.failed && <span className="chatVoiceIssue"> · {latest.message}</span>}
-          {failed > (latest?.failed ? 1 : 0) && <span className="chatVoiceIssue"> · {latest?.failed
-            ? t("{n} failed", { n: failed }) : t("{n} failed earlier", { n: failed })}</span>}
-        </span>
-      </summary>
+    <Container className="chatVoiceActivity">
+      <Heading>
+        {t("Voice activity")}
+        {failed > 0 && <span className="chatVoiceIssue"> · {t("{n} failed", { n: failed })}</span>}
+      </Heading>
       <ol>
         {rows.map(({ label, message, failed, detail }, i) => (
           <li key={rows.length - i} className={failed ? "chatVoiceIssue" : ""}>
@@ -72,6 +70,6 @@ export const VoiceActivity = React.memo(function VoiceActivity({ rows }) {
           </li>
         ))}
       </ol>
-    </details>
+    </Container>
   );
 });

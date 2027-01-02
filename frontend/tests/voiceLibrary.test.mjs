@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chatPaperChoices, paperNavigationRequest, paperResult, voiceLibrary } from "../src/chat/voiceLibrary.js";
+import { chatPaperChoices, paperResult, voiceLibrary } from "../src/chat/voiceLibrary.js";
 import { runVoiceTool, voiceTools } from "../src/chat/voiceTools.js";
 
 const paper = (id, content) => ({ id, content, properties: { doc: { hash: id + "-file", format: "pdf" } } });
@@ -73,16 +73,28 @@ test("a named PDF can switch directly from another page in natural Chinese, incl
     "Open Transmon Qubits for me",
   ];
   for (const text of requests) {
-    assert(paperNavigationRequest(text));
     assert.equal((await c.request(text)).openedPaper, transmon.content, text);
   }
   for (const text of ["不要帮我打开这篇论文", "你能打开 Transmon Qubits 吗？", "把 Transmon Qubits 打开然后总结",
     "打开《Transmon Qubits》并翻译", "你刚才打开的是哪篇论文？", "把我的笔记打开", "Transmon Qubits 的出处在哪儿？"]) {
     assert.equal(c.library.command(text, c.context), null, text);
   }
-  assert(!paperNavigationRequest("Transmon Qubits 的出处在哪儿？"));
-  assert(paperNavigationRequest("在聊天里问，请打开《Transmon Qubits》这篇论文。若有多篇匹配，请向用户确认。"));
   assert.equal(c.opened.length, requests.length);
+});
+
+test("a model ordinal cannot be reused after the spoken shortlist changes or is cleared", async () => {
+  const c = session();
+  const first = await c.request("打开文库里的 Neutral atom readout");
+  const original = c.library.current();
+  assert.ok(c.library.choose(1, original));
+  for (const invalid of [0, "1", 1.5, 3]) assert.equal(c.library.choose(invalid, original), null);
+  c.library.remember({ ...first, paperChoices: [...first.paperChoices].reverse() });
+  assert.equal(c.library.choose(1, original), null);
+  const reversed = c.library.current();
+  assert.ok(c.library.choose(1, reversed));
+  c.library.clear();
+  assert.equal(c.library.choose(1, reversed), null);
+  assert.deepEqual(c.opened, []);
 });
 
 test("a spoken ordinal opens the original match after reorder and cannot select a replacement", async () => {
@@ -110,8 +122,6 @@ test("a spoken ordinal opens the original match after reorder and cannot select 
 test("an ambiguous Chat lookup can be clarified without accepting stale, disabled or repeated choices", () => {
   const c = session();
   const action = { tool: "find_library_paper", hits: 2, args: { query: "readout" }, paper_choices: [b.id, a.id] };
-  assert(paperNavigationRequest("the second one", action));
-  assert(!paperNavigationRequest("what was it?", { ...action, hits: 1 }));
   assert.deepEqual(chatPaperChoices(action, c.context).paperChoices.map((p) => p.id), [b.id, a.id]);
   assert.equal(chatPaperChoices({ ...action, error: true }, c.context), null);
   assert.equal(chatPaperChoices({ ...action, paper_choices: [b.id, b.id] }, c.context), null);

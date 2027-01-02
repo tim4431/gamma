@@ -1151,7 +1151,9 @@ their chips. `/api/ai/models` also says `transcribe`: whether some
 connection takes dictation (`Protocol.transcription` > 0, an OpenAI-protocol
 key, models picked or not). These are the entries `/api/ai/transcribe` picks
 from, and the composer's mic shows only then. `voice_engines` lists the
-protocols available for [voice mode](#voice-mode). The legacy `realtime`
+protocols available for [voice mode](#voice-mode). `voice_intent` enables
+the optional text routing step and `voice_actions` lists the server's
+supported reader actions. The legacy `realtime`
 flag lets older clients detect a personal voice connection.
 The key's access to a particular model is checked when starting the call.
 
@@ -1683,8 +1685,25 @@ composer open the same call. `WorkspaceVoice` in `chat/VoiceMode.jsx` lives
 above the dock. The active ChatDock publishes its committed actions, scope
 and a slot for the controls. Only the controls move between that slot and
 the floating panel. Realtime stays local to its composer.
-Settings → AI → Models → Voice stores `voiceModeEnabled` and `voiceEngine`
-in this browser. `chat/voiceEngines.js` defaults to GPT-Live. Keep saved
+The `live` item in `app/topbarItems.js` uses the same command in the
+account menu when hidden. Its **During a call** mode follows the window's
+call, including while Chat is covered or closed.
+
+`chat/LiveDock.jsx` owns just the **Call details** disclosure. The clock,
+voice estimate, microphone, permissions and end button stay with the
+current status. The compact caption follows the latest speaker by session
+timestamp. The drawer shows both captions, the document, automatic cursor
+context, activity and the connection's billing breakdown. Moving the
+composer's existing cursor chip keeps the same removal action. A pending
+decision, stop action or latest failure stays visible outside the drawer.
+Keep transcript navigation, citation and note lookup and voice confirmation
+dialogs in `chat/voiceChatControls.js`, loaded with `VoiceMode`. After
+revealing a hidden transcript, recheck the chat key and abort signal
+before scrolling. A reader confirmation belongs to its rendered dialog
+and, for a highlight, to the selection captured when it opened.
+
+Settings → AI → Models → Voice stores `voiceModeEnabled`, `voiceEngine`
+and `liveCheckUnanswered` in this browser. `chat/voiceEngines.js` defaults to GPT-Live. Keep saved
 choices, including Realtime settings written by older browsers on first use.
 Switching engines ends the
 call and shows the new engine's disclosure before starting another one.
@@ -1794,11 +1813,36 @@ call controls in a floating capsule. Its `VoiceOrb` uses the same input and
 output meter as the docked view. Mute and reduced motion suspend animation.
 The chevron expands the controls independently. Returning to Chat reuses the call.
 
-Single-purpose navigation such as “next page” or “go to page five” runs
-through `chat/voiceCommands.js` and the active PDF reader. Panel commands
-use `chat/voicePanels.js`. Both paths check permissions before acting and
-leave the chat transcript and any running reply alone. A combined request
-to turn a page and explain a figure goes to Chat.
+A Live delegation has no tool arguments. Complete shortcuts such as
+“next page” and “zoom in” run locally. An explicit “ask in chat” skips
+interpretation, as do one-time approval decisions and confirmations.
+Before asking or steering Gamma Chat, the client can send the caller's
+phrase to `POST /api/ai/voice/intent`. Computer agents, disabled tools,
+servers without `voice_intent` and requests over 600 characters keep the
+existing routes. Servers without `voice_actions` support only the original
+six view suggestions.
+
+`gamma/ai_voice_intent.py` builds a prompt from the intersection of the
+server catalogue and the client's currently offered tools. The voice chat
+model receives one phrase and optional state such as the recent scroll
+target, paper choice count, presence of a recent note, active reply,
+pending approval and supported permission names. No tools, document
+contents, candidate list, approval details or chat history accompany this
+separately metered text call. The model can suggest one action (for
+“你能不能往上滚动两页？” a `turn_pdf_pages` with `delta: -2`), propose
+settings, ask for clarification, ignore small talk or route to Chat.
+Document analysis, edits and combined requests belong to Chat. Only
+the caller's words can become a new Chat request.
+
+`chat/voiceIntent.js` checks arguments against the original offer and the
+current `voiceTools` schema. Search and title queries must occur in the
+transcript. A paper ordinal resolves against the same unexpired shortlist.
+The client rechecks the selection, recent note and citations after the
+model returns and after an approval. A new utterance, mute, document switch
+or hangup cancels a pending check. A late PDF action cannot move a changed
+page. Completing a parallel Chat reply preserves an independent control.
+Invalid output and timeouts never start an agent task. Reader actions use
+the usual permissions and leave any running reply alone.
 
 - [Client delegation](https://developers.openai.com/api/docs/guides/live-delegation)
   supplies a task ID and timestamp. Match the latest caller phrase up to the event's
@@ -1813,6 +1857,9 @@ to turn a page and explain a figure goes to Chat.
 - For requests Live missed, wait for 1.8 seconds of caller silence.
   Recover explicit reader and app commands, approvals, recognizable
   document questions and requests for Chat. Use a null delegation ID.
+  **Check unanswered speech** (off by default) extends this to other
+  clear phrases only when Live has not answered. Cancel this extra check
+  if Live starts speaking. It can include small talk and costs extra.
   Both paths consume the same caller buffer once and use the page at
   speech onset. Only caller input can drive these paths.
 - Live receives the names of available reader shortcuts at startup and
@@ -1820,14 +1867,14 @@ to turn a page and explain a figure goes to Chat.
   needs function schemas. Whole commands for page movement, zoom, scrolling,
   position, back, reading a page or selection, literal search, citations
   and highlights use the same `voiceTools` allowlist and argument checks.
-  `readerCall` recognizes explicit word and phrase cues when captions
-  omit quotes, plus numbered pages and citations (“the second citation”).
-  Realtime routing checks the same shortcuts before defaulting to Chat.
+  For legacy and offline routing, `readerCall` recognizes explicit word
+  and phrase cues, numbered pages and citations. Realtime routing checks
+  the same shortcuts before defaulting to Chat.
   A highlight requires explicit approval and the same selection when
-  the user confirms. Other delegated
-  requests go to the selected agent. A computer agent gets the request
+  the user confirms. After navigation checks, other delegated
+  tasks go to the selected agent. A computer agent gets the request
   only after the user confirms the words and keeps its own permissions.
-- Live adds four client tools. `scroll_chat` moves the transcript and uses
+- Live also has client controls. `scroll_chat` moves the transcript and uses
   the same bottom-follow flag as a wheel gesture. `show_panel` reveals Chat
   or Notes. Both require Show pages. A specific recent note must be the
   unique successful block created, edited or highlighted in the last completed
@@ -1860,8 +1907,9 @@ to turn a page and explain a figure goes to Chat.
   current permissions and reply before applying the decision. Chat uses
   the same endpoint as a click. Never pass a decision through task
   rewriting, steering or the computer agent confirmation.
-- `voicePermissions.js` parses the caller's scope, count, named permission
-  groups and states into a proposal. Reject the whole proposal on an
+- `voicePermissions.js` converts a model suggestion (or a locally parsed
+  request on older servers) into a proposal. A model cannot grant or
+  confirm anything. Reject the whole proposal on an
   unknown, repeated or unavailable group in a mixed request. Read back the
   concrete settings, including the reach of `block_edit`. A separate
   “confirm settings” utterance within
@@ -1902,8 +1950,8 @@ to turn a page and explain a figure goes to Chat.
   not count as a failed tool. Record local results before filtering audio
   updates so a failed tool stays visible during a correction and after
   the six routine updates. The list keeps tool names and failure details
-  in component state. The summary distinguishes earlier failures from
-  the latest result. It clears on retry or exit. Local error text never
+  in component state. Earlier failures leave an indicator on **Call details**
+  after a successful action. The log clears on retry or exit. Local error text never
   goes into the audio updates. A chat action's regular step still has
   its arguments and output in the saved conversation.
 - Strip Markdown and citation links from the final answer. Estimate a

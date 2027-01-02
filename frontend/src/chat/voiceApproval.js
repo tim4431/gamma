@@ -37,7 +37,8 @@ export function voiceDecision(text, card) {
 // started speaking. Never keep an early "approve" for the next operation.
 export function voiceApprovals(decideApproval) {
   const seen = new Set();
-  let chat, reader;
+  // An idle card slot has one stable identity before and after a reply.
+  let chat = null, reader = null;
   return {
     progress({ approval, action }, at) {
       if (action) chat = null;

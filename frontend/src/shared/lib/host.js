@@ -16,7 +16,8 @@
 // filterExtensions (it can select files with unknown extensions),
 // shellBar (its own bar above the page
 // can be hidden, and `shellBar` sets and reports it), save (it takes the
-// files the web saves, shared/lib/saveFile.js), editMenu (it turns its own
+// files the web saves, shared/lib/saveFile.js), localDownloads (the iPad
+// keeps completed WebKit downloads in Files), editMenu (it turns its own
 // edit menu over a selection off while the page says, `editMenu`),
 // keepAwake (it keeps the screen on while the page says, `keepAwake`)} — a
 // `receive(msg)` stub that queues what native sends until this module

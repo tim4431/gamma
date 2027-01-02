@@ -65,7 +65,7 @@ enum Route: Equatable {
 }
 
 /// The web view's navigation and UI delegate: other sites in a Safari view,
-/// `target=_blank` the same way, downloads into the share sheet, the Gamma
+/// `target=_blank` the same way, downloads to Files and the share sheet, the Gamma
 /// Cloud start into CloudSignIn, the microphone for the server's recordings,
 /// and the web content process restarted when the system ends it.
 @MainActor
@@ -77,13 +77,13 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownload
     var onLoad: ((String?) -> Void)?
     var onTerminate: (() -> Void)?
 
-    private var downloads: [ObjectIdentifier: URL] = [:]
+    private var downloads: [ObjectIdentifier: DownloadFile] = [:]
 
     // --- navigations -------------------------------------------------------------------
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        // An <a download> (the web app's exports: a fetched blob clicked as a link).
+        // An <a download>: a blob or the URL of an export job's file.
         if navigationAction.shouldPerformDownload {
             decisionHandler(.download)
             return
@@ -174,40 +174,54 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownload
         decisionHandler(server == Origin(origin) ? .grant : .prompt)
     }
 
-    // --- downloads: a file in the temporary folder, then the share sheet -------------------
+    // --- downloads: keep the web app's files even when the share sheet is dismissed -------
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        let frame = navigationAction.sourceFrame
+        downloads[ObjectIdentifier(download)] = DownloadFile(keep: frame.isMainFrame && Origin(frame.securityOrigin) == server)
         download.delegate = self
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        let origin = navigationResponse.response.url.flatMap(Origin.init)
+        downloads[ObjectIdentifier(download)] = DownloadFile(keep: navigationResponse.isForMainFrame && origin != nil && origin == server)
         download.delegate = self
     }
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String,
                   completionHandler: @escaping (URL?) -> Void) {
-        // A folder of its own per download, so the suggested name is kept as it is.
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Downloads", isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let id = ObjectIdentifier(download)
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = try downloads[id]?.destination(for: response, named: suggestedFilename)
+            completionHandler(url)
         } catch {
-            return completionHandler(nil)
+            downloads.removeValue(forKey: id)?.discard()
+            completionHandler(nil)
+            alert("The download could not start: \(error.localizedDescription)")
         }
-        let name = suggestedFilename.replacingOccurrences(of: "/", with: "-")
-        let file = folder.appendingPathComponent(name.isEmpty ? "Download" : name)
-        downloads[ObjectIdentifier(download)] = file
-        completionHandler(file)
     }
 
     func downloadDidFinish(_ download: WKDownload) {
-        guard let file = downloads.removeValue(forKey: ObjectIdentifier(download)) else { return }
-        share(file)
+        guard let item = downloads.removeValue(forKey: ObjectIdentifier(download)), let file = item.file else { return }
+        guard item.keep else { return share(file) { item.discard() } }
+        do {
+            share(try item.save())
+        } catch {
+            // The file is complete. Offer Save to Files even if the local
+            // Downloads folder could not be created or written.
+            let alert = UIAlertController(title: "Could not save to Downloads", message: error.localizedDescription,
+                                          preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Share…", style: .default) { [weak self] _ in
+                self?.share(file) { item.discard() }
+            })
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in item.discard() })
+            if !present(alert) { item.discard() }
+        }
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
-        downloads.removeValue(forKey: ObjectIdentifier(download))
+        guard let item = downloads.removeValue(forKey: ObjectIdentifier(download)) else { return }
+        item.discard()
         alert("The download did not finish: \(error.localizedDescription)")
     }
 
@@ -223,9 +237,10 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownload
         present(SFSafariViewController(url: url))
     }
 
-    private func share(_ file: URL) {
+    private func share(_ file: URL, cleanup: (() -> Void)? = nil) {
+        guard let top = topPresenter else { cleanup?(); return }
         let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
-        guard let top = topPresenter else { return }
+        sheet.completionWithItemsHandler = { _, _, _, _ in cleanup?() }
         // On an iPad the share sheet is a popover and needs an anchor: the
         // middle of the window, with no arrow.
         if let popover = sheet.popoverPresentationController {

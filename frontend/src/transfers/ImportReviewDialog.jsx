@@ -22,6 +22,7 @@ import { FormNotice, Segmented } from "../settings/SettingsKit";
 import { SubDialog } from "../settings/DialogKit";
 import { fmtBytes } from "../shared/lib/format.js";
 import ImportTree from "./ImportTree";
+import { isZipFile } from "./fileRouting.js";
 import { dialogSource, discardImport, fetchReview, importFormat, importJobBody, keepReview, requestImport } from "./importApi";
 import { IMPORT_FILTERS, allItemIds, buildImportTree, filterImportPages, firstRow, importLinks, importSummary,
   importWarnings, itemSelected, onlyPage, orderLikeSource, pageKey, resultPages, reviewRefused, selectItems } from "./importReview";
@@ -63,8 +64,10 @@ export default function ImportReviewDialog({ source, file, strip, folder = "", f
   const params = job?.params || preview?.params || {};
   const sourceKey = reopened ? dialogSource(params.source) : source;
   const stripping = reopened ? Boolean(params.strip) : strip;
-  const format = importFormat(sourceKey, reopened ? { name: params.filename || "" } : file);
-  const fileName = reopened ? params.filename || "" : file.name;
+  // Reopened jobs keep the endpoint and name, but not the file's MIME type.
+  const sourceFile = reopened ? { name: params.filename || "", type: params.source === "markdown-zip" ? "application/zip" : "" } : file;
+  const format = importFormat(sourceKey, sourceFile);
+  const fileName = sourceFile.name;
   const fileSize = reopened ? params.size : file.size;
   const [plan, setPlan] = React.useState(null);
   const [reviewPhase, setReviewPhase] = React.useState(openedPreview ? "scanning" : "upload");
@@ -321,7 +324,7 @@ export default function ImportReviewDialog({ source, file, strip, folder = "", f
   );
   const sourceColumn = (
     <section aria-label={t("ZIP contents")}><h3>{file?.picked ? t("Selected files") : file?.folder ? t("Inside the folder")
-      : /\.zip$/i.test(fileName) ? t("Inside the ZIP") : t("Source file")}</h3>
+      : isZipFile(sourceFile) ? t("Inside the ZIP") : t("Source file")}</h3>
       <div className="importTreeScroll"><ImportTree node={sourceTree} link={columnLink("source", sourceTree, entry => entry.path, links.toPages)} /></div>
     </section>
   );

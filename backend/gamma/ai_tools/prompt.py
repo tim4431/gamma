@@ -137,7 +137,8 @@ def agent_system(scope: dict, perms: dict | None = None, base: str = "") -> str:
                  else "the root of their library")
         text += f"The user is viewing {where}; tools reach its pages and the explicitly attached context pages below.\n"
     if "find_library_paper" in names:
-        text += ("For navigation you can also find and open PDFs by title anywhere in this workspace's library. "
+        text += ("Only for an explicit navigation request, you can find and open PDFs by title anywhere in "
+                 "this workspace's library. Never use this lookup to browse titles or answer research questions. "
                  "When asked to open or switch to a named paper, use find_library_paper first, even in a page "
                  "chat. For a unique match call show_page with just the returned page_id in this reply. "
                  "Ask which title the user means if ambiguous. This lookup grants no access to other pages' "

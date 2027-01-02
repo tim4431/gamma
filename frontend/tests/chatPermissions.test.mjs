@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chatPolicy, ruleDecision, withChatRules, withGrant, withoutPaperWait } from "../src/chat/chatPermissions.js";
+import { canOpenLibraryPaper, chatPolicy, ruleDecision, withChatRules, withGrant, withoutPaperWait } from "../src/chat/chatPermissions.js";
 
 const resolve = (store, base = {}, kind = "pdf", who = "ada", id = "chat") => chatPolicy(kind, base, store, who, id);
 const change = (store, rule, base, kind) => withChatRules(store, "ada", "chat", resolve(store, base, kind).prepare(rule));
@@ -44,8 +44,10 @@ test("the three modes use explicit conversation rules, with a separate inherited
   assert(!resolve(store, { ...base, draw: "off" }).voiceAllowed.includes("draw"));
   assert.deepEqual(resolve(store, base, "pdf", "ada", "other").voiceAllowed, []);
   assert.equal(full.body.chat_review, undefined);
-  assert.equal(full.body.opens_library_papers, undefined, "Show pages stays off even in Full access");
-  assert.equal(resolve(change({}, { preset: "full" })).body.opens_library_papers, true);
+  assert.equal(canOpenLibraryPaper(full.body.permissions), false, "Show pages stays off even in Full access");
+  assert.equal(canOpenLibraryPaper(resolve(change({}, { preset: "full" })).body.permissions), true);
+  assert.equal(canOpenLibraryPaper(resolve({}, { search: "ask" }).body.permissions), true);
+  assert.equal(canOpenLibraryPaper(resolve(change({}, { keys: ["search"], mode: "off" })).body.permissions), false);
   assert.equal(resolve(store, { ...base, show: "ask" }).state("show"), "ask", "newly available tools were not authorized");
   assert.equal(resolve(store, { ...base, draw: "off" }).state("draw"), "off");
   assert.equal(resolve(store, base, "pdf", "bob").mode, "default");

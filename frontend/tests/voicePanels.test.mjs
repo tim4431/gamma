@@ -51,6 +51,7 @@ test("spoken scrolling chooses a panel, direction and distance without interpret
   assert.deepEqual(scroll("再往上一点", up), scroll("聊天往上一点"));
   assert.deepEqual(scroll("PDF往下滑", up), scroll("往下滑"));
   for (const text of ["不要往上滑", "这个AI Chat刚刚说了啥？", "往下滑，然后解释公式", "继续解释", "AI Chat 往上看到了什么",
+    "你能不能别往上滑？", "可以帮我往下滚动两屏然后讲解吗？",
     "scroll the chat up and summarize it", "scroll up?", "scroll the PDF down in chat"]) {
     assert.equal(scroll(text, up), null, text);
   }

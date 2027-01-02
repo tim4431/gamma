@@ -13,7 +13,7 @@ import { CopyBox, useCopied } from "../shared/ui/Widgets";
 import { MenuSelect } from "../shared/ui/Menus";
 import { MorphText } from "../shared/ui/MotionWidgets";
 import { copyPayload, copyText } from "../shared/lib/utils";
-import { saveBlob } from "../shared/lib/saveFile.js";
+import { exportDownloadHint, saveBlob } from "../shared/lib/saveFile.js";
 import { DEFAULT_STYLE } from "../citations/bundledStyles.js";
 import { styleInUse, styleKindLabel } from "../citations/citeRules.js";
 import { preloadCitations, render, renderPair, styleMeta } from "../citations/render.js";
@@ -285,7 +285,7 @@ export function BibliographyReview({ bib, folder, summary, copied, onCopy, onCop
       </section>
     </div>
     <div className="reportModalHint">{summary}</div>
-    {saved ? <p className="reportModalHint">{t("Saved to your downloads.")}</p> : null}
+    {saved ? <p className="reportModalHint">{exportDownloadHint()}</p> : null}
     {refused && (refused.key === "all" || refused.key === shown?.page_id) ? <FormNotice>
       {t("The clipboard did not take the copy.")}{" "}
       <button type="button" className="uiBtn sm" onClick={() => onCopyFormatted(refused.index, refused.key)}>{t("Copy")}</button>

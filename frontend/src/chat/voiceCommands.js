@@ -19,7 +19,9 @@ export function askVoiceAgent(text, context) {
   if (!context.chat) return false;
   // A named reader shortcut should reach Realtime's reader tools too,
   // even in a document where an unrecognized request goes to the agent.
-  if (readerCall({ type: "ask", text })) return false;
+  const command = parseVoiceCommand(text);
+  if (command.type === "ask" && command.text !== text.trim()) return true;
+  if (readerCall(command)) return false;
   const phrase = text.normalize("NFKC").toLowerCase().trim().replace(/[.!?。]+$/, "")
     .replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/, "")
     .replace(/^(?:请帮我|请|帮我|麻烦你)\s*/, "");
@@ -127,14 +129,13 @@ function scrollCall(words, navigation) {
   let direction, count, target, small;
   if (/\p{Script=Han}/u.test(text)) {
     let zh = text.replaceAll(" ", "").replace(/^(?:好[的吧]?|嗯)?(?:那你?|你|我想让你?|我想)?(?:请你?|麻烦你?)?(?:帮我|给我)?(?:把|让)?/, "");
-    // "这个 AI Chat 刚刚说了啥，往上一点" refers to the transcript.
-    // The recap alone is still a question for Chat.
     const pane = /^(?:这[个篇]|右边的?|左边的?)?((?:ai)?(?:chat|聊天|对话)|pdf|论文|文档|文章)(?:面板|记录|窗口|框|栏|里面|里)?/;
     const focus = pane.exec(zh);
     if (focus) {
       target = /chat|聊天|对话/.test(focus[1]) ? "chat" : "pdf";
       zh = zh.slice(focus[0].length);
-      if (target === "chat") zh = zh.replace(/^(?:刚刚|刚才|刚)说(?:了)?(?:些)?(?:啥|什么)[?]?/, "");
+      // On older servers only, recognize the spoken recap prefix here.
+      if (!navigation?.immediate && target === "chat") zh = zh.replace(/^(?:刚刚|刚才|刚)说(?:了)?(?:些)?(?:啥|什么)[?]?/, "");
     }
     zh = zh.replace(/^(?:请|帮我|给我)?(?:再给我|再|继续|接着)?/, "").replace(/(?:继续|谢谢|吧|就好)+$/, "");
     const scroll = /^(?:往|向|朝)?([上下])(?:滚动?|滑动?|划动?|拉|移(?:动)?|翻)(?:一?下|一?点(?:点|儿)?|一些|([零一二两三四五六七八九十\d]+)屏)?$/.exec(zh)
@@ -185,8 +186,11 @@ export function readerCall(command, page, navigation) {
   if (/^(fit (?:to )?page|适应页面)$/i.test(words)) return call("zoom_pdf", { mode: "fit_page" });
   const scroll = scrollCall(words, navigation);
   if (scroll) return scroll;
-  if (/^(go back|返回|上一处)$/i.test(words)) return call("go_back");
   if (/^(what page am i on|第几页|现在是第几页)\??$/i.test(words)) return call("get_reader_state");
+  // A semantic session only needs complete, low-latency shortcuts above.
+  // Leave context-dependent operations to the model even if a word matches.
+  if (navigation?.immediate) return null;
+  if (/^(go back|返回|上一处)$/i.test(words)) return call("go_back");
   if (/^(read (?:my |the )?(?:selection|selected text)|(?:朗读|读一下)(?:选区|选中的?(?:内容|文字|文本)))$/i.test(words)) return call("read_selection");
   if (/^(read (?:this|the current) page|(?:朗读|读一下)(?:本页|这一页|当前页))$/i.test(words)) return call("read_pdf_page", { page });
   const read = /^read page (\w+)$/i.exec(words) || /^(?:朗读|读一下)第(.+)页$/.exec(words);

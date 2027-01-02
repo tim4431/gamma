@@ -113,6 +113,11 @@ def entry_name(zi) -> str:
     return unicodedata.normalize("NFC", name.replace("\\", "/")).lstrip("/")
 
 
+def macos_metadata(path: str) -> bool:
+    """Finder metadata or an AppleDouble sidecar in a slash-separated path."""
+    return any(p in ("__MACOSX", ".DS_Store") or p.startswith("._") for p in path.split("/"))
+
+
 def walk_zip(zf, prefix: str, out: list, walk: dict, depth: int = 0, *, nested=is_zip, outer=None) -> None:
     """Collect ``zf``'s files as ZipEntry objects in ``out``. ``nested(path)``
     says whether a member is a zip to open in place (``open_nested``): its
@@ -125,8 +130,7 @@ def walk_zip(zf, prefix: str, out: list, walk: dict, depth: int = 0, *, nested=i
         if zi.is_dir():
             continue
         name = entry_name(zi)
-        parts = name.split("/")
-        if any(p in ("__MACOSX", ".DS_Store", "") or p.startswith("._") for p in parts):
+        if not name or name.endswith("/") or "//" in name or macos_metadata(name):
             continue
         full = f"{prefix}{name}"
         if zi.file_size > RATIO_GRACE and zi.file_size > MAX_RATIO * zi.compress_size:

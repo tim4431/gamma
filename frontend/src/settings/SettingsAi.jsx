@@ -362,6 +362,10 @@ export function AiSettings({ value, admin = false, confirm, setStatus }) {
           <MenuSelect label={t("Voice engine")} value={value.voiceEngine} onChange={value.setVoiceEngine}
             options={Object.entries(VOICE_ENGINES)} />
         </Row>
+        <Toggle icon={VoiceIcon} label={t("Check unanswered speech")}
+          hint={t("If GPT-Live stays silent, send the latest transcript to the voice chat model to check for a missed request. This can include small talk and cost extra.")}
+          disabled={!value.voiceModeEnabled || value.voiceEngine !== "live"}
+          checked={value.liveCheckUnanswered} onChange={value.setLiveCheckUnanswered} />
         <Row icon={MicIcon} label={t("Speech to text")} hint={speechHint(info)}
           className={info && !info.transcribe ? "aiTaskMissing" : ""}
           title={t("This model transcribes dictation and recordings only.")}>

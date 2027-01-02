@@ -133,13 +133,15 @@ test("every preference declares one scope; the profile carries exactly the accou
   }
   // …what describes this device, or names this server's provider entries, stays here.
   for (const name of ["uiScale", "statusBarVisible", "inkPenOnly", "inkEraserMode", "inkEraserSize", "inkLassoMode", "inkLassoPictures", "inkHoverPreview",
-    "inkPencilTap", "inkPencilSqueeze", "inkHaptics", "voiceModeEnabled", "voiceEngine", "dictationModel", "dictationLang"]) {
+    "inkPencilTap", "inkPencilSqueeze", "inkHaptics", "voiceModeEnabled", "voiceEngine", "liveCheckUnanswered", "dictationModel", "dictationLang"]) {
     assert.ok(!account.has(name), `${name} is browser-scoped`);
   }
   // Imported annotations leave the stored PDF by default, so the blocks are
   // the only copy and a block deleted in Gamma is gone from the exports too.
   assert.equal(PREFS.embAnnots.default, "strip");
   assert.equal(PREFS.voiceEngine.default, "live");
+  assert.equal(PREFS.liveCheckUnanswered.default, false);
+  assert.equal(PREFS.liveCheckUnanswered.parse("1"), true);
   assert.equal(PREFS.voiceEngine.parse("realtime"), "realtime");
   assert.equal(PREFS.voiceEngine.parse("live"), "live");
   assert.equal(PREFS.voiceEngine.parse("unrecognized"), undefined);

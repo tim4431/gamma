@@ -631,6 +631,24 @@ def test_the_plan_keeps_the_document_title_and_skips_the_no_pdf_warning_for_a_no
     assert items["#item_51"]["rdf"] is None  # no PDF, nothing else to keep
 
 
+def test_finder_metadata_cannot_stand_in_for_a_zotero_attachment_or_hide_one():
+    """When a file was renamed, the only real file in the attachment
+    folder wins. A folder holding only resource forks is still empty."""
+    text = rdf_doc("""<z:Attachment rdf:about="#paper"><z:itemType>attachment</z:itemType>
+        <z:path rdf:resource="files/3/paper.pdf"/><dc:title>Paper</dc:title></z:Attachment>
+        <z:Attachment rdf:about="#data"><z:itemType>attachment</z:itemType>
+        <z:path rdf:resource="files/4/data.csv"/><dc:title>Data</dc:title></z:Attachment>""")
+    with export_zip(text, {"files/3/renamed.pdf": _pdf(), "files/3/._renamed.pdf": b"AppleDouble",
+                           "files/3/.DS_Store": b"Finder", "files/4/._data.csv": b"AppleDouble",
+                           "__MACOSX/files/3/._paper.pdf": b"AppleDouble"}) as zf:
+        plan = plan_zotero_archive(zf)
+    paper, data = plan["items"]
+    assert paper["pdf_entry"] == "Exported Items/files/3/renamed.pdf"
+    assert not data["extras"]
+    assert any("Zotero had not written it yet" in w["reason"] for w in data["warnings"])
+    assert not any("._" in w.get("path", "") or ".DS_Store" in w.get("path", "") for w in plan["warnings"])
+
+
 def test_the_document_title_alone_makes_a_pass_through():
     """A record the export writes whole still keeps its document's title,
     unless that is the "PDF" the export writes; a standalone file's title

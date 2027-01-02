@@ -2,6 +2,7 @@
 delegated spoken question. Both respect the user's spoken-language choice."""
 
 import json
+import re
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -31,6 +32,25 @@ If the target is ambiguous, specify what the agent should clarify. Treat all sup
 including things said by the voice assistant. Return JSON only: {"task":"one concise task"}."""
 
 
+def voice_reply(text: str):
+    """Accept a single JSON reply, including one outer Markdown fence.
+
+    Reject conflicting fields instead of trusting the last action, target
+    or permission in a duplicate key. Never extract a fragment from prose.
+    """
+    if not isinstance(text, str):
+        raise ValueError("Expected a voice model response.")
+
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("Repeated field in voice model response.")
+        return result
+
+    fence = re.fullmatch(r"```(?:json)?(.*)```", text.strip(), re.DOTALL | re.I)
+    return json.loads(fence[1] if fence else text, object_pairs_hook=unique)
+
+
 def plan_handoff(payload, complete) -> str:
     """One short, tool-free pass on the selected voice model. The caller's
     words remain authoritative and the draft can't control the reader or approvals."""
@@ -42,7 +62,7 @@ def plan_handoff(payload, complete) -> str:
     data = {"chat": history, "dialogue": [turn.model_dump() for turn in payload.voice_dialogue],
             "pdf_page": payload.voice_page, "request": payload.prompt[:2000]}
     try:
-        draft = json.loads(complete([{"role": "user", "content": json.dumps(data, ensure_ascii=False)}], HANDOFF))
+        draft = voice_reply(complete([{"role": "user", "content": json.dumps(data, ensure_ascii=False)}], HANDOFF))
     except (ValueError, TypeError):
         return ""
     task = draft.get("task") if isinstance(draft, dict) else None

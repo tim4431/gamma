@@ -1,24 +1,39 @@
 // lib/fileClipboard.js: the file a page's Copy PDF puts on the clipboard,
 // in each system's own form.
 const test = require('node:test');
-const assert = require('node:assert');
-const { putFile, WINDOWS_SET } = require('../lib/fileClipboard');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { copyDocument, putFile, WINDOWS_SET } = require('../lib/fileClipboard');
 
-function recorder() {
-  const written = [];
-  return { written, clipboard: { writeBuffer: (format, buf) => written.push([format, buf.toString('utf8')]) } };
+class ClipboardItem {
+  constructor(data) { this.data = data; }
 }
 
-test('macOS gets the file URL Finder pastes, a name with spaces and accents encoded', async () => {
-  const { written, clipboard } = recorder();
-  await putFile('/tmp/gamma-copy-x/Rydberg atoms — été.pdf', { clipboard, platform: 'darwin' });
-  assert.deepEqual(written, [['public.file-url', 'file:///tmp/gamma-copy-x/Rydberg%20atoms%20%E2%80%94%20%C3%A9t%C3%A9.pdf']]);
-});
+for (const platform of ['darwin', 'linux']) {
+  test(`${platform} writes an Electron file list with one percent-encoded file URL`, async () => {
+    const written = [];
+    const clipboard = { write: async (items) => written.push(...items) };
+    await putFile('/tmp/gamma-copy-x/Rydberg atoms — été #1 %.pdf', { clipboard, ClipboardItem, platform });
+    assert.deepEqual(written, [new ClipboardItem({
+      'text/uri-list': 'file:///tmp/gamma-copy-x/Rydberg%20atoms%20%E2%80%94%20%C3%A9t%C3%A9%20%231%20%25.pdf\r\n',
+    })]);
+  });
+}
 
-test('Linux gets a text/uri-list of the one file', async () => {
-  const { written, clipboard } = recorder();
-  await putFile('/tmp/gamma-copy-x/a b.pdf', { clipboard, platform: 'linux' });
-  assert.deepEqual(written, [['text/uri-list', 'file:///tmp/gamma-copy-x/a%20b.pdf\r\n']]);
+test('Copy PDF keeps a visible filename, the original bytes and the previous copy if the next write fails', async (t) => {
+  const bytes = Buffer.from([0, 1, 127, 255]);
+  const first = await copyDocument('.Paper.PDF', '.pdf', bytes, async () => {});
+  t.after(() => fs.rmSync(path.dirname(first), { recursive: true, force: true }));
+  assert.equal(path.basename(first), 'Paper.pdf');
+  let failed;
+  const clipboard = { write: async () => { throw new Error('Clipboard refused the copy'); } };
+  await assert.rejects(copyDocument('Other', '.pdf', bytes, (file) => {
+    failed = file;
+    return putFile(file, { clipboard, ClipboardItem, platform: 'darwin' });
+  }), /Clipboard refused/);
+  assert.equal(fs.existsSync(path.dirname(failed)), false);
+  assert.deepEqual(fs.readFileSync(first), bytes);
 });
 
 test('Windows sets the file list through PowerShell, the path in the environment and never in the script', async () => {

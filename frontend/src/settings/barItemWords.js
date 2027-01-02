@@ -16,6 +16,7 @@ export const BAR_ITEM_WORDS = Object.freeze({
     sync: { hint: T("A page's sync with Gamma Cloud, or a clone's with its server"), keywords: "sync status publish published pages Gamma Cloud clone every page" },
     inbox: { hint: T("Mentions, replies, shares and invitations"), keywords: "auto bell unread notifications" },
     view: { hint: T("Windows, undo and redo, the palettes, import and export"), keywords: "hamburger windows import export" },
+    live: { hint: T("Start or return to GPT-Live when your personal voice connection is available"), keywords: "voice audio microphone live call chat assistant" },
     extensions: { hint: T("The list of what your extensions open; a pin there gives one a button of its own"), keywords: "auto extension add-on plugin tool launcher pin puzzle marketplace" },
   },
   "viewer-tools": {

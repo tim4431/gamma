@@ -403,7 +403,9 @@ Add your own OpenAI API key under **Settings → AI → Models**. Under **Voice 
 
 For GPT-Live, you can also use the waveform in the app toolbar or press **Ctrl+Alt+V** (**⌘⌥V** on Mac). All three open the same call.
 
-Try “Next page”, “Go to page five” or “Open the outline”. These commands go straight to the reader or panel. A request like “Go to page five and explain the diagram” goes to AI Chat.
+Right-click **GPT-Live** or focus it and press **Shift+F10** to move or hide the button. Under **Customize top bar**, choose **During a call** to show it only while GPT-Live is open. When the button is hidden, start a call from **Account & settings** (**More** on a phone).
+
+Try “Next page” or “Open the outline” for an immediate shortcut. From page 11, “Scroll up two pages” takes you to page 9. “Scroll up two screens” moves by twice the height of the view. A request like “Go to page five and explain the diagram” goes to AI Chat.
 
 | Choose | How it works |
 |---|---|
@@ -414,7 +416,9 @@ Gamma keeps your browser's saved engine. For either engine, it uses the personal
 
 Speak to wake GPT-Live. After 30 seconds without speech transcripts in either direction, OpenAI can return the call to standby. The microphone stays on so you can continue on the same connection. Gamma ends an idle call after a minute. An unmuted call stays open while Chat is working.
 
-Tap the connection name to see the active and standby times behind the estimated voice cost. [GPT-Live 1.2 audio costs](https://developers.openai.com/api/docs/models/gpt-live-1.2) $0.05 per active minute and $0.02 per standby minute. The [initial 15 seconds](https://developers.openai.com/api/docs/guides/voice-latency-cost) count toward the total. Muting alone leaves billing active. Chat and tools can cost extra. Check [OpenAI usage](https://platform.openai.com/usage) for your account.
+Tap the blue circle or the status in Chat to open **Call details**. You can see both captions, the current document, the connection and the active and standby times behind the estimated voice cost. To leave out the note at your cursor, tap the × on its preview.
+
+[GPT-Live 1.2 audio costs](https://developers.openai.com/api/docs/models/gpt-live-1.2) $0.05 per active minute and $0.02 per standby minute. The [initial 15 seconds](https://developers.openai.com/api/docs/guides/voice-latency-cost) count toward the total. Muting alone leaves billing active. Chat and tools can cost extra. Check [OpenAI usage](https://platform.openai.com/usage) for your account.
 
 Your microphone audio goes directly to OpenAI, including when you give a PDF command. When you allow reading, GPT-Live can receive up to four short excerpts from this chat after the call connects.
 
@@ -424,15 +428,19 @@ To jump to exact words, say “find the phrase sliding window”, then “next m
 
 To choose the model Gamma Chat uses for spoken questions, go to **Settings → AI → Models → [What each task uses](#what-each-task-uses) → Voice chat model**. It follows Chat by default. Agents on your computer keep their own model settings.
 
+With GPT-Live and Gamma Chat tools enabled, try “Could you take me back a couple of pages?” or “I missed the start of that reply, scroll the chat up a little.” Shortcuts such as “next page” work directly. For other requests your voice chat model can identify a reader action, suggest permission settings, or route a question to Chat. **Reader · AI intent** in **Voice activity** marks reader actions selected this way. They use your current permissions and leave the chat transcript alone. Say “ask in chat” before a question to skip this check.
+
+The intent check is a short, separately billed text request. The voice cost estimate excludes it. Gamma sends the current words, available action and permission names and a few details such as the last scroll target or the number of papers offered. It leaves out the document and chat history. Choosing a permission setting by voice always requires a separate confirmation.
+
 With GPT-Live, try “explain Figure 3”, then “just the dashed line” while Gamma AI is working. If the reply can still take your correction, it appears in the same chat. If it misses the reply, check chat and ask again.
 
-GPT-Live and Gamma Chat share recent context. With read permission, Live can pick up where your latest chat messages left off. Gamma Chat can refer to several exchanges from the call, even if you talked directly with Live. For “which paper does it cite?”, your voice chat model can make one extra paid call to identify what you mean.
+GPT-Live and Gamma Chat share recent context. With read permission, Live can pick up where your latest chat messages left off. Gamma Chat can refer to several exchanges from the call, even if you talked directly with Live. After a question goes to Chat, your voice chat model can make a separate paid call to clarify references such as “which paper does it cite?”
 
 When GPT-Live sends a more specific task with your question, the chat bubble shows that **GPT-Live task**. Select **Original words** to check the speech recognition. Both are saved with the message and searchable in the conversation. Copy takes the task. Edit and re-send starts from your own words, which take precedence. If there’s no separate task, the bubble shows your words directly.
 
 A correction during a reply goes straight to that reply with recent context and the PDF page you were on when you started speaking. It appears as a separate message. Muting clears the app’s temporary spoken context.
 
-GPT-Live normally answers casual questions itself. It asks Gamma to handle reader commands, questions about your document and changes to your workspace. Expand **Voice activity** below the captions to see which reader command or chat tool ran and why an action failed. The list lasts for the call. For a request sent to AI Chat, you can also expand the steps above its written answer and select a tool to inspect its inputs and output.
+GPT-Live normally answers casual questions itself. It asks Gamma to handle reader commands, questions about your document and changes to your workspace. Open **Call details** and look under **Voice activity** to see which reader command or chat tool ran and why an action failed. The list lasts for the call. For a request sent to AI Chat, you can also expand the steps above its written answer and select a tool to inspect its inputs and output.
 
 If Live misses a document question, Gamma can send it to Chat automatically after a short pause. You can also say “ask in chat” followed by your question. If a name or acronym looks wrong, spell it aloud. **No tools used** means AI Chat answered without calling a tool. It may already have the relevant page. For a source, ask it to verify both the passage and the bibliography entry.
 
@@ -468,6 +476,7 @@ Under **Settings → AI → Models → Voice** you can change four settings for 
 
 - **Voice mode** starts on. Turn it off to end the session and hide the waveform. You can still dictate and record.
 - **Voice engine** selects GPT-Live or Realtime API. Your chat model stays the same.
+- **Check unanswered speech** is off by default. Turn it on to check for missed requests when GPT-Live stays silent. This can send casual speech to the voice chat model and cost extra.
 - **Speech to text** selects the transcription model for dictation and recordings.
 - **Spoken language** applies to all three. Leave **Auto-detect** on to switch between languages as you speak. You can also pick a language or choose **Display language** to follow Gamma’s interface.
 

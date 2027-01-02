@@ -7,10 +7,11 @@ const panels = new Map([
 
 // Only whole commands can control a panel. "Open the note about X" still
 // needs a lookup, and "highlight the selection" isn't a panel operation.
-function panelCommand(zh, en) {
+function panelCommand(zh, en, menusOnly = false) {
   const call = (panel, action = "show") => ({ name: "control_panel", arguments: JSON.stringify({ panel, action }) });
   if (/^(?:打开|显示)设置$/.test(zh) || en === "open settings") return call("settings");
   if (/^(?:打开)?全局搜索$/.test(zh) || /^open (?:global )?search$/.test(en)) return call("search");
+  if (menusOnly) return null;
   const match = /^(打开|显示|展开|隐藏|收起|关闭)(.+?)(?:面板|窗口|栏)?$/.exec(zh)
     || /^(show|open|hide|close) (?:the )?(.+?)(?: panel| window)?$/.exec(en);
   const panel = match && panels.get(match[2]);
@@ -19,10 +20,11 @@ function panelCommand(zh, en) {
 }
 
 // Keep the transcript, note contents and block IDs out of Live.
-export function panelCall(text, recent) {
+export function panelCall(text, recent, { menusOnly = false } = {}) {
   const words = text.normalize("NFKC").toLowerCase().trim().replace(/\s+/g, " ").replace(/[.!。]+$/, "").trimEnd();
   const zh = words.replaceAll(" ", "").replace(/^(?:请你?|麻烦你?)?(?:帮我|给我)?/, "");
   const en = words.replace(/^(?:(?:can|could|would) you )?(?:please )?/, "");
+  if (menusOnly) return panelCommand(zh, en, true);
   const call = (panel, focus) => ({ name: "show_panel", arguments: JSON.stringify({ panel, focus }) });
   if (/^(?:打开|显示|展开|回到|返回|切回|切换到)(?:ai)?(?:聊天|对话|chat)(?:面板|记录|窗口|框|栏)?$/.test(zh)
       || /^(?:show|open|go back to|switch to) (?:the )?(?:ai )?chat(?: panel| window| history)?$/.test(en)) return call("chat");

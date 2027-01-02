@@ -271,7 +271,9 @@ go up. Which sources go through the review is `importApi.js`
 The note apps' picker takes several files, which go up as one
 `.zip` (`folderZip.js` `filesUpload`, a name picked twice numbered), and takes
 any file where the picker would grey out a `.note` or a `.goodnotes`,
-including the Android app and iOS Safari.
+including the Android app and iOS Safari. The Logseq picker uses the
+same fallback so its required `.edn` stays selectable. It matches the
+extensions of the PDF, EDN and optional Markdown file case-insensitively.
 The two note apps share one card. Its source, `note-apps`
 (`note_app_import.import_note_apps`), walks the upload once and finds
 Notability's notes (`notability.find_bundles`) and GoodNotes' notebooks
@@ -296,8 +298,11 @@ dialog is then titled with the file's name and asks which export it is.
 It offers only the sources that read an archive (`archive` in
 `resolveImport`: Zotero, Markdown, Notability & GoodNotes, Notion, Obsidian
 and Gamma). Its button is *Import*, and the file goes straight to that source's review
-with no picker. A `.note`, `.ntb` or `.goodnotes` shared to the app skips
+with no picker. A ZIP can arrive with its MIME type alone. The dialog,
+the Markdown reader selection and a drop onto the Zotero guide use
+`fileRouting.js`'s `isZipFile` to recognize it. A `.note`, `.ntb` or `.goodnotes` shared to the app skips
 the dialog and opens the note apps' review, those of one share together.
+Additional archives wait in the app until the current import closes.
 
 Zotero, Markdown (ZIP or one file), Obsidian vaults, Notion ZIPs, Notability notes
 and GoodNotes notebooks, and Gamma exports share one review flow: Upload → Review →
@@ -2498,7 +2503,10 @@ the file of each block's document, `doc`, + `/api/uploads/…` in
 content/properties), and a
 `manifest.json`. No `data.db`: everything in it is rebuilt (since schema
 version 28; an older export carries its chats in one, and the import moves
-them as a restore does). **There is no new import code**: any Gamma
+them as a restore does). If Finder or Files recompresses the export,
+`ws_backup._backup_prefix` also accepts one enclosing directory containing
+both `manifest.json` and `pages.db`. It ignores Finder metadata when
+checking that directory and preserves the same flat upload rules. Gamma
 imports it through the existing `/api/import-data?mode=merge` — additive
 (the folders and labels join the workspace's trees: a block it has by id is
 that block, else the one at the same path, or a label of the same name, else

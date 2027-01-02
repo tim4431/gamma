@@ -7,6 +7,7 @@ import { panelCall } from "./voicePanels.js";
 import { translationCall } from "./voiceTranslation.js";
 import { askVoiceAgent, hasWords, parseVoiceCommand, readerCall } from "./voiceCommands.js";
 import { liveAnswer, liveProgress, readerResult } from "./liveContext.js";
+import { voiceIntent } from "./voiceIntent.js";
 import { spokenAnswer } from "./spokenAnswer.js";
 
 const wordsOf = (parts) => parts.map((part) => part.delta).join("").trim();
@@ -22,6 +23,7 @@ const AUTO_WAIT = 1800;
 // never repeat a write, an approval or a navigation to another document.
 const SCROLL_FOLLOWUP = 15000;
 const CONFIRM_WAIT = 30000;
+const semantic = (c, text) => !!c?.interpret && !!c.intentActions?.length && text.length <= 600;
 const clearSpeech = (parts) => parts.some((p) => hasWords(p.delta.trim(), true)) && hasWords(wordsOf(parts), true);
 function latest(parts, phrases = 1) {
   for (let i = parts.length - 1; i > 0; i--) {
@@ -55,7 +57,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
   const approvals = voiceApprovals(decideApproval);
   const library = voiceLibrary(), dialogue = liveDialogue();
   let input = [], output = [], through = -1, started;
-  let pending, settle, idle, reader, job, offered, scroll, serial = 0;
+  let pending, settle, idle, reader, intent, job, offered, scroll, serial = 0;
   let proposal, expiry, batch;
   let lastRequest, fallback, scopeReady = context?.()?.scopeReady !== false;
   let closed = false, muted = false, seeded = false;
@@ -66,6 +68,10 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     clearTimeout(idle);
     if (!job || muted) idle = setTimeout(end, 60000);
     update({ input: wordsOf(latest(input)), output: wordsOf(latest(output)), working: !!job,
+      // Captions can arrive out of order. The compact view follows the
+      // speaker on the session timeline, not the last packet received.
+      ...(input.at(-1)?.end_ms > output.at(-1)?.end_ms && { callerLast: true }),
+      ...(intent && { interpreting: true }),
       ...(proposal && { permissionPrompt: proposal.prompt }),
       ...(reader && { reader: reader.name }) });
   }
@@ -107,7 +113,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     if (pages.at(-1)?.page !== page) pages.push({ at: performance.now() - started, page });
   }
 
-  async function runReader(id, call) {
+  async function runReader(id, call, interpreted = false) {
     const request = new AbortController();
     reader = { name: call.name, request };
     changed();
@@ -119,7 +125,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     }
     if (request.signal.aborted) return;
     reader = null;
-    activity?.({ source: "reader", tool: call.name, error: result?.error, ...(detail && { detail }) });
+    activity?.({ source: "reader", tool: call.name, error: result?.error, ...(interpreted && { interpreted }), ...(detail && { detail }) });
     changed();
     if (result && !result.error && !muted && (call.name === "scroll_chat" || call.name === "scroll_pdf")) {
       scroll = { call, until: performance.now() + SCROLL_FOLLOWUP };
@@ -136,29 +142,67 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     return latest(parts);
   }
 
-  function route(text, page) {
+  function route(text, page, recovery = false) {
     const command = parseVoiceCommand(text);
     if (command.type === "ask" && text !== command.text) return { command };
     const c = context?.();
     const navigation = {
+      immediate: semantic(c, text) && !recovery,
       last: scroll && performance.now() < scroll.until ? scroll.call : null,
       defaultTool: !c?.pdf && c?.scrollChat ? "scroll_chat" : "scroll_pdf",
     };
-    const call = readerCall(command, page, navigation) || panelCall(text, c?.recentNote)
-      || translationCall(text, page) || library.command(text, c);
-    return { command, call };
+    let call = readerCall(command, page, navigation);
+    if (navigation.immediate) {
+      // Settings and global search stay local. The model cannot open them.
+      call ||= panelCall(text, null, { menusOnly: true });
+    } else {
+      // Without a voice model the original offline controls remain usable.
+      call ||= panelCall(text, c?.recentNote) || translationCall(text, page) || library.command(text, c);
+    }
+    return { command, call, last: navigation.last };
+  }
+
+  function cancelIntent() {
+    intent?.request.abort();
+    intent = null;
+  }
+
+  async function interpret(classify, offer, turn) {
+    const request = new AbortController();
+    intent = { request, turn };
+    changed();
+    const timeout = setTimeout(() => request.abort(), 6000);
+    let result;
+    try {
+      result = await classify(offer.data, request.signal);
+    } catch {
+      // A failed check must not unexpectedly start a full Chat task.
+      result = null;
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (intent?.request !== request) return { action: "cancelled" };
+    intent = null;
+    changed();
+    return request.signal.aborted ? null : offer.resolve(result, context(), tools());
   }
 
   function recover() {
     if (closed || muted || pending || !scopeReady || !input.length) return;
     const parts = latest(input), text = wordsOf(parts);
     if (!clearSpeech(parts)) return;
-    const { command, call } = route(text);
+    const { command, call } = route(text, undefined, true);
+    const c = context?.();
     const target = approvals.target();
     const control = voiceDecision(text, target) || permissionResponse(text) || permissionRequest(text, target) || permissionIntent(text)
       || stopChat(text) || command.type === "stop";
-    if (!control && !proposal && (approvals.pending() || (!call && !chatRequest(text, context?.())))) return;
-    pending = { id: null, at: parts.at(-1).end_ms };
+    const quiet = !control && !proposal && !call && !chatRequest(text, c);
+    if (!control && !proposal && approvals.pending() && !knownCard(target)) return;
+    // Sending otherwise unrecognized speech to a text model is opt-in.
+    // No second opinion while Live is already answering this phrase.
+    if (quiet && (!c?.recoverUnanswered || !semantic(c, text) ||
+      output.some((e) => e.end_ms >= parts[0].start_ms && hasWords(e.delta, true)))) return;
+    pending = { id: null, at: parts.at(-1).end_ms, quiet };
     dispatch();
   }
 
@@ -217,7 +261,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     if (policy.rules[card.perm] === "off") return "deny";
     // A correction or a cancellation may be arriving in fragments. Never
     // race the caller to approve a new card while speech is unsettled.
-    if (pending || (input.length && clearSpeech(latest(input)))) return "";
+    if (pending || intent || (input.length && clearSpeech(latest(input)))) return "";
     if (!policy.accepts(card.perm, "allow") || c.permission(card.perm) === "off") return "";
     if (batch && batch.id === policy.id && batch.revision === policy.revision && batch.keys.includes(card.perm)
       && (!batch.tool || batch.tool === card.tool)) return "batch";
@@ -279,8 +323,9 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     if (decision) return applyDecision(id, decision, start);
   }
 
-  function dispatch() {
-    const { id, at, completed } = pending;
+  async function dispatch() {
+    const turn = pending;
+    const { id, at, completed, quiet } = turn;
     pending = null;
     // Ordinary requests end at the delegation offset. During approval the
     // complete caller phrase takes precedence over a premature handoff.
@@ -296,7 +341,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
       if (completed) return deliver(completed.id, completed.content);
       // Live can delegate again while narrating an answer, with a fresh ID
       // and offset but no new caller speech. Never replay or prompt over it.
-      if (!any && lastRequest != null && (job || reader || at - lastRequest <= DUPLICATE_WINDOW)) {
+      if (!any && lastRequest != null && (job || reader || intent || at - lastRequest <= DUPLICATE_WINDOW)) {
         activity?.({ source: "live", ignored: true });
         return;
       }
@@ -307,8 +352,10 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     const start = parts[0].start_ms;
     lastRequest = parts.at(-1).end_ms;
     const target = approvals.target();
+    const c = context?.();
+    const smart = semantic(c, text);
     const decision = voiceDecision(text, target), response = permissionResponse(text);
-    const rule = !decision && !response && permissionRequest(text, target);
+    const rule = !smart && !decision && !response && permissionRequest(text, target);
     if (rule || response) {
       scroll = null;
       if (more.length || completed) {
@@ -330,7 +377,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
       return decide(id, decision, matches ? start : NaN);
     }
     const page = pages.findLast((item) => item.at <= start)?.page;
-    const { command, call } = route(text, page);
+    const { command, call, last } = route(text, page);
     scroll = null;
     if (command.type === "stop") return end();
     if (stopChat(text)) {
@@ -345,13 +392,16 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
       changed();
       return append("commentary", id, "The proposed permission change was cancelled. No action was taken.");
     }
-    if (command.text === text && permissionIntent(text)) {
+    const guarded = command.text === text && permissionIntent(text);
+    if (guarded && !smart) {
       changed();
       return append("commentary", id, "No permissions changed. Ask the caller to name the permissions, their settings and the scope.");
     }
-    if (approvals.pending() && !(call?.name === "scroll_chat" && !reader && context?.()?.permission?.("show") === "allow")) {
+    const waiting = () => append("commentary", id, "An action is awaiting a decision. Ask for approval once, denial, or a specific scope and permission.");
+    if (approvals.pending() && !(call?.name === "scroll_chat" && !reader && c?.permission?.("show") === "allow")
+      && !(smart && !call && !reader && knownCard(target))) {
       changed();
-      return append("commentary", id, "An action is awaiting a decision. Ask for approval once, denial, or a specific scope and permission.");
+      return waiting();
     }
     if (!scopeReady || (job && call?.name === "open_library_paper")) {
       changed();
@@ -365,6 +415,48 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
       if (completed) deliver(completed.id, completed.content);
       return runReader(id, call);
     }
+    // A decision never enters the model. A proposed policy returns through
+    // permissions() and waits for a separate caller confirmation.
+    const offer = command.text === text && c?.interpret && voiceIntent({ text, context: c, tools: tools(), last, page,
+      library, active: !!job, card: target, recovery: !id });
+    if (offer) {
+      // A correction can already be in the buffer by the time the earlier
+      // delegation settles. Treat it like new speech during the check.
+      if (clearSpeech(more)) {
+        changed();
+        if (completed) deliver(completed.id, completed.content);
+        return;
+      }
+      const active = job, policyId = c.policy?.id, revision = c.policy?.revision;
+      const choice = await interpret(c.interpret, offer, turn);
+      // A reply finishing during interpretation is like one finishing
+      // during transcription. Keep an independent command, never apply an
+      // old permission change or steer a replacement reply.
+      const finished = turn.completed;
+      if (choice?.action === "cancelled" || closed || muted || !scopeReady || proposal || (active !== job && (job || !finished))
+        || target !== approvals.target() || approvals.pending() !== !!target) return;
+      if ((choice?.action !== "chat" || guarded) && finished) deliver(finished.id, finished.content);
+      if (choice?.action === "ignore") return;
+      if (choice?.rule) {
+        const policy = context().policy;
+        if (finished || !policy || policy.id !== policyId || policy.revision !== revision) return;
+        return permissions(id, parts, choice.rule);
+      }
+      if (target && choice?.action !== "scroll_chat") return waiting();
+      if (!guarded && choice?.call) {
+        if (choice.action.includes("_pdf") && page !== currentPage()) {
+          return append("commentary", id, "The page changed. No navigation was applied.");
+        }
+        return runReader(id, choice.call, true);
+      }
+      if (choice?.action !== "chat" || guarded) {
+        if (quiet) return;
+        activity?.({ source: "live", error: choice ? "ambiguous" : "intent" });
+        return append("commentary", id, "No action taken. Ask the caller to clarify the request or say ask in chat.");
+      }
+    }
+    if (approvals.pending()) return waiting();
+    if (!offer && (quiet || guarded)) return;
     if (job) {
       changed();
       if (steer(command.text, history, page)) {
@@ -388,14 +480,15 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     // A delegation can beat its transcript over the wire. Reordering
     // within this grace period is harmless. A missing transcript fails closed.
     const parts = requestParts(pending.at);
-    if ((approvals.pending() || proposal || permissionRequest(wordsOf(parts))) && input.length) {
+    const text = wordsOf(parts);
+    if ((approvals.pending() || proposal || (!semantic(context?.(), text) && permissionRequest(text))) && input.length) {
       // An offset may split "do not" from "approve". Let the entire
       // utterance settle before interpreting either part as a decision.
       pending.at = Math.max(pending.at, input.at(-1).end_ms);
       settle = setTimeout(dispatch, AUTO_WAIT);
       return;
     }
-    const wait = !clearSpeech(parts) ? TRANSCRIPT_WAIT : voiceDecision(wordsOf(parts)) ? 1000 : 300;
+    const wait = !clearSpeech(parts) ? TRANSCRIPT_WAIT : voiceDecision(text) ? 1000 : 300;
     settle = setTimeout(dispatch, Math.min(wait, pending.deadline - performance.now()));
   }
 
@@ -420,6 +513,8 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
       if (user && e.start_ms <= through) return;
       if (e.event_id && seen.has(e.event_id)) return;
       if (e.event_id) seen.add(e.event_id);
+      if (user && intent && hasWords(e.delta.trim(), true)) cancelIntent();
+      if (!user && intent?.turn.quiet && hasWords(e.delta, true)) cancelIntent();
       if (!muted) dialogue.add(user ? "caller" : "live", e);
       const parts = user ? input : output;
       // Bind the decision to the unique waiting card at caption arrival
@@ -463,6 +558,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
       return release;
     },
     documentChanged(ready) {
+      cancelIntent();
       clearProposal();
       if (job) job.papers = null;
       batch = null;
@@ -504,6 +600,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     progress(event, steering) {
       if (closed || !job) return;
       approvals.progress(event, elapsed());
+      if (intent && event.approval?.id) { cancelIntent(); changed(); }
       if (proposal && proposal.card !== approvals.target()) { clearProposal(); changed(); }
       if (event.model) job.tools = event.model.voice_tools || {};
       // The caller can inspect a failed step even if the audio summary
@@ -547,7 +644,8 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
       if (!muted && answer != null) dialogue.add("chat", { delta: content, start_ms: elapsed(), end_ms: elapsed() });
       // A reply can finish while a correction is still being transcribed.
       // Keep it in chat and speak it only if the new request is independent.
-      if (pending) pending.completed = { id, content };
+      if (intent) intent.turn.completed = { id, content };
+      else if (pending) pending.completed = { id, content };
       else deliver(id, content);
     },
     interrupt() {
@@ -560,6 +658,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
       // request on unmute. The disabled microphone track sends silence.
       through = Math.max(through, performance.now() - started, pending?.at ?? -1, input.at(-1)?.end_ms ?? -1);
       if (value) {
+        cancelIntent();
         if (job) job.papers = null;
         clearProposal();
         batch = null;
@@ -576,6 +675,7 @@ export function liveVoice({ send, update, activity, currentPage, tools, context,
     },
     dispose() {
       closed = true;
+      cancelIntent();
       clearProposal();
       batch = null;
       clearTimeout(fallback);

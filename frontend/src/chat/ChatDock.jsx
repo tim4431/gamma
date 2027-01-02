@@ -31,7 +31,7 @@ import { MAX_CHAT_QUOTES, addQuote, noteTitle, structuredNote, structurePrompt }
 import ChatSelectionTip from "./ChatSelectionTip.jsx";
 import ChatQueue, { FollowUpButtons } from "./ChatQueue.jsx";
 import { noteReview } from "./noteReview.js";
-import { conversationId } from "./chatPermissions.js";
+import { canOpenLibraryPaper, conversationId } from "./chatPermissions.js";
 import { useChatPermissions } from "./useChatPermissions.js";
 import ChatPermissionChip from "./ChatPermissionChip";
 import { letGoOf, stoppedRequests } from "./fetchHandoff.js";
@@ -46,7 +46,7 @@ import { rankLibraryPages } from "../library/librarySearch";
 import { filedIn, topPageOf } from "../library/libraryUtils";
 import { extensionIcon } from "../extensions/ExtensionButton";
 import { fileHash, isPdf, pageDocument, pdfFileHash } from "../documents/pageDocument.js";
-import { libraryPaper, paperNavigationRequest, paperResult } from "./voiceLibrary.js";
+import { libraryPaper, paperResult } from "./voiceLibrary.js";
 import { DEFAULT_VOICE_ENGINE, voiceEngines } from "./voiceEngines.js";
 import { ActionMenu, MenuItem, MenuScope } from "../shared/ui/Menus";
 import { backdropPress, keepSelection } from "../shared/ui/press.js";
@@ -102,8 +102,6 @@ import { GAMMA, agentChoice, agentLabel, asksNewChat, gammaAgent, newChatQuestio
 import { canRecord, createRecorder, gestureContext } from "../recording/recorder.js";
 import { LazyBoundary, lazySurface } from "../shared/ui/lazy.jsx";
 import { voiceTaskOf } from "./liveDialogue.js";
-import { recentSources } from "./voiceTools.js";
-import { recentNote, scrollTranscript } from "./voicePanels.js";
 import { transcribeSpeech } from "./voiceRecording.js";
 import { transcriptionLanguage } from "../recording/recording.js";
 import { HelpButton } from "../help/HelpButton.jsx";
@@ -277,28 +275,6 @@ function ChatSetupCard({ info, isAdmin, onConnect, openSettings, intent, agents 
   );
 }
 
-// A DOM Range moves when the document changes. Remember its actual
-// endpoints and text so a new selection cannot inherit voice consent.
-function voiceSelection() {
-  const selection = window.getSelection();
-  if (!selection || selection.isCollapsed) return null;
-  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
-  const passage = selection.toString();
-  const unchanged = () => selection.anchorNode === anchorNode && selection.anchorOffset === anchorOffset
-    && selection.focusNode === focusNode && selection.focusOffset === focusOffset && selection.toString() === passage;
-  // WebKit clears the PDF selection when Cancel takes focus. Restore it
-  // only across that synchronous focus change, never at approval time.
-  function focusCancel(button) {
-    if (!button) return;
-    const keep = unchanged();
-    button.focus({ preventScroll: true });
-    if (keep && !selection.rangeCount && anchorNode.isConnected && focusNode.isConnected) {
-      selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
-    }
-  }
-  return { unchanged, focusCancel };
-}
-
 // The stored file of a page's PDF (a copy's is its original's), "" for one
 // read from an address alone, null for a page without a PDF.
 function pdfFileOf(page) {
@@ -343,7 +319,7 @@ export default function ChatDock({
   // What a message sent while a reply runs does: "steer" or "queue"
   // (Settings → AI → Chat › Sending; chat/enterKey.js followUpSteers).
   chatFollowUpMode = "steer",
-  voiceModeEnabled = true, voiceEngine = DEFAULT_VOICE_ENGINE, dictationModel, dictationLang,
+  voiceModeEnabled = true, voiceEngine = DEFAULT_VOICE_ENGINE, liveCheckUnanswered, dictationModel, dictationLang,
   chatContextChars, setChatContextChars, multiContextChars,
   // openAiKeysEditor({service, entry}?) opens Settings → AI → Models: with
   // `service` the connect dialog set to it (the setup card), with `entry`
@@ -553,7 +529,7 @@ export default function ChatDock({
   // Agent fields riding on /api/ai/chat ({} = plain chat): folder chats reach
   // the folder's pages, page chats get the read + note-block tools for their
   // own page. An attached extension needs a scope too, whatever else is off.
-  const agentPayload = (prevMessages, withExtensions = false, live = false, text = "") => {
+  const agentPayload = (prevMessages, withExtensions = false, live = false) => {
     if (!toolsEnabled) return {};
     const access = permissions.request(prevMessages, live);
     const hasTools = withExtensions || toolsForKind(chatKind).some((key) =>
@@ -568,10 +544,7 @@ export default function ChatDock({
           // This app shows a page show_page names and downloads a file
           // export starts (App's handleAgentEvent).
           shows_pages: true,
-          // A title lookup for navigation does not attach the paper. Use
-          // only the user's request, never a quote or the rewritten task.
-          opens_library_papers: !!onLibraryPaper && !readOnly
-            && (access.opens_library_papers || paperNavigationRequest(text, prevMessages.at(-1)?.actions?.at(-1))),
+          opens_library_papers: !!onLibraryPaper && !readOnly && canOpenLibraryPaper(access.permissions),
           // ... and draws the reply's plan, so the chat keeps one (chat/PlanList.jsx).
           shows_plan: true,
           // save_paper stores a paper the way the reply's Save to library does.
@@ -1520,7 +1493,7 @@ export default function ChatDock({
       files: parts.files || [],
       context_char_limit: chatContextChars,
       multi_context_char_limit: multiContextChars,
-      ...agentPayload(prevMessages, extensions.length > 0, live, text),
+      ...agentPayload(prevMessages, extensions.length > 0, live),
     };
   }
 
@@ -2016,9 +1989,16 @@ export default function ChatDock({
       if (voiceDestination.current === target && (!opened || id === chatKey)) voiceDestination.current = null;
     }
   }
-  function voiceContext(readerApproval) {
+  function voiceContext() {
+    const chat = !onComputer && canTakeQueued && voiceRole?.state !== "missing";
     return {
       live: voiceEngine === "live", papers: pickerPages, panels: !onComputer && voicePanels,
+      chat,
+      intentActions: aiInfo?.voice_actions,
+      recoverUnanswered: liveCheckUnanswered,
+      interpret: chat && toolsEnabled && aiInfo?.voice_intent ? (input, signal) =>
+        apiJson(`${API}/ai/voice/intent`, { method: "POST", headers: JSON_HEADERS, signal,
+          body: JSON.stringify({ ...input, model: voiceModel || "" }) }) : null,
       history: onComputer ? [] : transcriptMessages,
       policy: !onComputer && !readOnly && toolsEnabled && loadedFor === chatKey ? {
         ...permissions,
@@ -2026,75 +2006,16 @@ export default function ChatDock({
           && !answeredApprovals.has(id) && !decidingApprovals.current.has(id),
       } : null,
       openPaper: onLibraryPaper && !onComputer && !readOnly && !replying ? openChatPaper : null,
-      recentNote: focusedBlockId && !onComputer ? recentNote(transcriptMessages, focusedBlockId) : null,
       openNotes: focusedBlockId && !onComputer ? onVoiceNotes : null,
       showChat: reveal && (() => { reveal(); return { panel: "chat" }; }),
-      scrollChat: async (args, signal) => {
-        if (!active && reveal) {
-          reveal();
-          // Let the dock unfold or switch tabs before measuring its viewport.
-          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        }
-        if (signal.aborted || chatKeyRef.current !== chatKey) return { error: "unavailable" };
-        return scrollTranscript(chatScrollRef.current, chatStickRef, args);
-      },
       back: onVoiceBack, openPage: onOpenPage,
-      links: recentSources(transcriptMessages),
       selected: [...pdfSelections, cursorChip?.sel]
         .filter((s) => s?.text && s.kind !== "ink").map((s) => s.text).join("\n"),
-      chat: !onComputer && canTakeQueued && voiceRole?.state !== "missing",
       document: !!focusedBlockId && !folderChat,
       agentHistory: transcriptMessages.some((m) => m.role === "ai" && m.actions?.length && !m.error),
       customPrompt: !!(chatSystem?.trim() || (toolsEnabled && agentSystem?.trim())),
       readLimit: agentReadChars,
       permission: (key) => toolsEnabled ? permissions.state(key) : "off",
-      confirm: (key, signal, text) => new Promise((resolve) => {
-        const selection = key === "comment" ? voiceSelection() : null;
-        if ((key === "comment" && !selection) || signal.aborted) { resolve(false); return; }
-        let release, settled = false;
-        const close = () => askConfirm((box) => box === prompt ? null : box);
-        const abort = () => { close(); done(false); };
-        const done = (ok) => {
-          settled = true;
-          release?.();
-          signal.removeEventListener("abort", abort);
-          resolve(ok);
-          return ok;
-        };
-        // Bind voice to this rendered reader dialog only. A superseding
-        // dialog, a cancelled command or a computer prompt cannot inherit it.
-        const bind = (button) => {
-          release?.();
-          if (!button || settled) return;
-          if (selection) selection.focusCancel(button);
-          else button.focus({ preventScroll: true });
-          release = readerApproval({
-            key: text || key,
-            decide(decision) {
-              if (settled || signal.aborted || !button.isConnected) return false;
-              close();
-              if (decision === "once") return prompt.onConfirm();
-              prompt.onCancel();
-              return true;
-            },
-          });
-        };
-        const prompt = {
-          title: t("Voice mode"),
-          keepSelection: !!selection, focusCancel: readerApproval && key !== "computer" ? bind : selection?.focusCancel,
-          message: key === "computer" ? t("Send this spoken request to {agent}? “{text}”", { agent: agent.label, text })
-            : text === "translate_pdf" ? t("Allow voice mode to control PDF translation using your translation settings?")
-            : text === "translate_pdf_document" ? t("Translate the entire PDF with your translation settings? Charges may apply.")
-            : text === "workspace_ui" ? t("Allow voice mode to control the requested panel?")
-            : text === "open_library_paper" ? t("Allow voice mode to open the requested paper in your library?")
-            : key === "comment" ? t("Highlight the selected text in this PDF?")
-            : key === "show" ? t("Allow voice mode to change your reading position or zoom?")
-            : t("Allow voice mode to send the requested reading context to OpenAI?"),
-          onConfirm: () => done(!selection || selection.unchanged()), onCancel: () => done(false),
-        };
-        signal.addEventListener("abort", abort, { once: true });
-        askConfirm(prompt);
-      }),
     };
   }
   // Realtime already answered this turn. Save it with the same optimistic
@@ -2770,6 +2691,23 @@ export default function ChatDock({
     </span>
   ) : null;
 
+  // Keep the same preview, clipping notice and opt-out in the Live dock
+  // as in the text composer. Only the presentation moves during a call.
+  const cursorContext = attaches && cursorChip && (cursorChip.sel ? (
+    <SelChip kind="isCursor" icon="selection" auto label={t("Selection in this note")} text={cursorChip.sel.text}
+      cut={keptOf(cursorChip.sel)}
+      title={[t("The text you selected in this note — the assistant changes only this part."), keptHint(cursorChip.sel), cursorChip.sel.text.slice(0, 2000)].filter(Boolean).join("\n\n")}
+      onRemove={() => setCursorOff(cursorChip.id)}
+      removeTitle={t("Don't send the selection with this message")} />
+  ) : (
+    <SelChip kind="isCursor" icon="cursor" auto label={t("Block at your cursor")}
+      note={t("added automatically, × to leave out")} text={cursorChip.text}
+      title={`${t("Your cursor is on this block — it rides with the message, so \"this block\" means it.")}\n\n${cursorChip.text}`}
+      onRemove={() => setCursorOff(cursorChip.id)}
+      removeTitle={t("Don't send the cursor block with this message")} />
+  ));
+  const liveCursor = voice && voiceModeEnabled && voiceEngine === "live" && cursorContext;
+
   return (
     <>
     <InWindowHeader actions={actions} leadingAction={agentPicker}>{headerContent}</InWindowHeader>
@@ -2955,7 +2893,7 @@ export default function ChatDock({
         onSubmit={(e) => { e.preventDefault(); sendChatMessage(); }}
         onMouseDown={(e) => { if (e.target.closest("button")) e.preventDefault(); }}
       >
-        {pdfSelections.length || chatQuotes.length || (attaches && (chatNotes?.length || cursorChip)) ? (
+        {pdfSelections.length || chatQuotes.length || (attaches && chatNotes?.length) || (cursorContext && !liveCursor) ? (
           <div className="chatSelChips">
             {chatQuotes.map((q, i) => (
               <SelChip key={`q${i}`} kind="isQuote" icon="quote" text={q}
@@ -2964,21 +2902,7 @@ export default function ChatDock({
                 onRemove={() => setChatQuotes((prev) => prev.filter((_, j) => j !== i))}
                 removeTitle={t("Remove this quote")} />
             ))}
-            {attaches && cursorChip ? (
-              cursorChip.sel ? (
-                <SelChip kind="isCursor" icon="selection" auto label={t("Selection in this note")} text={cursorChip.sel.text}
-                  cut={keptOf(cursorChip.sel)}
-                  title={[t("The text you selected in this note — the assistant changes only this part."), keptHint(cursorChip.sel), cursorChip.sel.text.slice(0, 2000)].filter(Boolean).join("\n\n")}
-                  onRemove={() => setCursorOff(cursorChip.id)}
-                  removeTitle={t("Don't send the selection with this message")} />
-              ) : (
-                <SelChip kind="isCursor" icon="cursor" auto label={t("Block at your cursor")}
-                  note={t("added automatically, × to leave out")} text={cursorChip.text}
-                  title={`${t("Your cursor is on this block — it rides with the message, so \"this block\" means it.")}\n\n${cursorChip.text}`}
-                  onRemove={() => setCursorOff(cursorChip.id)}
-                  removeTitle={t("Don't send the cursor block with this message")} />
-              )
-            ) : null}
+            {!liveCursor && cursorContext}
             {pdfSelections.map((s, i) => (
               <SelChip key={`p${i}`} text={s.text} icon="passage"
                 label={s.line ? linesLabel(s.line, s.end)
@@ -3066,7 +2990,12 @@ export default function ChatDock({
             {t("Cancel")}
           </button>}>
             <VoiceView channel={channel} destination={voiceDestination} pdfFile={pdfFile} url={doc?.url} agentId={agent.id}
-              settings={voiceSettings} engines={engines}
+              settings={voiceSettings} engines={engines} cursor={liveCursor}
+              chatControls={{
+                messages: transcriptMessages, notePageId: !onComputer && focusedBlockId,
+                askConfirm, agentLabel: agent.label, reveal: !active && reveal,
+                viewport: () => chatKeyRef.current === chatKey && { box: chatScrollRef.current, stick: chatStickRef },
+              }}
               reveal={!active ? reveal : null} title={pageTitle}
               scope={chatKey} scopeReady={loadedFor === chatKey}
               computer={onComputer} chatAvailable={!!(onComputer || (canTakeQueued && voiceRole?.state !== "missing"))} pdfRef={voicePdfRef}

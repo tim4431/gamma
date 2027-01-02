@@ -4,7 +4,7 @@ import { liveVoice } from "../src/chat/liveVoice.js";
 import { chatExcerpt, voiceTaskOf } from "../src/chat/liveDialogue.js";
 import { chatPolicy } from "../src/chat/chatPermissions.js";
 import { liveAnswer, readerResult } from "../src/chat/liveContext.js";
-import { runVoiceTool } from "../src/chat/voiceTools.js";
+import { runVoiceTool, voiceTools } from "../src/chat/voiceTools.js";
 
 function session(t, overrides = {}) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -77,9 +77,13 @@ test("overlapping speech, out-of-order captions and duplicate events yield one c
   c.input(" this page.", 400, "late");
   c.delegate("job", 600);
   c.input("Explain", 200);
+  assert.equal(c.state().callerLast, true, "delayed words don't replace the latest speaker");
   c.output(", go on.", 500);
   assert.deepEqual(c.state(), { input: "Explain this page.", output: "Sure, go on.", working: false });
   c.input("Next page", 800);
+  assert.equal(c.state().callerLast, true);
+  c.output("…", 700);
+  assert.equal(c.state().callerLast, true, "a late assistant caption stays in the details");
   c.tick();
   c.delegate("job", 900);
   c.tick();
@@ -525,7 +529,7 @@ test("ambiguous speech cannot approve the remaining card if another prompt close
   assert.deepEqual(actions, []);
 });
 
-function permissionSession(t) {
+function permissionSession(t, interpret) {
   const calls = [], changes = [], blocked = new Set();
   const policy = { id: "account/chat", rules: {},
     prepare: chatPolicy("pdf", {}, {}, "account", "chat").prepare,
@@ -539,7 +543,9 @@ function permissionSession(t) {
   };
   const tools = { edit_block: "block_edit", delete_block: "block_edit", draw: "draw" };
   const c = session(t, {
-    context: () => ({ chat: true, policy, permission: (key) => blocked.has(key) ? "off" : policy.rules[key] || "ask" }),
+    context: () => ({ chat: true, policy, interpret, intentActions: ["scroll_chat"],
+      permission: (key) => blocked.has(key) ? "off" : policy.rules[key] || "ask" }),
+    tools: () => [],
     decideApproval: async (...decision) => { calls.push(decision); return true; },
   });
   let at = 0;
@@ -548,8 +554,7 @@ function permissionSession(t) {
     c.input(text, at);
     if (delegate) c.delegate("d" + at, at + 300);
     c.tick(2000);
-    await Promise.resolve();
-    await Promise.resolve();
+    await settled();
   };
   const begin = async () => {
     await say("请修改这条笔记");
@@ -770,6 +775,337 @@ test("Live can stop an active agent and operate the reader without a delegated e
   c.tick(2000);
   assert.equal(stopped, 1);
   assert.deepEqual(c.steered, []);
+});
+
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+const backTwo = { action: "turn_pdf_pages", args: { delta: -2 } };
+
+function withIntent(t, respond, overrides = {}) {
+  const checks = [], rows = [];
+  const context = { live: true, chat: true, document: true, pdf: true, panels: true, scrollChat: true,
+    links: [], permission: () => "allow", history: [{ role: "user", text: "private history" }], selected: "private selection",
+    interpret(data, signal) { checks.push(data); return respond(data, signal); } };
+  context.intentActions = voiceTools(context).map((tool) => tool.name);
+  const c = session(t, { currentPage: () => 11, context: () => context, tools: () => voiceTools(context),
+    activity: (row) => rows.push(row), ...overrides });
+  return { ...c, checks, rows, context };
+}
+
+test("Live asks the voice model about indirect commands, even on recovery during a running reply", async (t) => {
+  const c = withIntent(t, () => backTwo);
+  const move = { name: "turn_pdf_pages", arguments: '{"delta":-2}' };
+  c.input("你能不能", 100);
+  c.input("往上滚动两页？", 300);
+  c.delegate("up", 500);
+  c.tick();
+  assert.equal(c.state().interpreting, true);
+  await settled();
+  assert.deepEqual(c.checks, [{ text: "你能不能往上滚动两页？",
+    available: ["get_reader_state", "read_pdf_page", "find_in_pdf", "go_to_pdf_page", "turn_pdf_pages", "scroll_pdf",
+      "zoom_pdf", "translate_pdf", "read_selection", "scroll_chat", "control_panel"] }]);
+  assert.deepEqual(c.commands, [move]);
+  assert.equal(c.rows.at(-1).interpreted, true);
+  assert.equal(c.state().interpreting, undefined);
+  assert.deepEqual(c.asked, []);
+
+  c.input("在聊天里问：你能不能往上滚动两页", 3100);
+  c.delegate("ask", 3300);
+  c.tick();
+  assert.deepEqual(c.asked, [{ text: "你能不能往上滚动两页", page: 11 }]);
+  assert.equal(c.checks.length, 1);
+  c.input("这篇论文我想退回去两张纸的位置，麻烦了", 6000);
+  c.tick(2000);
+  await settled();
+  assert.equal(c.checks.length, 2);
+  assert.deepEqual(c.commands, [move, move]);
+  assert.deepEqual(c.steered, []);
+  assert.equal(c.state().working, true);
+});
+
+test("a correction received before settling cannot send an abandoned command to Chat", async (t) => {
+  const c = withIntent(t, () => backTwo);
+  c.input("你能不能往上滚动两页", 100);
+  c.delegate("initial", 300);
+  c.input("下一页", 450);
+  c.tick();
+  c.delegate("correction", 650);
+  c.tick();
+  await settled();
+  assert.deepEqual(c.commands, [{ name: "turn_pdf_pages", arguments: '{"delta":1}' }]);
+  assert.deepEqual(c.checks, []);
+  assert.deepEqual(c.asked, []);
+});
+
+test("one view action uses the recent scroll target, and the model cannot replace a chat question", async (t) => {
+  const responses = [{ action: "scroll_chat", args: { direction: "up", screens: 0.3 } }, { action: "chat" }];
+  const c = withIntent(t, () => responses.shift());
+  const question = "你能不能往上滚动两页，然后解释图里的误差？";
+  for (const [i, text] of ["下一页", "聊天往上一点", "刚才那个区域，再抬高一点点", question].entries()) {
+    c.input(text, i * 1000 + 100);
+    c.delegate("request-" + i, i * 1000 + 300);
+    c.tick();
+    await settled();
+  }
+  assert.deepEqual(c.commands.map((call) => call.name), ["turn_pdf_pages", "scroll_chat", "scroll_chat"]);
+  assert.equal(c.checks.length, 2);
+  assert.equal(c.checks[0].last_scroll, "chat");
+  assert.deepEqual(c.asked, [{ text: question, page: 11 }]);
+  assert.equal(c.rows[0].interpreted, undefined);
+  assert.equal(c.rows[2].interpreted, true);
+});
+
+test("a transcript request is interpreted as a whole even if the streamed reply finishes during routing", async (t) => {
+  const c = withIntent(t, () => ({ action: "scroll_chat", args: { direction: "up", screens: 0.3 } }));
+  c.input("在聊天里问：总结一下", 100);
+  c.delegate("summary", 300);
+  c.tick();
+  const text = "这个 AI Chat 刚刚说了啥，往上一点";
+  c.input(text, 3100);
+  c.delegate("up", 3300);
+  c.tick();
+  c.read("The previous answer.");
+  await settled();
+  assert.equal(c.checks[0].text, text);
+  assert.equal(c.checks[0].active_reply, true);
+  assert.equal(c.sent.filter((e) => e.content === "The previous answer.").length, 1);
+  assert.deepEqual(c.commands, [{ name: "scroll_chat", arguments: '{"direction":"up","screens":0.3}' }]);
+  assert.equal(c.asked.length, 1);
+  assert.deepEqual(c.steered, []);
+});
+
+test("an unclear, malformed, or failed intent cannot launch Chat, navigate, change settings or approve", async (t) => {
+  const results = [
+    { action: "clarify" }, { action: "unavailable" }, { action: "chat", prompt: "write this" },
+    { action: "approve", args: {} }, { action: "highlight_selection", args: {} },
+    { action: "control_panel", args: { panel: "settings", action: "show" } },
+    { action: "scroll_chat", args: { direction: "top", screens: 3 } },
+    { action: "scroll_pdf", args: { direction: "down", screens: -2 } },
+    { action: "turn_pdf_pages", args: { delta: 0 } }, { action: "go_to_pdf_page", args: { page: 3, url: "x" } },
+    { action: "zoom_pdf", args: { mode: "percent" } }, { action: "zoom_pdf", args: { mode: "out", percent: 150 } },
+    null,
+  ];
+  let index = 0;
+  const c = withIntent(t, () => {
+    const result = results[index++];
+    if (!result) throw new Error("provider details");
+    return result;
+  });
+  for (let i = 0; i < results.length; i++) {
+    c.input("那个往这边来一下", i * 1000 + 100);
+    c.delegate("request-" + i, i * 1000 + 300);
+    c.tick();
+    await settled();
+    assert.equal(c.rows.at(-1).error, i ? "intent" : "ambiguous");
+  }
+  assert.equal(c.checks.length, results.length);
+  assert.deepEqual(c.asked, []);
+  assert.deepEqual(c.commands, []);
+  assert.doesNotMatch(JSON.stringify([c.sent, c.rows]), /provider details|write this/);
+});
+
+test("AI navigation obeys the same reader permission and rechecks availability at execution", async (t) => {
+  let confirmations = 0;
+  const c = withIntent(t, () => backTwo, { invoke: (call, signal) => runVoiceTool(c.context, call, signal) });
+  c.context.pdf = () => assert.fail("not authorized");
+  c.context.permission = () => "ask";
+  c.context.confirm = () => { confirmations++; return false; };
+  c.input("帮忙倒回去两张纸的位置", 100);
+  c.delegate("ask", 300);
+  c.tick();
+  await settled();
+  assert.equal(c.rows.at(-1).error, "denied");
+  c.input("过了两页，倒回去吧", 1100);
+  c.delegate("off", 1300);
+  c.tick();
+  c.context.permission = () => "off";
+  await settled();
+  assert.equal(c.rows.at(-1).error, "intent");
+  assert.equal(confirmations, 1);
+  assert.deepEqual(c.asked, []);
+});
+
+for (const reason of ["correction", "mute", "dispose", "document", "page", "timeout"]) {
+  test("a late navigation suggestion cannot move the reader after " + reason, async (t) => {
+    let reply, signal, page = 11;
+    const c = withIntent(t, (_, s) => { signal = s; return new Promise((resolve) => { reply = resolve; }); },
+      { currentPage: () => page });
+    c.input("麻烦倒回去两页", 100);
+    c.delegate("request", 300);
+    c.tick();
+    if (reason === "correction") c.input("等等", 1000);
+    if (reason === "mute") { c.mute(true); c.mute(false); }
+    if (reason === "dispose") c.dispose();
+    if (reason === "document") c.documentChanged(true);
+    if (reason === "page") { page++; c.pageChanged(); }
+    if (reason === "timeout") c.tick(6100);
+    reply(backTwo);
+    await settled();
+    assert.equal(signal.aborted, reason !== "page");
+    assert.deepEqual(c.commands, []);
+    assert.deepEqual(c.asked, []);
+    assert.equal(c.rows.length, reason === "timeout" ? 1 : 0);
+  });
+}
+
+test("semantic routing understands title continuations without exposing the library or using list order again", async (t) => {
+  const opened = [];
+  const replies = [
+    { ask: "title" }, { query: "Transmon" }, { pick: 2 }, { query: "Unspoken title" },
+  ];
+  const c = withIntent(t, () => ({ action: "open_library_paper", args: replies.shift() }),
+    { invoke: (call, signal) => runVoiceTool(c.context, call, signal) });
+  c.context.intentActions.push("open_library_paper");
+  c.context.openPaper = ({ id }) => { opened.push(id); return true; };
+  c.context.papers = ["A", "B"].map((name) => ({ id: "private-" + name, content: "Transmon " + name,
+    properties: { doc: { format: "pdf", hash: "file-" + name } } }));
+  const say = async (text, at) => {
+    c.input(text, at);
+    c.delegate("p-" + at, at + 150);
+    c.tick();
+    await settled();
+  };
+  await say("Quisiera leer otro artículo", 100);
+  await say("Transmon", 2100);
+  const choices = c.sent.at(-1).content;
+  assert.match(choices, /Transmon A.*Transmon B/);
+  c.context.papers.reverse();
+  await say("Me quedo con la segunda opción", 4100);
+  await say("你看着选，随意", 6100);
+  assert.deepEqual(opened, ["private-B"]);
+  assert.deepEqual(c.checks.map((data) => data.paper_choices), [undefined, 0, 2, undefined]);
+  assert.doesNotMatch(JSON.stringify(c.checks), /private-|file-|Transmon A|Transmon B/);
+  assert.equal(c.rows.at(-1).error, "intent");
+  assert.deepEqual(c.asked, []);
+});
+
+test("reader controls use one model check for free speech and keep translated pages and terms grounded", async (t) => {
+  const actions = [], approvals = [];
+  const cases = [
+    ["我想看看这一页的中文版", "translate_pdf", { mode: "page" }],
+    ["整份材料也给我弄成译文吧", "translate_pdf", { mode: "document" }],
+    ["请找原文里的 State Detection Beam", "find_in_pdf", { query: "State Detection Beam" }],
+    ["Read out the bit I marked", "read_selection", {}],
+    ["刚才那个新记的条目，调出来瞧瞧", "show_panel", { panel: "notes", focus: "recent" }],
+    ["能帮我找原文里的 SDB 吗", "find_in_pdf", { query: "not in transcript" }],
+    ["翻译这一页", "translate_pdf", { mode: "page", page: 7 }],
+  ];
+  let i = 0;
+  const c = withIntent(t, () => ({ action: cases[i][1], args: cases[i][2] }),
+    { invoke: (call, signal) => runVoiceTool(c.context, call, signal) });
+  c.context.intentActions.push("show_panel");
+  c.context.pdf = ({ signal, ...params }) => { actions.push(params); return { page: 11 }; };
+  c.context.confirm = (key, signal, prompt) => { approvals.push(prompt); return false; };
+  c.context.recentNote = "private-note";
+  c.context.openNotes = (id) => { actions.push(id); return { panel: "notes" }; };
+  for (; i < cases.length; i++) {
+    c.input(cases[i][0], i * 1000 + 100);
+    c.delegate("case-" + i, i * 1000 + 300);
+    c.tick();
+    await settled();
+  }
+  assert.deepEqual(actions, [
+    { type: "translate", mode: "page", page: 11 },
+    { type: "find", query: "State Detection Beam", direction: "first" }, "private-note",
+  ]);
+  assert.deepEqual(approvals, ["translate_pdf_document"]);
+  assert.equal(c.rows[1].error, "denied");
+  assert.equal(c.rows[3].tool, "read_selection");
+  assert.equal(c.checks.length, cases.length);
+  assert.doesNotMatch(JSON.stringify(c.checks), /private-note|private selection|private history/);
+  assert.deepEqual(c.rows.slice(-2).map((row) => row.error), ["intent", "intent"]);
+  assert.deepEqual(c.asked, []);
+});
+
+test("changed targets invalidate an in-flight intent even when the host mutates the same object", async (t) => {
+  const cases = [
+    ["read_selection", {}, () => { c.context.selected = "other selection"; }],
+    ["show_panel", { panel: "notes", focus: "recent" }, () => { c.context.recentNote = "other note"; }],
+    ["open_citation", { index: 1 }, () => { c.context.links[0].pageId = "other source"; }],
+  ];
+  let i = 0;
+  const c = withIntent(t, () => ({ action: cases[i][0], args: cases[i][1] }));
+  Object.assign(c.context, { links: [{ pageId: "original", page: 1 }], openPage() {}, recentNote: "saved", openNotes() {} });
+  c.context.intentActions = voiceTools(c.context).map((tool) => tool.name);
+  for (; i < cases.length; i++) {
+    c.input("请帮我调出那个", i * 1000 + 100);
+    c.delegate("changed-" + i, i * 1000 + 300);
+    c.tick();
+    assert(c.checks.at(-1).available.includes(cases[i][0]));
+    cases[i][2]();
+    await settled();
+  }
+  assert.deepEqual(c.rows.map(({ error }) => error), ["intent", "intent", "intent"]);
+  assert.deepEqual(c.asked, []);
+  assert.deepEqual(c.commands, []);
+});
+
+test("pending speech checks recover a silent turn only by opt-in and stand down if Live answers", async (t) => {
+  const replies = [];
+  const c = withIntent(t, (_, signal) => new Promise((resolve) => replies.push({ signal, resolve })));
+  c.input("Volvamos un par de hojas", 100);
+  c.tick(2000);
+  assert.equal(c.checks.length, 0);
+  c.context.recoverUnanswered = true;
+  c.input("Hace buen tiempo", 3000);
+  c.output("Sí", 3300);
+  c.tick(2000);
+  assert.equal(c.checks.length, 0);
+  c.input("Hace buen tiempo", 6000);
+  c.tick(2000);
+  assert.equal(c.checks[0].recovery, true);
+  c.output("Sí", 8800);
+  assert(replies[0].signal.aborted);
+  replies[0].resolve({ action: "chat" });
+  await settled();
+  c.input("Gracias", 10000);
+  c.tick(2000);
+  replies[1].resolve({ action: "ignore" });
+  await settled();
+  c.input("Volvamos un par de hojas", 13000);
+  c.tick(2000);
+  replies[2].resolve(backTwo);
+  await settled();
+  assert.deepEqual(c.commands, [{ name: "turn_pdf_pages", arguments: '{"delta":-2}' }]);
+  assert.deepEqual(c.asked, []);
+});
+
+test("a free-form batch is only a preview until a separate confirmation and stays on the original tool", async (t) => {
+  const sent = [];
+  const c = permissionSession(t, (input) => {
+    sent.push(input);
+    return sent.length === 1 ? { action: "chat" } : { action: "permissions",
+      args: { scope: "reply", changes: [{ key: "current", mode: "allow" }], count: 2 } };
+  });
+  await c.begin();
+  await c.show("private-one");
+  await c.say("接着两笔同样的改动，一块儿放行就行");
+  assert.equal(sent.at(-1).pending_approval, true);
+  assert.equal(sent.at(-1).active_reply, true);
+  assert.doesNotMatch(JSON.stringify(sent), /private-one|secret|account\/chat|edit_block/);
+  assert.match(c.state().permissionPrompt, /2 approvals/);
+  assert.deepEqual(c.calls, []);
+  await c.say("确认设置");
+  assert.equal(sent.length, 2, "confirmation is never model output");
+  await c.show("private-two");
+  await c.show("private-three");
+  assert.deepEqual(c.calls, [["private-one", "once"], ["private-two", "once"]]);
+  assert.deepEqual(c.changes, []);
+  assert.deepEqual(c.steered, []);
+});
+
+test("a semantic draft can propose several chat rules but not change them without caller consent", async (t) => {
+  const changes = [{ key: "draw", mode: "allow" }, { key: "comment", mode: "ask" }];
+  const c = permissionSession(t, () => ({ action: "permissions", args: { scope: "chat", changes } }));
+  await c.say("在咱俩这段对话里，画图你自己来，标注还得先让我看");
+  assert.match(c.state().permissionPrompt, /confirm settings/);
+  assert.deepEqual(c.changes, []);
+  await c.say("确认设置");
+  assert.deepEqual(c.policy.rules, { draw: "allow", comment: "ask" });
+  c.blocked.add("comment");
+  await c.say("再按上面那样设一下");
+  assert(!c.state().permissionPrompt);
+  assert.equal(c.changes.length, 1);
+  assert.deepEqual(c.asked, []);
 });
 
 test("direct page turns avoid both Chat and steering, even without a delegation", async (t) => {

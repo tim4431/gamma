@@ -107,11 +107,11 @@ import { ContextMenu, MenuButton, MenuDivider, MenuItem, MenuLabel, MenuScope, M
 import { backdropPress, keepSelection, menuPress, triggerPress } from "../shared/ui/press.js";
 import { lastPointer, touchScreen, touchTyping } from "../shared/lib/pointer.js";
 import { appShell, nativeHost, postToHost } from "../shared/lib/host.js";
-import { dispositionName, saveBlob } from "../shared/lib/saveFile.js";
+import { dispositionName, exportDownloadHint, pdfDownloadName, saveBlob } from "../shared/lib/saveFile.js";
 import { canFilterExtensions, canPickFolder, pickFiles } from "../shared/lib/pickFiles.js";
 import { filesUpload, folderPick } from "../transfers/folderZip.js";
 import { reviewsImport } from "../transfers/importApi.js";
-import { doneWithOpenedFile, hostOpensFiles, listOpenedFiles, onFilesOpened, openedKind, placeOpenedFiles,
+import { doneWithOpenedFile, hostOpensFiles, listOpenedFiles, onFilesOpened, openedBatches, openedKind, placeOpenedFiles,
   readOpenedFile } from "../transfers/openedFiles.js";
 import { importSource } from "../transfers/transferFormats.js";
 import { useCitations } from "../citations/useCitations.js";
@@ -205,7 +205,6 @@ import { TOPBAR } from "./topbarItems.js";
 import { crowdOut, extensionItemId } from "./topbarLayout.js";
 import { useToolbars } from "./useToolbars.js";
 import { BarItem, barPress } from "./barPress.js";
-import { ArrangeRows, BarMenu } from "./BarMenu.jsx";
 import { BAR_WORDS } from "./barWords.js";
 import { pageHeaderPlaces } from "./pageHeaderItems.js";
 import { BarMore } from "./BarMore.jsx";
@@ -397,6 +396,8 @@ const McpAuthorization = lazySurface(() => import("../auth/McpConsent"), (m) => 
 const StandbyPage = lazySurface(() => import("../auth/StandbyPage"), (m) => m.StandbyPage);
 const ChatDock = lazySurface(() => import("../chat/ChatDock"));
 const WorkspaceVoice = lazySurface(() => import("../chat/VoiceMode.jsx"), (m) => m.WorkspaceVoice);
+const BarMenu = lazySurface(() => import("./BarMenu.jsx"), (m) => m.BarMenu);
+const ArrangeRows = lazySurface(() => import("./BarMenu.jsx"), (m) => m.ArrangeRows);
 const SettingsDialog = lazySurface(() => import("../settings/SettingsDialog"));
 const GuideOverlay = lazySurface(() => import("../guide/GuideOverlay"));
 const HelpPanel = lazySurface(() => import("../help/HelpPanel.jsx"));
@@ -448,6 +449,18 @@ const FilesWindow = lazySurface(() => import("../explorer/FilesWindow.jsx"));
 // row, and once the library is idle, since a Pencil, a key or a tour can open
 // it with no button.
 const MarkupToolbar = lazySurface(() => import("../markup/MarkupToolbar"), (m) => m.MarkupToolbar);
+
+// A press can beat the idle preload. Capture Escape and outside clicks
+// immediately, including while a voice call is listening for Escape.
+function BarMenuPending({ menu, close, failed }) {
+  const label = failed ? t("Couldn't load from the server") : t("Loading…");
+  return (
+    <ContextMenu x={menu.x} y={menu.y} flipY={menu.flipY} onClose={close} aria-label={label}>
+      <MenuItem disabled>{label}</MenuItem>
+    </ContextMenu>
+  );
+}
+
 // What a header menu opens, fetched when the pointer or focus reaches its
 // button so nothing waits on the network after the click: the account menu
 // (Settings, Help, Report a problem and, on a phone, the View rows) and the
@@ -3591,6 +3604,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     highlighterColor, highlightPresets, setHighlightPresets,
     chatEffort, setChatEffort, chatSpeed, setChatSpeed, chatFollowUpMode, setChatFollowUpMode, aiLoginCheck, setAiLoginCheck,
     voiceModeEnabled, setVoiceModeEnabled, voiceEngine, setVoiceEngine,
+    liveCheckUnanswered, setLiveCheckUnanswered,
     dictationModel, setDictationModel, dictationLang, setDictationLang,
     chatSystem, setChatSystem, agentSystem, setAgentSystem,
     metaPrompt, setMetaPrompt, citePrompt, setCitePrompt,
@@ -4713,6 +4727,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     if (!homeLoaded) return undefined;
     return whenIdle(() => {
       preloadPdfEngine(); preloadCodeHighlight(); QuickOpen.preload(); PagePicker.preload(); MarkupToolbar.preload(); preloadSvgSanitizer();
+      BarMenu.preload(); ArrangeRows.preload();
     }, 1500);
   }, [homeLoaded]);
   // What a drag on the PDF does — text selection (default) or rectangle
@@ -6425,9 +6440,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   async function importLogseq(files) {
     if (shareMode) return;
     const all = Array.from(files);
-    const pdfFile = all.find((f) => f.name.endsWith('.pdf'));
-    const ednFile = all.find((f) => f.name.endsWith('.edn'));
-    const mdFile  = all.find((f) => f.name.endsWith('.md'));
+    const pdfFile = all.find((f) => /\.pdf$/i.test(f.name));
+    const ednFile = all.find((f) => /\.edn$/i.test(f.name));
+    const mdFile = all.find((f) => /\.md$/i.test(f.name));
     if (!pdfFile || !ednFile) {
       setStatus(t("Select at least a .pdf and .edn file."));
       return;
@@ -6474,8 +6489,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     try {
       do {
         openedAgain.current = false;
-        const held = await listOpenedFiles();
-        if (held.length) await placeOpenedHeld(held);
+        for (const batch of openedBatches(await listOpenedFiles())) {
+          // A workspace switch or an import dialog takes over. The next
+          // ready page (or the dialog closing) asks for the rest.
+          if (await placeOpenedHeld(batch)) return;
+        }
       } while (openedAgain.current);
     } finally {
       openedBusy.current = false;
@@ -6515,7 +6533,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       const going = named(held.filter((f) => openedKind(f) !== "picture"));
       goTo(place.switchTo, t("{what} went into {workspace}: you can only read {readOnly}.",
         { what: going, workspace: place.switchTo.name, readOnly: workspace?.name || "" }));
-      return;
+      return true;
     }
     if (place.audience) {
       const answer = await new Promise((resolve) => setConfirmBox({
@@ -6535,19 +6553,16 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       }
       if (answer === "mine") {
         goTo(place.mine, "");
-        return;
+        return true;
       }
     }
-    await openOpenedHeld(held);
+    return openOpenedHeld(held);
   }
 
   // Read every held file, let the shell's copy go, then open each the way a
   // picked one opens. The images go first, onto the surface in view as the
   // Picture button's do, since a page the upload opens would stop their
-  // placing; with no surface in view they are named in the status. One
-  // import dialog at a time: the note apps' review (their files together,
-  // either app's) wins over a .zip's, and what none takes is named in the
-  // status.
+  // placing. Returns true when this batch opens an import dialog.
   async function openOpenedHeld(held) {
     const files = [];
     const failed = [];
@@ -6559,25 +6574,21 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const pages = files.filter((f) => openedKind(f) === "page");
     const images = files.filter((f) => openedKind(f) === "picture");
     const notes = files.filter((f) => openedKind(f) === "noteapps");
-    const archives = files.filter((f) => openedKind(f) === "archive");
+    const archive = files.find((f) => openedKind(f) === "archive");
     const unknown = files.filter((f) => !openedKind(f)).map((f) => f.name);
-    const reviewed = notes.length ? { source: "noteapps", files: notes } : null;
-    const later = reviewed ? archives : archives.slice(1);
     const unplaced = images.length && !(await pictures.placeInView(images)) ? images : [];
     if (pages.length) await uploadFiles(pages, "");
-    if (reviewed) {
-      const { source, files: picked } = reviewed;
-      const file = picked.length === 1 ? picked[0] : filesUpload(picked, t(importSource(source).label));
-      setImportReview({ source, file, folder: "" });
-    } else if (archives.length) {
-      setImportOpen({ file: archives[0] });
+    if (notes.length) {
+      const file = notes.length === 1 ? notes[0] : filesUpload(notes, t(importSource("noteapps").label));
+      setImportReview({ source: "noteapps", file, folder: "" });
+    } else if (archive) {
+      setImportOpen({ file: archive });
     }
     let note = "";
     try { note = sessionStorage.getItem(OPENED_NOTE) || ""; sessionStorage.removeItem(OPENED_NOTE); } catch {}
     const problems = [
       ...(unknown.length ? [t("Gamma does not open {names}.", { names: unknown.join(", ") })] : []),
       ...(unplaced.length ? [noSurfaceFor(unplaced)] : []),
-      ...(later.length ? [t("Open {names} again once this import is done.", { names: later.map((f) => f.name).join(", ") })] : []),
       ...(failed.length ? [t("Could not read {names}.", { names: failed.join(", ") })] : []),
     ];
     const text = [note, ...problems].filter(Boolean).join(" ");
@@ -6588,6 +6599,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       logSys(text);
       postPill("opened", { msg: text, question: true }, { after: [8000, null] });
     } else if (problems.length) setStatus(text);
+    return Boolean(notes.length || archive);
   }
   const takeOpenedRef = useRef(takeOpenedFiles);
   takeOpenedRef.current = takeOpenedFiles;
@@ -8158,7 +8170,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         setStatus(t("The app did not take {filename}.", { filename }));
         return null;
       }
-      setStatus(t("Exported {filename}", { filename: filename }));
+      setStatus(exportDownloadHint(filename));
       return filename;
     } catch (err) {
       setStatus(t("Export failed: {message}", { message: err.message }));
@@ -8194,7 +8206,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       } else pickFiles({ accept }, ([file]) => review(file));
       return;
     }
-    pickFiles({ accept: ".pdf,.edn,.md", multiple: true }, importLogseq);
+    // Files can grey out the required .edn when the picker filters extensions.
+    pickFiles({ accept: canFilterExtensions() ? ".pdf,.edn,.md" : "", multiple: true }, importLogseq);
   }
 
   // Text pasted into the "+" box, reduced to what was meant: a link copied
@@ -8322,7 +8335,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     if (!pdfUrl) { setStatus(t("No PDF open.")); return; }
     setOpenPopover(null);
     const path = pdfUrl.startsWith(API) ? pdfUrl.slice(API.length) : pdfUrl;
-    const name = `${(pageTitle || docId || "paper").replace(/[\\/:*?"<>|]/g, "_").slice(0, 80)}.pdf`;
+    const name = pdfDownloadName(pageTitle || docId || "paper");
     await downloadExport(path, name);
   }
 
@@ -10078,7 +10091,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // A native app's opened files (takeOpenedFiles), once this page is signed
   // in to a workspace it can show: at once, then on each `filesOpened`. The
   // listener returns nothing, so the shell is not kept waiting.
-  const openedReady = !shareMode && Boolean(authUser?.user) && wsReady && !workspaceUnavailable && hostOpensFiles();
+  const openedReady = !shareMode && Boolean(authUser?.user) && wsReady && !workspaceUnavailable
+    && hostOpensFiles() && !importOpen && !importReview;
   useEffect(() => {
     if (!openedReady) return undefined;
     takeOpenedRef.current();
@@ -12531,6 +12545,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           chatEffort={chatEffort} setChatEffort={setChatEffort}
           chatSpeed={chatSpeed} setChatSpeed={setChatSpeed} chatFollowUpMode={chatFollowUpMode}
           voiceModeEnabled={voiceModeEnabled} voiceEngine={voiceEngine} dictationModel={dictationModel} dictationLang={dictationLang}
+          liveCheckUnanswered={liveCheckUnanswered}
           chatSystem={chatSystem} aiInfo={aiInfo} aiInfoFailed={aiInfoFailed}
           chatContextChars={chatContextChars} setChatContextChars={setChatContextChars} multiContextChars={multiContextChars}
           openAiKeysEditor={openAiKeysEditor} preloadSettings={SettingsDialog.preload}
@@ -12771,7 +12786,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     split: paneSplit,
     guide: guide.running || !!guide.offer,
     open: openPopover,
-    active: { tasks: !!tasks.badge, inbox: inbox.unread > 0, sync: true, extensions: extensions.launchers.length > 0 },
+    active: { tasks: !!tasks.badge, inbox: inbox.unread > 0, sync: true, live: !!workspaceVoice.call, extensions: extensions.launchers.length > 0 },
   }), toolbars.room);
   const barAt = Object.fromEntries(barPlaces.map((x) => [x.id, x.at]));
   // An item has a button, on the bar or on the panes' strips; else it is a
@@ -12810,6 +12825,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     search: () => !hasButton("search") && (
       <CommandMenuItem key="search" id="app.search" ctx={appCmdRef.current} bindings={keybindings}
         onClick={() => setOpenPopover("search")} />
+    ),
+    live: () => liveLauncher && !hasButton("live") && (
+      <CommandMenuItem key="live" id={TOPBAR.item("live").command} ctx={appCmdRef.current} bindings={keybindings}
+        onPointerEnter={WorkspaceVoice.preload} onRun={() => setOpenPopover(null)} />
     ),
     share: () => !shareHasButton && (sharesPage ? commandRow("app.share") : folderShareable && (
       <MenuItem key="share" icon={LinkIcon} onClick={() => openFolderShare(folderFilter)}>{t("Share this folder")}</MenuItem>
@@ -13039,6 +13058,14 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       </span>
     ) : null),
     view: () => (hasButton("view") ? renderOverflowMenu(false) : null),
+    live: () => liveLauncher && hasButton("live") && (
+      <button className="iconBtn" type="button" aria-label={t("GPT-Live")} title={t("GPT-Live")}
+        aria-pressed={!!workspaceVoice.call} onMouseDown={keepSelection} onClick={workspaceVoice.open}
+        onPointerEnter={WorkspaceVoice.preload} onFocus={WorkspaceVoice.preload}>
+        <VoiceIcon size={16} />
+        <span className="barLabel">{t("GPT-Live")}</span>
+      </button>
+    ),
     extensions: () => (extensionsButton ? (
       <ExtensionsMenu host={extensions} launchers={launchers} top={topBar} open={openPopover === "extensions"}
         onToggle={() => setOpenPopover((p) => (p === "extensions" ? null : "extensions"))}
@@ -13197,14 +13224,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const topbarActions = (
     <>
       {barPlaces.filter((x) => x.at !== "pane").map(barItem)}
-      {liveLauncher && (
-        <button className="iconBtn" type="button" aria-label={t("GPT-Live")} title={t("GPT-Live")}
-          aria-pressed={!!workspaceVoice.call} onMouseDown={keepSelection} onClick={workspaceVoice.open}
-          onPointerEnter={WorkspaceVoice.preload} onFocus={WorkspaceVoice.preload}>
-          <VoiceIcon size={16} />
-          {isPhone && <span className="barLabel">{t("GPT-Live")}</span>}
-        </button>
-      )}
       {accountButton}
     </>
   );
@@ -13599,7 +13618,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const barTarget = {
     topbar: () => ({
       ...topBar, phone: isPhone, words: BAR_WORDS[isPhone ? "phone" : "topbar"],
-      offered: topBar.value.order.filter((id) => (id === "sync" ? syncs : !topBar.bar.item(id).account || inbox.enabled)),
+      offered: topBar.value.order.filter((id) => (id === "sync" ? syncs : id === "live" ? liveLauncher
+        : !topBar.bar.item(id).account || inbox.enabled)),
       // the extensions are rows of the account menu while their own is off the bar
       ...(extensionsButton ? null : { hideWords: { extensions: BAR_WORDS[isPhone ? "phone" : "topbar"].zones.menu[1] } }),
       own: ({ launcher }, close) => launcher && [
@@ -13898,12 +13918,20 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         <ContextMenu x={transMenu.x} y={transMenu.y} onClose={() => setTransMenu(null)} aria-label={t("Translate")}>
           {translateRows(() => setTransMenu(null))}
           <MenuDivider />
-          <ArrangeRows target={targetOf("viewer-tools")} id="translate" close={() => setTransMenu(null)} />
+          <LazyBoundary><ArrangeRows target={targetOf("viewer-tools")} id="translate" close={() => setTransMenu(null)} /></LazyBoundary>
         </ContextMenu>
       )}
       {/* A strip highlighter's menu: its look, name and place in the list. */}
-      <HighlighterMenu hl={textHighlighter} arrange={(close) => <ArrangeRows target={targetOf("viewer-tools")} id="highlighter" close={close} />} />
-      {toolbars.menu ? <BarMenu menu={toolbars.menu} target={targetOf(toolbars.menu.bar)} onClose={toolbars.closeMenu} /> : null}
+      <HighlighterMenu hl={textHighlighter} arrange={(close) => (
+        <LazyBoundary><ArrangeRows target={targetOf("viewer-tools")} id="highlighter" close={close} /></LazyBoundary>
+      )} />
+      {toolbars.menu && (
+        <LazyBoundary fallback={<BarMenuPending menu={toolbars.menu} close={toolbars.closeMenu} failed />}>
+          <React.Suspense fallback={<BarMenuPending menu={toolbars.menu} close={toolbars.closeMenu} />}>
+            <BarMenu menu={toolbars.menu} target={targetOf(toolbars.menu.bar)} onClose={toolbars.closeMenu} />
+          </React.Suspense>
+        </LazyBoundary>
+      )}
 
       <div className="workArea">
       {workspaceVoice.call && (
@@ -14657,6 +14685,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           setVoiceModeEnabled,
           voiceEngine,
           setVoiceEngine,
+          liveCheckUnanswered,
+          setLiveCheckUnanswered,
           dictationModel,
           setDictationModel,
           dictationLang,

@@ -44,13 +44,13 @@ const reader = [
   tool("go_to_pdf_page", "Jump to an absolute PDF page number, starting at 1.", "show",
     { page: positive }, ["page"], (c, { page }, signal) => c.pdf({ type: "page", page, signal })),
   tool("turn_pdf_pages", "Move relative to the current page. Negative delta moves back.", "show",
-    { delta: range(-1000, 1000) }, ["delta"], (c, { delta }, signal) => delta ? c.pdf({ type: "move", delta, signal }) : { error: "invalid" }),
+    { delta: range(-1000, 1000) }, ["delta"], (c, { delta }, signal) => c.pdf({ type: "move", delta, signal })),
   tool("scroll_pdf", "Scroll the open PDF by one or more screens.", "show",
     { direction: choice("up", "down"), screens }, ["direction"],
     (c, { direction, screens = 1 }) => c.pdf({ type: "scroll", direction, screens })),
   tool("zoom_pdf", "Change magnification. Supply percent only for percent mode.", "show",
     { mode: choice("in", "out", "fit_width", "fit_page", "percent"), percent: range(20, 800) }, ["mode"],
-    (c, { mode, percent }, signal) => mode === "percent" && !percent ? { error: "invalid" } : c.pdf({ type: "zoom", mode, percent, signal })),
+    (c, { mode, percent }, signal) => c.pdf({ type: "zoom", mode, percent, signal })),
   tool("highlight_selection", "Highlight only the live PDF text selection on explicit request. For other passages, regions or drawing, use ask_chat.", "comment",
     {}, [], (c) => c.pdf({ type: "highlight" })),
 ];
@@ -110,30 +110,51 @@ function valid(value, schema) {
   return typeof value === "string" && value.trim().length > 0 && value.length <= schema.maxLength;
 }
 
+export function validVoiceArguments(schema, args) {
+  const { properties, required } = schema.parameters;
+  if (!args || typeof args !== "object" || Array.isArray(args)
+    || required.some((k) => !Object.hasOwn(args, k))
+    || Object.entries(args).some(([k, value]) => !Object.hasOwn(properties, k) || !valid(value, properties[k]))) return false;
+  if (schema.name === "turn_pdf_pages") return args.delta !== 0;
+  if (schema.name === "zoom_pdf") return (args.mode === "percent") === Object.hasOwn(args, "percent");
+  if (schema.name === "scroll_chat" && ["top", "bottom"].includes(args.direction)) return args.screens == null;
+  if (schema.name === "find_in_pdf") return !!args.query || ["next", "previous"].includes(args.direction);
+  if (schema.name === "open_library_paper") return Object.keys(args).length === 1;
+  if (schema.name === "translate_pdf") return args.mode === "page" || args.page == null;
+  if (schema.name === "show_panel") return !args.focus || args.panel === "notes";
+  return true;
+}
+
+// Snapshot values, not a mutable context. Recheck after interpretation
+// and again after an asynchronous approval.
+export function captureVoiceTargets({ selected, recentNote, links }) {
+  const citations = JSON.stringify(links);
+  return (name, args, current) => {
+    if (name === "read_selection") return selected === current.selected;
+    if (name === "show_panel" && args.focus) return !!recentNote && recentNote === current.recentNote;
+    if (name === "list_citations" || name === "open_citation") return citations === JSON.stringify(current.links);
+    return true;
+  };
+}
+
 export async function runVoiceTool(context, call, signal, current = () => context) {
   const entry = offered(context).find((t) => t.schema.name === call.name);
   if (!entry || signal.aborted) return { error: "unavailable" };
-  const { properties, required } = entry.schema.parameters;
   let args;
   try { args = JSON.parse(call.arguments); } catch { return { error: "invalid" }; }
-  if (!args || typeof args !== "object" || Array.isArray(args)
-    || required.some((k) => !Object.hasOwn(args, k))
-    || Object.entries(args).some(([k, value]) => !Object.hasOwn(properties, k) || !valid(value, properties[k]))) return { error: "invalid" };
+  if (!validVoiceArguments(entry.schema, args)) return { error: "invalid" };
 
   let latest = context;
-  const recent = entry === panel && args.focus ? context.recentNote : null;
+  const unchanged = captureVoiceTargets(context);
   const approved = new Set();
   if (entry === controlPanel && args.action === "hide" && ["settings", "search"].includes(args.panel)) return { error: "invalid" };
-  if (entry === chatScroll && args.screens != null && ["top", "bottom"].includes(args.direction)) return { error: "invalid" };
   if (entry === panel && (args.panel === "chat" ? !context.showChat || args.focus
     : !context.openNotes || (args.focus && !context.recentNote))) return { error: "unavailable" };
   if (entry === libraryPaper) {
-    if (Object.keys(args).length !== 1) return { error: "invalid" };
     if (args.cancel) return { paperCancelled: true };
     if (args.ask) return { needsPaperTitle: true };
   }
   if (entry === translation || entry === libraryPaper) {
-    if (args.mode !== "page" && args.page != null) return { error: "invalid" };
     // One task-specific prompt covers both permissions.
     // Always confirm a whole-document job, which can incur many requests.
     const whole = args.mode === "document";
@@ -155,8 +176,8 @@ export async function runVoiceTool(context, call, signal, current = () => contex
     if (!offered(latest).includes(entry)) return { error: "unavailable" };
   }
   if (entry.permissions.some((p) => latest.permission(p) === "ask" && !approved.has(p))) return { error: "denied" };
-  if (entry === panel && (args.panel === "chat" ? !latest.showChat
-    : !latest.openNotes || (args.focus && latest.recentNote !== recent))) return { error: "unavailable" };
+  if (!unchanged(call.name, args, latest)) return { error: "unavailable" };
+  if (entry === panel && (args.panel === "chat" ? !latest.showChat : !latest.openNotes)) return { error: "unavailable" };
   const useLatest = [libraryPaper, chatScroll, panel, controlPanel].includes(entry);
   const result = await entry.run(useLatest ? latest : context, args, signal, call);
   if (!result || signal.aborted) return { error: "unavailable" };
