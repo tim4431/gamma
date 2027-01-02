@@ -87,11 +87,15 @@ needs them. What is sent is limited to what the feature requires:
   Chat works unless you mute it. Hiding the browser tab or manually
   switching documents ends the call. The browser uses the connection
   name and session duration to display an estimated voice cost. The
-  estimate and captions are temporary. Before a request goes to Gamma
-  Chat, your voice chat model can receive the current spoken request as
-  text, available view actions and the recent scroll target to identify
-  navigation commands. This check excludes the document and chat history.
-  For follow-ups, Gamma Chat can
+  estimate and captions are temporary. To identify an action, your
+  voice chat model can receive the current transcript, available action
+  and permission names, and brief status information such as the last
+  scroll target, number of paper choices or a pending approval. Gamma
+  does not attach the document, selection, candidate titles, approval
+  details or chat history to this check. If you turn on **Check unanswered
+  speech**, the same check can include otherwise unrecognized speech,
+  including small talk, when GPT-Live stays silent. The setting is off
+  by default. For follow-ups, Gamma Chat can
   receive a short excerpt of the preceding spoken exchange. Opening a
   paper by voice clears this excerpt. Gamma does not add the excerpt
   to saved chat history. Requests sent to chat use your selected

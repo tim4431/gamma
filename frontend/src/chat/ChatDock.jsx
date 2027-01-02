@@ -31,7 +31,7 @@ import { MAX_CHAT_QUOTES, addQuote, noteTitle, structuredNote, structurePrompt }
 import ChatSelectionTip from "./ChatSelectionTip.jsx";
 import ChatQueue, { FollowUpButtons } from "./ChatQueue.jsx";
 import { noteReview } from "./noteReview.js";
-import { conversationId } from "./chatPermissions.js";
+import { canOpenLibraryPaper, conversationId } from "./chatPermissions.js";
 import { useChatPermissions } from "./useChatPermissions.js";
 import ChatPermissionChip from "./ChatPermissionChip";
 import { letGoOf, stoppedRequests } from "./fetchHandoff.js";
@@ -46,7 +46,7 @@ import { rankLibraryPages } from "../library/librarySearch";
 import { filedIn, topPageOf } from "../library/libraryUtils";
 import { extensionIcon } from "../extensions/ExtensionButton";
 import { fileHash, isPdf, pageDocument, pdfFileHash } from "../documents/pageDocument.js";
-import { libraryPaper, paperNavigationRequest, paperResult } from "./voiceLibrary.js";
+import { libraryPaper, paperResult } from "./voiceLibrary.js";
 import { DEFAULT_VOICE_ENGINE, voiceEngines } from "./voiceEngines.js";
 import { ActionMenu, MenuItem, MenuScope } from "../shared/ui/Menus";
 import { backdropPress, keepSelection } from "../shared/ui/press.js";
@@ -343,7 +343,7 @@ export default function ChatDock({
   // What a message sent while a reply runs does: "steer" or "queue"
   // (Settings → AI → Chat › Sending; chat/enterKey.js followUpSteers).
   chatFollowUpMode = "steer",
-  voiceModeEnabled = true, voiceEngine = DEFAULT_VOICE_ENGINE, dictationModel, dictationLang,
+  voiceModeEnabled = true, voiceEngine = DEFAULT_VOICE_ENGINE, liveCheckUnanswered, dictationModel, dictationLang,
   chatContextChars, setChatContextChars, multiContextChars,
   // openAiKeysEditor({service, entry}?) opens Settings → AI → Models: with
   // `service` the connect dialog set to it (the setup card), with `entry`
@@ -553,7 +553,7 @@ export default function ChatDock({
   // Agent fields riding on /api/ai/chat ({} = plain chat): folder chats reach
   // the folder's pages, page chats get the read + note-block tools for their
   // own page. An attached extension needs a scope too, whatever else is off.
-  const agentPayload = (prevMessages, withExtensions = false, live = false, text = "") => {
+  const agentPayload = (prevMessages, withExtensions = false, live = false) => {
     if (!toolsEnabled) return {};
     const access = permissions.request(prevMessages, live);
     const hasTools = withExtensions || toolsForKind(chatKind).some((key) =>
@@ -568,10 +568,7 @@ export default function ChatDock({
           // This app shows a page show_page names and downloads a file
           // export starts (App's handleAgentEvent).
           shows_pages: true,
-          // A title lookup for navigation does not attach the paper. Use
-          // only the user's request, never a quote or the rewritten task.
-          opens_library_papers: !!onLibraryPaper && !readOnly
-            && (access.opens_library_papers || paperNavigationRequest(text, prevMessages.at(-1)?.actions?.at(-1))),
+          opens_library_papers: !!onLibraryPaper && !readOnly && canOpenLibraryPaper(access.permissions),
           // ... and draws the reply's plan, so the chat keeps one (chat/PlanList.jsx).
           shows_plan: true,
           // save_paper stores a paper the way the reply's Save to library does.
@@ -1520,7 +1517,7 @@ export default function ChatDock({
       files: parts.files || [],
       context_char_limit: chatContextChars,
       multi_context_char_limit: multiContextChars,
-      ...agentPayload(prevMessages, extensions.length > 0, live, text),
+      ...agentPayload(prevMessages, extensions.length > 0, live),
     };
   }
 
@@ -2021,6 +2018,8 @@ export default function ChatDock({
     return {
       live: voiceEngine === "live", papers: pickerPages, panels: !onComputer && voicePanels,
       chat,
+      intentActions: aiInfo?.voice_actions,
+      recoverUnanswered: liveCheckUnanswered,
       interpret: chat && toolsEnabled && aiInfo?.voice_intent ? (input, signal) =>
         apiJson(`${API}/ai/voice/intent`, { method: "POST", headers: JSON_HEADERS, signal,
           body: JSON.stringify({ ...input, model: voiceModel || "" }) }) : null,

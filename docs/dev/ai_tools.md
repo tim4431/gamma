@@ -2297,9 +2297,12 @@ back (`_placed_after`, [mcp.md](mcp.md) "Undoing a change").
 
 ### find_library_paper (both scopes)
 
-The signed-in app offers `find_library_paper(query)` for navigation
-requests and in Full access. ChatDock sends `opens_library_papers` with
-`shows_pages`. The server requires a personal streaming session and
+The signed-in app offers `find_library_paper(query)` when it can switch
+papers and both Search library and Show pages are enabled. Availability
+is independent of message wording, language and permission preset. This
+also covers follow-ups that give only a title. The agent is instructed to
+use it only for an explicit navigation request. ChatDock sends
+`opens_library_papers` with `shows_pages`. The server requires a personal streaming session and
 both Search library and Show pages. Each tool follows its own approval
 rule. Guests, share links, tokens, MCP, helpers and context exports do
 not receive this capability.

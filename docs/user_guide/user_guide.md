@@ -424,7 +424,9 @@ To jump to exact words, say “find the phrase sliding window”, then “next m
 
 To choose the model Gamma Chat uses for spoken questions, go to **Settings → AI → Models → [What each task uses](#what-each-task-uses) → Voice chat model**. It follows Chat by default. Agents on your computer keep their own model settings.
 
-With GPT-Live and Gamma Chat tools enabled, you can phrase a request naturally, such as “Could you take me back a couple of pages?” For requests outside the shortcuts, your voice chat model can make a short, separately billed call to identify a page turn, scroll, zoom or panel change. It receives the current words, available actions and recent scroll target. The voice cost estimate excludes this check. **Reader · AI intent** in **Voice activity** marks an action selected this way. It uses your current permissions and leaves the chat transcript alone. If Gamma can’t identify the action, rephrase it or say “ask in chat” to skip the check.
+With GPT-Live and Gamma Chat tools enabled, try “Could you take me back a couple of pages?” or “I missed the start of that reply, scroll the chat up a little.” Shortcuts such as “next page” work directly. For other requests your voice chat model can identify a reader action, suggest permission settings, or route a question to Chat. **Reader · AI intent** in **Voice activity** marks reader actions selected this way. They use your current permissions and leave the chat transcript alone. Say “ask in chat” before a question to skip this check.
+
+The intent check is a short, separately billed text request. The voice cost estimate excludes it. Gamma sends the current words, available action and permission names and a few details such as the last scroll target or the number of papers offered. It leaves out the document and chat history. Choosing a permission setting by voice always requires a separate confirmation.
 
 With GPT-Live, try “explain Figure 3”, then “just the dashed line” while Gamma AI is working. If the reply can still take your correction, it appears in the same chat. If it misses the reply, check chat and ask again.
 
@@ -470,6 +472,7 @@ Under **Settings → AI → Models → Voice** you can change four settings for 
 
 - **Voice mode** starts on. Turn it off to end the session and hide the waveform. You can still dictate and record.
 - **Voice engine** selects GPT-Live or Realtime API. Your chat model stays the same.
+- **Check unanswered speech** is off by default. Turn it on to check for missed requests when GPT-Live stays silent. This can send casual speech to the voice chat model and cost extra.
 - **Speech to text** selects the transcription model for dictation and recordings.
 - **Spoken language** applies to all three. Leave **Auto-detect** on to switch between languages as you speak. You can also pick a language or choose **Display language** to follow Gamma’s interface.
 

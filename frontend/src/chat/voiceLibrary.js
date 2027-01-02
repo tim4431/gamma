@@ -2,13 +2,6 @@ import { libraryDocument } from "../documents/library.js";
 import { isPdf, pageDocument } from "../documents/pageDocument.js";
 import { createLibraryMatcher } from "../library/librarySearch.js";
 
-// Offer Chat a title lookup on requests to navigate. This never executes a
-// command. Only the whole-utterance parser below can bypass the chat agent.
-export function paperNavigationRequest(text, previous) {
-  return /(?:打开|切换到|切到|文库|资料库|图书馆|\b(?:open|switch to|library)\b)/i.test(text)
-    || (previous?.tool === "find_library_paper" && !previous.error && (previous.hits === 0 || previous.hits > 1));
-}
-
 // A title may be split off into the caller's next turn. Without a paper
 // cue, accept "open <title>" only for an exact, available library PDF.
 function paperQuery(words, exact) {
@@ -63,7 +56,16 @@ function choiceNumber(words) {
 export function voiceLibrary() {
   let pending;
   const call = (args) => ({ name: "open_library_paper", arguments: JSON.stringify(args) });
+  const current = () => pending && performance.now() < pending.until ? pending : null;
+  const choose = (n) => ({ ...call({ query: pending.query }), [selected]: pending.choices[n - 1] || null });
   return {
+    current,
+    // The model only gets the number of choices. Resolve its ordinal
+    // against the same unexpired list, then recheck the file on opening.
+    choose(n, offered) {
+      if (!Number.isSafeInteger(n) || n < 1 || !offered?.choices?.[n - 1] || offered !== current()) return null;
+      return choose(n);
+    },
     command(text, context) {
       const words = text.normalize("NFKC").trim().replace(/\s+/g, " ").replace(/[.!。]+$/, "").trimEnd();
       const exact = (name) => {
@@ -74,10 +76,10 @@ export function voiceLibrary() {
           return item && normalized(item.title) === key;
         });
       };
-      if (pending && performance.now() < pending.until) {
+      if (current()) {
         if (/^(?:cancel|never mind|取消|算了|不用了)$/i.test(words)) return call({ cancel: "yes" });
         const n = choiceNumber(words);
-        if (n && pending.choices) return { ...call({ query: pending.query }), [selected]: pending.choices[n - 1] || null };
+        if (n && pending.choices) return choose(n);
         if (!pending.choices && /^(?:那你?快点打开|你?打开了吗[?]?|打开吧|open it|did you open it\??)$/i.test(words)) return call({ ask: "title" });
         // Repeated first part after a pause ("Transmon Qubits, transmon")
         // is a restatement only if the complete first title really exists.

@@ -3996,10 +3996,16 @@ export async function settingsScenarios(env) {
       const language = page.getByRole("button", { name: "Spoken language", exact: true });
       const choice = (name) => page.getByRole("menuitemradio", { name, exact: true });
       await row(page, "Voice mode").getByText("Voice mode requires your own OpenAI API key").waitFor();
+      const checks = page.getByRole("checkbox", { name: "Check unanswered speech", exact: true });
+      assert(!await checks.isChecked(), "unrecognized speech stays local to the call by default");
+      await checks.check();
+      await until(() => page.evaluate(() => localStorage.getItem("gamma-live-check-unanswered") === "1"),
+        { what: "opt-in saved in this browser" });
       const engine = page.getByRole("button", { name: "Voice engine", exact: true });
       await engine.click();
       assertEq(await choice("GPT-Live").getAttribute("aria-checked"), "true", "GPT-Live is the default");
       await choice("Realtime API").click();
+      assert(await checks.isDisabled(), "the opt-in is specific to GPT-Live");
       await model.click();
       await choice("whisper-1").click();
       await language.click();
@@ -4008,6 +4014,7 @@ export async function settingsScenarios(env) {
       await until(() => page.evaluate(() => localStorage.getItem("gamma-dictation-lang") === "zh"), { what: "the spoken language saved in this browser" });
       await page.goto(models);
       assertEq((await engine.innerText()).trim(), "Realtime API", "the fallback selection survives a reload");
+      assert(await checks.isChecked() && await checks.isDisabled(), "the inactive Live preference survives a reload");
       assertEq((await model.innerText()).trim(), "whisper-1", "the speech model survives a reload");
       await language.click();
       assertEq(await choice("中文").getAttribute("aria-checked"), "true", "the shared preference survives a reload");

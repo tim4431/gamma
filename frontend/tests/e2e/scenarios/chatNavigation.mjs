@@ -2194,7 +2194,7 @@ export async function chatNavigationScenarios(env) {
   // the server by a scripted stand-in model (scriptedModel), so the server's own rules decide what asks:
   // `say(text, calls, answer)` sends a message whose turn makes `calls` ([name, args], one after the other's
   // answer) and then answers `answer`; `answered(answer)` waits for that answer; `text(id)` reads a note.
-  async function reviewChat(pageId, ready, { suggestTours = false, voice = false, voiceIntent = false } = {}) {
+  async function reviewChat(pageId, ready, { suggestTours = false, voice = false, voiceIntent = false, checkUnanswered = false } = {}) {
     const me = await reviewAccount();
     const model = await scriptedModel();
     const provider = (await me.api("/api/ai/providers", { method: "POST", body: { protocol: "openai",
@@ -2211,6 +2211,7 @@ export async function chatNavigationScenarios(env) {
     try {
       if (voice) await voiceContext({ live: voice === "live",
         agent: { ctx, models: { ...await me.api("/api/ai/models"), voice_intent: voiceIntent } } });
+      if (checkUnanswered) await ctx.addInitScript(() => localStorage.setItem("gamma-live-check-unanswered", "1"));
       await ctx.addInitScript(() => localStorage.setItem("gamma-ai-login-check", "off"));
       const page = await openPage(ctx, `${server.base}/?ws=${me.ws}&page=${pageId}`);
       await page.locator(ready).first().waitFor();
@@ -3959,7 +3960,8 @@ export async function chatNavigationScenarios(env) {
     // The note is in scope for a library search, but not for a search of the PDF.
     await me.api("/api/blocks", { method: "POST", body: { parent_id: paper, content: "Sliding window note" } });
     await until(async () => (await me.api("/api/search?q=sliding")).results.length >= 3, { what: "the note and both PDF hits indexed" });
-    const chat = await reviewChat(paper, '.pdfViewer [data-page="1"] .textLayer span', { voice: "live", voiceIntent: true });
+    const chat = await reviewChat(paper, '.pdfViewer [data-page="1"] .textLayer span',
+      { voice: "live", voiceIntent: true, checkUnanswered: true });
     const { page } = chat;
     const requests = [], intents = [];
     page.on("request", (request) => {
@@ -3993,7 +3995,7 @@ export async function chatNavigationScenarios(env) {
         if (delta) {
           const check = intents.at(-1);
           assertEq(check.text, words);
-          assertEq(Object.keys(check).sort().join(), "available,model,text", "no history, selections or document");
+          assertEq(Object.keys(check).sort().join(), "available,model,permissions,text", "no history, selections or document");
           assert(check.available.includes("turn_pdf_pages") && !check.available.includes("highlight_selection"));
           await page.locator(".chatVoiceActivity summary", { hasText: "Reader · AI intent · turn_pdf_pages" }).waitFor();
         }
@@ -4003,9 +4005,12 @@ export async function chatNavigationScenarios(env) {
       assert((await delegate("unclear", "刚才那个方向再来一下")).includes("No action taken"));
       assertEq(await current.inputValue(), "1", "uncertain intent leaves the reader alone");
       await page.locator(".chatVoiceActivity summary", { hasText: "Please clarify" }).waitFor();
-      assert((await delegate("read", "Read the second page.")).includes("Sliding window method"));
+      chat.model.intent({ action: "read_pdf_page", args: { page: 2 } });
+      assert((await delegate("read", "Could I hear what is written on the second page?")).includes("Sliding window method"));
       assertEq(await current.inputValue(), "1", "reading a page leaves the reader in place");
-      assert((await delegate("find", "Find the phrase sliding window.")).includes("page=2"));
+      chat.model.intent({ action: "find_in_pdf", args: { query: "sliding window" } });
+      assert((await delegate("find", "帮忙定位一下 sliding window 这几个字")).includes("page=2"));
+      chat.model.intent({ action: "find_in_pdf", args: { direction: "next" } });
       assert((await delegate("next", "Next match")).includes("page=10"));
       await until(async () => await current.inputValue() === "10", { what: "the second match on page ten" });
       await waitForPdf(page, 10);
@@ -4024,9 +4029,23 @@ export async function chatNavigationScenarios(env) {
         "the real search defaults to this document and excludes the note");
       assert(updates.every((e) => !/sliding|pdf_page=|window note/i.test(e.content)), "raw calls and citation URLs stay out of Live");
       assert(spoken.includes("1.4%") && spoken.includes("1.18%"), "both error rates reach playback");
-      assert((await delegate("sources", "List citations")).includes("#2 p.2"));
-      assert((await delegate("open", "Open the second citation")).includes("opened=2"));
+      chat.model.intent({ action: "list_citations", args: {} });
+      assert((await delegate("sources", "刚刚的回答引用了哪几处？")).includes("#2 p.2"));
+      chat.model.intent({ action: "open_citation", args: { index: 2 } });
+      assert((await delegate("open", "带我看看你说的第二处")).includes("opened=2"));
       await until(async () => await current.inputValue() === "2", { what: "Live opens the second citation" });
+      // No delegation. A silent turn in a language outside the offline
+      // vocabulary still reaches the same endpoint with explicit opt-in.
+      chat.model.intent({ action: "turn_pdf_pages", args: { delta: -1 } });
+      const before = intents.length;
+      await page.evaluate(() => {
+        const start = Math.ceil(performance.now()) + 1000;
+        window.rt.event("session.input_transcript.delta",
+          { delta: "Retrocede una hoja, por favor", start_ms: start, end_ms: start + 300 });
+      });
+      await until(async () => await current.inputValue() === "1", { what: "a missed turn moves back one page" });
+      assertEq(intents.length, before + 1);
+      assert(intents.at(-1).recovery, "the standalone check receives the recovery hint");
       assertEq(requests.length, 1, "only the related-content question needed the agent");
       await button("End voice mode").click();
       await released(page);
@@ -4198,7 +4217,7 @@ export async function chatNavigationScenarios(env) {
     const me = await reviewAccount();
     const notes = await me.api("/api/pages", { method: "POST", body: { title: "Scoped Live edits" } });
     const note = await me.api("/api/blocks", { method: "POST", body: { parent_id: notes.id, content: "Draft A B C D E" } });
-    const chat = await reviewChat(notes.id, ".blockRowWrap", { voice: "live" });
+    const chat = await reviewChat(notes.id, ".blockRowWrap", { voice: "live", voiceIntent: true });
     const { page } = chat;
     const decisions = [], requests = [], steers = [];
     page.on("request", (req) => {
@@ -4216,9 +4235,11 @@ export async function chatNavigationScenarios(env) {
       await button("Start listening").click();
       await listening(page);
       chat.model.turn([edit(" A", " one"), edit(" B", " two"), edit(" C", " three")], "Batch complete.");
+      chat.model.intent({ action: "chat" });
       await say("batch", "分别改三次笔记");
       await approval.waitFor();
-      await say("two", "批准这两项");
+      chat.model.intent({ action: "permissions", args: { scope: "reply", count: 2, changes: [{ key: "current", mode: "allow" }] } });
+      await say("two", "连这次算在里面，接着两笔同样的修改一次放行");
       await settings.waitFor();
       assert((await settings.textContent()).includes("2 approvals"));
       assertEq(decisions.length, 0, "a proposal alone grants nothing");
@@ -4231,9 +4252,14 @@ export async function chatNavigationScenarios(env) {
       assertEq(await chat.text(note.id), "Draft one two C D E");
       assertEq(decisions.map((e) => e[1]).join(), "once,once,deny");
       chat.model.turn([edit(" D", " four")], "Fourth done.");
+      chat.model.intent({ action: "chat" });
       await say("fourth", "修改第四处");
       await approval.waitFor();
-      await say("rules", "这个聊天里允许编辑笔记和画图，高亮每次询问，关闭联网搜索");
+      chat.model.intent({ action: "permissions", args: { scope: "chat", changes: [
+        { key: "block_edit", mode: "allow" }, { key: "draw", mode: "allow" },
+        { key: "comment", mode: "ask" }, { key: "web_search", mode: "off" },
+      ] } });
+      await say("rules", "咱俩这段对话里，改笔记、作图你做主，高亮问我，联网搜就别用了");
       await settings.waitFor();
       assert((await settings.textContent()).includes("deleting"));
       assertEq(decisions.length, 3);
@@ -4241,6 +4267,7 @@ export async function chatNavigationScenarios(env) {
       await chat.answered("Fourth done.");
       await page.waitForFunction(() => window.rt.sent.some((e) => e.content === "Fourth done."));
       chat.model.turn([edit(" E", " five")], "Fifth done.");
+      chat.model.intent({ action: "chat" });
       await say("fifth", "修改第五处");
       await chat.answered("Fifth done.");
       await page.waitForFunction(() => window.rt.sent.some((e) => e.content === "Fifth done."));
@@ -4252,7 +4279,8 @@ export async function chatNavigationScenarios(env) {
       assertEq(requests.at(-1).voice_allowed.join(), "block_edit,draw");
       assertEq(decisions.map((e) => e[1]).join(), "once,once,deny,once", "the fifth edit needs no approval round trip");
       assertEq(new Set(decisions.map((e) => e[0])).size, decisions.length, "one POST per unique approval id");
-      await say("reset", "撤销这个聊天的授权");
+      chat.model.intent({ action: "permissions", args: { scope: "chat", preset: "reset" } });
+      await say("reset", "咱们这个对话还是按最初的权限来吧");
       await settings.waitFor();
       await say("confirm-reset", "确认设置");
       await settings.waitFor({ state: "hidden" });
@@ -4917,7 +4945,7 @@ export async function chatNavigationScenarios(env) {
     const source = await makePaper("Readout experiments");
     const target = await makePaper("Transmon Qubits");
     const handbook = await makePaper("Transmon Qubits handbook");
-    const chat = await reviewChat(source, '.pdfViewer [data-page="1"] .textLayer span', { voice: "live" });
+    const chat = await reviewChat(source, '.pdfViewer [data-page="1"] .textLayer span', { voice: "live", voiceIntent: true });
     const { page } = chat;
     const button = (name) => page.getByRole("button", { name, exact: true });
     const chip = (mode) => button("Permissions in this chat · " + mode);
@@ -4957,16 +4985,24 @@ export async function chatNavigationScenarios(env) {
       assertEq(actions.map((a) => a.tool).join(), "find_library_paper,show_page");
       assert(actions.every((a) => !a.error) && actions[1].show.library_paper, "an exact title outranks a related title");
       chat.model.turn([], "This is the Transmon paper.");
+      chat.model.intent({ action: "chat" });
       await say("about-target", "这篇论文讲什么？");
       await chat.answered("This is the Transmon paper.");
       await page.waitForFunction(() => window.rt.sent.some((e) => e.delegation_id === "about-target" && e.type === "session.commentary.append"));
       assertEq(requests.at(-1).page_id, target);
       assertEq(requests.at(-1).chat_key, target);
       assert(!JSON.stringify(requests.at(-1).voice_dialogue).includes("Readout experiments"));
-      await say("return", "帮我把文库里的 Readout experiments 打开一下。");
+      chat.model.intent({ action: "open_library_paper", args: { query: "Readout experiments" } });
+      await say("return", "Volvamos al artículo Readout experiments.");
       await switched(source);
       await chip("Full access").waitFor();
-      await say("direct", "你能不能帮我把 Library 里的 Transmon Qubits 这篇 paper 打开一下吗？");
+      chat.model.intent({ action: "open_library_paper", args: { ask: "title" } });
+      await say("ask-title", "换一份材料来看吧");
+      await page.waitForFunction(() => window.rt.sent.some((e) => e.delegation_id === "ask-title"
+        && e.type === "session.commentary.append" && e.content.includes("title")));
+      assertEq(new URL(page.url()).searchParams.get("block"), source, "no title yet");
+      chat.model.intent({ action: "open_library_paper", args: { query: "Transmon Qubits" } });
+      await say("direct", "Transmon Qubits");
       await switched(target);
       assertEq(requests.length, 2, "simple commands do not go through Chat");
       chat.model.turn([["find_library_paper", { query: "Transmon" }]], "Which one?");
@@ -4976,13 +5012,15 @@ export async function chatNavigationScenarios(env) {
       const list = await choices.jsonValue();
       assert(!list.includes(handbook) && !list.includes(target) && list.includes('"Transmon Qubits"'));
       assertEq(new URL(page.url()).searchParams.get("block"), target, "multiple matches do not change the reader");
-      await say("pick", list.indexOf("handbook") > list.indexOf('"Transmon Qubits"') ? "第二篇" : "第一篇");
+      const pick = list.indexOf("handbook") > list.indexOf('"Transmon Qubits"') ? 2 : 1;
+      chat.model.intent({ action: "open_library_paper", args: { pick } });
+      await say("pick", pick === 2 ? "后面那个就对了" : "前面那个就对了");
       await switched(handbook);
       assertEq(requests.length, 3, "an ordinal after a Chat lookup goes straight to the reader");
       assert(await peer.evaluate((p) => p === window.rt.peer), "the same Live call survives both routes");
       await button("End voice mode").click();
       await released(page);
-      await chat.say("Open the paper Readout experiments", [["find_library_paper", { query: "Readout experiments" }],
+      await chat.say("「Readout experiments」を表示して", [["find_library_paper", { query: "Readout experiments" }],
         ["show_page", { page_id: source }]], "Opening Readout experiments.");
       await until(() => new URL(page.url()).searchParams.get("block") === source, { what: "typed Chat opens a library paper" });
       await chip("Full access").waitFor();

@@ -68,6 +68,11 @@ export function chatPermissions(base, rules) {
   return effective;
 }
 
+// The agent may request a title lookup. Search and Show still go through
+// their own approval gates, and the match never expands the chat's scope.
+export const canOpenLibraryPaper = (permissions) =>
+  permState(permissions, "search") !== "off" && permState(permissions, "show") !== "off";
+
 // Snapshot the enabled keys at the time of consent. A tool added later or
 // switched on later in Settings does not inherit a previous Full access.
 // Presets replace individual choices and grants. They cannot turn on an
@@ -122,7 +127,6 @@ export function chatPolicy(kind, base, store, user, conversation) {
     revision: JSON.stringify([kind, permissions, rules, granted]),
     state: (key) => granted.includes(key) ? "allow" : permState(permissions, key),
     body: { permissions, granted, ...(Object.keys(review).length && { chat_review: review }),
-      ...(mode === "full" && enabled.includes("search") && enabled.includes("show") && { opens_library_papers: true }),
       paper_wait: waitsForPapers(store, user, conversation) },
   };
 }

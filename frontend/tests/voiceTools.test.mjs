@@ -88,6 +88,17 @@ test("a permission prompt cannot outlive its turn and selection text respects th
   assert.deepEqual(c.commands, []);
 });
 
+test("consent stays with the same selected text and citation while the dialog is open", async () => {
+  const c = host({ selected: "original", links: [{ pageId: "a" }], openPage: () => assert.fail("different source"),
+    permission: () => "ask", confirm(key) {
+      if (key === "read") c.context.selected = "replacement";
+      else c.context.links[0].pageId = "b";
+      return true;
+    } });
+  assert.deepEqual(await c.run("read_selection"), { error: "unavailable" });
+  assert.deepEqual(await c.run("open_citation", { index: 1 }), { error: "unavailable" });
+});
+
 test("consent cannot override a permission restricted while a prompt was open", async () => {
   const c = host({ permission: (key) => key === "show" ? "ask" : "allow", confirm: async () => true });
   const invoke = (name, args, permission) => runVoiceTool(c.context, { name, arguments: JSON.stringify(args) },

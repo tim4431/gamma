@@ -3591,6 +3591,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     highlighterColor, highlightPresets, setHighlightPresets,
     chatEffort, setChatEffort, chatSpeed, setChatSpeed, chatFollowUpMode, setChatFollowUpMode, aiLoginCheck, setAiLoginCheck,
     voiceModeEnabled, setVoiceModeEnabled, voiceEngine, setVoiceEngine,
+    liveCheckUnanswered, setLiveCheckUnanswered,
     dictationModel, setDictationModel, dictationLang, setDictationLang,
     chatSystem, setChatSystem, agentSystem, setAgentSystem,
     metaPrompt, setMetaPrompt, citePrompt, setCitePrompt,
@@ -12531,6 +12532,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           chatEffort={chatEffort} setChatEffort={setChatEffort}
           chatSpeed={chatSpeed} setChatSpeed={setChatSpeed} chatFollowUpMode={chatFollowUpMode}
           voiceModeEnabled={voiceModeEnabled} voiceEngine={voiceEngine} dictationModel={dictationModel} dictationLang={dictationLang}
+          liveCheckUnanswered={liveCheckUnanswered}
           chatSystem={chatSystem} aiInfo={aiInfo} aiInfoFailed={aiInfoFailed}
           chatContextChars={chatContextChars} setChatContextChars={setChatContextChars} multiContextChars={multiContextChars}
           openAiKeysEditor={openAiKeysEditor} preloadSettings={SettingsDialog.preload}
@@ -14657,6 +14659,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           setVoiceModeEnabled,
           voiceEngine,
           setVoiceEngine,
+          liveCheckUnanswered,
+          setLiveCheckUnanswered,
           dictationModel,
           setDictationModel,
           dictationLang,

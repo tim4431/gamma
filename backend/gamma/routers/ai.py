@@ -38,7 +38,8 @@ from ..ai_agent import AgentLoop, ApprovalGate, Conversation, Helper, PaperWait
 from ..ai_tools import extensions as extension_tools
 from ..ai_tools.base import READ_CHARS_MAX
 from ..ai_tools.prompt import AGENT_PROMPT, CITATION_PROMPT, agent_system
-from ..ai_voice import SpokenTurn, VoiceIntentRequest, navigation_intent, plan_handoff, spoken_context, voice_context
+from ..ai_voice import SpokenTurn, plan_handoff, spoken_context, voice_context
+from ..ai_voice_intent import VOICE_ACTIONS, VoiceIntentRequest, voice_intent
 from ..ai_tools.registry import (
     DATED_TOOLS,
     chat_tools,
@@ -642,6 +643,7 @@ def ai_models(request: Request):
         "realtime": voice,
         "voice_engines": ["live", "realtime"] if voice else [],
         "voice_intent": voice and rt["enabled"],
+        "voice_actions": list(VOICE_ACTIONS) if rt["enabled"] else [],
         # The connection dictation goes through with the chat model as the
         # hint (ai_settings.transcriber_of), null when none can take it:
         # the Speech to text row of Settings → AI → Models names it.
@@ -1533,7 +1535,7 @@ def ai_voice_intent(payload: VoiceIntentRequest, request: Request):
                         on_usage=ai_usage.recorder("chat", entry, rt))
 
     try:
-        return navigation_intent(payload, classify)
+        return voice_intent(payload, classify)
     except (UpstreamError, OSError, http.client.HTTPException):
         # Let the caller explicitly request Chat if this short pass failed.
         return {"action": "unavailable"}

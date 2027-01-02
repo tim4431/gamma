@@ -1,8 +1,8 @@
-// Only the caller's complete utterance can propose a change. Scope, count,
-// state and every named permission must be accounted for. No model-proposed
-// text or arguments from a tool are interpreted as a permission.
+// A draft can describe a change. Only a separate caller confirmation
+// bound to that draft, conversation and pending card can apply it.
 import { t, tn } from "../shared/i18n/i18n.js";
 import { CHAT_MODES } from "./chatPermissions.js";
+import { PERMISSION_KEYS, forExtensions, permStates } from "./chatSettings.js";
 import { permissionText } from "./toolCatalog.js";
 import { spokenNumber } from "./voiceCommands.js";
 
@@ -27,6 +27,42 @@ const groups = {
   organize: /^(?:整理文件夹|整理标签|organize folders|organize labels)$/,
   organize_delete: /^(?:删除文件夹|删除标签|delete folders|delete labels)$/,
 };
+
+// Use the actual chat catalogue, independent of the offline vocabulary.
+// Only built-in settings with an approval state can be named in a draft.
+export const voicePermissionKeys = (policy) => PERMISSION_KEYS.filter((key) =>
+  !forExtensions(key) && permStates(key).includes("ask") && policy?.accepts(key, "allow"));
+
+// Convert a model suggestion to exactly the same proposal as the picker
+// and offline parser. Do not copy model-supplied rule fields into policy.
+export function permissionDraft(args, offered, card) {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return null;
+  const { scope, preset, changes, count } = args;
+  if (scope !== "chat" && scope !== "reply") return null;
+  if (Object.hasOwn(args, "preset")) {
+    if (scope !== "chat" || Object.keys(args).length !== 2 || typeof preset !== "string") return null;
+    if (preset === "reset") return { scope, mode: "reset", keys: [] };
+    return Object.hasOwn(CHAT_MODES, preset) ? { scope, preset } : null;
+  }
+  const counted = Object.hasOwn(args, "count");
+  if (!Array.isArray(changes) || !changes.length || Object.keys(args).length !== (counted ? 3 : 2)
+    || (counted && (scope !== "reply" || !Number.isSafeInteger(count) || count < 1))) return null;
+
+  const keys = new Set(), rules = [];
+  for (const change of changes) {
+    if (!change || Object.keys(change).length !== 2) return null;
+    const { key, mode } = change;
+    if (mode !== "allow" && (scope === "reply" || !["ask", "auto", "off"].includes(mode))) return null;
+    if (scope === "reply" && key === "current" && changes.length === 1 && card?.id && offered.includes(card.perm)) {
+      return { scope, mode, keys: [card.perm], tool: card.tool, ...(counted && { count }) };
+    }
+    if (!offered.includes(key) || keys.has(key)) return null;
+    keys.add(key);
+    rules.push({ mode, keys: [key] });
+  }
+  return scope === "chat" ? { scope, changes: rules }
+    : { scope, mode: "allow", keys: [...keys], ...(counted && { count }) };
+}
 
 function words(text) {
   return text.normalize("NFKC").toLowerCase().trim().replace(/[.!。]+$/, "").trimEnd()

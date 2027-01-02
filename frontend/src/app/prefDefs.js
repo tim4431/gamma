@@ -404,6 +404,7 @@ export const PREFS = {
   // follows the interface, distinct from the default.
   voiceModeEnabled: flag("gamma-voice-mode", BROWSER, true),
   voiceEngine: pref("gamma-voice-engine", BROWSER, DEFAULT_VOICE_ENGINE, oneOf(Object.keys(VOICE_ENGINES))),
+  liveCheckUnanswered: flag("gamma-live-check-unanswered", BROWSER, false),
   dictationModel: pref("gamma-dictation-model", BROWSER, "gpt-4o-transcribe"),
   dictationLang: pref("gamma-dictation-lang", BROWSER, "auto", { parse: (raw) => raw || undefined }),
 

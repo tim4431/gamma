@@ -76,7 +76,10 @@ def test_voice_intent_is_a_bounded_tool_free_call_on_the_voice_model(client, mon
     assert r.status_code == 200
     pick = r.json()["providers"][-1]["id"] + ":navigation-model"
     assert c.put("/api/ai/models/roles", json={"voice": pick}).status_code == 200
-    assert c.get("/api/ai/models").json()["voice_intent"] is True
+    registry = c.get("/api/ai/models").json()
+    assert registry["voice_intent"] is True
+    assert {"turn_pdf_pages", "open_library_paper", "read_pdf_page", "translate_pdf"} <= set(registry["voice_actions"])
+    assert not {"ask_chat", "approve", "highlight_selection", "draw"}.intersection(registry["voice_actions"])
     payload = {"text": "你能不能往上滚动两页？", "available": ["turn_pdf_pages", "scroll_chat"], "last_scroll": "chat"}
     result = {"action": "turn_pdf_pages", "args": {"delta": -2}}
     replies = [json.dumps(result), '{"action":"chat"}', '{"action":"clarify"}',
@@ -89,6 +92,7 @@ def test_voice_intent_is_a_bounded_tool_free_call_on_the_voice_model(client, mon
         requests.append(messages)
         assert entry["id"] == pick
         assert "Interpret a spoken request" in system
+        assert "turn_pdf_pages " in system and "open_library_paper " not in system
         assert set(options) == {"max_tokens", "timeout", "on_usage"}
         assert options["max_tokens"] <= 256 and options["timeout"] <= 5
         assert callable(options["on_usage"])
@@ -98,6 +102,7 @@ def test_voice_intent_is_a_bounded_tool_free_call_on_the_voice_model(client, mon
 
     monkeypatch.setattr("gamma.routers.ai._call_ai", complete)
     for bad in ({"text": " "}, {"text": "x" * 601}, {"available": []}, {"available": ["edit_block"]},
+                {"available": ["scroll_chat"] * 2}, {"permissions": ["extension_act"]}, {"paper_choices": -1},
                 {"history": []}, {"last_scroll": "settings"}, {"pdf": "data"}, {"base_url": "http://example.invalid"}):
         assert c.post(INTENT, json={**payload, **bad}).status_code == 422
     assert c.post(INTENT, json={**payload, "model": "unknown"}).status_code == 400
@@ -110,6 +115,72 @@ def test_voice_intent_is_a_bounded_tool_free_call_on_the_voice_model(client, mon
     for _ in range(len(replies) + 1):  # malformed replies, then timeout
         assert c.post(INTENT, json=payload).json() == {"action": "unavailable"}
     assert not replies and not calls
+
+
+def test_voice_routing_exposes_only_available_controls_and_verbatim_queries():
+    from gamma.ai_voice_intent import VoiceIntentRequest, voice_intent
+
+    request = VoiceIntentRequest(text="Quisiera ver el artículo de Transmon Qubits",
+                                 available=["open_library_paper", "show_panel"], paper_choices=0)
+
+    def resolve(reply):
+        def complete(messages, system):
+            assert "open_library_paper " in system and "translate_pdf " not in system
+            assert "preset" not in system and "permission" not in json.dumps(messages)
+            assert json.loads(messages[0]["content"])["paper_choices"] == 0
+            return json.dumps(reply)
+        return voice_intent(request, complete)
+
+    title = {"action": "open_library_paper", "args": {"query": "Transmon Qubits"}}
+    assert resolve(title) == title
+    assert resolve({"action": "ignore"}) == {"action": "ignore"}
+    for bad in [{"action": "open_library_paper", "args": {"query": "other title"}},
+                {"action": "open_library_paper", "args": {"page_id": "private"}},
+                {"action": "permissions", "args": {"scope": "chat", "preset": "full"}},
+                {"action": "approve", "args": {}}, {"action": "translate_pdf", "args": {"mode": "document"}}]:
+        assert resolve(bad) == {"action": "unavailable"}
+
+
+def test_voice_replies_accept_one_fenced_object_and_reject_conflicting_actions():
+    from gamma.ai_voice_intent import VoiceIntentRequest, voice_intent
+
+    request = VoiceIntentRequest(text="往前翻两页", available=["turn_pdf_pages"])
+
+    def resolve(raw):
+        return voice_intent(request, lambda messages, system: raw)
+
+    valid = '{"action":"turn_pdf_pages","args":{"delta":-2}}'
+    assert resolve("```json\n" + valid + "\n```") == json.loads(valid)
+    for bad in ['{"action":"chat","action":"turn_pdf_pages","args":{"delta":-2}}',
+                '{"action":"turn_pdf_pages","args":{"delta":2,"delta":-2}}',
+                "I suggest " + valid, valid + valid, "```json\n" + valid + "\n```\nAnd then..."]:
+        assert resolve(bad) == {"action": "unavailable"}
+
+
+def test_permission_intent_only_returns_in_scope_proposals():
+    from gamma.ai_voice_intent import VoiceIntentRequest, voice_intent
+
+    def propose(args, **state):
+        request = VoiceIntentRequest(text="For these next two changes don't interrupt me",
+                                     available=[], permissions=["block_edit", "draw"], **state)
+        reply = {"action": "permissions", "args": args}
+        return voice_intent(request, lambda messages, system: json.dumps(reply))
+
+    same = {"key": "current", "mode": "allow"}
+    draw = {"key": "draw", "mode": "ask"}
+    batch = {"scope": "reply", "count": 2, "changes": [same]}
+    waiting = {"active_reply": True, "pending_approval": True}
+    assert propose(batch, **waiting)["args"] == batch
+    assert propose({"scope": "chat", "preset": "auto"})["args"]["preset"] == "auto"
+    assert propose({"scope": "chat", "changes": [draw]})["args"]["changes"] == [draw]
+    assert propose(batch)["action"] == "unavailable"
+    assert propose(batch, active_reply=True)["action"] == "unavailable"
+    for bad in [{**batch, "count": True}, {**batch, "count": 0}, {**batch, "scope": "chat"},
+                {**batch, "changes": [draw]}, {"scope": "chat", "changes": [draw, draw]},
+                {"scope": "chat", "changes": [{"key": "delete", "mode": "allow"}]},
+                {"scope": "chat", "preset": "full", "changes": [draw]},
+                {"scope": "chat", "preset": "full", "confirm": True}]:
+        assert propose(bad, **waiting) == {"action": "unavailable"}
 
 
 def test_shared_keys_and_compatible_gateways_cannot_start_calls(client, calls, monkeypatch):
