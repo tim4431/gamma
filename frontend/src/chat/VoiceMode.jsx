@@ -12,7 +12,8 @@ import { LIVE_INITIAL_SECONDS, LIVE_RATES } from "./liveUsage.js";
 import { fmtCost, fmtPrice } from "./tokenUsage.js";
 import { askVoiceAgent } from "./voiceCommands.js";
 import { realtimeTurns } from "./realtimeTurns.js";
-import { recentSources, runVoiceTool, voiceTools } from "./voiceTools.js";
+import { runVoiceTool, voiceTools } from "./voiceTools.js";
+import { voiceChatControls } from "./voiceChatControls.js";
 import { activityRow, latestActivity, VoiceActivity } from "./VoiceActivity.jsx";
 import LiveDock from "./LiveDock.jsx";
 import VoiceOrb from "./VoiceOrb.jsx";
@@ -46,7 +47,7 @@ export function WorkspaceVoice({ call }) {
 
 export default function VoiceMode({ settings, engines, openSettings, channel, slot, title: locationLabel, reveal, pdfRef, onAsk, onSteer, onSave, onReceipt,
   needsChat, context, computer, chatAvailable, onEnd, conversation, stop, busy, last, failed, onVoiceApproval, approvalAnswered,
-  permissionChip, permissionRevision, scope, scopeReady, cursor, messages }) {
+  permissionChip, permissionRevision, scope, scopeReady, cursor, chatControls }) {
   const live = settings.voiceEngine === "live";
   const onPdf = pdfRef && ((command) => runVoiceReader(pdfRef, command));
   const engine = VOICE_ENGINES[settings.voiceEngine];
@@ -108,8 +109,8 @@ export default function VoiceMode({ settings, engines, openSettings, channel, sl
     needsChat: (text) => needsChat || askVoiceAgent(text, actions.context()),
     tools: () => voiceTools(actions.context()),
     context: () => ({
-      ...context(live ? (card) => turns.current?.readerApproval(card) : null),
-      scopeReady, pdf: onPdf, links: recentSources(messages),
+      ...context(), scopeReady, pdf: onPdf,
+      ...voiceChatControls(chatControls, live ? (card) => turns.current?.readerApproval(card) : null),
     }),
     invoke: (item, signal) => pending.current?.confirming ? { error: "awaitingConfirmation" }
       : runVoiceTool(actions.context(), item, signal, actions.context),
@@ -150,7 +151,7 @@ export default function VoiceMode({ settings, engines, openSettings, channel, sl
         // A computer agent has its own permission system. Confirm the
         // reconstructed request before giving it to that agent.
         if (request.confirming) {
-          const approved = await context().confirm("computer", request.controller.signal, text);
+          const approved = await actions.context().confirm("computer", request.controller.signal, text);
           request.confirming = false;
           if (!approved) {
             request.problem = t("declined");
@@ -313,13 +314,12 @@ export default function VoiceMode({ settings, engines, openSettings, channel, sl
         <div>{issue || (live
           ? t("GPT-Live receives audio, requested passages, tool status and short answers. The mic stays on while chat works. Captions are temporary.")
           : t("OpenAI Realtime receives live audio and chat answers for playback. API charges apply."))}</div>
-        {!issue && live && <div>{t("Personal OpenAI API · {active}/min active, {standby}/min on standby. The first {seconds} seconds are prepaid. Muting doesn’t stop billing.", {
-          active: fmtPrice(LIVE_RATES.active), standby: fmtPrice(LIVE_RATES.standby), seconds: LIVE_INITIAL_SECONDS,
-        })}</div>}
-        {!issue && live && <div>{t("Try “next page”, “enable translation” or “open the paper …”. Say “approve once” or “deny” for a pending action.")}</div>}
         {!issue && <div>{live && !chatAvailable ? t("Choose a chat model for document questions and edits.")
           : live ? t("GPT-Live can send your latest request to the voice chat model to identify the action. Gamma Chat can receive recent excerpts and save document requests. Intent checks and chat calls are billed separately.")
           : t("Voice mode can share requested passages with OpenAI. Document questions and edits use your chat model and its tool permissions.")}</div>}
+        {!issue && live && <div className="chatVoiceRates">{t("Personal OpenAI API · {active}/min active, {standby}/min on standby. The first {seconds} seconds are prepaid. Muting doesn’t stop billing.", {
+          active: fmtPrice(LIVE_RATES.active), standby: fmtPrice(LIVE_RATES.standby), seconds: LIVE_INITIAL_SECONDS,
+        })}</div>}
         <div className="chatVoiceActions">
           {openSettings ? (
             <button type="button" className="uiBtn sm" onClick={() => { actions.end(); openSettings("ai"); }}>{t("Open settings")}</button>

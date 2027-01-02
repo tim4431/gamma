@@ -1696,6 +1696,11 @@ timestamp. The drawer shows both captions, the document, automatic cursor
 context, activity and the connection's billing breakdown. Moving the
 composer's existing cursor chip keeps the same removal action. A pending
 decision, stop action or latest failure stays visible outside the drawer.
+Keep transcript navigation, citation and note lookup and voice confirmation
+dialogs in `chat/voiceChatControls.js`, loaded with `VoiceMode`. After
+revealing a hidden transcript, recheck the chat key and abort signal
+before scrolling. A reader confirmation belongs to its rendered dialog
+and, for a highlight, to the selection captured when it opened.
 
 Settings → AI → Models → Voice stores `voiceModeEnabled`, `voiceEngine`
 and `liveCheckUnanswered` in this browser. `chat/voiceEngines.js` defaults to GPT-Live. Keep saved

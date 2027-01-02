@@ -18,6 +18,13 @@
   line-height: var(--lh-ui);
 }
 .chatVoiceIntro { flex-direction: column; }
+.chatVoiceRates {
+  padding: var(--space-4) var(--space-5);
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  background: var(--bg-block);
+  border-radius: var(--radius-md);
+}
 /* Leave room for the approval card or chat steps even in a bottom pane. */
 .chatComposer:has(.chatVoiceLive, .chatVoiceIntro) {
   max-height: max(4rem, 70%);
@@ -171,14 +178,14 @@
 .chatVoiceLine .chatSelChipText { padding: 0; }
 .chatVoiceLatest { flex: 1; color: var(--text-primary); }
 .chatVoiceLatest svg { color: var(--text-secondary); }
-/* Keep the newest words in view as the transcript grows. */
+/* Truncate at the start, even if the final wrapped line would only hold
+   a word. The bdi keeps punctuation and mixed scripts in reading order. */
 .chatVoiceLatest span {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  max-height: 1lh;
+  direction: rtl;
+  text-align: left;
+  white-space: nowrap;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
 }
 .chatVoiceDetails:not([hidden]) {
   display: flex;
@@ -195,7 +202,9 @@
   overflow-wrap: anywhere;
 }
 .chatVoiceDetails > * { flex: none; }
-.chatVoiceUsage { font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
+.chatVoiceUsage { font-variant-numeric: tabular-nums; }
+.chatVoiceUsage strong { display: block; margin-bottom: var(--space-2); }
+.chatVoiceUsage > div:last-child { margin-top: var(--space-2); font-size: var(--fs-2xs); }
 .chatVoiceDetails > :not(:first-child):is(.chatVoiceUsage, .chatVoiceActivity) {
   border-top: 1px solid var(--border-subtle);
   padding-top: var(--space-4);

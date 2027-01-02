@@ -4645,8 +4645,11 @@ export async function chatNavigationScenarios(env) {
   });
 
   await step("chat navigation: voice mode participates in the top bar menu, keyboard and account fallback", async () => {
-    const { ctx, offers } = await voiceContext({ live: true });
-    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}`);
+    await server.manage("create-user", "live-toolbar", "live-toolbar-pw");
+    const user = await new Account(server, "live-toolbar", "live-toolbar-pw").login();
+    const ctx = await user.context(browser);
+    const { offers } = await voiceContext({ live: true, agent: { ctx, models: FAKE_AI_MODELS } });
+    const page = await openPage(ctx, `${server.base}/?ws=${user.ws}`);
     try {
       const bar = page.locator('.topbar:has([data-guide="header.account"])');
       const launcher = bar.getByRole("button", { name: "GPT-Live", exact: true });
@@ -4671,15 +4674,26 @@ export async function chatNavigationScenarios(env) {
       await launcher.waitFor({ state: "detached" });
       await bar.locator('[data-guide="header.account"]').click();
       const inAccount = page.locator('[data-command="app.workspaceVoice"]');
-      await inAccount.waitFor();
-      assert(await inAccount.isEnabled(), "the hidden command is available from the account menu");
-      await page.keyboard.press("Escape");
+      await inAccount.click();
+      await page.locator(".chatVoiceIntro").waitFor();
+      await page.getByRole("button", { name: "End voice mode" }).click();
+      await page.locator(".chatVoiceIntro").waitFor({ state: "detached" });
       await bar.locator('[data-guide="header.home"]').click({ button: "right" });
       const item = page.getByRole("menuitemcheckbox", { name: "GPT-Live", exact: true });
       assertEq(await item.getAttribute("aria-checked"), "false");
       await item.click();
       await launcher.waitFor();
       await page.keyboard.press("Escape");
+      await launcher.click({ button: "right" });
+      await menu.getByRole("menuitemradio", { name: "During a call", exact: true }).click();
+      await launcher.waitFor({ state: "detached" });
+      await bar.locator('[data-guide="header.account"]').click();
+      await inAccount.click();
+      await launcher.waitFor();
+      assertEq(await launcher.getAttribute("aria-pressed"), "true", "the launcher follows an open call");
+      await launcher.click({ button: "right" });
+      await menu.getByRole("menuitemradio", { name: "Always", exact: true }).click();
+      await page.getByRole("button", { name: "End voice mode" }).click();
       await launcher.click({ button: "right" });
       await row("Customize top bar…").click();
       await until(() => page.evaluate(() => document.activeElement?.dataset.setting === "GPT-Live"), { what: "GPT-Live's tile focused" });
@@ -4853,6 +4867,9 @@ export async function chatNavigationScenarios(env) {
     const user = await new Account(server, "task-zh", "task-zh-pw").login();
     await user.api("/api/prefs/profile", { method: "PATCH", body: { set: { language: "zh" } } });
     const notes = await user.api("/api/pages", { method: "POST", body: { title: "原子态探测" } });
+    await user.api(`/api/pages/${notes.id}/ops`, { method: "POST", body: { client: "e2e", ops: [
+      { op: "insert", id: "liveCursor", parent: notes.id, position: "a0", content: "图 2(a) 的横坐标和存活概率" },
+    ] } });
     const task = "核对论文中 SDB 的首次定义，查看该段是否标注了引文，并在参考文献中确认出处。";
     const text = "那它的出处在哪儿？";
     await user.api(`/api/chats/${notes.id}`, { method: "PUT", body: { messages: [
@@ -4877,6 +4894,8 @@ export async function chatNavigationScenarios(env) {
       if (flags.keep) await bubble.screenshot({ path: `${server.dir}/live-task-expanded-zh.png`, animations: "disabled" });
       await toggle.press("Space");
       await bubble.locator(".chatLiveOriginal").waitFor({ state: "detached" });
+      await page.locator('.blockRowWrap[data-block-id="liveCursor"] .blockBody').click({ position: { x: 8, y: 8 } });
+      await page.locator(".chatSelChip.isCursor").waitFor();
       // No hover or focus preload on a touchscreen.
       const button = (name) => page.getByRole("button", { name, exact: true });
       await button("开启语音对话").evaluate((element) => element.click());
@@ -4886,12 +4905,49 @@ export async function chatNavigationScenarios(env) {
       await listening(page);
       const call = page.locator(".chatVoiceLive");
       await call.getByText("待机中 · 说话唤醒").waitFor();
+      const composer = page.locator(".chatComposer", { has: call });
+      await call.locator(".chatVoiceLine .chatSelChip.isCursor").waitFor();
       await button("通话详情").click();
+      await call.locator(".chatVoiceDetails .chatSelChip.isCursor").waitFor();
       await call.getByText("个人 API · Lab OpenAI").waitFor();
       await call.getByText(/预付的 15 秒.*仅估算语音费用/).waitFor();
       await call.getByText(/活跃计费时长/).waitFor();
       assert(await call.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "cost details fit the narrow Chinese dock");
       if (flags.keep) await call.screenshot({ path: `${server.dir}/live-cost-zh.png`, animations: "disabled" });
+      await button("通话详情").click();
+      for (const width of [560, 400, 320, 260]) {
+        const sash = await page.locator('[data-panel-id="slot-center"] + .sash').boundingBox();
+        const x = sash.x + sash.width / 2, y = sash.y + sash.height / 2;
+        const delta = (await composer.boundingBox()).width - width;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + delta, y, { steps: 4 });
+        await page.mouse.up();
+        await until(async () => Math.abs((await composer.boundingBox()).width - width) < 3, { what: "resizing the chat panel" });
+        await page.evaluate((w) => {
+          document.documentElement.dataset.theme = w === 320 ? "gamma-dark" : "gamma-light";
+          document.documentElement.dataset.scheme = w === 320 ? "dark" : "light";
+          window.rt.event("session.output_transcript.delta", {
+            delta: "图中的光束失谐以未受光阱影响的原子共振频率为基准。", start_ms: 10000 - w * 10, end_ms: 10200 - w * 10,
+          });
+        }, width);
+        await call.locator(".chatVoiceLatest").waitFor();
+        await call.locator(".chatVoiceStatus", { hasText: "正在朗读" }).waitFor();
+        const fits = await call.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          const line = el.querySelector(".chatVoiceLatest span");
+          return el.scrollWidth <= el.clientWidth + 1 && box.height <= 80
+            && getComputedStyle(line).whiteSpace === "nowrap"
+            && el.querySelector(".chatSelChipClose")
+            && [...el.querySelectorAll("button")].every((b) => b.getBoundingClientRect().right <= box.right + 1);
+        });
+        if (flags.keep) await composer.screenshot({ path: `${server.dir}/live-${width}-zh.png`, animations: "disabled" });
+        assert(fits, `live controls fit with a caption and cursor at ${width}px`);
+      }
+      await call.locator(".chatSelChipClose").click();
+      assertEq(await composer.locator(".chatSelChip.isCursor").count(), 0, "the compact chip still opts out");
+      await button("通话详情").click();
+      assertEq(await call.locator(".chatSelChip.isCursor").count(), 0, "opening the details keeps the opt-out");
       await button("结束语音对话").click();
       await released(page);
       assertNoProblems(page);

@@ -102,7 +102,6 @@ import { GAMMA, agentChoice, agentLabel, asksNewChat, gammaAgent, newChatQuestio
 import { canRecord, createRecorder, gestureContext } from "../recording/recorder.js";
 import { LazyBoundary, lazySurface } from "../shared/ui/lazy.jsx";
 import { voiceTaskOf } from "./liveDialogue.js";
-import { recentNote, scrollTranscript } from "./voicePanels.js";
 import { transcribeSpeech } from "./voiceRecording.js";
 import { transcriptionLanguage } from "../recording/recording.js";
 import { HelpButton } from "../help/HelpButton.jsx";
@@ -274,28 +273,6 @@ function ChatSetupCard({ info, isAdmin, onConnect, openSettings, intent, agents 
       ) : null}
     </div>
   );
-}
-
-// A DOM Range moves when the document changes. Remember its actual
-// endpoints and text so a new selection cannot inherit voice consent.
-function voiceSelection() {
-  const selection = window.getSelection();
-  if (!selection || selection.isCollapsed) return null;
-  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
-  const passage = selection.toString();
-  const unchanged = () => selection.anchorNode === anchorNode && selection.anchorOffset === anchorOffset
-    && selection.focusNode === focusNode && selection.focusOffset === focusOffset && selection.toString() === passage;
-  // WebKit clears the PDF selection when Cancel takes focus. Restore it
-  // only across that synchronous focus change, never at approval time.
-  function focusCancel(button) {
-    if (!button) return;
-    const keep = unchanged();
-    button.focus({ preventScroll: true });
-    if (keep && !selection.rangeCount && anchorNode.isConnected && focusNode.isConnected) {
-      selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
-    }
-  }
-  return { unchanged, focusCancel };
 }
 
 // The stored file of a page's PDF (a copy's is its original's), "" for one
@@ -2012,7 +1989,7 @@ export default function ChatDock({
       if (voiceDestination.current === target && (!opened || id === chatKey)) voiceDestination.current = null;
     }
   }
-  function voiceContext(readerApproval) {
+  function voiceContext() {
     const chat = !onComputer && canTakeQueued && voiceRole?.state !== "missing";
     return {
       live: voiceEngine === "live", papers: pickerPages, panels: !onComputer && voicePanels,
@@ -2029,18 +2006,8 @@ export default function ChatDock({
           && !answeredApprovals.has(id) && !decidingApprovals.current.has(id),
       } : null,
       openPaper: onLibraryPaper && !onComputer && !readOnly && !replying ? openChatPaper : null,
-      recentNote: focusedBlockId && !onComputer ? recentNote(transcriptMessages, focusedBlockId) : null,
       openNotes: focusedBlockId && !onComputer ? onVoiceNotes : null,
       showChat: reveal && (() => { reveal(); return { panel: "chat" }; }),
-      scrollChat: async (args, signal) => {
-        if (!active && reveal) {
-          reveal();
-          // Let the dock unfold or switch tabs before measuring its viewport.
-          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        }
-        if (signal.aborted || chatKeyRef.current !== chatKey) return { error: "unavailable" };
-        return scrollTranscript(chatScrollRef.current, chatStickRef, args);
-      },
       back: onVoiceBack, openPage: onOpenPage,
       selected: [...pdfSelections, cursorChip?.sel]
         .filter((s) => s?.text && s.kind !== "ink").map((s) => s.text).join("\n"),
@@ -2049,53 +2016,6 @@ export default function ChatDock({
       customPrompt: !!(chatSystem?.trim() || (toolsEnabled && agentSystem?.trim())),
       readLimit: agentReadChars,
       permission: (key) => toolsEnabled ? permissions.state(key) : "off",
-      confirm: (key, signal, text) => new Promise((resolve) => {
-        const selection = key === "comment" ? voiceSelection() : null;
-        if ((key === "comment" && !selection) || signal.aborted) { resolve(false); return; }
-        let release, settled = false;
-        const close = () => askConfirm((box) => box === prompt ? null : box);
-        const abort = () => { close(); done(false); };
-        const done = (ok) => {
-          settled = true;
-          release?.();
-          signal.removeEventListener("abort", abort);
-          resolve(ok);
-          return ok;
-        };
-        // Bind voice to this rendered reader dialog only. A superseding
-        // dialog, a cancelled command or a computer prompt cannot inherit it.
-        const bind = (button) => {
-          release?.();
-          if (!button || settled) return;
-          if (selection) selection.focusCancel(button);
-          else button.focus({ preventScroll: true });
-          release = readerApproval({
-            key: text || key,
-            decide(decision) {
-              if (settled || signal.aborted || !button.isConnected) return false;
-              close();
-              if (decision === "once") return prompt.onConfirm();
-              prompt.onCancel();
-              return true;
-            },
-          });
-        };
-        const prompt = {
-          title: t("Voice mode"),
-          keepSelection: !!selection, focusCancel: readerApproval && key !== "computer" ? bind : selection?.focusCancel,
-          message: key === "computer" ? t("Send this spoken request to {agent}? “{text}”", { agent: agent.label, text })
-            : text === "translate_pdf" ? t("Allow voice mode to control PDF translation using your translation settings?")
-            : text === "translate_pdf_document" ? t("Translate the entire PDF with your translation settings? Charges may apply.")
-            : text === "workspace_ui" ? t("Allow voice mode to control the requested panel?")
-            : text === "open_library_paper" ? t("Allow voice mode to open the requested paper in your library?")
-            : key === "comment" ? t("Highlight the selected text in this PDF?")
-            : key === "show" ? t("Allow voice mode to change your reading position or zoom?")
-            : t("Allow voice mode to send the requested reading context to OpenAI?"),
-          onConfirm: () => done(!selection || selection.unchanged()), onCancel: () => done(false),
-        };
-        signal.addEventListener("abort", abort, { once: true });
-        askConfirm(prompt);
-      }),
     };
   }
   // Realtime already answered this turn. Save it with the same optimistic
@@ -3070,7 +2990,12 @@ export default function ChatDock({
             {t("Cancel")}
           </button>}>
             <VoiceView channel={channel} destination={voiceDestination} pdfFile={pdfFile} url={doc?.url} agentId={agent.id}
-              settings={voiceSettings} engines={engines} cursor={liveCursor} messages={transcriptMessages}
+              settings={voiceSettings} engines={engines} cursor={liveCursor}
+              chatControls={{
+                messages: transcriptMessages, notePageId: !onComputer && focusedBlockId,
+                askConfirm, agentLabel: agent.label, reveal: !active && reveal,
+                viewport: () => chatKeyRef.current === chatKey && { box: chatScrollRef.current, stick: chatStickRef },
+              }}
               reveal={!active ? reveal : null} title={pageTitle}
               scope={chatKey} scopeReady={loadedFor === chatKey}
               computer={onComputer} chatAvailable={!!(onComputer || (canTakeQueued && voiceRole?.state !== "missing"))} pdfRef={voicePdfRef}

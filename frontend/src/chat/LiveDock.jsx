@@ -31,8 +31,9 @@ export default function LiveDock({ engine, label, level, muted, usage, price, lo
   const caption = caller ? captions.input : captions.output;
   const Speaker = caller ? MicIcon : VoiceIcon;
   const latest = latestActivity(activity);
-  const failures = activity.filter((item) => item.failed).length;
+  const failures = React.useMemo(() => activity.filter((item) => item.failed).length, [activity]);
   const warning = failures > 0 && (latest?.failed ? latest.message : t("{n} failed earlier", { n: failures }));
+  const meter = usage && fmtClock(usage.elapsed * 1000) + " · " + price;
   const target = locationLabel && <span className="chatVoiceTarget" title={locationLabel}>
     <FileIcon size={14} /><span>{locationLabel}</span>
   </span>;
@@ -49,6 +50,7 @@ export default function LiveDock({ engine, label, level, muted, usage, price, lo
           </div>}
           <VoiceActivity rows={activity} inline />
           {usage && <LiveUsage usage={usage} />}
+          {!activity.length && !caption && <div>{t("Try “next page”, “enable translation” or “open the paper …”. Say “approve once” or “deny” for a pending action.")}</div>}
         </>}
       </div>
       {captions.reader && <div className="chatVoiceTask" role="status">{t("Reader")} · {captions.reader}</div>}
@@ -63,7 +65,7 @@ export default function LiveDock({ engine, label, level, muted, usage, price, lo
       </div>}
       <div className={"chatComposerBar chatVoice" + (muted ? " muted" : "")}>
         <button type="button" className="chatVoiceSummary" aria-label={t("Call details")}
-          title={warning || t("Call details")} aria-description={warning || label}
+          title={warning || t("Call details")} aria-description={[label, meter, warning].filter(Boolean).join(" · ")}
           aria-expanded={open} aria-controls={detailsId} onMouseDown={keepSelection} onClick={() => setOpen(!open)}>
           <VoiceOrb level={level} still={muted} />
           <span className="chatVoiceStatus">
@@ -71,7 +73,7 @@ export default function LiveDock({ engine, label, level, muted, usage, price, lo
             {warning && <AlertCircleIcon className="chatVoiceIssue" size={14} />}
             <Chevron size={14} />
           </span>
-          {usage && <span className="chatVoicePrice">{fmtClock(usage.elapsed * 1000)} · {price}</span>}
+          {meter && <span className="chatVoicePrice">{meter}</span>}
         </button>
         {children}
       </div>
@@ -79,7 +81,7 @@ export default function LiveDock({ engine, label, level, muted, usage, price, lo
         {cursor || (!caption && target)}
         {caption && <span className="chatVoiceLatest" title={caption}>
           <Speaker size={14} aria-label={caller ? t("You") : engine} />
-          <span>{caption}</span>
+          <span><bdi>{caption}</bdi></span>
         </span>}
       </div>}
     </section>
