@@ -56,14 +56,10 @@ export function useIsPhone() {
   return UA_MOBILE || mqPhone;
 }
 
-// Keep a visited overlay mounted for its scroll position and draft. A
-// call can also arrive from the desktop when the window gets narrower.
-// A phone's explicit Close still hangs up even though the overlay stays.
+// Keep a visited overlay mounted for its scroll position and draft.
 export function usePhonePanels(isPhone) {
   const [phonePanel, setPhonePanel] = useState(null);
   const seen = useRef({});
-  const [liveCall, setLiveCall] = useState(null);
   if (isPhone && phonePanel) seen.current[phonePanel] = true;
-  if (isPhone && liveCall) seen.current.chat = true;
-  return { phonePanel, setPhonePanel, phoneSeen: seen.current, liveCall, setLiveCall };
+  return { phonePanel, setPhonePanel, phoneSeen: seen.current };
 }

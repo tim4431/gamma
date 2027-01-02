@@ -122,6 +122,11 @@ keeps `skill: {id, name, args}` and is read with its mention put back. Its
 title is `skills.title`'s, the message's first line that is not a quote
 ([skills.md](skills.md#titles-and-exports)).
 
+When GPT-Live includes a distinct task with a spoken question, `voiceTask`
+holds the task shown in the bubble and `text` holds the original transcript.
+Both travel with the saved message. The temporary voice dialogue stays out
+of the stored conversation. Messages without a task still show `text`.
+
 - **New chat** (+ in the header) archives the conversation: it POSTs
   `/chat-history/archive` `{bucket, messages, title, updated_at}`, which
   files it into history, clears the active row and answers with the entry's
@@ -244,6 +249,8 @@ sent ([ai.md](ai.md#exporting-the-context)).
   reply's Markdown. A failed reply is one line with its error, and a reply
   that broke off says so. Reasoning, tool output, approvals and usage are
   left out: they aren't part of the conversation as read.
+- **Spoken questions.** If a question includes `voiceTask`, the transcript
+  labels the task and the caller's original words separately under **You**.
 - **The pictures.** Every picture is read or drawn now in the request's
   workspace, the way the chat shows it (`ai_pictures.picture_at`). That
   covers a message's stored uploads, its PDF regions, an older chat's data

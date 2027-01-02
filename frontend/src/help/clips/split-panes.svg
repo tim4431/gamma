@@ -11,7 +11,7 @@
        strip (workspace.css .tabGroup.framed.live). A click on Report's page makes the right pane live: the line
        moves, and the left pane's open tab, Paper, reads quieter
        (.tabGroup:not(.live) .tab.active). The Draft tab is pressed and dragged across: it lifts as the
-       drag image, the right strip shows where it will go (.tab.dropAfter),
+       drag image, the right strip shows where it will go (.tabInsertion),
        and on the drop it opens there (moveTab); the live pane, already the
        right one, keeps the line. The pointer comes to rest in the left
        pane's free margin, off both pages, the right pane and its strip.

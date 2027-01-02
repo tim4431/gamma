@@ -55,6 +55,12 @@
   [data-scrollbar="room"] ::-webkit-scrollbar-thumb:hover { background-color: var(--scrollbar-thumb-hover); }
 }
 
+/* Keep text wrapping and row actions in place as a pane starts or stops
+   scrolling. Overlay scrollbars leave the full width available. */
+:is(.blockList, .chatMessages, .commentsPanel, .filesPanel, .folderBrowserTree, .highlightList, .pdfOutline) {
+  scrollbar-gutter: stable;
+}
+
 /* Shared visual primitives. Components keep their layout and sizing rules,
    while these groups own the recurring surface, field, and hover language. */
 :is(.plainTip, .popover, .ctxMenu, .refPopup, .pdfNoteTip, .hlReviewCard, .linkPreview, .mathPreviewTip, .latexAcPopup, .slashMenu, .chatMentionPicker, .citePreview, .selTools) {
@@ -461,14 +467,18 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   min-width: 0;
 }
 
+.blockChildren, .blockDropPreview, .dropIndicator {
+  /* Each level measures its own remaining column. The first-child slot
+     and an actual branch have the same containing width. A fixed object
+     indicator gets the width of its target row instead of the viewport. */
+  --note-indent: clamp(calc(var(--space-5) + var(--space-1)),
+    calc(var(--branch-width, 100%) * 0.1 - var(--space-5)),
+    calc(var(--space-7) + var(--space-1)));
+}
 .blockList {
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
-  /* Reserve the scrollbar's space even while nothing scrolls, so the layout
-     (the home library's right-aligned toolbar especially) doesn't shift when
-     the scrollbar appears. */
-  scrollbar-gutter: stable;
   min-height: 0;
   padding: var(--space-5) var(--space-5) calc(var(--space-7) + var(--space-5));
   /* a row scrolled into view keeps the list's own margin over it */
@@ -491,10 +501,12 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 :is(.sortableBlockWrap, .blockRowWrap)[data-line="2"] { --row-line: calc(var(--fs-body) * var(--text-scale, 1) * 1.15 * 1.3); }
 :is(.sortableBlockWrap, .blockRowWrap)[data-line="3"] { --row-line: calc(var(--fs-body) * var(--text-scale, 1) * 1.05 * 1.45); }
 :is(.sortableBlockWrap, .blockRowWrap)[data-line="meta"] { --row-line: var(--lh-caption); }
-/* A heading stands closer to what it heads than to what came before. */
-:is(.sortableBlockWrap, .blockRowWrap)[data-line="1"]:not(:first-child) { margin-top: calc(var(--space-6) + var(--space-2)); }
-:is(.sortableBlockWrap, .blockRowWrap)[data-line="2"]:not(:first-child) { margin-top: var(--space-6); }
-:is(.sortableBlockWrap, .blockRowWrap)[data-line="3"]:not(:first-child) { margin-top: var(--space-4); }
+/* Keep the first heading flush, even when a temporary drop slot moves
+   above it. Only the space before a new section grows. */
+:is(.sortableBlockWrap, .blockRowWrap)[data-line="1"]:not(:first-child) { margin-top: var(--space-7); }
+:is(.sortableBlockWrap, .blockRowWrap)[data-line="2"]:not(:first-child) { margin-top: calc(var(--space-6) + var(--space-2)); }
+:is(.sortableBlockWrap, .blockRowWrap)[data-line="3"]:not(:first-child) { margin-top: var(--space-5); }
+.blockDropPreview:first-child + :is(.sortableBlockWrap, .blockRowWrap)[data-line] { margin-top: 0; }
 /* A row without handles among rows with them (notes written in a file): its
    text on theirs. */
 .sidebar:not(.readOnly) :is(.blockList, .listMotion, .blockChildren) > .blockRowWrap { margin-inline-start: calc(var(--notes-gutter) - var(--space-8)); }
@@ -2296,16 +2308,74 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
 /* a page dragged over it, which a drop moves to the library */
 .topbar .homeBtn.dragOver:not(:disabled) { color: var(--accent); background: var(--accent-bg); box-shadow: inset 0 0 0 1px var(--accent-fill); }
 
-/* --- drag-and-drop (Phase A: bigger, whiter, in-row, tight to dot column) --- */
+.blockDragImage { position: fixed; top: 0; left: 0; pointer-events: none; }
+/* During a grip drag the two tints and the row's indent show the new
+   hierarchy. Do not scroll-anchor the list to a row the preview moves. */
+.blockList[data-block-drop] { overflow-anchor: none; }
+.blockList[data-block-drop] .blockChildren { background-image: none; }
+.blockList[data-block-drop] .blockRow:is(:hover, .focused, .selected) { background-color: transparent; }
+.blockList[data-block-drop] :is(.rowHandles, .rowTools) { opacity: 0; }
+.blockList[data-block-drop] .rowHandles:has(> .dragHandle:active) + .blockRowWrap .blockRow,
+.blockList[data-block-drop] .blockRow.selected { opacity: 0.45; }
+.blockList[data-block-drop] [data-drop-parent] .blockRow {
+  background-color: color-mix(in srgb, var(--accent) 11%, transparent);
+}
+[data-drop-parent] .blockRow > .collapseSpacer {
+  display: inline-flex;
+  align-items: center;
+  margin-top: calc((var(--row-line) - 20px) / 2);
+}
+[data-drop-parent] .blockRow > :first-child > .turnChev {
+  rotate: 90deg;
+  color: var(--accent-text);
+}
+.blockDropPreview {
+  pointer-events: none;
+  user-select: none;
+  padding-bottom: 1px;
+}
+.blockDropSlot {
+  position: relative;
+  margin-left: calc(var(--notes-gutter) - var(--space-8));
+  padding: calc(var(--space-1) + 1px) var(--space-3) calc(var(--space-1) + 1px) var(--space-8);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+  font-size: calc(var(--fs-body) * var(--text-scale, 1));
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: margin-left var(--dur-base) var(--ease-out);
+}
+.blockDropSlot.child { margin-left: calc(var(--notes-gutter) - var(--space-8) + var(--note-indent)); }
+.blockDropSlot > svg {
+  position: absolute;
+  left: var(--space-2);
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--accent-text);
+}
+.blockDropEdge {
+  position: fixed;
+  z-index: var(--z-popover);
+  pointer-events: none;
+  color: var(--accent-text);
+  background: var(--bg-surface);
+  border-radius: var(--radius-full);
+}
+/* Insertion between or inside notes for a picture, table or diagram. */
 .dropIndicator {
   position: fixed;
   height: 2px;
   background: var(--accent);
+  border-radius: var(--radius-full);
   pointer-events: none;
   z-index: var(--z-popover);
   transform: translateY(-1px);
-  transition: left 25ms var(--ease-out); /* ds-allow: follows the pointer */
 }
+.dropIndicator.child { margin-left: var(--note-indent); }
 .sortableBlockWrap {
   position: relative;
   display: flex;
@@ -2317,8 +2387,7 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
    and get a rounded pill background when hovered themselves. They stand 6px
    left of the row's box, in the indent at depth and in .blockList's padding
    at the top level. Further left is the sash's 6px touch margin, where a
-   press would resize the pane. The drop rule in
-   App's onBlockDragOver counts the 30px that stay inside the box. */
+   press would resize the pane. The whole gutter accepts a block drop. */
 .sortableBlockWrap > .rowHandles {
   flex: 0 0 auto;
   display: flex;
@@ -2331,8 +2400,7 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
 /* Shown, they cover the guide of the notes they are among (.blockChildren),
    which runs under them. */
 .sortableBlockWrap:hover > .rowHandles { background: var(--bg-surface); }
-/* Both handles: a flat 18px-wide hit box that appears on row hover, and
-   takes no press while it is out of sight. */
+/* The two 18px icons appear on row hover and take no press while hidden. */
 .rowHandles > .addHandle,
 .rowHandles > .dragHandle {
   flex: 0 0 18px;
@@ -2354,10 +2422,27 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
   cursor: pointer;
 }
 .rowHandles > .dragHandle {
+  position: relative;
+  z-index: 1; /* keep the extra grip area above the row during fade-in */
   margin-right: 0;
   cursor: grab;
   -webkit-user-drag: element;
 }
+/* The whole first line takes a grip press. Extend into the empty fold
+   space on a leaf, keeping the + and any fold button fully reachable. */
+.rowHandles > .dragHandle::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  height: calc(var(--row-line) + 6px);
+  left: 0;
+  right: calc(-1 * var(--space-1));
+}
+.rowHandles > .dragHandle[data-leaf]::before { right: calc(-1 * var(--space-4)); }
+/* Keep the pressed grip hit-testable when the first mouse move leaves
+   the row before the browser has dispatched dragstart. */
+.rowHandles > .dragHandle:active,
 .sortableBlockWrap:is(:hover, :focus-within, :has(:hover)) > .rowHandles > :is(.dragHandle, .addHandle),
 .rowHandles > :is(.dragHandle, .addHandle)[data-guide-active] {
   opacity: 1;
@@ -2398,7 +2483,7 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
    middle of its fold caret. */
 .blockChildren {
   --guide-x: calc(var(--notes-gutter) - var(--space-7) - 1px);
-  padding-left: calc(var(--space-7) + var(--space-1));
+  padding-left: var(--note-indent);
   background: linear-gradient(var(--border-subtle), var(--border-subtle)) var(--guide-x) 0 / 1px 100% no-repeat;
 }
 
@@ -3625,6 +3710,9 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
 .searchHint.warn { color: var(--warn); }
 /* A group's "Show more" (library.css's load-more pill), tight to its rows. */
 .searchResults .loadMoreBtn { margin: 4px auto 6px; }
+.searchResultRow { display: flex; flex: none; align-items: center; }
+.searchResultRow .searchResult { flex: 1; min-width: 0; }
+:where([data-hover=hover]) .searchResultRow:not(:hover, :focus-within) .iconSq { opacity: 0; }
 .searchResult {
   flex: none;
   display: flex;
@@ -4371,10 +4459,6 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 .chatMessages {
   flex: 1;
   overflow-y: auto;
-  /* The scrollbar's room is kept while nothing scrolls yet, so a reply
-     growing past the window does not narrow and rewrap the whole
-     transcript the moment the bar appears (as .blockList). */
-  scrollbar-gutter: stable;
   min-height: 0;
   padding: 4px 2px 0;
 }
@@ -6265,7 +6349,10 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
 .chatPlanSteps { display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-1);
   padding-left: calc(var(--space-5) + var(--space-4)); }
 .chatPlanStep { align-items: flex-start; }
-.chatPlanStep .transferSpin.inline { flex: none; }
+/* A spinning mark and the two SVGs share a column, centered on the first
+   line even when the task wraps or the conversation text is enlarged. */
+.chatPlanStep .chatPlanMark { display: grid; place-items: center; flex: 0 0 14px; height: 1lh; }
+.chatPlanMark .transferSpin.inline { width: 11px; height: 11px; }
 .chatToolActionHead.chatPlanStep .chatPlanText { white-space: normal; overflow-wrap: anywhere; }
 .chatPlanStep.todo { color: var(--text-tertiary); }
 .chatPlanStep.now { color: var(--text-primary); }

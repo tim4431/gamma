@@ -17,6 +17,8 @@
 // made (`recall`, the last SHOWN of them), so coming back to one shows it at
 // once, an empty one too, while the stored copy is read again.
 
+import { makeId } from "../shared/model/blockModel.js";
+
 const RETRY_DELAYS = [1000, 3000, 8000];
 const MAX_MERGES = 5;
 const SHOWN = 20;
@@ -89,6 +91,7 @@ export function createChatSession(save, { retryDelays = RETRY_DELAYS,
   const inputs = new Map();   // key -> the list a reply last handed in (rebased after a merge)
   const merges = new Map();   // key -> merges so far: a save queued before one saves what is shown now
   const shown = new Map();    // key -> {messages, title} the dock last showed, the latest last
+  const reserved = new Map(); // empty conversations configured before their first send
   const emit = () => { for (const listener of listeners) listener(); };
   const setFailed = (key, message) => {
     if ((snapshot.failed.get(key) || "") === message) return;
@@ -159,6 +162,13 @@ export function createChatSession(save, { retryDelays = RETRY_DELAYS,
   return {
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     getSnapshot: () => snapshot,
+    // The same empty chat can be shown in another dock or after a tab
+    // switch. Adopt the reserved id on first send. Never reuse it after
+    // New chat, even when the conversation it replaced was empty too.
+    firstMessageId(key) {
+      if (!reserved.has(key)) reserved.set(key, makeId());
+      return reserved.get(key);
+    },
     isActive: (key) => snapshot.active.has(key),
     isSaved: (key) => !snapshot.active.has(key) && saved.has(snapshot.replies.get(key)?.messages),
     // Why the conversation's last save failed ("" = it is saved, or saving).
@@ -166,6 +176,7 @@ export function createChatSession(save, { retryDelays = RETRY_DELAYS,
     // The stored conversation as this tab just read it (the dock's load, an
     // opened history entry): what later saves are conditional on.
     seen(key, messages, updatedAt) {
+      if (messages?.length) reserved.delete(key);
       versions.set(key, { at: updatedAt || "", base: messages || [] });
     },
     // The version the tab's copy is based on — "New chat" and opening a
@@ -173,6 +184,7 @@ export function createChatSession(save, { retryDelays = RETRY_DELAYS,
     version: (key) => (versions.get(key) || NO_VERSION).at,
     start(key, messages, title, ctrl) {
       if (snapshot.active.has(key)) return false;
+      reserved.delete(key);
       controllers.set(key, ctrl);
       inputs.set(key, messages);
       snapshot = {
@@ -204,6 +216,7 @@ export function createChatSession(save, { retryDelays = RETRY_DELAYS,
     // marked on its action — chat/aiRevert.js): shown at once and saved
     // like a finished reply, conditional on the copy it was made from.
     edit(key, messages, title) {
+      reserved.delete(key);
       const prev = snapshot.replies.get(key);
       snapshot = { ...snapshot, replies: new Map(snapshot.replies).set(key, {
         ...prev, title: prev?.title ?? title, messages,
@@ -231,6 +244,7 @@ export function createChatSession(save, { retryDelays = RETRY_DELAYS,
     // Drop the tab's copy (the stored conversation moved to history, or the
     // server's copy is shown again); its version goes with it.
     forget(key) {
+      reserved.delete(key);
       clearTimeout(timers.get(key));
       timers.delete(key);
       versions.delete(key);

@@ -69,6 +69,7 @@ test("delegated reader commands cover the tool set and leave ambiguous requests 
 test("spoken page turns use a signed offset, including Chinese numerals", () => {
   for (const [text, delta] of [
     ["下滑两页。", 2], ["请往上翻 ３ 页", -3], ["下一页", 1], ["向前翻十二页", -12],
+    ["翻页", 1], ["再翻一页。", 1], ["帮我翻下一页", 1], ["麻烦你再往前翻两页吧", -2],
     ["翻到下一页", 1], ["Go to the previous page.", -1],
     ["Next page.", 1], ["page up", -1], ["Please scroll down two pages!", 2], ["Go back 4 pages", -4],
   ]) assert.deepEqual(parseVoiceCommand(text), { type: "move", delta }, text);
@@ -77,6 +78,7 @@ test("spoken page turns use a signed offset, including Chinese numerals", () => 
 test("spoken page destinations are one-based page numbers", () => {
   for (const [text, page] of [
     ["跳到第十页", 10], ["翻到二十三页", 23], ["第一百零三页", 103], ["到第 241 页", 241],
+    ["帮我翻到第 5 页吧", 5],
     ["Go to page 1.", 1], ["Jump to page twelve", 12], ["Go to the tenth page.", 10],
   ]) assert.deepEqual(parseVoiceCommand(text), { type: "page", page }, text);
 });
@@ -92,6 +94,7 @@ test("a complete command can highlight the selection or stop voice mode", () => 
 
 test("chat requests keep the question intact even when it sounds like a command", () => {
   for (const text of ["下滑两页？", "不要高亮这段话", "下一页说了什么？", "How can I highlight this?",
+    "翻到第 5 页并解释这张图", "不要翻页", "再翻一页吗", "翻零页", "翻页？",
     "Highlight this and explain it.", "Stop?", "跳到第零页", "往上翻-1页", "Go to page 1.5"]) {
     assert.deepEqual(parseVoiceCommand(text), { type: "ask", text }, text);
   }

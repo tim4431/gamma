@@ -17,7 +17,7 @@
 // labels and its page's title are shared/lib/webLinks.js.
 import React, { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { CheckIcon, CopyIcon, ExternalLinkIcon, LinkIcon, PencilIcon, UnlinkIcon, XIcon } from "./Icons";
+import { CheckIcon, CopyIcon, ExternalLinkIcon, LinkIcon, PencilIcon, SplitColumnsIcon, UnlinkIcon, XIcon } from "./Icons";
 import FileIcon from "./FileIcon.jsx";
 import { useMenuAim } from "./menuAim";
 import { menuAnchor, placeFloating, surfaceSize, useFloatingPosition } from "./placement.js";
@@ -65,6 +65,8 @@ const firstLine = (text) => plainSnippet(String(text || "").split("\n")[0]);
 // useSitePreview's {title, author}) read here.
 export function describeLink(link, { labels, ctx, site = NO_PREVIEW, onOpenRef }) {
   const nav = ctx?.nav;
+  const beside = (id, title, target) => id && nav?.openBeside && id !== nav.currentPage
+    ? () => nav.openBeside(id, { title, target }) : null;
   if (link.kind === "ref") {
     const ref = labels?.[link.id] || ctx?.refCache?.[link.id];
     const page = ctx?.pages?.find((p) => p.id === link.id);
@@ -77,17 +79,20 @@ export function describeLink(link, { labels, ctx, site = NO_PREVIEW, onOpenRef }
     }
     if (page) {
       const where = [pageKindLabel(page._doc), page._path || page._folderChips?.[0]?.name].filter(Boolean).join(" · ");
-      return { title: page.content || t("Untitled"), sub: where, open, copy,
+      return { title: page.content || t("Untitled"), sub: where, open, copy, beside: beside(page.id, page.content),
         target: { kind: "block", id: link.id, title: page.content || t("Untitled"), page: true, format: page._doc?.format, file: page._fileName } };
     }
     const line = firstLine(ref?.content);
     const isPage = !!ref && (!ref.page_title || ref.page_title === line);
+    const source = ctx?.refCache?.[link.id]?.page_root_id;
     if (isPage) {
       return { title: line || link.words || link.id, sub: t("Page"), open, copy,
+        beside: ref.missing ? null : beside(source || link.id, line),
         target: { kind: "block", id: link.id, title: line || link.id, page: true } };
     }
     const quote = plainSnippet(ref?.content || "");
     return { title: ref?.page_title || link.words || link.id, sub: ref ? t("Note") : "", open, copy,
+      beside: beside(source, ref?.page_title),
       quote: quote.length > 220 ? `${quote.slice(0, 219)}…` : quote,
       target: { kind: "block", id: link.id, title: line || link.id, page: false } };
   }
@@ -103,6 +108,7 @@ export function describeLink(link, { labels, ctx, site = NO_PREVIEW, onOpenRef }
         sub: !isLine ? t("PDF page {page}", { page: gl.page })
           : gl.to > gl.line ? t("Lines {from}–{to}", { from: gl.line, to: gl.to }) : t("Line {line}", { line: gl.line }),
         quote: gl.quote || "",
+        beside: beside(gl.pageId, source?.title, gl),
         open: { label: isLine ? t("Open in the file") : t("Open in PDF"), run: () => nav?.openPage?.(gl.pageId, gl) },
         copy: abs,
         target: { kind: "url", url: href, title: source?.title || t("This paper") },
@@ -110,8 +116,10 @@ export function describeLink(link, { labels, ctx, site = NO_PREVIEW, onOpenRef }
     }
     const ref = labels?.[gammaLinkId(gl)] || ctx?.refCache?.[gammaLinkId(gl)];
     const title = ref?.page_title || firstLine(ref?.content) || link.label || t("This page");
+    const pageId = gl.pageId || ctx?.refCache?.[gl.blockId]?.page_root_id || ctx?.pages?.find((p) => p.id === gl.blockId)?.id;
     return {
       title, sub: gl.kind === "block" ? t("Note") : t("Page"),
+      beside: ref?.trashed || ref?.missing ? null : beside(pageId, title),
       open: { label: gl.kind === "block" ? t("Open note") : t("Open page"),
         run: () => (gl.kind === "block" ? nav?.openBlock?.(gl.blockId) : nav?.openPage?.(gl.pageId, null)) },
       copy: abs, target: { kind: "url", url: href, title },
@@ -183,6 +191,10 @@ export function LinkCardSurface({ info, edit, editing: startEditing = null, pinn
               </a>
             ) : null}
             <span className="linkCardTools">
+              {info.beside ? (
+                <button type="button" className="uiBtn sm iconSq ghost" title={t("Open in other pane")} aria-label={t("Open in other pane")}
+                  onClick={() => { onClose?.(); info.beside(); }}><SplitColumnsIcon size={14} /></button>
+              ) : null}
               {edit ? (
                 <button type="button" className="uiBtn sm iconSq ghost" title={t("Edit link")} aria-label={t("Edit link")}
                   onClick={() => setEditing("text")}><PencilIcon size={14} /></button>

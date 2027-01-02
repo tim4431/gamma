@@ -15,6 +15,18 @@ test("a show of the page the chat is beside lands at once, another waits for the
   assert.equal(shows.done({ type: "done", key: "f", ended: true }, "f"), null); // once
 });
 
+test("a library PDF waits for a successful reply and file check even when already current", () => {
+  const shows = createShows();
+  const show = { page_id: "p", library_paper: true };
+  assert.equal(shows.action(action("p", show), "p", "p")?.kind, "later");
+  assert.deepEqual(shows.done({ type: "done", key: "p", ended: true }, "p"), { kind: "now", show });
+  shows.action(action("p", show), "p", "p");
+  assert.equal(shows.done({ type: "done", key: "p", ended: false }, "p"), null);
+  shows.action(action("p", show), "p", "p");
+  shows.done({ type: "done", key: "p" }, "p");
+  assert.equal(shows.done({ type: "done", key: "p", ended: true }, "p"), null, "a correction cancels a queued switch");
+});
+
 test("a reply that was stopped, or whose chat is no longer on screen, shows nothing", () => {
   const shows = createShows();
   shows.action(action("f", { page_id: "q" }), "f", "");

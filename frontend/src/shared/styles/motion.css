@@ -221,9 +221,15 @@
   transition: opacity var(--dur-fast);
 }
 
-/* The outline's children (BlockTree) open without the blur: blurring a
-   body as tall as a subtree costs more than it shows. */
-.blockFold.collapse[data-phase="opening"] > .collapseBody { animation-name: fade-in; }
+/* An outline fold turns its arrow, opens the space and fades its rows
+   on the same curve. Avoid blurring a body as tall as a subtree. */
+.blockFold.collapse[data-phase="opening"] > .collapseBody {
+  animation: fade-in var(--dur-slow) var(--ease-out);
+}
+.blockFold.collapse[data-phase="closing"] > .collapseBody {
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+.blockRow > .collapseBtn[aria-expanded="false"] > .turnChev { transition-duration: var(--dur-base); }
 
 /* ---- Lists that change ---------------------------------------------------
    ListMotion (shared/ui/ListMotion.jsx) wraps a list without a box of its

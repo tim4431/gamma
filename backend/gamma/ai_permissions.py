@@ -52,6 +52,17 @@ def permission_state(perms, key: str, changes: bool) -> str:
     return value if value in STATES else "ask" if changes else "allow"
 
 
+def is_addition(name: str, args: dict) -> bool:
+    """Auto review only covers these additions. Inspect the actual call,
+    never the model's description or the shortened arguments on a card.
+    Other tools sharing the permission (notably delete_block and resolving
+    a thread), unknown modes and new tools all need a decision.
+    """
+    if name == "edit_block":
+        return isinstance(args, dict) and args.get("mode") in ("append", "prepend")
+    return name in ("create_block", "highlight", "draw", "add_text_box")
+
+
 def open_approval(user_id: str) -> str | None:
     """A new waiting approval of ``user_id``'s: its id, or None when the account
     already has too many waiting (the call then counts as not answered)."""

@@ -74,6 +74,13 @@ export function inTextLayer(sel) {
     || el(sel.anchorNode)?.closest?.(".pdfTransText") || el(sel.focusNode)?.closest?.(".pdfTransText"));
 }
 
+// Selection events belong to the document. A range over another pane,
+// or crossing the divider, must not act on this paper (even on the same
+// page number). Within one viewer readers can still copy across pages.
+export function textSelectionIn(viewer, sel) {
+  return !!viewer && inTextLayer(sel) && viewer.contains(sel.getRangeAt(0).commonAncestorContainer);
+}
+
 // A voice command has no popup to identify its target. A selection can
 // outlive a page turn, or belong to another pane. Only mark a range in
 // sight in this viewer and contained in a single page's coordinate frame.

@@ -24,29 +24,116 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.chatVoiceFloat {
+.chatComposer.chatVoicePanel,
+.chatComposerBar.chatVoiceFloat {
   position: fixed;
   z-index: var(--z-overlay);
   /* Keep the compact navigation bar and status controls reachable. */
   bottom: calc(var(--layout-row) + var(--space-4) + env(safe-area-inset-bottom));
-  right: var(--space-6);
-  max-width: calc(100vw - 2 * var(--space-6));
+  right: calc(var(--space-6) + env(safe-area-inset-right));
+  max-width: calc(100vw - 2 * var(--space-6) - env(safe-area-inset-left) - env(safe-area-inset-right));
+}
+.chatComposer.chatVoicePanel {
+  width: 24rem;
+  max-height: min(70dvh, 34rem);
+  overflow: auto;
+  margin: 0;
+  box-shadow: var(--shadow-2);
+}
+.chatVoicePanelHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-3);
+}
+.chatVoiceTarget {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--fs-2xs);
+  padding: 0 var(--space-3) var(--space-2);
+}
+.chatComposerBar.chatVoiceFloat {
+  /* Both end circles share a diameter and the same inset on all sides.
+     The audio halo grows around the orb without moving its centre. */
+  padding: var(--space-3);
+  gap: var(--space-3);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-full);
   background: var(--bg-surface);
   box-shadow: var(--shadow-2);
 }
+.chatVoiceReturn {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--space-4);
+  padding: 0 var(--space-4) 0 0;
+  background: transparent;
+  color: inherit;
+  line-height: var(--lh-ui);
+  text-align: start;
+  border: 0;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+}
+.chatVoiceReturn:hover strong { color: var(--accent-text); }
+.chatVoiceReturn .chatVoiceOrb {
+  /* Follow the same smoothed audio level as the waves. No layout shift
+     as speech starts or stops. The canvas suspends both effects on mute. */
+  transform: scale(calc(1 + var(--voice-level, 0) * .07));
+  box-shadow: 0 0 0 calc(1px + var(--voice-level, 0) * 3px)
+    color-mix(in srgb, var(--strip-group-blue) 16%, transparent);
+}
 .chatVoiceFloat .chatVoiceText {
+  display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  height: auto;
-  gap: var(--space-1);
-  white-space: normal;
+  max-width: 14em;
+}
+.chatVoiceFloat .chatVoiceText > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.chatVoiceFloat .chatVoiceText > [role="status"] { font-size: var(--fs-2xs); }
+.chatVoiceFloat .uiBtn.chatCircleBtn {
+  width: var(--ctl-btn);
+  height: var(--ctl-btn);
+  box-shadow: none;
 }
 .chatVoiceLive {
   font-size: var(--fs-xs);
   line-height: var(--lh-ui);
   color: var(--text-secondary);
 }
+.chatVoiceUsage {
+  padding: 0 var(--space-3) var(--space-2);
+  font-size: var(--fs-2xs);
+  overflow-wrap: anywhere;
+}
+.chatVoiceUsage summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  cursor: pointer;
+}
+.chatVoiceUsage summary::before {
+  content: "";
+  border-inline-start: 0.45em solid currentColor;
+  border-block: 0.3em solid transparent;
+}
+.chatVoiceUsage[open] summary::before { transform: rotate(90deg); }
+.chatVoiceUsage[open] summary { margin-bottom: var(--space-2); }
+.chatVoiceProvider {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.chatVoicePrice {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+.chatVoiceFloat .chatVoicePrice { font-size: var(--fs-2xs); font-weight: 400; }
 .chatVoiceCaptions:not(:empty) {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -63,10 +150,42 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-/* Let the caller review the entire request before sending it to Chat. */
-.chatVoiceCaptions .chatVoiceOffer {
-  display: block;
-  max-height: 6lh;
+.chatLiveRequest, .chatLiveRequest > span, .chatLiveRequest > button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.chatLiveRequest {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: var(--space-1);
+  font-size: calc(var(--fs-2xs) * var(--text-scale, 1));
+  color: var(--text-secondary);
+}
+.chatLiveRequest > span { font-weight: 600; }
+.chatLiveRequest > span svg { color: var(--accent-text); }
+.chatLiveRequest > button {
+  color: inherit;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  line-height: 1.5;
+  padding: var(--space-1) var(--space-2);
+  margin-inline-end: calc(-1 * var(--space-2));
+  cursor: pointer;
+}
+.chatLiveRequest > button:hover { background: var(--bg-hover); color: var(--text-primary); }
+.chatLiveOriginal {
+  margin-top: var(--space-3);
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--border-hover);
+  color: var(--text-secondary);
+  font-size: calc(var(--fs-xs) * var(--text-scale, 1));
+}
+.chatVoicePlan {
+  padding: 0 var(--space-3) var(--space-2);
+  overflow-wrap: anywhere;
+  max-height: 7lh;
   overflow: auto;
   overscroll-behavior: contain;
 }

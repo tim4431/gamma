@@ -26,9 +26,9 @@ export function PersistentDock({ id, tool, children }) {
       {children}
       {/* The pane clears place in its layout cleanup. Don't render a tool
           that just became unavailable with the new view's data first. */}
-      {tool.available && place && createPortal(
-        <DockContent slot={place.slot} hidden={place.hidden}>
-          <LazyBoundary>{tool.render(place.active)}</LazyBoundary>
+      {tool.available && (place || tool.keepAlive) && createPortal(
+        <DockContent slot={place?.slot} hidden={place?.hidden ?? true}>
+          <LazyBoundary>{tool.render(place?.active ?? false)}</LazyBoundary>
         </DockContent>, host.body)}
     </Host.Provider>
   );

@@ -194,8 +194,8 @@ Write in Markdown, move notes around and add tables.
 **Move and nest notes**
 
 1. Point at a note, then drag its **⋮⋮** handle
-2. The line shows where the note will land
-3. Drag further right to nest it under the note above
+2. Drag to a note’s top or bottom edge to place it at the same level
+3. Move over the middle of the text to nest, or left into the margin to move up a level
 4. Let go. <kbd>Tab</kbd> nests the note you are typing in, too
 
 **Edit a table**
@@ -576,8 +576,8 @@ Dock windows, put pages side by side and group your tabs.
 **Two pages side by side**
 
 1. Right-click a tab, then **Split right**
-2. Its page opens in a pane of its own; pages open in the marked pane
-3. Click in the other pane to work there: the mark moves with you
+2. Select two papers in the library, right-click and choose **Read side by side**. Each PDF has its own **Find in file** button.
+3. Right-click the active paper’s tab and choose **Keep tools on this paper** to keep Notes and Chat there while you read another PDF.
 4. Drag a tab onto the other pane's tabs to move it across
 
 **Group your tabs**

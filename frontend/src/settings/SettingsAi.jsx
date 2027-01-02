@@ -16,6 +16,9 @@
 import React from "react";
 import { API, apiJson } from "../shared/lib/utils";
 import { MenuSelect } from "../shared/ui/Menus";
+import { VOICE_ENGINES, voiceEngines } from "../chat/voiceEngines.js";
+import { LIVE_RATES } from "../chat/liveUsage.js";
+import { fmtPrice } from "../chat/tokenUsage.js";
 import { Section, Empty, FormNotice, Row, Toggle } from "./SettingsKit";
 import { SubDialog } from "./DialogKit";
 import { UnitInput } from "./SettingsPaneKit";
@@ -347,15 +350,17 @@ export function AiSettings({ value, admin = false, confirm, setStatus }) {
       {/* Voice preferences can be set before adding a connection. */}
       <Section title={t("Voice")} scope="browser">
         <Toggle icon={VoiceIcon} label={t("Voice mode")}
-          hint={info && !info.realtime ? t("Voice mode requires your own OpenAI API key") : t("Talk with OpenAI in chat")}
+          hint={info && !voiceEngines(info).length ? t("Voice mode requires your own OpenAI API key") : t("Talk with OpenAI in chat")}
           title={t("Turning this off ends the voice session and hides the voice button in chat. You can still dictate and record.")}
           checked={value.voiceModeEnabled} onChange={value.setVoiceModeEnabled} />
         <Row icon={VoiceIcon} label={t("Voice engine")}
-          hint={value.voiceEngine === "live" ? t("Keep talking while your chat agent works. Billed by time.")
+          hint={value.voiceEngine === "live" ? t("Personal API · {active}/min active · {standby}/min on standby", {
+            active: fmtPrice(LIVE_RATES.active), standby: fmtPrice(LIVE_RATES.standby),
+          })
             : t("Wait for complete commands before acting. Billed by tokens.")}
           title={t("Changing engines ends the current call. Your chat model stays the same.")}>
           <MenuSelect label={t("Voice engine")} value={value.voiceEngine} onChange={value.setVoiceEngine}
-            options={[["realtime", "Realtime API"], ["live", "GPT-Live"]]} />
+            options={Object.entries(VOICE_ENGINES)} />
         </Row>
         <Row icon={MicIcon} label={t("Speech to text")} hint={speechHint(info)}
           className={info && !info.transcribe ? "aiTaskMissing" : ""}

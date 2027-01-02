@@ -197,12 +197,15 @@
 .dockPreview .dockDropLabel { border-color: var(--accent-fill); animation: dockReveal var(--dur-base) var(--ease-out); }
 .dockInsertion {
   position: absolute;
-  width: 3px;
-  background: var(--accent-fill);
-  border-radius: var(--radius-xs);
   transition: left var(--dur-fast) var(--ease-out);
 }
-.dockInsertion::before, .dockInsertion::after {
+.dockInsertion, .tabInsertion {
+  --insertion-width: 3px;
+  width: var(--insertion-width);
+  background: var(--accent-fill);
+  border-radius: var(--radius-xs);
+}
+:is(.dockInsertion, .tabInsertion)::before, :is(.dockInsertion, .tabInsertion)::after {
   content: "";
   position: absolute;
   left: -2px;
@@ -211,5 +214,5 @@
   border-radius: var(--radius-full);
   background: var(--accent-fill);
 }
-.dockInsertion::after { bottom: 0; }
+:is(.dockInsertion, .tabInsertion)::after { bottom: 0; }
 @keyframes dockReveal { from { opacity: 0; } }

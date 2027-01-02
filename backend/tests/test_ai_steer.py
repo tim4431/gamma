@@ -115,6 +115,37 @@ def test_a_message_steered_in_while_the_model_writes_cuts_its_turn_short(org, mo
     assert attach_index(second) == len(second) - 3
 
 
+def test_live_correction_receives_ephemeral_context_only_on_a_live_reply(org, monkeypatch):
+    from gamma import ai_steer
+    from gamma.routers import ai
+
+    c, _ = org
+    turns = []
+
+    def steer():
+        [reply] = ai_steer._open.values()
+        return c.post(f"/api/ai/chat/steer/{reply.id}", json={
+            "id": "clarify", "text": "只看蓝色的", "voice_page": 5,
+            "voice_dialogue": [{"speaker": "live", "text": "figure three"}],
+        })
+
+    def fake_open(messages, *args, **kwargs):
+        if turns and turns[-1] is None:
+            turns[-1] = messages[-1]["content"]
+            return text_stream(["Done"])
+        turns.append(None)
+        response = SteeredAfter([_text("checking"), _text("stale")], c, "", "", after=1)
+        response.steer = steer
+        return response
+
+    monkeypatch.setattr(ai, "_open_ai", fake_open)
+    for live in (True, False):
+        _lines(c.post("/api/ai/chat", json={"prompt": "explain", "stream": True, "voice": live, "voice_engine": "live"}))
+    assert "figure three" in turns[0] and turns[0].endswith("Caller correction: 只看蓝色的")
+    assert "physical PDF page 5" in turns[0]
+    assert turns[1] == "只看蓝色的"
+
+
 def test_calls_running_when_the_user_steers_finish_and_those_not_started_are_skipped(org, monkeypatch):
     c, ids = org
     import gamma.routers.ai as ai_mod

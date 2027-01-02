@@ -26,7 +26,7 @@ export const PERMISSION_TEXT = [
     keywords: "read notes outline blocks" },
   { key: "view", label: T("View pages and handwriting"), hint: T("Look at figures, tables, scanned pages and your handwriting"),
     keywords: "view look figures tables scans handwriting images pictures vision ink" },
-  { key: "search", label: T("Search library"), hint: T("Find text in your notes and PDFs"),
+  { key: "search", label: T("Search library"), hint: T("Find text in your notes and PDFs, and look up library PDFs by title"),
     keywords: "search find library text notes PDFs" },
   { key: "show", label: T("Show pages"), hint: T("Open a page for you at a PDF page, a passage or a note"),
     keywords: "show open navigate jump page passage" },

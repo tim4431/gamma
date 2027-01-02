@@ -5,6 +5,11 @@ changes it, and what the command palette and the Settings pane read.
 
 ## One catalog, six surfaces
 
+The View command `app.workspaceVoice` opens [GPT-Live](ai.md#gpt-live)
+with Ctrl+Alt+V (⌘⌥V on Mac) when the account offers the selected Live
+engine. It reveals an existing call's controls without starting another
+microphone stream.
+
 A **command** is declared once, as an object in one of two catalogs:
 
 ```js

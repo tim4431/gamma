@@ -21,8 +21,8 @@ export default {
     { clip: "notes-move", title: T("Move and nest notes"),
       steps: [
         { beat: 0, text: T("Point at a note, then drag its **⋮⋮** handle") },
-        { beat: 1, text: T("The line shows where the note will land") },
-        { beat: 2, text: T("Drag further right to nest it under the note above") },
+        { beat: 1, text: T("Drag to a note’s top or bottom edge to place it at the same level") },
+        { beat: 2, text: T("Move over the middle of the text to nest, or left into the margin to move up a level") },
         { beat: 3, text: T("Let go. {key:Tab} nests the note you are typing in, too") },
       ] },
     { clip: "table-grow", title: T("Edit a table"),
@@ -37,8 +37,8 @@ export default {
     missing: T("Open a page with a note on it, then press Show me again."),
     steps: [
       { anchor: "notes.handle", placement: "left", title: T("Drag ⋮⋮ to move a note"),
-        body: T("Drop it further right to nest it."),
-        scene: [{ drag: "notes.handle", to: { offset: [40, -24] } }] },
+        body: T("Move over the middle of the text to nest, or left into the margin to move up a level"),
+        scene: [{ drag: "notes.handle", to: { offset: [76, -28] } }] },
       { anchor: "notes.addBelow", placement: "left", title: T("**+** adds a note below"),
         body: T("{key:Alt}+click adds it above."),
         scene: [{ click: "notes.addBelow" }] },

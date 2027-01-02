@@ -10,30 +10,12 @@ import { ContextMenu, MenuDivider, MenuItem, usePlacedFocus } from "../shared/ui
 import { SplitColumnsIcon, UngroupIcon, XIcon } from "../shared/ui/Icons";
 import { composing } from "../shared/lib/hotkeys.js";
 import { t } from "../shared/i18n/i18n.js";
-import { MAX_GROUP_TITLE, STRIP_GROUP_COLORS, groupTint } from "./stripGroups.js";
-
-// A group's colour as a menu row's icon, one component per colour.
-export const GROUP_DOTS = Object.fromEntries(STRIP_GROUP_COLORS.map(([color]) => [color, function GroupDot() {
-  return <span className="stripGroupDot" style={groupTint(color)} />;
-}]));
-
-// The nine colours as swatches, the one `value` pressed, `label` the row's
-// name: where a tab group and a flag (library/Flags.jsx) pick theirs.
-export function GroupColorRow({ value, label, onPick }) {
-  return (
-    <div className="colorRow" role="group" aria-label={label}>
-      {STRIP_GROUP_COLORS.map(([color, name]) => (
-        <button key={color} type="button" aria-pressed={color === value} title={t(name)} aria-label={t(name)}
-          className={`colorBtn stripGroupSwatch${color === value ? " selected" : ""}`} style={groupTint(color)}
-          onClick={() => onPick(color)} />
-      ))}
-    </div>
-  );
-}
+import { MAX_GROUP_TITLE } from "./stripGroups.js";
+import { GroupColorRow } from "./GroupColors.jsx";
 
 // `anchor`: where it opens, the chip's menuAnchor (placement.js). `moves`:
 // the Move left and Move right rows (useStripGroups), or null.
-export function StripGroupMenu({ group, anchor, onClose, onChange, onUngroup, onCloseTabs, onMoveToPane, moves = null }) {
+export default function StripGroupMenu({ group, anchor, onClose, onChange, onUngroup, onCloseTabs, onMoveToPane, moves = null }) {
   const [name, setName] = useState(group.title);
   const field = useRef(null);
   usePlacedFocus(field);

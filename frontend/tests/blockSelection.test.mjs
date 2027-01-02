@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  NO_SELECTION, pruneSelection, selectAll, selectOne, selectRange, selectionRoots, stepSelection, subtreeMarkdown, toggleSelected,
+  NO_SELECTION, pruneSelection, selectAll, selectOne, selectRange, selectionRoots, selectionTools, stepSelection, subtreeMarkdown, toggleSelected,
 } from "../src/editor/blockSelection.js";
 import {
   EMPTY_VIEW, indentBlocks, insertBlocks, moveSiblings, outdentBlocks, removeBlocks,
@@ -38,6 +38,21 @@ test("the actions work on the roots, in document order", () => {
   assert.deepEqual(selectionRoots(tree(), new Set(["c", "a2x", "a", "c1"])), ["a", "c"]);
   assert.deepEqual(selectionRoots(tree(), new Set(["d", "a2"])), ["a2", "d"]);
   assert.deepEqual(selectionRoots(tree(), new Set()), []);
+});
+
+test("the selection bar counts roots and offers exactly the edits that can change the tree", () => {
+  const blocks = tree(), shown = [...selectAll(blocks, EMPTY_VIEW).ids];
+  for (let bits = 0; bits < 2 ** shown.length; bits++) {
+    const selected = new Set(shown.filter((_, i) => bits & (1 << i)));
+    const roots = selectionRoots(blocks, selected);
+    assert.deepEqual(selectionTools(blocks, selected), {
+      count: roots.length,
+      indent: indentBlocks(blocks, roots) !== blocks,
+      outdent: outdentBlocks(blocks, roots) !== blocks,
+      moveUp: moveSiblings(blocks, roots, -1) !== blocks,
+      moveDown: moveSiblings(blocks, roots, 1) !== blocks,
+    }, roots.join(", "));
+  }
 });
 
 test("toggling and the arrows", () => {

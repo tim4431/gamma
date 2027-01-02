@@ -106,6 +106,7 @@ export function workedTime(ms) {
 
 export function chipNote(a) {
   const parts = [];
+  if (a?.approval === "auto") parts.push(t("Auto review"));
   if (a?.steps) parts.push(tn("{n} step", "{n} steps", a.steps));
   if (a?.version && VERSIONS[a.version]) parts.push(VERSIONS[a.version]);
   if (a?.kind === "fetch" && a.pdf_pages) {
@@ -198,6 +199,7 @@ export function runningLabel(step, titleOf = () => "") {
       return args.pdf_page ? t("Clipping a picture of PDF page {page}…", { page: args.pdf_page })
         : t("Clipping a picture…");
     case "cite": return t("Looking up citation records…");
+    case "find_library_paper": return t("Searching library PDF titles for “{query}”…", { query: args.query || "" });
     case "search_library":
       if (args.scope === "document") return args.query ? t("Searching this document for “{query}”…", { query: args.query }) : t("Searching this document…");
       return args.query ? t("Searching library for “{query}”…", { query: args.query }) : t("Searching your library…");

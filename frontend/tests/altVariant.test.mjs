@@ -19,8 +19,9 @@ function mount() {
   document.body.append(host);
   const seen = {};
   function Control() {
-    const [alt, props] = useAltVariant();
+    const [alt, props, engaged] = useAltVariant();
     seen.props = props;
+    seen.engaged = engaged;
     return React.createElement("button", { "data-alt": String(alt) }, "New chat");
   }
   const root = createRoot(host);
@@ -49,5 +50,24 @@ test("an Alt held elsewhere leaves a control the pointer has not reached alone",
   await settle();
   assert.equal(c.armed(), false);
   key("keyup");
+  c.done();
+});
+
+test("a placement preview follows mouse hover and keyboard focus, never touch", async () => {
+  const c = mount();
+  await settle();
+  c.seen.props.onPointerEnter({ pointerType: "touch" });
+  await settle();
+  assert.equal(c.seen.engaged, false);
+  c.seen.props.onPointerEnter({ pointerType: "mouse", altKey: false });
+  await settle();
+  assert.equal(c.seen.engaged, true);
+  c.seen.props.onFocus({ currentTarget: { matches: (s) => s === ":focus-visible" } });
+  c.seen.props.onPointerLeave();
+  await settle();
+  assert.equal(c.seen.engaged, true);
+  c.seen.props.onBlur();
+  await settle();
+  assert.equal(c.seen.engaged, false);
   c.done();
 });

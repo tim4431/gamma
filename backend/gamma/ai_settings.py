@@ -1034,7 +1034,7 @@ def require_enabled(rt: dict) -> dict:
     return rt
 
 
-def realtime_connection(rt: dict, model_hint: str = "") -> dict | None:
+def voice_connection(rt: dict, model_hint: str = "") -> dict | None:
     """A personal voice connection, preferring the current chat's provider.
 
     WebRTC usage goes directly to the browser. Gamma cannot enforce a shared
@@ -1042,7 +1042,7 @@ def realtime_connection(rt: dict, model_hint: str = "") -> dict | None:
     """
     hinted = model_hint.partition(":")[0] if model_hint else (rt["default"] or {}).get("provider")
     eligible = {pid: conf for pid, conf in rt["providers"].items()
-                if not is_server_id(pid) and ai_protocols.of(conf).realtime(conf)}
+                if not is_server_id(pid) and ai_protocols.of(conf).supports_voice(conf)}
     return eligible.get(hinted) or next(iter(eligible.values()), None)
 
 

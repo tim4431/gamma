@@ -2,15 +2,36 @@
 // arguments, tool logs, links and source IDs out of the audio session.
 import { PERMISSION_KEYS } from "./chatSettings.js";
 import { spokenAnswer } from "./spokenAnswer.js";
+import { paperResult } from "./voiceLibrary.js";
 
 const positive = (n) => Number.isSafeInteger(n) && n > 0 && n <= 100000;
 
 export function readerResult(result) {
+  const paper = paperResult(result);
+  if (paper) return paper;
+  if (result?.translation) {
+    const status = {
+      started_page: "Translation started for PDF page " + result.page + ".",
+      started_document: "Translation started for the whole PDF.",
+      shown: "Showing the translation.", hidden: "Showing the original.",
+      running: "Translation is already running.", stopped: "Translation stopped.",
+      idle: "No translation is running.", off: "Translation is off.",
+    };
+    return Object.hasOwn(status, result.translation) ? status[result.translation] : "Translation status unknown.";
+  }
   if (result?.error) {
     if (result.error === "notFound") return "The reader found no matching item.";
     if (result.error === "noText") return "The page has no readable text.";
     const known = ["invalid", "selection", "readOnly", "denied", "awaitingConfirmation"];
     return "Reader command did not run: " + (known.includes(result.error) ? result.error : "unavailable");
+  }
+  if (result?.hidden && ["outline", "highlights", "comments", "files", "chat", "notes"].includes(result.panel)) return "Hid the " + result.panel + " panel.";
+  if (["outline", "highlights", "comments", "files", "settings", "search"].includes(result?.panel)) return "Showing the " + result.panel + " panel.";
+  if (result?.panel === "chat") return "Showing the AI Chat panel.";
+  if (result?.panel === "notes") return result.focused ? "Showing the recent note." : "Showing the notes panel.";
+  if (result?.chatScroll === "up" || result?.chatScroll === "down") {
+    return result.boundary ? "AI Chat is already at the " + (result.chatScroll === "up" ? "top." : "bottom.")
+      : "Scrolled the AI Chat transcript " + result.chatScroll + ".";
   }
   if (result?.text) {
     const from = positive(result.page) ? "PDF page " + result.page : "Selection";
@@ -41,12 +62,16 @@ export function liveProgress({ step, action, approval, model }, offered = {}) {
   const name = (action || step || approval)?.tool;
   const tool = typeof name === "string" && Object.hasOwn(offered, name) && PERMISSION_KEYS.includes(offered[name]) ? name : "";
   const label = tool || "A chat tool";
-  if (approval) return label + " is waiting for approval in the app.";
+  if (approval) {
+    const page = approval.preview?.pdf_page;
+    return label + (positive(page) ? " on PDF page " + page : "") + " is waiting for approval in the app.";
+  }
   if (action?.declined) return label + " was declined. Wait for the final answer.";
   if (action?.error) return label + " failed. Wait for the final answer.";
   if (action?.noop) return label + " made no change.";
-  if (tool === "search_library") {
-    const target = (action?.search_scope || step?.args?.scope) === "document" ? "this document" : "the library";
+  if (tool === "search_library" || tool === "find_library_paper") {
+    const target = tool === "find_library_paper" ? "library PDF titles"
+      : (action?.search_scope || step?.args?.scope) === "document" ? "this document" : "the library";
     if (step) return "Chat is searching " + target + ".";
     const count = Number.isSafeInteger(action.hits) && action.hits >= 0 ? " Matches: " + action.hits + "." : "";
     return "Chat searched " + target + "." + count + (action.indexing ? " Indexing is incomplete." : "");

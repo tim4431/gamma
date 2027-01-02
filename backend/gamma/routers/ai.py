@@ -38,7 +38,7 @@ from ..ai_agent import AgentLoop, ApprovalGate, Conversation, Helper, PaperWait
 from ..ai_tools import extensions as extension_tools
 from ..ai_tools.base import READ_CHARS_MAX
 from ..ai_tools.prompt import AGENT_PROMPT, CITATION_PROMPT, agent_system
-from ..ai_voice import voice_context
+from ..ai_voice import SpokenTurn, plan_handoff, spoken_context, voice_context
 from ..ai_tools.registry import (
     DATED_TOOLS,
     chat_tools,
@@ -92,7 +92,6 @@ from ..ai_settings import (
     own_entries,
     protocol_choices,
     provider_label,
-    realtime_connection,
     renew_rejected,
     require_ai_runtime,
     save_tool_check,
@@ -103,6 +102,7 @@ from ..ai_settings import (
     transcriber_of,
     update_entry,
     update_provider_entries,
+    voice_connection,
 )
 from ..auth import (can_comment, can_write, is_token, link_ratelimit, require_personal_user_id, require_user_id,
                     require_ws, require_ws_writer)
@@ -142,6 +142,10 @@ class AIChatRequest(BaseModel):
     voice_page: int | None = Field(default=None, strict=True, ge=1, le=100000)
     voice_language: str = Field("", pattern=_VOICE_LANGUAGE)
     voice_recent: str = Field("", max_length=512)
+    voice_dialogue: list[SpokenTurn] | None = Field(None, max_length=20)
+    # Explicit per-conversation Allow choices for Live. These only confirm
+    # an existing Allow in permissions, never make a new tool available.
+    voice_allowed: list[str] = Field(default_factory=list, max_length=32)
     # Context is PAGES from the user's knowledge base: `pages` (several — a
     # report across pages) or, when empty, the one page of `page_id` (the
     # open page; its PDF, if any, is derived server-side from its document,
@@ -232,6 +236,9 @@ class AIChatRequest(BaseModel):
     page_id: str = ""
     permissions: dict = Field(default_factory=dict)
     granted: list[str] = Field(default_factory=list, max_length=32)
+    # Explicit per-chat choices for asking tools. Ask even in Reviewing,
+    # or automatically pass only additions (ai_permissions.is_addition).
+    chat_review: dict[str, Literal["ask", "auto"]] = Field(default_factory=dict, max_length=32)
     agent_system: str = ""
     tool_rounds: int = Field(default=0, ge=0, le=100)
     tool_rounds_unlimited: bool = False
@@ -248,6 +255,9 @@ class AIChatRequest(BaseModel):
     # page show_page names and downloads a file export starts (App.jsx
     # handleAgentEvent). An older client, a script or a token sends none.
     shows_pages: bool = False
+    # The app can navigate to a library PDF by title without attaching it
+    # to the current chat. Older clients cannot follow this kind of show.
+    opens_library_papers: bool = False
     # The client draws a reply's plan (ai_plan.armed): an app from before plans sends none.
     shows_plan: bool = False
     # Whether read_paper is offered: a long document is read by a helper on
@@ -600,7 +610,7 @@ def _transcriber(rt: dict) -> dict | None:
 def ai_models(request: Request):
     user_id = require_user_id(request)
     rt = ai_runtime(user_id)
-    voice = not request.state.is_guest and realtime_connection(rt) is not None
+    voice = not request.state.is_guest and voice_connection(rt) is not None
     return {
         "enabled": rt["enabled"],
         # [{id: "<pid>:<model>", provider, provider_name, model, native_pdf, shared, billing,
@@ -630,7 +640,7 @@ def ai_models(request: Request):
         # Older clients read only realtime. Older servers ignore voice_engine,
         # so a new client needs an explicit signal before it can start Live.
         "realtime": voice,
-        "voice_engines": ["realtime", "live"] if voice else [],
+        "voice_engines": ["live", "realtime"] if voice else [],
         # The connection dictation goes through with the chat model as the
         # hint (ai_settings.transcriber_of), null when none can take it:
         # the Speech to text row of Settings → AI → Models names it.
@@ -1487,11 +1497,15 @@ def search_service_test(service: str, request: Request):
 # --- Voice conversations -----------------------------------------------------
 
 _SDP_LIMIT = 64 * 1024
+_LIVE_IDLE_SECONDS = 30
 
 
-class RealtimeRequest(BaseModel):
+class VoiceSessionRequest(BaseModel):
     sdp: str = Field(max_length=_SDP_LIMIT)
+    # An older browser omits the engine and expects the Realtime protocol.
+    # Switch billing and microphone behavior only on an explicit Live offer.
     voice_engine: VoiceEngine = "realtime"
+    standby: bool = False
     language: str = Field("", pattern=_VOICE_LANGUAGE)
     model_hint: str = Field("", max_length=MAX_PICK_LEN)
 
@@ -1506,18 +1520,21 @@ def _audio_sdp(sdp: str) -> bool:
             and "\nm=video " not in sdp and len(sdp.encode()) <= _SDP_LIMIT)
 
 
+# Keep the existing wire path for installed clients of both engines.
 @router.post("/ai/realtime")
-def ai_realtime(payload: RealtimeRequest, request: Request):
+def ai_voice_session(payload: VoiceSessionRequest, request: Request):
     """Negotiate WebRTC for this browser. Only the SDP traverses Gamma.
     The API key stays here and the microphone and reply audio use the peer connection."""
     user_id = require_personal_user_id(request, "Voice mode needs a personal OpenAI API key.")
     if not _audio_sdp(payload.sdp):
         raise HTTPException(400, "Invalid voice session offer.")
-    conf = realtime_connection(ai_runtime(user_id, refresh=False), payload.model_hint)
+    conf = voice_connection(ai_runtime(user_id, refresh=False), payload.model_hint)
     if not conf:
         raise HTTPException(503, "Voice mode needs a personal OpenAI API key in Settings → AI → Models.")
     protocol = ai_protocols.of(conf)
-    req = protocol.voice_request(conf, payload.voice_engine, payload.sdp, payload.language)
+    standby = payload.voice_engine == "live" and payload.standby
+    req = protocol.voice_request(conf, payload.voice_engine, payload.sdp, payload.language,
+                                 idle_timeout_s=_LIVE_IDLE_SECONDS if standby else None)
     # The Live JSON envelope escapes the SDP's line breaks. Validate the
     # extracted answer against the same byte limit as the bare Realtime SDP.
     limit = 2 * _SDP_LIMIT if payload.voice_engine == "live" else _SDP_LIMIT
@@ -1538,7 +1555,12 @@ def ai_realtime(payload: RealtimeRequest, request: Request):
         if isinstance(getattr(error, "reason", error), TimeoutError):
             raise HTTPException(504, "OpenAI did not respond in time.")
         raise HTTPException(502, "Could not connect to OpenAI.")
-    return JSONResponse({"sdp": sdp}, headers={"Cache-Control": "no-store"})
+    result = {"sdp": sdp}
+    if standby:
+        # Name the actual personal connection, even when the chat uses a
+        # subscription or shared key. Never forward the provider's session.
+        result["voice"] = {"provider_name": conf["name"], "idle_timeout_s": _LIVE_IDLE_SECONDS}
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 # --- Voice dictation ----------------------------------------------------------
@@ -1812,26 +1834,30 @@ def _chat_scope(request: Request, ws: str, user_id: str, payload, runtime=None, 
             names = folder_path(conn, payload.folder)
         if not names:
             raise HTTPException(404, "That folder no longer exists")
+    # Only a personal app session can start a Live call or confirm
+    # conversation permissions for it.
+    personal = (user_id if not request.state.is_guest
+                and not request.query_params.get("share") else None)
+    own = bool(personal) and not is_token(request)
     live_voice = payload.voice and payload.voice_engine == "live"
     states = tool_states(payload.permissions, granted=payload.granted, can_ask=can_ask and bool(user_id),
-                         confirm_changes=live_voice)
+                         confirm_changes=live_voice, voice_allowed=payload.voice_allowed if own else ())
     web = {}
     if states.get("web_search") != "off":
         engine = search_services.web_engine(user_id, runtime, entry)
         web["web_engine"] = engine
         if engine == "ai":
             web["ai_search"] = {"runtime": runtime, "entry": entry, "effort": effort}
-    # The person behind the request, when it is their own: a guest or a share
-    # link has no browser to hand a blocked fetch to and no publisher
-    # sign-ins. Only a live reply can wait on the card a handoff shows.
-    personal = (user_id if not request.state.is_guest
-                and not request.query_params.get("share") else None)
-    # That person in the app: what only they may reach, an integration token may not.
-    own = bool(personal) and not is_token(request)
     registry = request.app.state.extensions
+    app = bool(payload.shows_pages and can_ask and user_id and not is_token(request))
+    # Only the signed-in app asking for paper navigation can look up
+    # titles outside the chat. The results live for this reply alone.
+    navigate = (app and own and payload.opens_library_papers
+                and states["search"] != "off" and states["show"] != "off")
     return {**web, "type": payload.agent_scope, "folder": payload.folder, "folder_path": PATH_SEP.join(names),
             "page_id": payload.page_id, "read_chars": payload.read_char_limit,
             "permissions": states,
+            "chat_review": {key: mode for key, mode in payload.chat_review.items() if states.get(key) == "ask"},
             "live_voice": live_voice,
             # The agent prompt's approvals sentence stays once the conversation
             # allowed a tool, so it reads the same (ai_tools.agent_system).
@@ -1881,7 +1907,8 @@ def _chat_scope(request: Request, ws: str, user_id: str, payload, runtime=None, 
             # Whether show_page and export are offered (ai_tools.available,
             # ``needs: "app"``): a live reply to the person's own app, which
             # acts on them while it streams.
-            "app": bool(payload.shows_pages and can_ask and user_id and not is_token(request)),
+            "app": app,
+            "paper_targets": {} if navigate else None,
             # Whether that app draws the reply's plan, so update_plan is offered (ai_plan.armed).
             "plan": payload.shows_plan,
             "paper_save": {key: payload.paper_save.get(key, True) is not False
@@ -1961,7 +1988,9 @@ def _chat_prompt(ws: str, payload, scope: dict, tools, allow_native: bool, drop:
             c["page_id"] == payload.page_id and c["doc_id"] and c["format"] in ("pdf", "text") for c in coverage)
         voice = voice_context(payload.page_id, payload.voice_page, coverage, tools, payload.voice_language,
                               document_search=scope["voice_document"],
-                              recent=payload.voice_recent if payload.voice_engine == "live" else "")
+                              recent=payload.voice_recent if scope["live_voice"] else "",
+                              dialogue=payload.voice_dialogue if scope["live_voice"] else None,
+                              task=scope.get("voice_task", ""))
         message_context = f"{message_context}\n\n{voice}" if message_context else voice
     located = next((c["selection"]["passages"] for c in coverage if c.get("selection")), None)
     budget = payload.max_pictures  # the model's field clamps it (1 … MAX_BUDGET, default DEFAULT_BUDGET)
@@ -2033,6 +2062,8 @@ class AISteer(BaseModel):
     id: str = Field(min_length=1, max_length=64)   # the client's id of the queued message
     text: str = Field(default="", max_length=ai_steer.MAX_TEXT)
     images: list = Field(default_factory=list, max_length=ai_pictures.MAX_BUDGET)
+    voice_dialogue: list[SpokenTurn] = Field(default_factory=list, max_length=20)
+    voice_page: int | None = Field(default=None, strict=True, ge=1, le=100000)
 
 
 @router.post("/ai/chat/steer/{reply_id}")
@@ -2313,6 +2344,12 @@ def ai_chat(payload: AIChatRequest, request: Request):
                 shown, _ = ai_pictures.request_pictures(ws, conn, item["images"], payload.max_pictures)
         lines = ai_pictures.label_lines(shown)
         content = f"{text}\n\n{lines}" if text and lines else text or lines
+        if scope["live_voice"] and (item.get("voice_dialogue") or item.get("voice_page")):
+            context = spoken_context([SpokenTurn(**turn) for turn in item["voice_dialogue"]])
+            if page := item.get("voice_page"):
+                context += (f"\nThe reader was on physical PDF page {page} when the caller gave this correction. "
+                            "Use that page for 'this page'. Check its contents if needed.")
+            content = f"{context}\n\nCaller correction: {content}"
         return {"role": "user", "content": content, **({"images": ai_pictures.parts(shown)} if shown else {})}
 
     def steer_line(steering) -> str:
@@ -2355,6 +2392,22 @@ def ai_chat(payload: AIChatRequest, request: Request):
         return loop.run(first_resp)
 
     try:
+        if scope["live_voice"] and payload.voice_dialogue is not None:
+            # Resolve the spoken task once, outside all window-fit and native
+            # file retries. This call has no tools, files, images or approvals.
+            def brief(messages, system):
+                return _call_ai(messages, system, entry, rt, max_tokens=512, timeout=8,
+                                on_usage=count_usage, cache_key=cache_key + ":voice")
+
+            try:
+                task = plan_handoff(payload, brief)
+            except (UpstreamError, OSError, http.client.HTTPException):
+                # A provider may only support streaming. The agent still gets
+                # the transcript and question, and can clarify the task itself.
+                task = ""
+            if task:
+                scope["voice_task"] = task
+                answered["voice_task"] = task
         if payload.stream:
             # Open upstream eagerly: connection/auth errors still become a
             # proper HTTP error instead of dying inside a committed stream.

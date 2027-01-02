@@ -1,5 +1,6 @@
 import React from "react";
 import { t } from "../shared/i18n/i18n.js";
+import { permissionSummary } from "./voicePermissions.js";
 
 function readerError(error) {
   switch (error) {
@@ -25,9 +26,10 @@ function repeatRequest(reason) {
 
 // Keep the display separate from the summaries sent to Live. Never
 // retain passages, spoken requests or tool arguments in this list.
-export function activityRow({ source, tool, action, error, problem, detail, reason, ignored, noTools }) {
+export function activityRow({ source, tool, action, error, problem, detail, reason, ignored, noTools, permission }) {
   const name = source === "reader" ? t("Reader") : source === "live" ? "GPT-Live" : t("AI Chat");
   const label = [name, tool || action?.tool].filter(Boolean).join(" · ");
+  if (permission) return { label, message: t("Permissions updated"), detail: permissionSummary(permission, true), notice: true };
   if (ignored) return { label, message: t("Skipped a duplicate handoff with no new speech."), ignored: true };
   if (error === "unclear") return { label, message: repeatRequest(reason), notice: true };
   if (noTools && !error) return { label, message: t("No tools used"), notice: true };
@@ -58,7 +60,8 @@ export const VoiceActivity = React.memo(function VoiceActivity({ rows }) {
           {latest && <> · {latest.label}</>}
           {latest?.notice && <> · {latest.message}</>}
           {latest?.failed && <span className="chatVoiceIssue"> · {latest.message}</span>}
-          {failed > (latest?.failed ? 1 : 0) && <span className="chatVoiceIssue"> · {t("{n} failed", { n: failed })}</span>}
+          {failed > (latest?.failed ? 1 : 0) && <span className="chatVoiceIssue"> · {latest?.failed
+            ? t("{n} failed", { n: failed }) : t("{n} failed earlier", { n: failed })}</span>}
         </span>
       </summary>
       <ol>

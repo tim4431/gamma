@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { recentSources, runVoiceTool, voiceTools } from "../src/chat/voiceTools.js";
-import { voiceTurns } from "../src/chat/voiceTurns.js";
+import { realtimeTurns } from "../src/chat/realtimeTurns.js";
 
 function host(overrides = {}) {
   const commands = [];
@@ -104,7 +104,7 @@ test("a new utterance cancels async reader work and a chat handoff uses only the
     readerSignal = signal;
     return new Promise((resolve) => { finish = resolve; });
   } });
-  const turns = voiceTurns({
+  const turns = realtimeTurns({
     send: (e) => sent.push(e), show() {}, fail: () => assert.fail("unexpected error"),
     needsChat: () => false, ask: (text) => asked.push(text),
     tools: () => voiceTools(c.context), invoke: (call, signal) => runVoiceTool(c.context, call, signal),

@@ -21,8 +21,8 @@ LIVE = "https://api.openai.com/v1/live/sessions"
 def speaker(client):
     make_user("voice_speaker", "pw")
     c = login("voice_speaker", "pw")
-    for key, base in [("sk-first", ""), ("sk-second", "https://api.openai.com/v1/")]:
-        r = c.post("/api/ai/providers", json={"protocol": "openai", "api_key": key, "base_url": base})
+    for name, key, base in [("First", "sk-first", ""), ("Reading", "sk-second", "https://api.openai.com/v1/")]:
+        r = c.post("/api/ai/providers", json={"name": name, "protocol": "openai", "api_key": key, "base_url": base})
         assert r.status_code == 200, r.text
     return c
 
@@ -79,7 +79,7 @@ def test_realtime_negotiation_uses_the_hinted_personal_key_and_shared_language(s
     assert models["realtime"] is True and not models["enabled"]  # no chat models picked
     second = speaker.get("/api/ai/settings").json()["providers"][1]["id"]
     for hint, language, key in [("", "", "sk-first"), (second + ":chat", "zh", "sk-second")]:
-        r = speaker.post(CALL, json={"sdp": OFFER, "model_hint": hint, "language": language,
+        r = speaker.post(CALL, json={"sdp": OFFER, "model_hint": hint, "language": language, "standby": True,
                                     "session": {"model": "override"}, "base_url": "https://elsewhere.invalid"})
         assert r.status_code == 200 and r.json() == {"sdp": ANSWER}
         assert r.headers["cache-control"] == "no-store"
@@ -94,6 +94,7 @@ def test_realtime_negotiation_uses_the_hinted_personal_key_and_shared_language(s
         assert parts["session"].get_content_type() == "application/json"
         session = json.loads(parts["session"].get_payload(decode=True))
         assert session["type"] == "realtime" and session["model"] == "gpt-realtime-2.1"
+        assert "wake_policy" not in session and "idle_timeout_s" not in session
         assert "ask_chat" in session["instructions"] and "figure" in session["instructions"]
         assert ("ISO 639-1 code zh" in session["instructions"]) == (language == "zh")
         audio = session["audio"]
@@ -108,7 +109,7 @@ def test_realtime_negotiation_uses_the_hinted_personal_key_and_shared_language(s
 
 
 def test_live_returns_only_the_webrtc_answer_and_keeps_the_agent_in_gamma(speaker, calls):
-    assert speaker.get("/api/ai/models").json()["voice_engines"] == ["realtime", "live"]
+    assert speaker.get("/api/ai/models").json()["voice_engines"] == ["live", "realtime"]
     second = speaker.get("/api/ai/settings").json()["providers"][1]["id"]
     payload = {"sdp": OFFER, "voice_engine": "live", "model_hint": second + ":chat", "language": "zh",
                "session": {"model": "override", "delegation": {"type": "responses"}},
@@ -123,11 +124,28 @@ def test_live_returns_only_the_webrtc_answer_and_keeps_the_agent_in_gamma(speake
     assert body["transport"] == {"type": "webrtc", "sdp": OFFER}
     session = body["session"]
     assert session["model"] == "gpt-live-1.2"
+    assert "wake_policy" not in session and "idle_timeout_s" not in session
     assert session["delegation"] == {"type": "client", "acknowledgement_delay_ms": 800}
     assert "Delegation policy:" in session["instructions"]
     assert "which paper does it cite?" in session["instructions"]
     assert session["audio"] == {"output": {"voice": "marin"}}
     assert "ISO 639-1 code zh" in session["instructions"] and "history" not in session
+
+
+def test_live_standby_reports_only_the_selected_personal_connection_and_timeout(speaker, calls):
+    second = speaker.get("/api/ai/settings").json()["providers"][1]["id"]
+    for hint, provider, key in [(second + ":chat", "Reading", "sk-second"),
+                                ("server:shared:chat", "First", "sk-first")]:
+        response = speaker.post(CALL, json={
+            "sdp": OFFER, "voice_engine": "live", "model_hint": hint, "standby": True,
+            "session": {"idle_timeout_s": 900, "wake_policy": {"type": "override"}},
+        })
+        assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+        assert response.json() == {"sdp": ANSWER, "voice": {"provider_name": provider, "idle_timeout_s": 30}}
+        req = calls[-1]
+        assert req.full_url == LIVE and req.get_header("Authorization") == f"Bearer {key}"
+        session = json.loads(req.data)["session"]
+        assert session["wake_policy"] == {"type": "speech"} and session["idle_timeout_s"] == 30
 
 
 @pytest.mark.parametrize("data", [None, [], {"transport": None}, {"transport": {"type": "webrtc", "sdp": 4}},

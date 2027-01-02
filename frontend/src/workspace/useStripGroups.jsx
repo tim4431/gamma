@@ -23,7 +23,10 @@ import { arriving } from "../shared/ui/motion.js";
 import { makeId } from "../shared/model/blockModel.js";
 import { t } from "../shared/i18n/i18n.js";
 import { groupTab, groupsIn, joinGroup, leaveGroup, membersOf, setGroup, ungroup } from "./stripGroups.js";
-import { GROUP_DOTS, StripGroupMenu } from "./StripGroupMenu.jsx";
+import { GROUP_DOTS } from "./GroupColors.jsx";
+import { LazyBoundary, lazySurface } from "../shared/ui/lazy.jsx";
+
+const StripGroupMenu = lazySurface(() => import("./StripGroupMenu.jsx"));
 
 export function useStripGroups({ tabs, updateTabs, shownId, stripOf, closeTabs, otherPane, moveTabsToPane, step }) {
   const [editor, setEditor] = useState(null); // {groupId, anchor}: the chip's menuAnchor
@@ -43,6 +46,7 @@ export function useStripGroups({ tabs, updateTabs, shownId, stripOf, closeTabs, 
   // A new group's editor opens under its chip once the strip has drawn it
   // and the chip has risen into its place (ListMotion).
   const editNew = (groupId) => requestAnimationFrame(async () => {
+    StripGroupMenu.preload();
     const chip = document.querySelector(`[data-strip-group="${CSS.escape(groupId)}"]`);
     if (!chip) return;
     await Promise.allSettled(arriving(chip).map((a) => a.finished));
@@ -112,12 +116,14 @@ export function useStripGroups({ tabs, updateTabs, shownId, stripOf, closeTabs, 
   const members = group ? membersOf(tabs, group.id) : [];
   const pane = group ? otherPane(members[0]) : null;
   const editorEl = group ? (
-    <StripGroupMenu key={group.id} group={group} anchor={editor.anchor} onClose={() => setEditor(null)}
-      onChange={(patch) => updateTabs((prev) => setGroup(prev, group.id, patch))}
-      onUngroup={() => updateTabs((prev) => ungroup(prev, group.id))}
-      onCloseTabs={() => closeTabs(members)}
-      onMoveToPane={pane ? () => moveTabsToPane(members, pane.id) : null}
-      moves={moveRows({ group: group.id }, () => setEditor(null))} />
+    <LazyBoundary key={group.id}>
+      <StripGroupMenu group={group} anchor={editor.anchor} onClose={() => setEditor(null)}
+        onChange={(patch) => updateTabs((prev) => setGroup(prev, group.id, patch))}
+        onUngroup={() => updateTabs((prev) => ungroup(prev, group.id))}
+        onCloseTabs={() => closeTabs(members)}
+        onMoveToPane={pane ? () => moveTabsToPane(members, pane.id) : null}
+        moves={moveRows({ group: group.id }, () => setEditor(null))} />
+    </LazyBoundary>
   ) : null;
 
   return { tabMenuItems, strip, editor: editorEl };

@@ -3,7 +3,7 @@ import { spokenAnswer } from "./spokenAnswer.js";
 
 // VAD only nominates possible speech. Transcripts can finish out of order,
 // so a new sound must not replace an earlier question awaiting its text.
-export function voiceTurns({ send, show, end, fail, needsChat, ask, pdf, save, currentPage, tools = () => [], invoke }) {
+export function realtimeTurns({ send, show, end, fail, needsChat, ask, pdf, save, currentPage, tools = () => [], invoke }) {
   const inputs = new Map();
   let reply = null, serial = 0;
   let muted = false, waitingForChat = false;

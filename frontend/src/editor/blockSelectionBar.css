@@ -1,0 +1,33 @@
+/* The shared toolbar with a quieter edge over the paper. The list's
+   short lift plays only when a selection first gains its toolbar. */
+.selTools.blockSelectionBar {
+  width: max-content;
+  border-color: color-mix(in srgb, var(--border) 70%, transparent);
+  box-shadow: var(--shadow-1);
+  animation: list-rise var(--dur-base) var(--ease-out);
+}
+.blockSelectionBar .selToolsRow {
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.blockSelectionBar .ctlBtn { flex-shrink: 0; }
+:where([data-hover=none]) .blockSelectionBar .ctlBtn {
+  width: calc(var(--ctl-btn) + var(--space-3));
+  height: calc(var(--ctl-btn) + var(--space-3));
+}
+/* Both commands are also in the handle menu. */
+.blockSelectionBar[data-compact] :is([data-action=move], [data-action=duplicate]) { display: none; }
+.blockSelectionCount {
+  min-width: var(--ctl-icon-btn-xs);
+  padding-inline: var(--space-2);
+  color: var(--text-primary);
+  text-align: center;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.blockList:is(.blockSelecting, [data-block-drop]) > .blockSelectionBar,
+.blockSelectionBar:is([data-menu], [data-dragging]) { visibility: hidden; }
+:where([data-hover=hover]) .blockList[data-selection-scope]:not([data-block-drop]) .blockRow.selected {
+  background-color: color-mix(in srgb, var(--accent) 24%, transparent);
+}
