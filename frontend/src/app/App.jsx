@@ -396,9 +396,8 @@ const McpAuthorization = lazySurface(() => import("../auth/McpConsent"), (m) => 
 const StandbyPage = lazySurface(() => import("../auth/StandbyPage"), (m) => m.StandbyPage);
 const ChatDock = lazySurface(() => import("../chat/ChatDock"));
 const WorkspaceVoice = lazySurface(() => import("../chat/VoiceMode.jsx"), (m) => m.WorkspaceVoice);
-const loadBarMenu = () => import("./BarMenu.jsx");
-const BarMenu = lazySurface(loadBarMenu, (m) => m.BarMenu);
-const ArrangeRows = lazySurface(loadBarMenu, (m) => m.ArrangeRows);
+const BarMenu = lazySurface(() => import("./BarMenu.jsx"), (m) => m.BarMenu);
+const ArrangeRows = lazySurface(() => import("./BarMenu.jsx"), (m) => m.ArrangeRows);
 const SettingsDialog = lazySurface(() => import("../settings/SettingsDialog"));
 const GuideOverlay = lazySurface(() => import("../guide/GuideOverlay"));
 const HelpPanel = lazySurface(() => import("../help/HelpPanel.jsx"));
